@@ -8,6 +8,7 @@ const tests = [
   'email-oauth',
   'email-verification',
   'mail',
+  'data-export',
   'webhook',
   'mcp-client',
   'scope',

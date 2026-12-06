@@ -4,6 +4,8 @@ import { api, profileSchema } from './client.js';
 import { getLanguage, languages, setLanguage, t } from './i18n.js';
 import type { Profile } from './server/types.js';
 import { element, message } from './ui.js';
+import './export-i18n.js';
+import { downloadMarkdownExport } from './data-export.js';
 export function setupSettings() {
   element('source-link').href = SOURCE_URL;
   const get = element,
@@ -76,6 +78,7 @@ export function setupSettings() {
     list.replaceChildren();
     if (!connections.length) {
       const empty = document.createElement('li');
+      empty.className = 'empty-connections';
       empty.textContent = t('No apps connected yet.');
       list.append(empty);
     }
@@ -102,6 +105,7 @@ export function setupSettings() {
     get('settings-error').hidden = true;
     get('mcp-settings').hidden = !profile;
     get('settings-footer').hidden = !profile;
+    get('data-settings').hidden = !profile;
     const languageSection = get('settings-language');
     if (languageSection instanceof HTMLDetailsElement) languageSection.open = !profile;
     renderAccount();
@@ -162,6 +166,21 @@ export function setupSettings() {
       get('copy-endpoint').textContent = t('Copied');
     } catch {
       get('mcp-endpoint').select();
+    }
+  });
+  get('download-data').addEventListener('click', async () => {
+    const button = get('download-data');
+    if (!(button instanceof HTMLButtonElement)) return;
+    button.disabled = true;
+    button.textContent = t('Preparing download…');
+    get('export-status').textContent = '';
+    try {
+      await downloadMarkdownExport();
+    } catch (error) {
+      get('export-status').textContent = t(message(error));
+    } finally {
+      button.disabled = false;
+      button.textContent = t('Download Markdown files');
     }
   });
   get('verify-account-email').addEventListener('click', async () => {

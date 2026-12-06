@@ -1077,6 +1077,7 @@ button:disabled {
   margin-top: -12px;
   background: white;
   z-index: 1;
+  border-bottom: 1px solid #eef1eb;
 }
 .settings-heading h2 {
   margin: 0;
@@ -1090,6 +1091,36 @@ button:disabled {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.55;
+}
+#settings-dialog > section {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+}
+#settings-dialog > section > h3 {
+  margin: 0;
+}
+#settings-dialog > section > h3:not(:first-child) {
+  margin-top: 16px;
+}
+#settings-dialog .connection-url {
+  margin-top: 8px;
+}
+#connection-list {
+  margin: 0;
+}
+#connection-list .empty-connections {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+#data-settings > button {
+  width: 100%;
+  min-height: 48px;
+}
+#export-status:empty {
+  display: none;
 }
 .settings-language {
   margin-top: 16px;
@@ -1129,7 +1160,7 @@ button:disabled {
   align-items: center;
   min-height: 48px;
   padding: 12px 16px;
-  margin-top: 16px;
+  margin: 0;
   background: var(--lime);
   border-radius: 10px;
   font-size: 14px;
@@ -1137,13 +1168,35 @@ button:disabled {
   text-align: center;
 }
 .settings-address {
-  margin-top: 12px;
+  margin: 0;
   font-size: 13px;
   color: var(--muted);
 }
 .settings-address summary {
-  min-height: 36px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
   cursor: pointer;
+}
+.settings-address summary::-webkit-details-marker {
+  display: none;
+}
+.settings-address summary::before {
+  content: '›';
+  font-size: 18px;
+  transition: transform 160ms ease;
+}
+.settings-address[open] summary::before {
+  transform: rotate(90deg);
+}
+/* Account for the URL row's padded touch target when spacing the next heading. */
+#mcp-settings + #account-settings {
+  margin-top: 16px;
+}
+.settings-address label {
+  margin: 8px 0 0;
 }
 .settings-footer {
   margin-top: 16px;
@@ -1450,6 +1503,9 @@ dialog::backdrop {
   color: var(--muted);
   font-size: 12px;
   margin-top: 4px;
+}
+.linked-account:last-child {
+  border-bottom: 0;
 }
 .connection-url {
   display: flex;
@@ -2270,5 +2326,11 @@ body.assistant-active #side-panel {
 }
 #add-email-form {
   display: grid;
-  gap: 10px;
+  gap: 8px;
+}
+#add-email-form label {
+  margin: 0;
+}
+#add-email-form button {
+  margin-top: 8px;
 }
