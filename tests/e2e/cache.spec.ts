@@ -19,7 +19,15 @@ test('static shell is cached, private requests always use the network, reset pre
     return (await cache.keys()).map((request) => new URL(request.url).pathname).sort();
   });
   expect(keys).toEqual(
-    ['/app.js', '/connect-page.js', '/connect.html', '/index.html', '/styles.css'].sort(),
+    [
+      '/app.js',
+      '/connect-page.js',
+      '/connect.html',
+      '/index.html',
+      '/terms.html',
+      '/privacy.html',
+      '/styles.css',
+    ].sort(),
   );
   const navigation = await page.reload();
   expect(navigation?.fromServiceWorker()).toBe(true);

@@ -12,7 +12,7 @@ self.addEventListener('install', (event) => {
           // Cloudflare canonicalizes .html URLs. Fetch the canonical page directly;
           // keep stable cache aliases so all calendar routes share the same shell.
           const source =
-            path === '/index.html' ? '/' : path === '/connect.html' ? '/connect' : path;
+            path === '/index.html' ? '/' : path.endsWith('.html') ? path.slice(0, -5) : path;
           const response = await fetch(source, { cache: 'no-store', credentials: 'omit' });
           if (!response.ok || response.redirected) throw Error('Incomplete app shell');
           return new Response(await response.arrayBuffer(), {

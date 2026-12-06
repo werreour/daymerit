@@ -21,9 +21,9 @@ const env: Env = {
     fetch(request: Request) {
       const pathname = new URL(request.url).pathname;
       // Match Workers Assets' production HTML canonicalization in local and CI checks.
-      if (pathname === '/index.html' || pathname === '/connect.html')
+      if (['/index.html', '/connect.html', '/terms.html', '/privacy.html'].includes(pathname))
         return Response.redirect(
-          new URL(pathname === '/index.html' ? '/' : '/connect', request.url),
+          new URL(pathname === '/index.html' ? '/' : pathname.slice(0, -5), request.url),
           308,
         );
       const files: Record<string, string> = {
@@ -34,6 +34,8 @@ const env: Env = {
         '/sw-update.html': 'sw-update.html',
         '/sw-update.js': 'sw-update.js',
         '/connect': 'connect.html',
+        '/terms': 'terms.html',
+        '/privacy': 'privacy.html',
         '/connect.html': 'connect.html',
         '/app.js': 'app.js',
         '/connect-page.js': 'connect-page.js',

@@ -3,6 +3,8 @@ export const CACHE_PREFIX = 'daymerit-shell-';
 export const STARTUP = [
   '/index.html',
   '/connect.html',
+  '/terms.html',
+  '/privacy.html',
   '/app.js',
   '/connect-page.js',
   '/styles.css',
@@ -20,6 +22,8 @@ export function cacheKey(url: URL, navigation: boolean): string | null {
   if (navigation) {
     if (url.pathname === '/' || url.pathname === '/index.html') return '/index.html';
     if (url.pathname === '/connect' || url.pathname === '/connect.html') return '/connect.html';
+    if (url.pathname === '/terms' || url.pathname === '/terms.html') return '/terms.html';
+    if (url.pathname === '/privacy' || url.pathname === '/privacy.html') return '/privacy.html';
     return null;
   }
   return !url.search &&

@@ -22,6 +22,11 @@ for (const path of [
 }
 assert.equal(cacheKey(new URL('/?month=2026-12', origin), true), '/index.html');
 assert.equal(cacheKey(new URL('/connect', origin), true), '/connect.html');
+for (const name of ['terms', 'privacy']) {
+  assert.equal(cacheKey(new URL('/' + name, origin), true), '/' + name + '.html');
+  assert.equal(cacheKey(new URL('/' + name + '.html', origin), true), '/' + name + '.html');
+  assert.equal(cacheKey(new URL('/' + name + '?email=secret', origin), true), null);
+}
 assert.equal(cacheKey(new URL('/app.js', origin), false), '/app.js');
 assert.equal(cacheKey(new URL('/app.js?token=private', origin), false), null);
 assert.equal(

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
+import { buildLegalPages } from './legal-pages.js';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
@@ -35,6 +36,7 @@ for (const name of ['index.html', 'connect.html']) {
   );
 }
 
+await buildLegalPages();
 await copyFile('_headers', 'dist/_headers');
 
 await copyFile('sw-update.html', 'dist/sw-update.html');
@@ -42,6 +44,8 @@ const fingerprint = createHash('sha256');
 for (const path of [
   'dist/index.html',
   'dist/connect.html',
+  'dist/terms.html',
+  'dist/privacy.html',
   'dist/app.js',
   'dist/connect-page.js',
   'dist/styles.css',

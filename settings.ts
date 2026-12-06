@@ -5,6 +5,7 @@ import { getLanguage, languages, setLanguage, t } from './i18n.js';
 import type { Profile } from './server/types.js';
 import { element, message } from './ui.js';
 import './export-i18n.js';
+import './legal-i18n.js';
 import { downloadMarkdownExport } from './data-export.js';
 export function setupSettings() {
   element('source-link').href = SOURCE_URL;

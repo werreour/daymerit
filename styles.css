@@ -2345,3 +2345,26 @@ body.assistant-active #side-panel {
 #add-email-form button {
   margin-top: 8px;
 }
+
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-underline-offset: 4px;
+}
+.auth-legal {
+  margin-top: 20px;
+  justify-content: center;
+}
+.settings-legal {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
