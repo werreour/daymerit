@@ -69,6 +69,6 @@ const rows = sqlite.prepare('SELECT * FROM events WHERE user_id=?').all('123');
 assert.equal(rows.length, 1);
 assert.equal(rows[0]!.points, 4);
 assert.match(String(rows[0]!.context), /Scoring:/);
-assert.match(reply, /https:\/\/ritm.werreour.io/);
+assert.match(reply, /https:\/\/daymerit.io/);
 sqlite.close();
 console.log('Live Grok range scoring passed: 4 points, saved reason, direct day link.');

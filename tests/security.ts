@@ -115,7 +115,25 @@ assert.equal(
   ).status,
   401,
 );
-sqlite.close();
+
 console.log(
   'Verified account attachment, ownership binding, streaming size limit and cross-origin rejection passed.',
 );
+
+// Legacy browser links move to the canonical domain; credential APIs never redirect.
+const canonicalEnv = { ...env, PUBLIC_URL: 'https://daymerit.io' };
+const { default: productionWorker } = await import('../server/worker.js');
+const legacy = await productionWorker.fetch(
+  new Request('https://ritm.werreour.io/?date=2026-12-05&screen=rubric'),
+  canonicalEnv,
+);
+assert.equal(legacy.status, 308);
+assert.equal(legacy.headers.get('Location'), 'https://daymerit.io/?date=2026-12-05&screen=rubric');
+const legacyApi = await productionWorker.fetch(
+  new Request('https://ritm.werreour.io/api/profile'),
+  canonicalEnv,
+);
+assert.equal(legacyApi.status, 401);
+assert.equal(legacyApi.headers.get('Location'), null);
+
+sqlite.close();

@@ -28,7 +28,7 @@ const update = {
   },
 };
 const request = (data: unknown = update, secret = env.TELEGRAM_WEBHOOK_SECRET) =>
-  new Request('https://ritm.werreour.io/webhook', {
+  new Request('https://daymerit.io/webhook', {
     method: 'POST',
     headers: { 'X-Telegram-Bot-Api-Secret-Token': secret, 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -114,7 +114,7 @@ const state = [
 ];
 const links = changeLinks(state);
 assert.equal(links.length, 4);
-assert.ok(links.includes('https://ritm.werreour.io/?screen=rubric'));
+assert.ok(links.includes('https://daymerit.io/?screen=rubric'));
 assert.ok(links.some((x) => x.includes('date=2026-12-04')));
 assert.ok(
   changeLinks(state, 'http://127.0.0.1:8766').every((x) => x.startsWith('http://127.0.0.1:8766/')),
@@ -165,11 +165,11 @@ await processScoringMessage({
     return {};
   },
 });
-assert.ok(delivered.includes('https://ritm.werreour.io/?view=day&date=2026-12-05'));
+assert.ok(delivered.includes('https://daymerit.io/?view=day&date=2026-12-05'));
 assert.equal(delivered, savedReply);
 const read = async (path: string, etag?: string | null) =>
   worker.fetch(
-    new Request('https://ritm.werreour.io' + path, {
+    new Request('https://daymerit.io' + path, {
       headers: {
         Authorization: 'Bearer ' + env.APP_TOKEN,
         ...(etag ? { 'If-None-Match': etag } : {}),

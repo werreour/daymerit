@@ -1,6 +1,6 @@
 export const BRAND = 'Daymerit';
-export const DEFAULT_PUBLIC_URL = 'https://ritm.werreour.io';
-export const SOURCE_URL = 'https://github.com/torvalds/linux';
+export const DEFAULT_PUBLIC_URL = 'https://daymerit.io';
+export const SOURCE_URL = 'https://github.com/werreour/daymerit';
 export function publicOrigin(value?: string): string {
   const url = new URL(value || DEFAULT_PUBLIC_URL);
   if (

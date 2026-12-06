@@ -1,3 +1,4 @@
+import { publicOrigin } from './config.js';
 import {
   authRoute,
   browserSession,
@@ -35,6 +36,21 @@ function validId(id: unknown) {
 
 const handle: Dispatch = async function (request, env, principal) {
   const url = new URL(request.url);
+  // Preserve old activity/guide links without forwarding credentials or breaking
+  // authorization requests for existing integrations on the legacy origin.
+  if (
+    url.hostname === 'ritm.werreour.io' &&
+    ['GET', 'HEAD'].includes(request.method) &&
+    ['/', '/index.html', '/connect', '/connect.html'].includes(url.pathname) &&
+    !url.searchParams.has('oauth')
+  ) {
+    const origin = publicOrigin(env.PUBLIC_URL);
+    if (origin !== url.origin)
+      return new Response(null, {
+        status: 308,
+        headers: { Location: origin + url.pathname + url.search, 'Cache-Control': 'no-store' },
+      });
+  }
   if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/'))
     return oauthPublic(request, env, { json, body });
   if (url.pathname === '/mcp') return mcpRoute(request, env, handle, { json, body, fail });

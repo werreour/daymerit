@@ -5,7 +5,17 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/webhook", "/mcp", "/oauth/*", "/.well-known/*"],
+    "run_worker_first": [
+      "/",
+      "/index.html",
+      "/connect",
+      "/connect.html",
+      "/api/*",
+      "/webhook",
+      "/mcp",
+      "/oauth/*",
+      "/.well-known/*",
+    ],
   },
   "d1_databases": [
     {
@@ -16,6 +26,7 @@
     },
   ],
   "routes": [
+    { "pattern": "daymerit.io", "custom_domain": true },
     {
       "pattern": "ritm.werreour.io",
       "custom_domain": true,

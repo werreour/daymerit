@@ -38,7 +38,7 @@ test('email-first signup, Settings source link, logout and password recovery', a
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Source code' })).toHaveAttribute(
     'href',
-    'https://github.com/torvalds/linux',
+    'https://github.com/werreour/daymerit',
   );
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('button', { name: 'Forgot password?', exact: true }).click();
