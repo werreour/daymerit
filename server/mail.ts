@@ -29,7 +29,7 @@ export async function sendAccountEmail(
     return;
   }
   if (!env.EMAIL) fail('Email delivery is not configured.', 503);
-  const sender = env.EMAIL_FROM || 'Daymerit <noreply@daymerit.io>';
+  const sender = env.EMAIL_FROM || 'Daymerit <noreply@automation.daymerit.io>';
   const named = sender.match(/^([^<>]+)<([^<>]+)>$/);
   const from = {
     name: named?.[1]?.trim() || 'Daymerit',

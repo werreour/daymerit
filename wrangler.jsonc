@@ -37,7 +37,7 @@
   "send_email": [
     {
       "name": "EMAIL",
-      "allowed_sender_addresses": ["noreply@daymerit.io"],
+      "allowed_sender_addresses": ["noreply@automation.daymerit.io"],
     },
   ],
 }

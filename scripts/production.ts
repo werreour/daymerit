@@ -39,7 +39,7 @@ async function main() {
     XAI_ROUTER_MODEL: '',
     PUBLIC_URL: origin,
     LEGACY_OWNER_ID: '',
-    EMAIL_FROM: process.env.EMAIL_FROM || 'Daymerit <noreply@daymerit.io>',
+    EMAIL_FROM: process.env.EMAIL_FROM || 'Daymerit <noreply@automation.daymerit.io>',
   };
   values.TELEGRAM_BOT_USERNAME = values.TELEGRAM_BOT_USERNAME.replace(/^@/, '');
   if (
