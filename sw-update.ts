@@ -1,6 +1,10 @@
 import { CACHE_PREFIX, localDestination } from './service-worker/policy.js';
 async function update() {
-  const next = localDestination(new URL(location.href).searchParams.get('next'));
+  // Keep the preceding deployed worker's query-based return route working during upgrade.
+  const next = localDestination(
+    new URLSearchParams(location.hash.slice(1)).get('next') ??
+      new URL(location.href).searchParams.get('next'),
+  );
   const registrations = await navigator.serviceWorker.getRegistrations();
   await Promise.all(
     registrations

@@ -2,7 +2,7 @@ export function registerAppShell() {
   if (!('serviceWorker' in navigator)) return;
   if (new URL(location.href).searchParams.has('reset-sw')) {
     location.replace(
-      '/sw-update.html?next=' +
+      '/sw-update.html#next=' +
         encodeURIComponent(location.pathname + location.search + location.hash),
     );
     return;

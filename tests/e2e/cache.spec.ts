@@ -31,9 +31,7 @@ test('static shell is cached, private requests always use the network, reset pre
     checks++;
     await route.fulfill({ json: { buildId: 'new-test-generation' } });
   });
-  const updatePage = page.waitForResponse((response) =>
-    response.url().includes('/sw-update.html?next='),
-  );
+  const updatePage = page.waitForResponse((response) => response.url().endsWith('/sw-update.html'));
   await page.goto('/?month=2026-12#settings');
   expect((await updatePage).fromServiceWorker()).toBe(false);
   await expect.poll(() => checks).toBeGreaterThan(0);

@@ -9,6 +9,7 @@ export const STARTUP = [
 ];
 export function cacheKey(url: URL, navigation: boolean): string | null {
   if (
+    new URLSearchParams(url.hash.slice(1)).has('email') ||
     url.searchParams.has('reset-sw') ||
     url.searchParams.has('__dm_bust') ||
     url.searchParams.has('oauth') ||

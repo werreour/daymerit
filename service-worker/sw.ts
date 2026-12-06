@@ -61,6 +61,30 @@ async function changed(): Promise<boolean> {
     return false;
   }
 }
+// A fast fingerprint response can arrive before Chromium exposes the newly
+// navigating window through clients.get(). Wait for that window to commit;
+// otherwise the update notification is silently lost on mobile/slow machines.
+async function retireNavigation(event: FetchEvent): Promise<void> {
+  const id = event.resultingClientId || event.clientId;
+  if (!id) return;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const client = await self.clients.get(id);
+    if (client && 'navigate' in client && client.url.startsWith(self.location.origin + '/')) {
+      const current = new URL(client.url);
+      if (!cacheKey(current, true)) return;
+      try {
+        await (client as WindowClient).navigate(
+          '/sw-update.html#next=' +
+            encodeURIComponent(current.pathname + current.search + current.hash),
+        );
+        return;
+      } catch {
+        // Navigation can still be committing. Retry while the same client exists.
+      }
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  }
+}
 self.addEventListener('fetch', (event) => {
   const request = event.request,
     url = new URL(request.url);
@@ -79,14 +103,7 @@ self.addEventListener('fetch', (event) => {
             (async () => {
               try {
                 if (!(await check)) return;
-                const client = await self.clients.get(event.resultingClientId || event.clientId);
-                if (client && 'navigate' in client) {
-                  const current = new URL(client.url);
-                  await (client as WindowClient).navigate(
-                    '/sw-update.html?next=' +
-                      encodeURIComponent(current.pathname + current.search + current.hash),
-                  );
-                }
+                await retireNavigation(event);
               } finally {
                 if (versionCheck === check) versionCheck = undefined;
               }

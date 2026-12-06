@@ -15,6 +15,7 @@ for (const path of [
   '/?reset-sw=1',
   '/?oauth=secret',
   '/?email=secret',
+  '/#email=secret',
 ]) {
   assert.equal(cacheKey(new URL(path, origin), true), null, path);
   assert.equal(cacheKey(new URL(path, origin), false), null, path);
