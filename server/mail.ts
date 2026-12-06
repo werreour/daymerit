@@ -72,7 +72,7 @@ export async function sendAccountEmail(
         },
         body: JSON.stringify({ ...message, from: from.name + ' <' + from.email + '>' }),
         signal: AbortSignal.timeout(10_000),
-        redirect: 'error',
+        redirect: 'manual',
       });
       if (!response.ok) {
         await response.body?.cancel();

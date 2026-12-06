@@ -7,11 +7,11 @@ import { fixture } from './support.js';
 const { env, emails, sqlite } = fixture();
 const originalFetch = globalThis.fetch;
 const calls: { key: string; to: string }[] = [];
-let mode: 'ok' | 'limited' | 'malformed' | 'timeout' = 'ok';
+let mode: 'ok' | 'limited' | 'malformed' | 'timeout' | 'redirect' = 'ok';
 globalThis.fetch = async (input, init) => {
   assert.equal(input, 'https://api.resend.com/emails');
   assert.equal(init?.method, 'POST');
-  assert.equal(init.redirect, 'error');
+  assert.equal(init.redirect, 'manual');
   assert.ok(init.signal);
   const headers = new Headers(init.headers);
   assert.equal(headers.get('Authorization'), 'Bearer test-only-resend-key');
@@ -30,6 +30,8 @@ globalThis.fetch = async (input, init) => {
   assert.match(key, /^account-[a-f0-9]{64}$/);
   calls.push({ key, to: message.to });
   if (mode === 'timeout') throw new DOMException('private upstream details', 'TimeoutError');
+  if (mode === 'redirect')
+    return new Response(null, { status: 302, headers: { Location: 'https://other.example.test' } });
   if (mode === 'limited') return new Response('private upstream details', { status: 429 });
   if (mode === 'malformed') return Response.json({ accepted: true });
   return Response.json({ id: '550e8400-e29b-41d4-a716-446655440000' });
@@ -50,7 +52,7 @@ try {
   await send();
   assert.equal(calls[0]?.key, calls[1]?.key, 'Same email uses the same opaque idempotency key');
   assert.equal(emails.length, 0, 'Resend takes precedence over the native binding');
-  for (const failure of ['limited', 'malformed', 'timeout'] as const) {
+  for (const failure of ['limited', 'malformed', 'timeout', 'redirect'] as const) {
     mode = failure;
     const before = calls.length;
     await assert.rejects(
