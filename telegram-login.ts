@@ -16,7 +16,6 @@ export function createTelegramLogin(onApproved: () => void) {
     clearTimeout(timer);
     get('email-auth-form').hidden = true;
     get('telegram-login').hidden = true;
-    get('auth-note').hidden = true;
   }
 
   async function poll() {
@@ -70,7 +69,19 @@ export function createTelegramLogin(onApproved: () => void) {
 
   async function telegramStart() {
     if (active || starting) return;
+    const restoreFocus = document.activeElement === get('telegram-start');
+    // Reserve the browsing context inside the click, before the asynchronous cookie request.
+    // Opening it after fetch would be blocked as an unsolicited popup on mobile browsers.
+    let telegramWindow: Window | null = null;
+    try {
+      telegramWindow = window.open('about:blank', '_blank');
+      if (telegramWindow) telegramWindow.opener = null;
+    } catch {
+      // Restricted browsers can still follow the visible Telegram link after preparation.
+    }
     starting = true;
+    get('telegram-start').disabled = true;
+    get('telegram-start').setAttribute('aria-busy', 'true');
     get('retry-connection').hidden = true;
     get('connection-message').textContent = t('Approve sign-in in Telegram');
     try {
@@ -95,21 +106,39 @@ export function createTelegramLogin(onApproved: () => void) {
       if (!response.ok)
         throw new Error(result.error || 'Could not prepare sign-in. Please try again.');
       if (result.status === 'approved') {
+        telegramWindow?.close();
         setTimeout(onApproved, 0);
         return;
       }
-      get('telegram-login').href = result.botUrl || '#';
+      const botUrl = new URL(result.botUrl || '');
+      if (botUrl.protocol !== 'https:' || botUrl.hostname !== 't.me')
+        throw new Error('Invalid Telegram sign-in link');
+      get('telegram-login').href = botUrl.href;
+      get('telegram-start').hidden = true;
+      get('telegram-login').dataset.i18n = 'Open Telegram';
+      get('telegram-login').textContent = t('Open Telegram');
       get('telegram-login').hidden = false;
-      get('auth-note').hidden = false;
+      get('telegram-login').classList.add('is-waiting');
+      if (restoreFocus) get('telegram-login').focus({ preventScroll: true });
+      get('connection-message').textContent = t(
+        'Open the bot and approve this browser. Your calendar will open here automatically.',
+      );
       expiresAt = result.expiresAt || 0;
       delay = 2500;
       active = true;
       timer = setTimeout(poll, 1500);
+      try {
+        if (telegramWindow && !telegramWindow.closed) telegramWindow.location.replace(botUrl.href);
+      } catch {
+        // The valid browser request and visible reopen link remain usable if app handoff is blocked.
+      }
     } catch {
+      telegramWindow?.close();
       get('connection-message').textContent = t('Could not prepare sign-in. Please try again.');
-      get('retry-connection').hidden = false;
     } finally {
       starting = false;
+      get('telegram-start').disabled = false;
+      get('telegram-start').removeAttribute('aria-busy');
     }
   }
   document.addEventListener('visibilitychange', () => {
@@ -118,6 +147,8 @@ export function createTelegramLogin(onApproved: () => void) {
   });
   const emailFlow = setupEmailAuth(onApproved);
   async function start() {
+    stop();
+    get('telegram-login').classList.remove('is-waiting');
     get('email-auth-form').hidden = false;
     get('connection-message').textContent = '';
     get('retry-connection').hidden = true;

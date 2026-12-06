@@ -20,6 +20,7 @@ export function setupSettings() {
   }
   function renderLanguages() {
     get('login-language-value').textContent = languages[getLanguage()]![0];
+    get('settings-language-value').textContent = languages[getLanguage()]![0];
     get('login-language').setAttribute(
       'aria-label',
       t('Language') + ': ' + languages[getLanguage()]![0],
@@ -100,9 +101,13 @@ export function setupSettings() {
   async function open() {
     get('settings-error').hidden = true;
     get('mcp-settings').hidden = !profile;
+    get('settings-footer').hidden = !profile;
+    const languageSection = get('settings-language');
+    if (languageSection instanceof HTMLDetailsElement) languageSection.open = !profile;
     renderAccount();
     renderLanguages();
     dialog.showModal();
+    dialog.scrollTop = 0;
     if (profile)
       try {
         await renderConnections();

@@ -1005,12 +1005,6 @@ button:disabled {
 .telegram-login:hover {
   background: #cce59e;
 }
-.auth-note {
-  max-width: 290px;
-  text-align: center;
-  font-size: 14px;
-  color: var(--muted);
-}
 .rubric-notes {
   margin-top: 20px;
   font-size: 15px;
@@ -1069,12 +1063,20 @@ button:disabled {
   padding: 28px;
   overflow: auto;
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #c3cdc2 transparent;
 }
 .settings-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  position: sticky;
+  top: -28px;
+  padding: 12px 0;
+  margin-top: -12px;
+  background: white;
+  z-index: 1;
 }
 .settings-heading h2 {
   margin: 0;
@@ -1088,6 +1090,77 @@ button:disabled {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.55;
+}
+.settings-language {
+  margin-top: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.settings-language summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+}
+.settings-language summary::-webkit-details-marker {
+  display: none;
+}
+#settings-language-value {
+  margin-left: auto;
+  color: var(--muted);
+}
+.settings-language .icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 160ms ease;
+}
+.settings-language[open] .icon {
+  transform: rotate(180deg);
+}
+.settings-language .language-options {
+  margin-top: 12px;
+}
+.settings-connect {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 48px;
+  padding: 12px 16px;
+  margin-top: 16px;
+  background: var(--lime);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+}
+.settings-address {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.settings-address summary {
+  min-height: 36px;
+  cursor: pointer;
+}
+.settings-footer {
+  margin-top: 16px;
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  font-size: 13px;
+}
+.settings-footer .source-link {
+  margin-top: 0;
+  min-height: 44px;
+}
+.settings-footer .sign-out {
+  width: 100%;
+  margin-top: 12px;
 }
 .language-options {
   display: grid;
@@ -1171,6 +1244,9 @@ button:disabled {
   .settings-dialog {
     padding: 20px;
   }
+  .settings-heading {
+    top: -20px;
+  }
   .token-create {
     flex-direction: column;
   }
@@ -1250,11 +1326,11 @@ dialog::backdrop {
 .connection-state {
   overflow-y: auto;
   justify-content: flex-start;
-  padding: 64px 24px 32px;
+  padding: clamp(24px, 8vh, 80px) 24px 24px;
 }
 .auth-card {
   width: min(360px, 100%);
-  margin: auto;
+  margin: 0 auto;
   text-align: left;
 }
 .auth-brand {
@@ -1287,24 +1363,24 @@ dialog::backdrop {
   font-weight: 650;
 }
 .auth-card label:not(:first-child) {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .auth-card #connection-message {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.5;
-  margin: 12px 0;
+  margin: 0;
 }
 .connection-state .auth-text-button {
   background: transparent;
-  padding: 10px 0;
+  padding: 8px 0;
   min-height: 44px;
   font-size: 14px;
 }
 .auth-divider {
   position: relative;
   border-top: 1px solid var(--line);
-  margin: 18px 0 24px;
+  margin: 24px 0;
   text-align: center;
 }
 .auth-divider span {
@@ -1320,14 +1396,43 @@ dialog::backdrop {
   border: 1px solid var(--line);
   min-height: 48px;
   width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 22px;
+  border-radius: 9px;
 }
 .auth-card .telegram-login {
-  display: block;
-  text-align: center;
+  margin: 0;
+  text-decoration: none;
+}
+.telegram-login.is-waiting::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  margin-right: 10px;
+  border: 2px solid #d5dfcc;
+  border-top-color: #486b40;
+  border-radius: 50%;
+  animation: auth-waiting 900ms linear infinite;
+}
+@keyframes auth-waiting {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.auth-feedback {
+  min-height: 63px;
+  margin-top: 16px;
+}
+.auth-feedback #retry-connection {
   margin-top: 12px;
 }
-.auth-help,
-.auth-note {
+.auth-help {
   font-size: 13px;
   line-height: 1.55;
   color: var(--muted);
@@ -1420,6 +1525,12 @@ dialog::backdrop {
   }
   .auth-card h1 {
     font-size: 30px;
+  }
+  .auth-card .auth-header {
+    margin-bottom: 24px;
+  }
+  .auth-divider {
+    margin: 20px 0;
   }
 }
 .auth-language-control {
@@ -1526,6 +1637,7 @@ dialog::backdrop {
 .auth-card h1 {
   font-size: 30px;
   line-height: 1.15;
+  margin-bottom: 24px;
 }
 .auth-subtitle {
   margin-top: 10px;
@@ -1569,6 +1681,9 @@ dialog::backdrop {
   font-size: 20px;
   font-weight: 750;
   letter-spacing: -0.05em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .assistant-title {
   font-size: 32px;
@@ -1646,6 +1761,10 @@ dialog::backdrop {
   font: inherit;
   font-size: 14px;
 }
+.guide-field-copy {
+  display: block;
+  margin-top: 8px;
+}
 .assistant-step-list {
   list-style: none;
   counter-reset: setup;
@@ -1695,12 +1814,20 @@ dialog::backdrop {
   background: var(--lime);
   font-weight: 650;
   font-size: 14px;
+  color: var(--ink);
+}
+.assistant-open::after {
+  content: '↗';
+  margin-left: 8px;
+  font-weight: 400;
 }
 .assistant-more {
   margin-top: 18px;
   font-size: 13px;
   color: var(--muted);
   line-height: 1.6;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
 .assistant-more summary {
   cursor: pointer;
@@ -1805,7 +1932,7 @@ body.guide-body::after {
   font-size: 11px;
   line-height: 1.6;
   color: var(--muted);
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 /* A background data refresh must never stack two routed screens. */
@@ -1938,10 +2065,11 @@ body.assistant-active #side-panel {
   transition: transform 180ms ease;
 }
 .guide-step[open] summary::after {
-  content: '+';
-  transform: rotate(45deg);
+  content: '−';
+  transform: none;
 }
 .guide-step summary[aria-expanded='false']::after {
+  content: '+';
   transform: none;
 }
 .guide-step summary,
@@ -2135,8 +2263,10 @@ body.assistant-active #side-panel {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 20px;
+  justify-content: space-between;
+  column-gap: 12px;
   row-gap: 4px;
+  margin-top: 8px;
 }
 #add-email-form {
   display: grid;

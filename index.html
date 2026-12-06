@@ -57,10 +57,10 @@
       <symbol id="icon-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></symbol>
       <symbol id="icon-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
       <symbol id="icon-settings" viewBox="0 0 24 24">
-        <path d="M4 6h3m4 0h9M4 12h9m4 0h3M4 18h3m4 0h9" />
-        <circle cx="9" cy="6" r="2" />
-        <circle cx="15" cy="12" r="2" />
-        <circle cx="9" cy="18" r="2" />
+        <path
+          d="M9.7 3h4.6l.5 2.2 1.5.9 2.2-.7 2.3 4-1.6 1.5v1.8l1.6 1.5-2.3 4-2.2-.7-1.5.9-.5 2.2H9.7l-.5-2.2-1.5-.9-2.2.7-2.3-4 1.6-1.5v-1.8L3.2 9.4l2.3-4 2.2.7 1.5-.9L9.7 3Z"
+        />
+        <circle cx="12" cy="12" r="3" />
       </symbol>
       <symbol id="icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
     </svg>
@@ -230,16 +230,15 @@
           </p>
           <button id="email-auth-submit" type="submit" data-i18n="Sign in">Sign in</button>
         </form>
-        <button
-          id="auth-forgot"
-          type="button"
-          class="auth-text-button"
-          data-i18n="Forgot password?"
-        >
-          Forgot password?
-        </button>
-        <p id="connection-message" role="status"></p>
         <div class="auth-actions">
+          <button
+            id="auth-forgot"
+            type="button"
+            class="auth-text-button"
+            data-i18n="Forgot password?"
+          >
+            Forgot password?
+          </button>
           <button
             id="auth-resend"
             type="button"
@@ -270,21 +269,20 @@
         </button>
         <a
           id="telegram-login"
-          class="telegram-login"
+          class="telegram-login auth-secondary"
           href="#"
           target="_blank"
           rel="noopener noreferrer"
           hidden
-          data-i18n="Confirm in Telegram"
-          >Confirm in Telegram</a
+          data-i18n="Continue with Telegram"
+          >Continue with Telegram</a
         >
-        <p
-          id="auth-note"
-          class="auth-note"
-          hidden
-          data-i18n="Open the bot and approve this browser. Your calendar will open here automatically."
-        ></p>
-        <button type="button" id="retry-connection" hidden data-i18n="Try again">Try again</button>
+        <div class="auth-feedback">
+          <p id="connection-message" role="status"></p>
+          <button type="button" id="retry-connection" hidden data-i18n="Try again">
+            Try again
+          </button>
+        </div>
       </div>
     </section>
     <dialog id="month-picker" aria-labelledby="month-picker-title">
@@ -338,14 +336,43 @@
           ×
         </button>
       </div>
-      <h3 data-i18n="Language">Language</h3>
-      <div
-        id="language-options"
-        class="language-options"
-        role="radiogroup"
-        data-i18n-aria-label="Calendar language"
-        aria-label="Calendar language"
-      ></div>
+      <details id="settings-language" class="settings-language">
+        <summary>
+          <span data-i18n="Language">Language</span><span id="settings-language-value">English</span
+          ><svg class="icon" aria-hidden="true"><use href="#icon-down" /></svg>
+        </summary>
+        <div
+          id="language-options"
+          class="language-options"
+          role="radiogroup"
+          data-i18n-aria-label="Calendar language"
+          aria-label="Calendar language"
+        ></div>
+      </details>
+      <section id="mcp-settings" hidden>
+        <h3 data-i18n="AI connections">AI connections</h3>
+        <a
+          id="connection-guide-link"
+          href="/connect.html"
+          class="settings-connect"
+          data-i18n="Connect your assistant"
+          >Connect your assistant</a
+        >
+        <ul id="connection-list" class="token-list"></ul>
+        <details class="settings-address">
+          <summary data-i18n="Connection URL">Connection URL</summary>
+          <label data-i18n="Connection URL" for="mcp-endpoint">Connection URL</label>
+          <div class="connection-url">
+            <input id="mcp-endpoint" readonly /><button
+              type="button"
+              id="copy-endpoint"
+              data-i18n="Copy"
+            >
+              Copy
+            </button>
+          </div>
+        </details>
+      </section>
       <section id="account-settings" hidden>
         <h3 data-i18n="Your account">Your account</h3>
         <p id="account-email-value" class="settings-note"></p>
@@ -385,35 +412,9 @@
           data-i18n="Open Telegram"
           >Open Telegram</a
         >
-        <div class="linked-account">
-          <span>WhatsApp <small data-i18n="Not implemented yet">Not implemented yet</small></span
-          ><button type="button" disabled data-i18n="Coming later">Coming later</button>
-        </div>
       </section>
-      <section id="mcp-settings" hidden>
-        <h3 data-i18n="AI connections">AI connections</h3>
-        <p
-          class="settings-note"
-          data-i18n="Connect your assistant using your Daymerit sign-in. No keys to copy."
-        ></p>
-        <label data-i18n="Connection URL" for="mcp-endpoint">Connection URL</label>
-        <div class="connection-url">
-          <input id="mcp-endpoint" readonly /><button
-            type="button"
-            id="copy-endpoint"
-            data-i18n="Copy"
-          >
-            Copy
-          </button>
-        </div>
-        <a
-          id="connection-guide-link"
-          href="/connect.html"
-          class="inline-link"
-          data-i18n="How to connect your AI assistant"
-          >How to connect your AI assistant</a
-        >
-        <ul id="connection-list" class="token-list"></ul>
+
+      <footer id="settings-footer" class="settings-footer" hidden>
         <a
           class="source-link"
           id="source-link"
@@ -429,7 +430,7 @@
         <a class="inline-link" href="mailto:help@daymerit.io">help@daymerit.io</a>
         <p id="settings-error" role="alert" hidden></p>
         <button type="button" id="sign-out" class="sign-out" data-i18n="Sign out">Sign out</button>
-      </section>
+      </footer>
     </dialog>
     <dialog id="oauth-dialog" class="settings-dialog" aria-labelledby="oauth-title">
       <h2 id="oauth-title" data-i18n="Connect to Daymerit">Connect to Daymerit</h2>

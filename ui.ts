@@ -46,7 +46,6 @@ export interface Elements {
   'auth-divider': HTMLElementTagNameMap['div'];
   'telegram-start': HTMLElementTagNameMap['button'];
   'telegram-login': HTMLElementTagNameMap['a'];
-  'auth-note': HTMLElementTagNameMap['p'];
   'retry-connection': HTMLElementTagNameMap['button'];
   'month-picker': HTMLElementTagNameMap['dialog'];
   'month-form': HTMLElementTagNameMap['form'];

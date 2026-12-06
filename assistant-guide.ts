@@ -121,7 +121,11 @@ export function renderAssistantGuide(
   back.type = 'button';
   back.prepend(make('span', '', '← '));
   back.addEventListener('click', onBack || (() => location.assign('/')));
-  header.append(back, make('span', 'assistant-brand', 'Daymerit'));
+  const brand = make('span', 'assistant-brand', 'Daymerit');
+  const mark = make('span', 'brand-mark');
+  mark.setAttribute('aria-hidden', 'true');
+  brand.prepend(mark);
+  header.append(back, brand);
   const heading = make('h1', 'assistant-title', t('Connect your assistant'));
   heading.tabIndex = -1;
   shell.append(
@@ -182,14 +186,15 @@ export function renderAssistantGuide(
   input.value = location.origin + '/mcp';
   const copy = make('button', 'guide-copy', t('Copy'));
   copy.type = 'button';
-  copy.addEventListener('click', async () => {
+  const copyUrl = async (button: HTMLButtonElement) => {
     try {
       await navigator.clipboard.writeText(input.value);
-      copy.textContent = t('Copied');
+      button.textContent = t('Copied');
     } catch {
       input.select();
     }
-  });
+  };
+  copy.addEventListener('click', () => void copyUrl(copy));
   row.append(input, copy);
   card.append(urlLabel, row);
   if (['localhost', '127.0.0.1'].includes(location.hostname))
@@ -236,8 +241,17 @@ export function renderAssistantGuide(
       ['Name', 'Daymerit'],
       ['Server URL', input.value],
       ...(id === 'grok' ? [] : [['Authentication', 'OAuth']]),
-    ])
-      fields.append(make('dt', '', label || ''), make('dd', '', value || ''));
+    ]) {
+      const definition = make('dd', '', value || '');
+      if (label === 'Server URL') {
+        const stepCopy = make('button', 'guide-copy guide-field-copy', t('Copy'));
+        stepCopy.type = 'button';
+        stepCopy.setAttribute('aria-label', t('Copy') + ': ' + t('Connection URL'));
+        stepCopy.addEventListener('click', () => void copyUrl(stepCopy));
+        definition.append(stepCopy);
+      }
+      fields.append(make('dt', '', label || ''), definition);
+    }
     content.append(fields);
     if (id !== 'grok')
       content.append(make('p', '', t('If asked, choose Automatic registration (DCR).')));
