@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { sendAccountEmail } from '../server/mail.js';
+import { HttpError } from '../server/http.js';
+import { fixture } from './support.js';
+
+const { env, emails, sqlite } = fixture();
+const originalFetch = globalThis.fetch;
+const calls: { key: string; to: string }[] = [];
+let mode: 'ok' | 'limited' | 'malformed' | 'timeout' = 'ok';
+globalThis.fetch = async (input, init) => {
+  assert.equal(input, 'https://api.resend.com/emails');
+  assert.equal(init?.method, 'POST');
+  assert.equal(init.redirect, 'error');
+  assert.ok(init.signal);
+  const headers = new Headers(init.headers);
+  assert.equal(headers.get('Authorization'), 'Bearer test-only-resend-key');
+  const message = z
+    .object({
+      from: z.string(),
+      to: z.string(),
+      text: z.string(),
+      html: z.string(),
+      subject: z.string(),
+    })
+    .parse(JSON.parse(z.string().parse(init.body)));
+  assert.equal(message.from, 'Daymerit <noreply@automation.daymerit.io>');
+  assert.ok(message.text.includes('#email=test-token'));
+  const key = headers.get('Idempotency-Key') || '';
+  assert.match(key, /^account-[a-f0-9]{64}$/);
+  calls.push({ key, to: message.to });
+  if (mode === 'timeout') throw new DOMException('private upstream details', 'TimeoutError');
+  if (mode === 'limited') return new Response('private upstream details', { status: 429 });
+  if (mode === 'malformed') return Response.json({ accepted: true });
+  return Response.json({ id: '550e8400-e29b-41d4-a716-446655440000' });
+};
+try {
+  env.RESEND_API_KEY = 'test-only-resend-key';
+  const request = new Request('https://daymerit.test');
+  const send = () =>
+    sendAccountEmail(
+      request,
+      env,
+      'person@example.test',
+      'en',
+      'https://daymerit.test/#email=test-token',
+      false,
+    );
+  await send();
+  await send();
+  assert.equal(calls[0]?.key, calls[1]?.key, 'Same email uses the same opaque idempotency key');
+  assert.equal(emails.length, 0, 'Resend takes precedence over the native binding');
+  for (const failure of ['limited', 'malformed', 'timeout'] as const) {
+    mode = failure;
+    const before = calls.length;
+    await assert.rejects(
+      send(),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.status === 503 &&
+        error.message === 'Could not send email. Please try again.',
+    );
+    assert.equal(calls.length, before + 1, 'No automatic retry');
+    assert.equal(emails.length, 0, 'No fallback send after provider failure');
+  }
+  env.EMAIL_PREVIEW = 'true';
+  const before = calls.length;
+  await sendAccountEmail(
+    new Request('http://localhost'),
+    env,
+    'local@example.test',
+    'en',
+    'http://localhost/#email=test-token',
+    false,
+  );
+  assert.equal(calls.length, before, 'Local preview never calls Resend');
+  assert.equal(sqlite.prepare('SELECT count(*) AS total FROM local_email_preview').get()?.total, 1);
+  delete env.RESEND_API_KEY;
+  delete env.EMAIL_PREVIEW;
+  await send();
+  assert.equal(emails.length, 1, 'Existing native installations retain compatibility');
+} finally {
+  globalThis.fetch = originalFetch;
+  sqlite.close();
+}
+console.log(
+  'Resend transport, opaque idempotency, sanitized failures, no retries/fallback, and local preview passed.',
+);

@@ -40,6 +40,7 @@ async function main() {
     PUBLIC_URL: origin,
     LEGACY_OWNER_ID: '',
     EMAIL_FROM: process.env.EMAIL_FROM || 'Daymerit <noreply@automation.daymerit.io>',
+    RESEND_API_KEY: process.env.RESEND_API_KEY || '',
   };
   values.TELEGRAM_BOT_USERNAME = values.TELEGRAM_BOT_USERNAME.replace(/^@/, '');
   if (

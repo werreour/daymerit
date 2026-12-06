@@ -23,6 +23,7 @@ export interface Env {
   PUBLIC_URL?: string;
   EMAIL?: EmailBinding;
   EMAIL_FROM?: string;
+  RESEND_API_KEY?: string;
   EMAIL_PREVIEW?: string;
 }
 export interface User {

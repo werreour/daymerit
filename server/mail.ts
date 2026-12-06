@@ -1,6 +1,7 @@
 import { emailCopy } from './email-copy.js';
 import { fail, timestamp } from './http.js';
 import type { Env } from './types.js';
+import { z } from 'zod';
 export function localMail(request: Request, env: Env): boolean {
   return (
     env.EMAIL_PREVIEW === 'true' &&
@@ -28,7 +29,7 @@ export async function sendAccountEmail(
     ]);
     return;
   }
-  if (!env.EMAIL) fail('Email delivery is not configured.', 503);
+  if (!env.RESEND_API_KEY && !env.EMAIL) fail('Email delivery is not configured.', 503);
   const sender = env.EMAIL_FROM || 'Daymerit <noreply@automation.daymerit.io>';
   const named = sender.match(/^([^<>]+)<([^<>]+)>$/);
   const from = {
@@ -38,7 +39,7 @@ export async function sendAccountEmail(
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from.email))
     fail('Email delivery is not configured.', 503);
   try {
-    await env.EMAIL.send({
+    const message = {
       from,
       to,
       subject: copy.subject,
@@ -53,7 +54,34 @@ export async function sendAccountEmail(
         '</a></p><p>' +
         copy.footer +
         '</p>',
-    });
+    };
+    if (env.RESEND_API_KEY) {
+      const digest = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(JSON.stringify([from.email, to, copy.subject, text])),
+      );
+      const key = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + env.RESEND_API_KEY,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'account-' + key,
+        },
+        body: JSON.stringify({ ...message, from: from.name + ' <' + from.email + '>' }),
+        signal: AbortSignal.timeout(10_000),
+        redirect: 'error',
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error('Email provider rejected the request.');
+      }
+      z.object({ id: z.string().uuid() }).parse(await response.json());
+    } else if (env.EMAIL) {
+      await env.EMAIL.send(message);
+    }
   } catch {
     fail('Could not send email. Please try again.', 503);
   }

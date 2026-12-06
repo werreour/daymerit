@@ -7,6 +7,7 @@ const tests = [
   'multiuser',
   'email-oauth',
   'email-verification',
+  'mail',
   'webhook',
   'mcp-client',
   'scope',
