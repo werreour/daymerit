@@ -1504,7 +1504,7 @@ dialog::backdrop {
   font-size: 12px;
   margin-top: 4px;
 }
-.linked-account:last-child {
+.linked-account:last-of-type {
   border-bottom: 0;
 }
 .connection-url {
