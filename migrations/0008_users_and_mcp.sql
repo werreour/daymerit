@@ -1,0 +1,18 @@
+CREATE TABLE users (id TEXT PRIMARY KEY NOT NULL, language TEXT NOT NULL DEFAULT 'en', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE user_rubrics (user_id TEXT PRIMARY KEY NOT NULL, document TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+ALTER TABLE events ADD COLUMN user_id TEXT NOT NULL DEFAULT 'legacy';
+CREATE INDEX events_user_date ON events(user_id,date DESC,time DESC,created_at DESC,id DESC);
+ALTER TABLE bot_threads ADD COLUMN user_id TEXT NOT NULL DEFAULT 'legacy';
+UPDATE bot_threads SET user_id=(SELECT user_id FROM bot_turns WHERE thread_id=bot_threads.id LIMIT 1) WHERE EXISTS(SELECT 1 FROM bot_turns WHERE thread_id=bot_threads.id);
+CREATE INDEX bot_threads_user_chat ON bot_threads(user_id,chat_id,updated_at DESC);
+CREATE INDEX bot_turns_user_thread ON bot_turns(user_id,thread_id);
+CREATE TABLE user_revisions (user_id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+DROP TRIGGER events_revision_insert;
+DROP TRIGGER events_revision_update;
+DROP TRIGGER events_revision_delete;
+CREATE TRIGGER events_revision_insert AFTER INSERT ON events BEGIN INSERT INTO user_revisions(user_id,version) VALUES(NEW.user_id,1) ON CONFLICT(user_id) DO UPDATE SET version=version+1; END;
+CREATE TRIGGER events_revision_update AFTER UPDATE ON events BEGIN INSERT INTO user_revisions(user_id,version) VALUES(OLD.user_id,1) ON CONFLICT(user_id) DO UPDATE SET version=version+1; INSERT INTO user_revisions(user_id,version) SELECT NEW.user_id,1 WHERE NEW.user_id!=OLD.user_id ON CONFLICT(user_id) DO UPDATE SET version=version+1; END;
+CREATE TRIGGER events_revision_delete AFTER DELETE ON events BEGIN INSERT INTO user_revisions(user_id,version) VALUES(OLD.user_id,1) ON CONFLICT(user_id) DO UPDATE SET version=version+1; END;
+CREATE TABLE migration_state (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE mcp_tokens (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX mcp_tokens_user ON mcp_tokens(user_id,created_at);

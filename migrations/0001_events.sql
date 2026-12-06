@@ -1,0 +1,13 @@
+CREATE TABLE events (
+  id TEXT PRIMARY KEY NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  title TEXT NOT NULL,
+  points INTEGER NOT NULL CHECK (points BETWEEN -999 AND 999),
+  context TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX events_date_time ON events(date DESC, time DESC, created_at DESC);

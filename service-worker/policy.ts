@@ -1,0 +1,34 @@
+// Only immutable, public build output belongs in Cache Storage.
+export const CACHE_PREFIX = 'daymerit-shell-';
+export const STARTUP = [
+  '/index.html',
+  '/connect.html',
+  '/app.js',
+  '/connect-page.js',
+  '/styles.css',
+];
+export function cacheKey(url: URL, navigation: boolean): string | null {
+  if (
+    url.searchParams.has('reset-sw') ||
+    url.searchParams.has('__dm_bust') ||
+    url.searchParams.has('oauth') ||
+    url.searchParams.has('email')
+  )
+    return null;
+  if (navigation) {
+    if (url.pathname === '/' || url.pathname === '/index.html') return '/index.html';
+    if (url.pathname === '/connect' || url.pathname === '/connect.html') return '/connect.html';
+    return null;
+  }
+  return !url.search && STARTUP.includes(url.pathname) && !url.pathname.endsWith('.html')
+    ? url.pathname
+    : null;
+}
+export function localDestination(value: string | null): string {
+  if (!value || !/^\/(?![/\\])/.test(value) || /[\r\n]/.test(value)) return '/';
+  const parsed = new URL(value, 'https://daymerit.invalid');
+  if (parsed.origin !== 'https://daymerit.invalid') return '/';
+  parsed.searchParams.delete('reset-sw');
+  parsed.searchParams.delete('__dm_bust');
+  return parsed.pathname + parsed.search + parsed.hash;
+}

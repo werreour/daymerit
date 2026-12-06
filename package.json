@@ -1,0 +1,56 @@
+{
+  "name": "daymerit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "dev": "tsx scripts/local-config.ts && npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local --port 8766",
+    "check": "npm run typecheck",
+    "deploy": "tsx scripts/production.ts deploy",
+    "test:api": "tsx tests/api.ts",
+    "seed:local": "wrangler d1 execute DB --local --file=scripts/demo.sql",
+    "bot:dev": "tsx scripts/telegram-auth-bot.ts",
+    "test:auth": "tsx tests/auth.ts",
+    "test:scoring": "tsx tests/scoring-live.ts",
+    "test:bot-store": "tsx tests/bot-store.ts",
+    "webhook:setup": "tsx scripts/production.ts webhook",
+    "test:webhook": "tsx tests/webhook.ts",
+    "test:multiuser": "tsx tests/multiuser.ts",
+    "test:mcp": "tsx tests/mcp-client.ts",
+    "test:email-oauth": "tsx tests/email-oauth.ts",
+    "seed:guide:local": "tsx scripts/seed-guide-local.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p service-worker",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "tsx scripts/test.ts",
+    "test:e2e": "playwright test",
+    "quality": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "preview": "tsx scripts/preview.ts",
+    "preflight": "tsx scripts/preflight.ts",
+    "scan:publication": "tsx scripts/scan-publication.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "wrangler": "^4"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.0",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16"
+  }
+}

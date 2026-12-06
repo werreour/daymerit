@@ -1,0 +1,14 @@
+node_modules/
+dist/
+vendor/
+output/
+tutorial-videos/
+.wrangler/
+.playwright/
+.playwright-cli/
+.env*
+!.env.example
+!.env.production.example
+package-lock.json
+playwright-report/
+test-results/

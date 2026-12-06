@@ -1,0 +1,1 @@
+ALTER TABLE bot_turns ADD COLUMN memory_saved INTEGER NOT NULL DEFAULT 0;

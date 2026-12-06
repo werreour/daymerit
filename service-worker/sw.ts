@@ -1,0 +1,102 @@
+/// <reference lib="webworker" />
+import { CACHE_PREFIX, STARTUP, cacheKey } from './policy.js';
+declare const self: ServiceWorkerGlobalScope;
+declare const BUILD_ID: string;
+const name = CACHE_PREFIX + BUILD_ID;
+self.addEventListener('install', (event) => {
+  // Precache each generation, but replacements wait for the version-reset flow.
+  event.waitUntil(
+    (async () => {
+      const responses = await Promise.all(
+        STARTUP.map(async (path) => {
+          const response = await fetch(path, { cache: 'no-store', credentials: 'omit' });
+          if (!response.ok || response.redirected) throw Error('Incomplete app shell');
+          return new Response(await response.arrayBuffer(), {
+            status: response.status,
+            headers: response.headers,
+          });
+        }),
+      );
+      try {
+        const cache = await caches.open(name);
+        await Promise.all(STARTUP.map((path, i) => cache.put(path, responses[i]!)));
+        if (!self.registration.active) await self.skipWaiting();
+      } catch (error) {
+        await caches.delete(name);
+        throw error;
+      }
+    })(),
+  );
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      await self.clients.claim();
+      await Promise.all(
+        (await caches.keys())
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== name)
+          .map((key) => caches.delete(key)),
+      );
+    })(),
+  );
+});
+let versionCheck: Promise<boolean> | undefined;
+async function changed(): Promise<boolean> {
+  try {
+    const response = await fetch('/version.json', {
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return false;
+    const data: unknown = await response.json();
+    return (
+      !!data &&
+      typeof data === 'object' &&
+      'buildId' in data &&
+      typeof data.buildId === 'string' &&
+      data.buildId !== BUILD_ID
+    );
+  } catch {
+    return false;
+  }
+}
+self.addEventListener('fetch', (event) => {
+  const request = event.request,
+    url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const navigation = request.mode === 'navigate',
+    key = cacheKey(url, navigation);
+  if (!key) return; // API, OAuth, MCP, webhook, media, update files and unknown routes stay network-only.
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(name),
+        hit = await cache.match(key);
+      if (hit) {
+        if (navigation) {
+          const check = (versionCheck ??= changed());
+          event.waitUntil(
+            (async () => {
+              try {
+                if (!(await check)) return;
+                const client = await self.clients.get(event.resultingClientId || event.clientId);
+                if (client && 'navigate' in client) {
+                  const current = new URL(client.url);
+                  await (client as WindowClient).navigate(
+                    '/sw-update.html?next=' +
+                      encodeURIComponent(current.pathname + current.search + current.hash),
+                  );
+                }
+              } finally {
+                if (versionCheck === check) versionCheck = undefined;
+              }
+            })(),
+          );
+        }
+        return hit;
+      }
+      // Never mix assets from a new deployment with an incomplete old generation.
+      return fetch(request, { cache: 'no-store' });
+    })(),
+  );
+});
