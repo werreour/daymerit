@@ -20,6 +20,12 @@ const env: Env = {
   ASSETS: {
     fetch(request: Request) {
       const pathname = new URL(request.url).pathname;
+      // Match Workers Assets' production HTML canonicalization in local and CI checks.
+      if (pathname === '/index.html' || pathname === '/connect.html')
+        return Response.redirect(
+          new URL(pathname === '/index.html' ? '/' : '/connect', request.url),
+          308,
+        );
       const files: Record<string, string> = {
         '/': 'index.html',
         '/index.html': 'index.html',
@@ -33,7 +39,9 @@ const env: Env = {
         '/connect-page.js': 'connect-page.js',
         '/styles.css': 'styles.css',
       };
-      const file = files[pathname];
+      const file =
+        files[pathname] ||
+        (/^\/password-strength-[a-f0-9]{16}\.js$/.test(pathname) ? pathname.slice(1) : undefined);
       if (!file) return new Response('Not found', { status: 404 });
       return new Response(readFileSync('dist/' + file), {
         headers: {

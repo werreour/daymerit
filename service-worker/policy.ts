@@ -7,6 +7,7 @@ export const STARTUP = [
   '/connect-page.js',
   '/styles.css',
 ];
+export const optionalAsset = (path: string) => /^\/password-strength-[a-f0-9]{16}\.js$/.test(path);
 export function cacheKey(url: URL, navigation: boolean): string | null {
   if (
     new URLSearchParams(url.hash.slice(1)).has('email') ||
@@ -21,7 +22,9 @@ export function cacheKey(url: URL, navigation: boolean): string | null {
     if (url.pathname === '/connect' || url.pathname === '/connect.html') return '/connect.html';
     return null;
   }
-  return !url.search && STARTUP.includes(url.pathname) && !url.pathname.endsWith('.html')
+  return !url.search &&
+    (STARTUP.includes(url.pathname) || optionalAsset(url.pathname)) &&
+    !url.pathname.endsWith('.html')
     ? url.pathname
     : null;
 }

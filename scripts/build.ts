@@ -1,16 +1,27 @@
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
 await build({
-  entryPoints: ['app.ts', 'connect-page.ts', 'sw-update.ts'],
+  entryPoints: ['app.ts', 'connect-page.ts', 'sw-update.ts', 'password-strength.ts'],
+  external: ['./password-strength.js'],
   bundle: true,
   format: 'esm',
   target: 'es2022',
   outdir: 'dist',
   minify: true,
 });
+const strengthBytes = await readFile('dist/password-strength.js');
+const strengthName =
+  'password-strength-' +
+  createHash('sha256').update(strengthBytes).digest('hex').slice(0, 16) +
+  '.js';
+await rename('dist/password-strength.js', 'dist/' + strengthName);
+await writeFile(
+  'dist/app.js',
+  (await readFile('dist/app.js', 'utf8')).replaceAll('./password-strength.js', './' + strengthName),
+);
 const css = await readFile('styles.css', 'utf8');
 await writeFile('dist/styles.css', css);
 for (const name of ['index.html', 'connect.html']) {
@@ -34,6 +45,7 @@ for (const path of [
   'dist/app.js',
   'dist/connect-page.js',
   'dist/styles.css',
+  'dist/' + strengthName,
   'dist/sw-update.html',
   'dist/sw-update.js',
   'service-worker/sw.ts',

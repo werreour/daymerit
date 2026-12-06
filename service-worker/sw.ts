@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { CACHE_PREFIX, STARTUP, cacheKey } from './policy.js';
+import { CACHE_PREFIX, STARTUP, cacheKey, optionalAsset } from './policy.js';
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD_ID: string;
 const name = CACHE_PREFIX + BUILD_ID;
@@ -9,7 +9,11 @@ self.addEventListener('install', (event) => {
     (async () => {
       const responses = await Promise.all(
         STARTUP.map(async (path) => {
-          const response = await fetch(path, { cache: 'no-store', credentials: 'omit' });
+          // Cloudflare canonicalizes .html URLs. Fetch the canonical page directly;
+          // keep stable cache aliases so all calendar routes share the same shell.
+          const source =
+            path === '/index.html' ? '/' : path === '/connect.html' ? '/connect' : path;
+          const response = await fetch(source, { cache: 'no-store', credentials: 'omit' });
           if (!response.ok || response.redirected) throw Error('Incomplete app shell');
           return new Response(await response.arrayBuffer(), {
             status: response.status,
@@ -113,7 +117,11 @@ self.addEventListener('fetch', (event) => {
         return hit;
       }
       // Never mix assets from a new deployment with an incomplete old generation.
-      return fetch(request, { cache: 'no-store' });
+      const response = await fetch(request, { cache: 'no-store' });
+      // Optional modules have content-addressed URLs, so a lazy fetch cannot mix builds.
+      if (optionalAsset(key) && response.ok && !response.redirected)
+        event.waitUntil(cache.put(key, response.clone()));
+      return response;
     })(),
   );
 });

@@ -23,6 +23,13 @@ test('static shell is cached, private requests always use the network, reset pre
   );
   const navigation = await page.reload();
   expect(navigation?.fromServiceWorker()).toBe(true);
+  for (const asset of ['/app.js', '/styles.css', '/connect-page.js']) {
+    const responsePromise = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === asset,
+    );
+    await page.evaluate((path) => fetch(path), asset);
+    expect((await responsePromise).fromServiceWorker()).toBe(true);
+  }
   const profile = page.waitForResponse((response) => response.url().endsWith('/api/profile'));
   await page.evaluate(() => fetch('/api/profile'));
   expect((await profile).fromServiceWorker()).toBe(false);

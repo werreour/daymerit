@@ -1,5 +1,6 @@
 import { deriveClientHash } from './password-kdf.js';
 import './email-i18n.js';
+import './password-i18n.js';
 import { getLanguage, setLanguage, t } from './i18n.js';
 import { element as get, message } from './ui.js';
 type Mode = 'login' | 'register' | 'forgot' | 'complete' | 'waiting';
@@ -12,6 +13,54 @@ export function setupEmailAuth(onApproved: () => void) {
     settingPassword = true;
   let token = new URLSearchParams(location.hash.slice(1)).get('email');
   const button = get('email-auth-submit');
+  let strengthModule: Promise<typeof import('./password-strength.js')> | undefined;
+  let strengthTimer: ReturnType<typeof setTimeout> | undefined;
+  let strengthGeneration = 0;
+  const choosingPassword = () => mode === 'complete' && settingPassword;
+  function loadStrength() {
+    strengthModule ??= import('./password-strength.js').catch(() => {
+      strengthModule = undefined;
+      throw Error('Could not check password strength. Reload and try again.');
+    });
+    return strengthModule;
+  }
+  async function showStrength() {
+    const generation = ++strengthGeneration;
+    const password = get('auth-password').value;
+    if (!choosingPassword()) return;
+    const hint = get('password-help');
+    hint.removeAttribute('data-strength');
+    if (!password) {
+      hint.textContent = t('Use an uncommon password or passphrase.');
+      return;
+    }
+    if (password.length > 256) {
+      hint.textContent = t('Use at most 256 characters.');
+      return;
+    }
+    try {
+      const { checkPasswordStrength } = await loadStrength();
+      if (generation !== strengthGeneration || !choosingPassword()) return;
+      const { score } = checkPasswordStrength(password, [pendingEmail, get('auth-email').value]);
+      const label = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'][score] || 'Weak';
+      hint.textContent = t('Password strength: {strength}', { strength: t(label) });
+      hint.dataset.strength = String(score);
+    } catch (error) {
+      if (generation === strengthGeneration && choosingPassword())
+        hint.textContent = t(message(error));
+    }
+  }
+  get('auth-password').addEventListener('input', () => {
+    if (choosingPassword()) get('connection-message').textContent = '';
+    ++strengthGeneration;
+    clearTimeout(strengthTimer);
+    strengthTimer = setTimeout(() => {
+      void showStrength();
+    }, 180);
+  });
+  document.addEventListener('ritm-language', () => {
+    if (choosingPassword()) void showStrength();
+  });
   async function api(path: string, data: unknown): Promise<Record<string, unknown>> {
     const response = await fetch('/api/auth/' + path, {
       method: 'POST',
@@ -53,6 +102,12 @@ export function setupEmailAuth(onApproved: () => void) {
     get('auth-password').autocomplete =
       mode === 'complete' && settingPassword ? 'new-password' : 'current-password';
     get('password-help').hidden = mode !== 'complete' || !settingPassword;
+    if (choosingPassword()) {
+      void loadStrength().catch(() => {
+        /* Submit shows a recoverable error if dictionaries cannot load. */
+      });
+      void showStrength();
+    }
     get('auth-forgot').hidden = mode !== 'login';
     get('auth-resend').hidden = mode !== 'waiting';
     copy(
@@ -130,12 +185,12 @@ export function setupEmailAuth(onApproved: () => void) {
             : proofSalt;
         const password = get('auth-password').value;
         if (typeof salt !== 'string') throw Error('Could not connect to the server.');
-        if (
-          current === 'complete' &&
-          settingPassword &&
-          (password.length < 12 || password.length > 256)
-        )
-          throw Error('Use a password with 12–256 characters.');
+        if (current === 'complete' && settingPassword) {
+          if (password.length > 256) throw Error('Use at most 256 characters.');
+          const { checkPasswordStrength } = await loadStrength();
+          if (!checkPasswordStrength(password, [pendingEmail, get('auth-email').value]).acceptable)
+            throw Error('Choose a less predictable password or passphrase.');
+        }
         clientHash = await deriveClientHash(password, salt);
       }
       const result = await api(

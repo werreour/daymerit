@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cacheKey, localDestination } from '../service-worker/policy.js';
+import { cacheKey, localDestination, STARTUP } from '../service-worker/policy.js';
 const origin = 'https://daymerit.test';
 for (const path of [
   '/api/profile',
@@ -24,6 +24,19 @@ assert.equal(cacheKey(new URL('/?month=2026-12', origin), true), '/index.html');
 assert.equal(cacheKey(new URL('/connect', origin), true), '/connect.html');
 assert.equal(cacheKey(new URL('/app.js', origin), false), '/app.js');
 assert.equal(cacheKey(new URL('/app.js?token=private', origin), false), null);
+assert.equal(
+  cacheKey(new URL('/password-strength-0123456789abcdef.js', origin), false),
+  '/password-strength-0123456789abcdef.js',
+);
+assert.equal(
+  cacheKey(new URL('/password-strength-0123456789abcdef.js?token=private', origin), false),
+  null,
+);
+assert.equal(
+  STARTUP.some((path) => path.includes('password-strength')),
+  false,
+  'Dictionaries are lazy, not startup downloads',
+);
 for (const value of ['//evil.test', '/\\evil.test', 'https://evil.test', '/\n/evil.test'])
   assert.equal(localDestination(value), '/');
 assert.equal(localDestination('/?reset-sw=1#day/2026-12-07'), '/#day/2026-12-07');

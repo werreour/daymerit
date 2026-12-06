@@ -222,11 +222,10 @@
             autocomplete="current-password"
             name="password"
             required
-            minlength="12"
-            maxlength="256"
+            aria-describedby="password-help"
           />
-          <p id="password-help" class="auth-help" data-i18n="Use at least 12 characters." hidden>
-            Use at least 12 characters.
+          <p id="password-help" class="auth-help" role="status" hidden>
+            Use an uncommon password or passphrase.
           </p>
           <button id="email-auth-submit" type="submit" data-i18n="Sign in">Sign in</button>
         </form>

@@ -45,6 +45,9 @@
     "wrangler": "^4"
   },
   "dependencies": {
+    "@zxcvbn-ts/core": "^4.3.0",
+    "@zxcvbn-ts/language-common": "^4.2.0",
+    "@zxcvbn-ts/language-en": "^4.1.2",
     "dompurify": "^3.5.1",
     "fflate": "^0.8.4",
     "marked": "^18.4.0",

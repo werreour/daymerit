@@ -16,6 +16,7 @@ const tests = [
   'migrations',
   'cache-policy',
   'passwords',
+  'password-strength',
 ];
 for (const test of tests) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', 'tests/' + test + '.ts'], {

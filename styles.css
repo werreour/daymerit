@@ -1490,6 +1490,17 @@ dialog::backdrop {
   line-height: 1.55;
   color: var(--muted);
 }
+#password-help {
+  min-height: 40px;
+}
+#password-help[data-strength='0'],
+#password-help[data-strength='1'] {
+  color: #a34632;
+}
+#password-help[data-strength='3'],
+#password-help[data-strength='4'] {
+  color: #486b40;
+}
 .linked-account {
   display: flex;
   align-items: center;
