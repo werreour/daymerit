@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { FAVICON_LINKS } from '../app-assets.js';
 
 // Maintained public notices. Content is trusted source text, never user Markdown.
 const contact = '<a href="mailto:help@daymerit.io">help@daymerit.io</a>';
@@ -91,8 +92,8 @@ export async function buildLegalPages() {
     await writeFile(
       `dist/${slug}.html`,
       `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${page.title} · Daymerit</title><style>${css}</style></head>
-<body><div class="legal-shell"><header><a class="brand" href="/" aria-label="Daymerit home"><span aria-hidden="true"></span>Daymerit</a><a href="/"><span aria-hidden="true">←</span> Back to Daymerit</a></header>
+<html lang="en"><head><meta charset="utf-8">${FAVICON_LINKS}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${page.title} · Daymerit</title><style>${css}</style></head>
+<body><div class="legal-shell"><header><a class="brand" href="/" aria-label="Daymerit home"><img src="/favicon.svg" width="30" height="30" alt="" aria-hidden="true">Daymerit</a><a href="/"><span aria-hidden="true">←</span> Back to Daymerit</a></header>
 <nav aria-label="Legal pages"><a href="/terms" ${slug === 'terms' ? 'aria-current="page"' : ''}>Terms of use</a><a href="/privacy" ${slug === 'privacy' ? 'aria-current="page"' : ''}>Privacy</a></nav>
 <main><p class="eyebrow">English · Updated 8 December 2026</p><h1>${page.title}</h1><p class="summary">${page.summary}</p>${page.sections.map(([title, body]) => `<section><h2>${title}</h2>${body}</section>`).join('')}</main>
 <footer><span>Daymerit</span>${contact}</footer></div></body></html>`,

@@ -1,3 +1,4 @@
+import { PUBLIC_ASSETS } from '../app-assets.js';
 import { deriveClientHash } from '../password-kdf.js';
 import { wrapClientHash } from '../server/passwords.js';
 // In-memory local preview. Never load .env, send email, call AI, or connect to production.
@@ -59,18 +60,27 @@ const env: Env = {
       };
       const file =
         files[pathname] ||
+        (PUBLIC_ASSETS.includes(pathname) ? pathname.slice(1) : undefined) ||
         (/^\/password-strength-[a-f0-9]{16}\.js$/.test(pathname) ? pathname.slice(1) : undefined);
       if (!file) return new Response('Not found', { status: 404 });
       return new Response(readFileSync('dist/' + file), {
         headers: {
           'Cache-Control': 'no-store',
-          'Content-Type': file.endsWith('.json')
-            ? 'application/json'
-            : file.endsWith('.html')
-              ? 'text/html'
-              : file.endsWith('.css')
-                ? 'text/css'
-                : 'text/javascript',
+          'Content-Type': file.endsWith('.svg')
+            ? 'image/svg+xml'
+            : file.endsWith('.png')
+              ? 'image/png'
+              : file.endsWith('.ico')
+                ? 'image/x-icon'
+                : file.endsWith('.webmanifest')
+                  ? 'application/manifest+json'
+                  : file.endsWith('.json')
+                    ? 'application/json'
+                    : file.endsWith('.html')
+                      ? 'text/html'
+                      : file.endsWith('.css')
+                        ? 'text/css'
+                        : 'text/javascript',
         },
       });
     },

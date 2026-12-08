@@ -122,7 +122,11 @@ export function renderAssistantGuide(
   back.prepend(make('span', '', '← '));
   back.addEventListener('click', onBack || (() => location.assign('/')));
   const brand = make('span', 'assistant-brand', 'Daymerit');
-  const mark = make('span', 'brand-mark');
+  const mark = make('img', 'brand-mark');
+  mark.src = '/favicon.svg';
+  mark.alt = '';
+  mark.width = 23;
+  mark.height = 23;
   mark.setAttribute('aria-hidden', 'true');
   brand.prepend(mark);
   header.append(back, brand);

@@ -51,25 +51,11 @@ header .brand {
   letter-spacing: -1px;
   gap: 10px;
 }
-.brand span {
-  display: grid;
-  place-items: center;
+.brand img {
+  display: block;
+  flex-shrink: 0;
   width: 30px;
   height: 30px;
-  background: #d7edac;
-  color: #49683e;
-  border-radius: 9px;
-  font-size: 25px;
-}
-.brand span::after {
-  content: '';
-  width: 3px;
-  height: 14px;
-  border-radius: 2px;
-  background: #45603b;
-  box-shadow:
-    -5px 3px #45603b,
-    5px -3px #45603b;
 }
 nav {
   display: flex;

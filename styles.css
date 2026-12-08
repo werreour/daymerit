@@ -98,22 +98,11 @@ button {
   letter-spacing: -0.055em;
 }
 .brand-mark {
-  display: inline-grid;
-  place-items: center;
+  display: block;
+  flex-shrink: 0;
   width: 23px;
   height: 23px;
-  border-radius: 7px;
-  background: var(--lime);
-}
-.brand-mark::after {
-  content: '';
-  width: 2px;
-  height: 11px;
-  border-radius: 2px;
-  background: #45603b;
-  box-shadow:
-    -4px 2px #45603b,
-    4px -2px #45603b;
+  object-fit: contain;
 }
 .calendar-area {
   display: grid;

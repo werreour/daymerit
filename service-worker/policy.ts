@@ -1,3 +1,4 @@
+import { PUBLIC_ASSETS } from '../app-assets.js';
 // Only immutable, public build output belongs in Cache Storage.
 export const CACHE_PREFIX = 'daymerit-shell-';
 export const STARTUP = [
@@ -8,6 +9,7 @@ export const STARTUP = [
   '/app.js',
   '/connect-page.js',
   '/styles.css',
+  ...PUBLIC_ASSETS,
 ];
 export const optionalAsset = (path: string) => /^\/password-strength-[a-f0-9]{16}\.js$/.test(path);
 export function cacheKey(url: URL, navigation: boolean): string | null {

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
+import { PUBLIC_ASSETS, FAVICON_LINKS } from '../app-assets.js';
 import { buildLegalPages } from './legal-pages.js';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 await rm('dist', { recursive: true, force: true });
@@ -29,17 +30,23 @@ for (const name of ['index.html', 'connect.html']) {
   const html = await readFile(name, 'utf8');
   await writeFile(
     'dist/' + name,
-    html.replace(
-      /<link\s+rel="stylesheet"\s+href="\/?styles\.css"\s*\/?>/,
-      '<style id="app-styles">' + css + '</style>',
-    ),
+    html
+      .replace('<!-- app-icons -->', FAVICON_LINKS)
+      .replace(
+        /<link\s+rel="stylesheet"\s+href="\/?styles\.css"\s*\/?>/,
+        '<style id="app-styles">' + css + '</style>',
+      ),
   );
 }
 
 await buildLegalPages();
 await copyFile('_headers', 'dist/_headers');
 
-await copyFile('sw-update.html', 'dist/sw-update.html');
+await writeFile(
+  'dist/sw-update.html',
+  (await readFile('sw-update.html', 'utf8')).replace('<!-- app-icons -->', FAVICON_LINKS),
+);
+for (const path of PUBLIC_ASSETS) await copyFile('public' + path, 'dist' + path);
 const fingerprint = createHash('sha256');
 for (const path of [
   'dist/index.html',
@@ -55,6 +62,7 @@ for (const path of [
   'service-worker/sw.ts',
   'service-worker/policy.ts',
   '_headers',
+  ...PUBLIC_ASSETS.map((path) => 'dist' + path),
 ]) {
   fingerprint.update(path).update(await readFile(path));
 }

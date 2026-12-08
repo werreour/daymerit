@@ -1,3 +1,4 @@
+import { PUBLIC_ASSETS } from '../../app-assets.js';
 import { test, expect } from '@playwright/test';
 test('static shell is cached, private requests always use the network, reset preserves the route', async ({
   page,
@@ -27,6 +28,7 @@ test('static shell is cached, private requests always use the network, reset pre
       '/terms.html',
       '/privacy.html',
       '/styles.css',
+      ...PUBLIC_ASSETS,
     ].sort(),
   );
   const workerDownloads: string[] = [];
@@ -36,7 +38,10 @@ test('static shell is cached, private requests always use the network, reset pre
   context.on('request', observe);
   const navigation = await page.reload();
   expect(navigation?.fromServiceWorker()).toBe(true);
-  for (const asset of ['/app.js', '/styles.css', '/connect-page.js']) {
+  // Playwright suppresses favicon.ico response events; verify that icon offline below.
+  for (const asset of ['/app.js', '/styles.css', '/connect-page.js', ...PUBLIC_ASSETS].filter(
+    (path) => path !== '/favicon.ico',
+  )) {
     const responsePromise = page.waitForResponse(
       (response) => new URL(response.url()).pathname === asset,
     );
@@ -77,6 +82,14 @@ test('static shell is cached, private requests always use the network, reset pre
   await context.setOffline(true);
   const offline = await page.reload();
   expect(offline?.fromServiceWorker()).toBe(true);
+  const favicon = await page.evaluate(async () => {
+    const response = await fetch('/favicon.ico');
+    return {
+      status: response.status,
+      signature: Array.from(new Uint8Array(await response.arrayBuffer()).slice(0, 4)),
+    };
+  });
+  expect(favicon).toEqual({ status: 200, signature: [0, 0, 1, 0] });
   expect(
     await page.evaluate(() =>
       fetch('/api/profile').then(
