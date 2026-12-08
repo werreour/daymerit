@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { botText } from '../server/bot-language.js';
-import { object } from '../server/http.js';
-import { createXai } from '../server/scoring-agent.js';
-import { createTelegramRuntime } from '../server/telegram-runtime.js';
-import { telegramResult, telegramUpdate } from '../server/telegram-schemas.js';
+import { botText } from '../src/server/bot/language.js';
+import { object } from '../src/server/http.js';
+import { createXai } from '../src/server/bot/scoring-agent.js';
+import { createTelegramRuntime } from '../src/server/bot/runtime.js';
+import { telegramResult, telegramUpdate } from '../src/server/bot/schemas.js';
 import { localConfig } from './local-config.js';
 
 const config = localConfig();

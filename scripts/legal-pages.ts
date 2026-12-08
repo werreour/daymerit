@@ -1,5 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { FAVICON_LINKS } from '../app-assets.js';
+import { FAVICON_LINKS } from '../src/shared/assets.js';
 
 // Maintained public notices. Content is trusted source text, never user Markdown.
 const contact = '<a href="mailto:help@daymerit.io">help@daymerit.io</a>';
@@ -87,7 +87,7 @@ const pages = {
 } as const;
 
 export async function buildLegalPages() {
-  const css = await readFile('legal.css', 'utf8');
+  const css = await readFile('src/client/legal.css', 'utf8');
   for (const [slug, page] of Object.entries(pages)) {
     await writeFile(
       `dist/${slug}.html`,

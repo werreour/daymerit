@@ -1,0 +1,367 @@
+import {
+  browserSession,
+  hash,
+  sameSecret,
+  sessionStatus,
+  sessionUserId,
+  sessionCookie,
+} from './session.js';
+import { publicOrigin } from '../../shared/config.js';
+import { fail, text, timestamp } from '../http.js';
+import { localMail, sendAccountEmail } from '../mail.js';
+import {
+  clientProof,
+  decoySalt,
+  passwordSalt,
+  randomSecret,
+  wrapClientHash,
+} from '../passwords.js';
+import { rateLimit } from '../rate-limit.js';
+import type { EmailAccount, Env, RouteContext } from '../types.js';
+import { accountProfile, emptyGuide, ensureUser, languageCode } from './users.js';
+const lifetime = 30 * 86400;
+interface Challenge {
+  hash: string;
+  purpose: 'register' | 'verify' | 'attach' | 'reset';
+  email: string;
+  user_id: string | null;
+  language: string;
+  expires_at: number;
+  used_at: number | null;
+  password_salt: string;
+}
+export function emailValue(value: unknown): string {
+  const email = text(value, 254, 'Email').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Enter a valid email address.');
+  return email;
+}
+async function attempts(request: Request, env: Env, email: string) {
+  await rateLimit(env, 'auth-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 40, 900);
+  await rateLimit(env, 'auth-email:' + email, 10, 900);
+}
+export async function signIn(
+  request: Request,
+  env: Env,
+  userId: string,
+  json: RouteContext['json'],
+  method = 'email',
+) {
+  const cookie = randomSecret(),
+    now = timestamp();
+  await env.DB.prepare(
+    "INSERT INTO browser_sessions(cookie_hash,request_hash,status,pending_until,expires_at,created_at,approved_at,metadata,user_id,auth_method) VALUES(?,?,'approved',?,?,?,?,?,?,?)",
+  )
+    .bind(
+      await hash(cookie),
+      await hash(randomSecret()),
+      now,
+      now + lifetime,
+      now,
+      now,
+      '{}',
+      userId,
+      method,
+    )
+    .run();
+  const old = await browserSession(request, env);
+  if (old)
+    await env.DB.prepare('DELETE FROM browser_sessions WHERE cookie_hash=?')
+      .bind(old.cookie_hash)
+      .run();
+  return json({ status: 'approved', user: await accountProfile(env, userId) }, 200, {
+    'Set-Cookie': sessionCookie(request, cookie, lifetime),
+  });
+}
+export async function mailLimits(request: Request, env: Env, email: string) {
+  await rateLimit(env, 'mail-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 20, 3600);
+  await rateLimit(env, 'mail-minute:' + email, 1, 60);
+  await rateLimit(env, 'mail-hour:' + email, 5, 3600);
+}
+export async function deliver(
+  request: Request,
+  env: Env,
+  email: string,
+  purpose: Challenge['purpose'],
+  language: string,
+  userId: string | null,
+) {
+  await mailLimits(request, env, email);
+  const token = randomSecret(),
+    now = timestamp(),
+    digest = await hash(token);
+  await env.DB.prepare(
+    'DELETE FROM email_challenges WHERE hash IN(SELECT hash FROM email_challenges WHERE expires_at<=? LIMIT 100)',
+  )
+    .bind(now)
+    .run();
+  await env.DB.prepare(
+    'INSERT INTO email_challenges(hash,purpose,email,user_id,language,expires_at,created_at,password_salt) VALUES(?,?,?,?,?,?,?,?)',
+  )
+    .bind(
+      digest,
+      purpose,
+      email,
+      userId,
+      language,
+      now + (purpose === 'reset' ? 1800 : 86400),
+      now,
+      passwordSalt(),
+    )
+    .run();
+  const origin = localMail(request, env)
+    ? new URL(request.url).origin
+    : publicOrigin(env.PUBLIC_URL);
+  const link = origin + '/#email=' + token;
+  try {
+    await sendAccountEmail(request, env, email, language, link, purpose === 'reset');
+  } catch (error) {
+    await env.DB.prepare('DELETE FROM email_challenges WHERE hash=?').bind(digest).run();
+    throw error;
+  }
+}
+export async function emailAuthRoute(
+  request: Request,
+  env: Env,
+  { url, json, body }: RouteContext,
+) {
+  if (url.pathname === '/api/auth/email-preview' && request.method === 'GET') {
+    if (!localMail(request, env)) fail('Route not found.', 404);
+    return json({
+      messages: (
+        await env.DB.prepare(
+          'SELECT recipient,subject,text FROM local_email_preview ORDER BY created_at DESC,rowid DESC LIMIT 20',
+        ).all()
+      ).results,
+    });
+  }
+  if (request.method !== 'POST') fail('Method not allowed.', 405);
+  const input = await body(request);
+  if (url.pathname === '/api/auth/email/inspect' || url.pathname === '/api/auth/email/complete') {
+    await rateLimit(
+      env,
+      'email-token-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'),
+      60,
+      60,
+    );
+    const token = text(input.token, 100, 'Link');
+    if (!/^[\w-]{43}$/.test(token)) fail('This link is invalid or has expired.', 410);
+    const challenge = await env.DB.prepare(
+      'SELECT * FROM email_challenges WHERE hash=? AND used_at IS NULL AND expires_at>?',
+    )
+      .bind(await hash(token), timestamp())
+      .first<Challenge>();
+    if (!challenge) fail('This link is invalid or has expired.', 410);
+    const existing = await env.DB.prepare('SELECT * FROM account_emails WHERE email=?')
+      .bind(challenge.email)
+      .first<EmailAccount>();
+    const verifyPassword =
+      challenge.purpose === 'verify' && existing?.password_scheme === 'pbkdf2-hmac-v1';
+    const salt = verifyPassword ? existing.salt : challenge.password_salt;
+    if (!salt) fail('This link is invalid or has expired. Request a new link.', 410);
+    if (url.pathname.endsWith('/inspect'))
+      return json({
+        purpose: challenge.purpose,
+        language: challenge.language,
+        salt,
+        settingPassword: !verifyPassword,
+      });
+    await attempts(request, env, challenge.email);
+    const proof = clientProof(input.clientHash),
+      digest = await wrapClientHash(env, proof);
+    if (
+      verifyPassword &&
+      (!existing ||
+        existing.user_id !== challenge.user_id ||
+        !sameSecret(digest, existing.password_hash))
+    )
+      fail('Email or password is incorrect.', 401);
+    // Legacy linked accounts must prove Telegram ownership too: email-only recovery must
+    // not leave an attacker who preclaimed the address attached through Telegram.
+    if (
+      existing?.password_scheme === 'legacy-scrypt' &&
+      (await env.DB.prepare(
+        "SELECT user_id FROM linked_accounts WHERE user_id=? AND provider='telegram'",
+      )
+        .bind(existing.user_id)
+        .first())
+    ) {
+      const session = await browserSession(request, env);
+      if (
+        !session ||
+        sessionStatus(session) !== 'approved' ||
+        sessionUserId(session) !== existing.user_id ||
+        session.auth_method !== 'telegram' ||
+        (session.approved_at ?? 0) < timestamp() - 900
+      )
+        fail('Sign in with Telegram again before updating this legacy account.', 401);
+    }
+    if (challenge.purpose === 'attach') {
+      const session = await browserSession(request, env);
+      if (
+        sessionStatus(session) !== 'approved' ||
+        sessionUserId(session) !== challenge.user_id ||
+        !session ||
+        (session.approved_at ?? 0) < timestamp() - 900
+      )
+        fail('Sign in again before changing linked accounts.', 401);
+    }
+    const userId = challenge.user_id || 'acct_' + crypto.randomUUID(),
+      now = timestamp();
+    const guard =
+      'EXISTS(SELECT 1 FROM email_challenges WHERE hash=? AND used_at IS NULL AND expires_at>?)';
+    const statements: D1PreparedStatement[] = [];
+    if (challenge.purpose === 'register') {
+      statements.push(
+        env.DB.prepare('INSERT INTO users(id,language) SELECT ?,? WHERE ' + guard).bind(
+          userId,
+          challenge.language,
+          challenge.hash,
+          now,
+        ),
+      );
+      statements.push(
+        env.DB.prepare('INSERT INTO user_revisions(user_id) SELECT ? WHERE ' + guard).bind(
+          userId,
+          challenge.hash,
+          now,
+        ),
+      );
+      statements.push(
+        env.DB.prepare('INSERT INTO user_rubrics(user_id,document) SELECT ?,? WHERE ' + guard).bind(
+          userId,
+          JSON.stringify(emptyGuide),
+          challenge.hash,
+          now,
+        ),
+      );
+    }
+    if (challenge.purpose === 'register' || challenge.purpose === 'attach')
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO account_emails(user_id,email,password_hash,salt,created_at,verified_at,password_scheme) SELECT ?,?,?,?,?,?,'pbkdf2-hmac-v1' WHERE " +
+            guard,
+        ).bind(userId, challenge.email, digest, salt, now, now, challenge.hash, now),
+      );
+    if (verifyPassword)
+      statements.push(
+        env.DB.prepare(
+          'UPDATE account_emails SET verified_at=? WHERE user_id=? AND email=? AND ' + guard,
+        ).bind(now, userId, challenge.email, challenge.hash, now),
+      );
+    if (challenge.purpose === 'reset' || (challenge.purpose === 'verify' && !verifyPassword)) {
+      if (!existing || existing.user_id !== userId)
+        fail('This link is invalid or has expired.', 410);
+      statements.push(
+        env.DB.prepare(
+          "UPDATE account_emails SET password_hash=?,salt=?,verified_at=?,password_scheme='pbkdf2-hmac-v1' WHERE user_id=? AND " +
+            guard,
+        ).bind(digest, salt, now, userId, challenge.hash, now),
+      );
+      statements.push(
+        env.DB.prepare('DELETE FROM browser_sessions WHERE user_id=? AND ' + guard).bind(
+          userId,
+          challenge.hash,
+          now,
+        ),
+      );
+      statements.push(
+        env.DB.prepare('UPDATE oauth_grants SET revoked=1 WHERE user_id=? AND ' + guard).bind(
+          userId,
+          challenge.hash,
+          now,
+        ),
+      );
+      statements.push(
+        env.DB.prepare('DELETE FROM mcp_tokens WHERE user_id=? AND ' + guard).bind(
+          userId,
+          challenge.hash,
+          now,
+        ),
+      );
+      statements.push(
+        env.DB.prepare('UPDATE oauth_codes SET used=1 WHERE user_id=? AND ' + guard).bind(
+          userId,
+          challenge.hash,
+          now,
+        ),
+      );
+      statements.push(
+        env.DB.prepare(
+          'UPDATE email_challenges SET used_at=? WHERE user_id=? AND hash!=? AND used_at IS NULL AND ' +
+            guard,
+        ).bind(now, userId, challenge.hash, challenge.hash, now),
+      );
+    }
+    statements.push(
+      env.DB.prepare(
+        'UPDATE email_challenges SET used_at=? WHERE hash=? AND used_at IS NULL AND expires_at>? RETURNING hash',
+      ).bind(now, challenge.hash, now),
+    );
+    try {
+      const results = await env.DB.batch(statements);
+      if (!results.at(-1)?.results.length) fail('This link is invalid or has expired.', 410);
+    } catch (error) {
+      if (error instanceof Error && 'status' in error) throw error;
+      if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
+        fail('This email is already linked. Sign in instead.', 409);
+      throw error;
+    }
+    await ensureUser(env, userId, challenge.language);
+    return signIn(request, env, userId, json);
+  }
+  const email = emailValue(input.email),
+    language = languageCode(input.language);
+  const existing = await env.DB.prepare('SELECT * FROM account_emails WHERE email=?')
+    .bind(email)
+    .first<EmailAccount>();
+  if (
+    ['/api/auth/register', '/api/auth/resend', '/api/auth/forgot-password'].includes(url.pathname)
+  ) {
+    if (url.pathname === '/api/auth/forgot-password') {
+      // Apply identical send limits to unknown addresses, without sending to them.
+      if (existing) await deliver(request, env, email, 'reset', language, existing.user_id);
+      else {
+        await mailLimits(request, env, email);
+      }
+    } else if (!existing || !existing.verified_at)
+      await deliver(
+        request,
+        env,
+        email,
+        existing ? 'verify' : 'register',
+        language,
+        existing?.user_id || null,
+      );
+    else {
+      await mailLimits(request, env, email);
+    }
+    return json({ status: 'check_email' }, 202);
+  }
+  if (url.pathname === '/api/auth/password-init') {
+    await rateLimit(
+      env,
+      'salt-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'),
+      60,
+      900,
+    );
+    return json({
+      salt:
+        existing?.password_scheme === 'pbkdf2-hmac-v1'
+          ? existing.salt
+          : await decoySalt(env, email),
+    });
+  }
+  if (url.pathname === '/api/auth/login') {
+    await attempts(request, env, email);
+    const digest = await wrapClientHash(env, clientProof(input.clientHash));
+    if (
+      !existing ||
+      existing.password_scheme !== 'pbkdf2-hmac-v1' ||
+      !sameSecret(digest, existing.password_hash)
+    )
+      fail('Email or password is incorrect.', 401);
+    if (!existing.verified_at) return json({ status: 'verification_required' }, 403);
+    return signIn(request, env, existing.user_id, json);
+  }
+  fail('Route not found.', 404);
+}

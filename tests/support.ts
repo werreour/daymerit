@@ -1,7 +1,7 @@
-import { deriveClientHash } from '../password-kdf.js';
-import type { ModelItem } from '../server/ai-types.js';
-import type { Activity, Env, Guide, Profile } from '../server/types.js';
-import realWorker from '../server/worker.js';
+import { deriveClientHash } from '../src/shared/password-kdf.js';
+import type { ModelItem } from '../src/server/bot/ai-types.js';
+import type { Activity, Env, Guide, Profile } from '../src/server/types.js';
+import realWorker from '../src/server/worker.js';
 import { database } from './database.js';
 // Test transports describe expected response shapes; assertions verify the protocol behavior.
 export interface TestReply extends Profile, Guide {

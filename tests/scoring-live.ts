@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { localConfig } from '../scripts/local-config.js';
-import { createXai, processScoringMessage } from '../server/scoring-agent.js';
+import { createXai, processScoringMessage } from '../src/server/bot/scoring-agent.js';
 import { testJson } from './support.js';
 if (process.env.DAYMERIT_LIVE_TESTS !== 'true')
   throw Error('Live checks require DAYMERIT_LIVE_TESTS=true and may call paid AI.');

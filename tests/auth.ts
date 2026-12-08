@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handleTelegramUpdate } from '../server/telegram-auth.js';
+import { handleTelegramUpdate } from '../src/server/bot/telegram-auth.js';
 import { fixture, type RequestOptions } from './support.js';
 
 const { env, fetch, sqlite } = fixture();

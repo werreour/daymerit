@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { hash } from '../server/auth.js';
-import { ensureUser } from '../server/users.js';
+import { hash } from '../src/server/auth/session.js';
+import { ensureUser } from '../src/server/auth/users.js';
 import {
   passwordRequest,
   cookie,

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { DEFAULT_PUBLIC_URL, publicOrigin } from '../server/config.js';
+import { DEFAULT_PUBLIC_URL, publicOrigin } from '../src/shared/config.js';
 let origin = DEFAULT_PUBLIC_URL;
 class SetupError extends Error {}
 function requireValue(name: string) {

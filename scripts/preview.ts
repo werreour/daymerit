@@ -1,12 +1,12 @@
-import { PUBLIC_ASSETS } from '../app-assets.js';
-import { deriveClientHash } from '../password-kdf.js';
-import { wrapClientHash } from '../server/passwords.js';
+import { PUBLIC_ASSETS } from '../src/shared/assets.js';
+import { deriveClientHash } from '../src/shared/password-kdf.js';
+import { wrapClientHash } from '../src/server/passwords.js';
 // In-memory local preview. Never load .env, send email, call AI, or connect to production.
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
-import type { Env } from '../server/types.js';
-import { ensureUser } from '../server/users.js';
-import worker from '../server/worker.js';
+import type { Env } from '../src/server/types.js';
+import { ensureUser } from '../src/server/auth/users.js';
+import worker from '../src/server/worker.js';
 import { database } from '../tests/database.js';
 const { DB, sqlite } = database();
 const port = Number(process.env.PORT || 8767),

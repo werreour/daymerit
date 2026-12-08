@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateDocument } from '../server/rubric.js';
+import { validateDocument } from '../src/shared/rubric.js';
 const document: unknown = JSON.parse(
   await readFile(new URL('./demo-guide.json', import.meta.url), 'utf8'),
 );

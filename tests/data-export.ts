@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
-import { markdownExport } from '../data-export.js';
-import { ensureUser } from '../server/users.js';
+import { markdownExport } from '../src/client/settings/data-export.js';
+import { ensureUser } from '../src/server/auth/users.js';
 import { fixture } from './support.js';
 
 const { env, fetch, sqlite } = fixture();

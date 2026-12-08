@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { checkPasswordStrength } from '../password-strength.js';
+import { checkPasswordStrength } from '../src/client/auth/password-strength.js';
 assert.equal(checkPasswordStrength('').acceptable, false);
 assert.equal(checkPasswordStrength('password').acceptable, false);
 assert.equal(

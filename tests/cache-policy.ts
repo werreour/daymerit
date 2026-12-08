@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cacheKey, localDestination, STARTUP } from '../service-worker/policy.js';
+import { cacheKey, localDestination, STARTUP } from '../src/shared/cache-policy.js';
 const origin = 'https://daymerit.test';
 for (const path of [
   '/api/profile',

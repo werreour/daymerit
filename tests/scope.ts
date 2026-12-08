@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import type { Ai, Backend } from '../server/ai-types.js';
-import { createXai, processScoringMessage } from '../server/scoring-agent.js';
+import type { Ai, Backend } from '../src/server/bot/ai-types.js';
+import { createXai, processScoringMessage } from '../src/server/bot/scoring-agent.js';
 import { fixture } from './support.js';
 const { env, fetch, sqlite } = fixture();
 const api: Backend = async (path, data) => {

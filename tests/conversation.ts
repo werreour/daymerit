@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import type { Ai } from '../server/ai-types.js';
-import { modelItem } from '../server/ai-types.js';
-import { processScoringMessage } from '../server/scoring-agent.js';
+import type { Ai } from '../src/server/bot/ai-types.js';
+import { modelItem } from '../src/server/bot/ai-types.js';
+import { processScoringMessage } from '../src/server/bot/scoring-agent.js';
 import { fixture } from './support.js';
 const { env: config, fetch, sqlite } = fixture();
 const userId = config.TELEGRAM_ALLOWED_USER_IDS.split(/[\s,]+/).find(Boolean) || '123';

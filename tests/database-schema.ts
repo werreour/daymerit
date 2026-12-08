@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { eq, getTableName } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/sqlite-core';
-import { database } from '../server/database.js';
-import * as schema from '../server/database-schema.js';
+import { database } from '../src/server/db/client.js';
+import * as schema from '../src/server/db/schema.js';
 import { database as fixture } from './database.js';
 const { DB, sqlite } = fixture();
 const db = database({ DB });

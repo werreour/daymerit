@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { Env } from '../server/types.js';
+import type { Env } from '../src/server/types.js';
 // A transaction-preserving D1 test double. Row casts mirror D1's generic query API.
 export function database(onQuery: () => void = () => {}) {
   const sqlite = new DatabaseSync(':memory:');

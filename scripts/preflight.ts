@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import { z } from 'zod';
 import { existsSync, readFileSync } from 'node:fs';
-import { publicOrigin } from '../server/config.js';
+import { publicOrigin } from '../src/shared/config.js';
 if (existsSync('.env.production')) process.loadEnvFile('.env.production');
 for (const key of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_BOT_USERNAME', 'XAI_API_KEY', 'PASSWORD_PEPPER'])
   if (!process.env[key]?.trim()) throw Error('Missing production configuration: ' + key);

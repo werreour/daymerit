@@ -16,6 +16,8 @@ const tests = [
   'migrations',
   'database-schema',
   'review-regressions',
+  'tenant-boundaries',
+  'security-limits',
   'cache-policy',
   'passwords',
   'password-strength',

@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
-import { PUBLIC_ASSETS, FAVICON_LINKS } from '../app-assets.js';
+import { PUBLIC_ASSETS, FAVICON_LINKS } from '../src/shared/assets.js';
 import { buildLegalPages } from './legal-pages.js';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
 await build({
-  entryPoints: ['app.ts', 'connect-page.ts', 'sw-update.ts', 'password-strength.ts'],
+  entryPoints: {
+    app: 'src/client/app.ts',
+    'connect-page': 'src/client/connect-page.ts',
+    'sw-update': 'src/client/sw-update.ts',
+    'password-strength': 'src/client/auth/password-strength.ts',
+  },
   external: ['./password-strength.js'],
   bundle: true,
   format: 'esm',
@@ -24,10 +29,10 @@ await writeFile(
   'dist/app.js',
   (await readFile('dist/app.js', 'utf8')).replaceAll('./password-strength.js', './' + strengthName),
 );
-const css = await readFile('styles.css', 'utf8');
+const css = await readFile('src/client/styles.css', 'utf8');
 await writeFile('dist/styles.css', css);
 for (const name of ['index.html', 'connect.html']) {
-  const html = await readFile(name, 'utf8');
+  const html = await readFile('src/client/' + name, 'utf8');
   await writeFile(
     'dist/' + name,
     html
@@ -40,11 +45,14 @@ for (const name of ['index.html', 'connect.html']) {
 }
 
 await buildLegalPages();
-await copyFile('_headers', 'dist/_headers');
+await copyFile('public/_headers', 'dist/_headers');
 
 await writeFile(
   'dist/sw-update.html',
-  (await readFile('sw-update.html', 'utf8')).replace('<!-- app-icons -->', FAVICON_LINKS),
+  (await readFile('src/client/sw-update.html', 'utf8')).replace(
+    '<!-- app-icons -->',
+    FAVICON_LINKS,
+  ),
 );
 for (const path of PUBLIC_ASSETS) await copyFile('public' + path, 'dist' + path);
 const fingerprint = createHash('sha256');
@@ -59,9 +67,9 @@ for (const path of [
   'dist/' + strengthName,
   'dist/sw-update.html',
   'dist/sw-update.js',
-  'service-worker/sw.ts',
-  'service-worker/policy.ts',
-  '_headers',
+  'src/sw/sw.ts',
+  'src/shared/cache-policy.ts',
+  'public/_headers',
   ...PUBLIC_ASSETS.map((path) => 'dist' + path),
 ]) {
   fingerprint.update(path).update(await readFile(path));
@@ -69,7 +77,7 @@ for (const path of [
 const buildId = fingerprint.digest('hex');
 await writeFile('dist/version.json', JSON.stringify({ buildId }));
 await build({
-  entryPoints: ['service-worker/sw.ts'],
+  entryPoints: ['src/sw/sw.ts'],
   bundle: true,
   format: 'iife',
   target: 'es2022',

@@ -2,8 +2,8 @@ if (process.env.DAYMERIT_LIVE_TESTS !== 'true')
   throw Error('Live checks require DAYMERIT_LIVE_TESTS=true and may call paid AI.');
 // Optional live model check. Only synthetic records in an in-memory database; no Telegram messages.
 import assert from 'node:assert/strict';
-import { createXai, processScoringMessage } from '../server/scoring-agent.js';
-import { ensureUser } from '../server/users.js';
+import { createXai, processScoringMessage } from '../src/server/bot/scoring-agent.js';
+import { ensureUser } from '../src/server/auth/users.js';
 import { database } from './database.js';
 import worker from './support.js';
 process.loadEnvFile('.env');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { sendAccountEmail } from '../server/mail.js';
-import { HttpError } from '../server/http.js';
+import { sendAccountEmail } from '../src/server/mail.js';
+import { HttpError } from '../src/server/http.js';
 import { fixture } from './support.js';
 
 const { env, emails, sqlite } = fixture();

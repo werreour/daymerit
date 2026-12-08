@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import type { ModelItem } from '../server/ai-types.js';
-import { changeLinks, processScoringMessage } from '../server/scoring-agent.js';
-import { telegramWebhook } from '../server/webhook.js';
+import type { ModelItem } from '../src/server/bot/ai-types.js';
+import { changeLinks, processScoringMessage } from '../src/server/bot/scoring-agent.js';
+import { telegramWebhook } from '../src/server/bot/webhook.js';
 import { database } from './database.js';
 import worker from './support.js';
 let dbCalls = 0,

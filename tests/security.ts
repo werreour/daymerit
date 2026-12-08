@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { hash } from '../server/auth.js';
-import { readBody } from '../server/http.js';
-import { ensureUser } from '../server/users.js';
+import { hash } from '../src/server/auth/session.js';
+import { readBody } from '../src/server/http.js';
+import { ensureUser } from '../src/server/auth/users.js';
 import { passwordRequest, cookie, fixture, tokenFrom } from './support.js';
 const { env, fetch, sqlite, emails } = fixture();
 const origin = 'https://ritm.test';
@@ -122,7 +122,7 @@ console.log(
 
 // Legacy browser links move to the canonical domain; credential APIs never redirect.
 const canonicalEnv = { ...env, PUBLIC_URL: 'https://daymerit.io' };
-const { default: productionWorker } = await import('../server/worker.js');
+const { default: productionWorker } = await import('../src/server/worker.js');
 const legacy = await productionWorker.fetch(
   new Request('https://ritm.werreour.io/?date=2026-12-05&screen=rubric'),
   canonicalEnv,

@@ -244,3 +244,26 @@ test('Telegram users can use the calendar without email and opt into email linki
   await page.locator('#settings-close').click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
 });
+
+test('scoring guide Markdown rejects executable links and isolates external navigation', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+  await page.route('**/api/rubric', (route) =>
+    route.fulfill({
+      json: {
+        notes:
+          '[Safe link](https://example.test/) [Unsafe link](javascript:alert(1)) <script>alert(1)</script>',
+        rules: [],
+        version: 1,
+        updatedAt: '2026-12-08 10:00:00',
+      },
+    }),
+  );
+  await page.goto('/?screen=rubric&month=2026-12');
+  const safe = page.locator('.rubric-notes').getByRole('link', { name: 'Safe link' });
+  await expect(safe).toHaveAttribute('target', '_blank');
+  await expect(safe).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('.rubric-notes script')).toHaveCount(0);
+  await expect(page.locator('.rubric-notes a[href^="javascript:"]')).toHaveCount(0);
+});

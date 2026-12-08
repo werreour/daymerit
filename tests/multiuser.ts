@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { catalogs, languages } from '../i18n.js';
-import { hash } from '../server/auth.js';
-import { scoreForRule, validateDocument } from '../server/rubric.js';
-import { ensureUser } from '../server/users.js';
+import { catalogs, languages } from '../src/client/i18n/index.js';
+import { hash } from '../src/server/auth/session.js';
+import { scoreForRule, validateDocument } from '../src/shared/rubric.js';
+import { ensureUser } from '../src/server/auth/users.js';
 import { database } from './database.js';
 import worker from './support.js';
 const { DB, sqlite } = database();

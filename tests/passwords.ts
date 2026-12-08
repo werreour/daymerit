@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { pbkdf2Sync } from 'node:crypto';
-import { deriveClientHash } from '../password-kdf.js';
-import { decoySalt, wrapClientHash } from '../server/passwords.js';
+import { deriveClientHash } from '../src/shared/password-kdf.js';
+import { decoySalt, wrapClientHash } from '../src/server/passwords.js';
 import { fixture, tokenFrom, sqlRow } from './support.js';
 const { env, fetch, emails, sqlite } = fixture();
 const salt = '00112233445566778899aabbccddeeff';

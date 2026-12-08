@@ -1,8 +1,9 @@
+import { telegramLinkConsent } from '../src/server/bot/language.js';
 import { z } from 'zod';
-import { createTelegramRuntime } from '../server/telegram-runtime.js';
+import { createTelegramRuntime } from '../src/server/bot/runtime.js';
 import assert from 'node:assert/strict';
-import { hash } from '../server/auth.js';
-import { ensureUser } from '../server/users.js';
+import { hash } from '../src/server/auth/session.js';
+import { ensureUser } from '../src/server/auth/users.js';
 import { fixture, sqlRow, testJson } from './support.js';
 
 const { env, sqlite, fetch } = fixture();
@@ -19,6 +20,8 @@ const call = (path: string, data?: unknown, cookie?: string, internal = false) =
     },
     ...(data ? { body: JSON.stringify(data) } : {}),
   });
+for (const language of ['en', 'zh', 'es', 'fr', 'pt', 'ru', 'de', 'ja', 'it', 'uk'])
+  assert.ok(telegramLinkConsent(language, 'owner$&@example.test').includes('owner$&@example.test'));
 const emailId = 'acct_populated';
 await ensureUser(env, emailId);
 sqlite
@@ -40,6 +43,7 @@ env.TELEGRAM_BOT_USERNAME = '@TestBot';
 const link = await testJson(await call('/api/account/telegram', {}, cookie));
 assert.ok(link.botUrl.startsWith('https://t.me/TestBot?'));
 const path = '/api/auth/bot/' + link.challenge;
+const notices: string[] = [];
 const runtime = createTelegramRuntime({
   token: 'mock',
   allowedIds: null,
@@ -48,7 +52,10 @@ const runtime = createTelegramRuntime({
     if (!response.ok) throw Error(await response.text());
     return z.record(z.string(), z.unknown()).parse(await response.json());
   },
-  fetcher: async () => Response.json({ ok: true, result: {} }),
+  fetcher: async (_url, init) => {
+    if (typeof init?.body === 'string') notices.push(init.body);
+    return Response.json({ ok: true, result: {} });
+  },
 });
 await runtime.handle({
   update_id: 1,
@@ -58,6 +65,13 @@ await runtime.handle({
     text: '/start auth_' + link.challenge,
   },
 });
+assert.ok(
+  notices.some(
+    (text) =>
+      text.includes('review@example.test') && text.includes('password access your calendar'),
+  ),
+  'Telegram link consent identifies the email receiving access',
+);
 assert.equal(
   sqlite.prepare("SELECT * FROM users WHERE id='777'").get(),
   undefined,
