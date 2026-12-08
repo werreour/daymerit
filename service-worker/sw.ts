@@ -4,9 +4,11 @@ declare const self: ServiceWorkerGlobalScope;
 declare const BUILD_ID: string;
 const name = CACHE_PREFIX + BUILD_ID;
 self.addEventListener('install', (event) => {
-  // Precache each generation, but replacements wait for the version-reset flow.
+  // Only an unregistered/clean browser may precache a generation. Browser
+  // replacements wait without fetching while the hard cache is active.
   event.waitUntil(
     (async () => {
+      if (self.registration.active) return;
       const responses = await Promise.all(
         STARTUP.map(async (path) => {
           // Cloudflare canonicalizes .html URLs. Fetch the canonical page directly;
@@ -36,6 +38,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       await self.clients.claim();
+      // A replacement may activate after every old tab closes. It has no new
+      // shell yet: preserve old caches until the first navigation runs the reset.
+      if (!(await caches.has(name))) return;
       await Promise.all(
         (await caches.keys())
           .filter((key) => key.startsWith(CACHE_PREFIX) && key !== name)
@@ -116,11 +121,26 @@ self.addEventListener('fetch', (event) => {
         }
         return hit;
       }
-      // Never mix assets from a new deployment with an incomplete old generation.
+      if (!optionalAsset(key)) {
+        // Missing required files mean this generation is incomplete. Never repair
+        // it from the network: unregister and clear everything before refetching.
+        event.waitUntil(retireNavigation(event));
+        return new Response(
+          navigation
+            ? '<!doctype html><html><head><title>Updating Daymerit</title></head><body></body></html>'
+            : 'App cache is incomplete. Updating.',
+          {
+            status: navigation ? 200 : 503,
+            headers: {
+              'Content-Type': navigation ? 'text/html' : 'text/plain',
+              'Cache-Control': 'no-store',
+            },
+          },
+        );
+      }
+      // Optional content-addressed modules are downloaded once, when first used.
       const response = await fetch(request, { cache: 'no-store' });
-      // Optional modules have content-addressed URLs, so a lazy fetch cannot mix builds.
-      if (optionalAsset(key) && response.ok && !response.redirected)
-        event.waitUntil(cache.put(key, response.clone()));
+      if (response.ok && !response.redirected) event.waitUntil(cache.put(key, response.clone()));
       return response;
     })(),
   );

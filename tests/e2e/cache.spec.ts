@@ -29,6 +29,11 @@ test('static shell is cached, private requests always use the network, reset pre
       '/styles.css',
     ].sort(),
   );
+  const workerDownloads: string[] = [];
+  const observe = (request: import('@playwright/test').Request) => {
+    if (request.serviceWorker()) workerDownloads.push(new URL(request.url()).pathname);
+  };
+  context.on('request', observe);
   const navigation = await page.reload();
   expect(navigation?.fromServiceWorker()).toBe(true);
   for (const asset of ['/app.js', '/styles.css', '/connect-page.js']) {
@@ -41,6 +46,10 @@ test('static shell is cached, private requests always use the network, reset pre
   const profile = page.waitForResponse((response) => response.url().endsWith('/api/profile'));
   await page.evaluate(() => fetch('/api/profile'));
   expect((await profile).fromServiceWorker()).toBe(false);
+  expect(workerDownloads.filter((path) => path !== '/version.json' && path !== '/sw.js')).toEqual(
+    [],
+  );
+  context.off('request', observe);
   let checks = 0;
   await context.route('**/version.json', async (route) => {
     checks++;
@@ -89,4 +98,80 @@ test('static shell is cached, private requests always use the network, reset pre
         }),
       );
   });
+});
+
+test('browser worker updates do not prefetch or replace the hard-cached generation', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const downloads: string[] = [];
+  context.on('request', (request) => {
+    if (request.serviceWorker()) downloads.push(new URL(request.url()).pathname);
+  });
+  const result = await page.evaluate(async () => {
+    const before = (await navigator.serviceWorker.ready).active!.scriptURL;
+    try {
+      const candidate = await navigator.serviceWorker.register('/sw.js?replacement=1', {
+        updateViaCache: 'none',
+      });
+      const worker = candidate.installing;
+      if (worker)
+        await new Promise<void>((resolve) => {
+          if (worker.state === 'redundant' || worker.state === 'installed') return resolve();
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'redundant' || worker.state === 'installed') resolve();
+          });
+        });
+    } catch {
+      /* A browser may reject an update if another lifecycle operation supersedes it. */
+    }
+    const current = await navigator.serviceWorker.getRegistration();
+    return { before, after: current?.active?.scriptURL, waiting: !!current?.waiting };
+  });
+  expect(result.after).toBe(result.before);
+  expect(result.waiting).toBe(true);
+  expect(downloads.filter((path) => path !== '/sw.js')).toEqual([]);
+  const html = await page.reload();
+  expect(html?.fromServiceWorker()).toBe(true);
+});
+
+test('an incomplete hard cache resets before downloading replacement app files', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/?month=2026-12#settings');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
+    await (await caches.open(name)).delete('/app.js');
+  });
+  const requests: string[] = [];
+  const prematureDownloads: string[] = [];
+  let resetStarted = false;
+  context.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    requests.push(path);
+    if (path === '/sw-update.html') resetStarted = true;
+    if (!resetStarted && request.serviceWorker() && ['/app.js', '/'].includes(path))
+      prematureDownloads.push(path);
+  });
+  const reset = page.waitForResponse((response) => response.url().endsWith('/sw-update.html'));
+  await page.reload();
+  await reset;
+  await expect(page).toHaveURL(/\/\?month=2026-12#settings$/);
+  await expect(page.locator('html')).not.toHaveAttribute('data-booting');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const resetIndex = requests.indexOf('/sw-update.html');
+  expect(resetIndex).toBeGreaterThanOrEqual(0);
+  expect(prematureDownloads).toEqual([]);
+  // The missing script is initially requested by the page and rejected by the SW;
+  // actual worker-originated downloads must only happen after the reset document.
+  expect(requests.slice(0, resetIndex).filter((path) => path === '/')).toHaveLength(1);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
