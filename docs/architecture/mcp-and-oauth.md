@@ -3,7 +3,7 @@ title: MCP and OAuth
 description: OAuth authorization code + PKCE discovery, consent, rotating refresh tokens, and principal-bound MCP tool execution.
 ---
 
-Daymerit exposes a remote Model Context Protocol (MCP) endpoint at `POST /mcp` so external AI assistants (such as ChatGPT, Claude, or Grok) can read and edit a user's calendar and scoring guide directly. Every MCP request is authenticated with an OAuth bearer access token scoped to that user and never invokes xAI on the server.
+Daymerit exposes a remote Model Context Protocol (MCP) endpoint at `POST /mcp` so external AI assistants (such as ChatGPT, Claude, or Grok) can read and edit a user's calendar, scoring guide, and preferences/point target directly. Every MCP request is authenticated with an OAuth bearer access token scoped to that user and never invokes xAI on the server.
 
 ## Discovery Metadata
 

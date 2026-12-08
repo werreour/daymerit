@@ -3,7 +3,7 @@ title: Limits and Budgets
 description: Authoritative rate limits, payload caps, validation boundaries, lifetimes, and Telegram/AI execution budgets in Daymerit.
 ---
 
-All limits below are verified against [src/server/http/middlewares/rate-limit.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/middlewares/rate-limit.ts), [src/shared/schemas.ts](https://github.com/werreour/daymerit/blob/main/src/shared/schemas.ts), [src/server/use-cases/bot/scoring-agent.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/scoring-agent.ts), and [src/server/use-cases/bot/state-budget.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/state-budget.ts).
+All limits below are verified against [src/server/http/middlewares/rate-limit.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/middlewares/rate-limit.ts), [src/shared/schemas.ts](https://github.com/werreour/daymerit/blob/main/src/shared/schemas.ts), `src/shared/targets.ts`, [src/server/use-cases/bot/scoring-agent.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/scoring-agent.ts), and [src/server/use-cases/bot/state-budget.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/state-budget.ts).
 
 ## Rate Limits
 
@@ -50,6 +50,7 @@ Daymerit combines Cloudflare's native edge rate-limit bindings (`RL_BURST_20M`, 
 | Event `context` / `description`                     | `50,000` chars each                                                                                                      | `src/shared/schemas.ts`                                      |
 | Scoring guide `notes`                               | `20,000` chars                                                                                                           | `src/shared/schemas.ts`                                      |
 | Scoring guide `rules`                               | Up to `200` rules; `id` `1..80` chars; `title`/`unit`/`criteria` `1..2000` chars; total document `<= 60,000` UTF-8 bytes | `src/shared/schemas.ts`                                      |
+| Point target (`target`)                             | `period`: `day` \| `week` \| `month`; `points`: `0.01..100000` (step `0.01`); default `20 / day` when unset              | `src/shared/targets.ts`, `user_targets` `CHECK`              |
 | Events page size (`GET /api/events`, `list_events`) | Default `50`, max `100`                                                                                                  | `src/shared/calendar-api.ts`                                 |
 | OAuth connections page size                         | Default `100`, max `100`                                                                                                 | `src/shared/connections-api.ts`                              |
 | Encoded keyset cursor                               | Max `256` chars                                                                                                          | `src/shared/cursor.ts`                                       |

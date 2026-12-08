@@ -35,32 +35,34 @@ Plain `/start` replies with localized help copy. Any other private text message 
 
 1. **Router (`XAI_ROUTER_MODEL`, default `grok-4.20-0309-non-reasoning`, `max_output_tokens: 300`)**:
    - Receives up to 8 recent threads for the chat, up to 4 recent replies from the latest thread, the incoming message (truncated to 4000 chars), and the user's preferred language.
-   - Outputs strict JSON schema `{ inScope, threadId, language }`.
+   - Outputs strict JSON schema `{ inScope, threadId, language }`. In-scope requests include recording/editing/removing/reviewing activities, discussing scores, changing scoring rules or daily/weekly/monthly point targets and goals, and Daymerit account/time-zone/sign-in/linking help.
    - Off-topic requests (general coding, essays, unrelated chat) get a localized refusal without calling the scoring model.
    - In-scope turns bind to an existing thread or create a new thread ID equal to `turn.id` (`telegram-<update_id>`).
 2. **Scoring assistant (`XAI_MODEL`, default `grok-4.7`, `reasoning: { effort: 'low' }`, `max_output_tokens: 2000`, `parallel_tool_calls: false`)**:
-   - Receives a system prompt containing the canonical English rubric, account time zone (or instructions to ask and call `set_timezone` before resolving relative dates), thread summary, and up to 8 prior turns from that thread.
+   - Receives a system prompt containing the scoring guide, account preferred language, account point target settings (loaded in `openBotTurn`), account time zone (or instructions to ask and call `set_timezone` before resolving relative dates), thread summary, and up to 8 prior turns from that thread.
+   - **Language & target policy**: Stored event fields (`title`, `context`, `description`, `scoreReason`) must remain English. Empty or untouched scoring guides (blank or the legacy untouched template) are written in the account's preferred language, while populated guides preserve their existing language across edits. When `target.usesDefaultTarget` is `true`, the assistant asks whether the owner wants to keep or adjust the target (advisory, without blocking logging) and never saves a target without the owner choosing or confirming it.
    - Runs a checkpointed loop of up to **8 model steps**, at most **8 pending tool calls per response**, **16 total tool calls per turn**, and a **90-second** wall-clock turn window (`TURN_WINDOW_MS = 90_000`).
-   - Appends direct links (`<PUBLIC_URL>/?view=day&date=...` or `/?screen=rubric`) for every successful event or rubric mutation, then sends the plain-text reply chunked to 3800 characters per Telegram message.
+   - Appends direct links (`<PUBLIC_URL>/?view=day&date=...` for event writes, `/?screen=rubric` for guide writes, or `/#settings` for `set_point_target`) for every successful mutation, then sends the plain-text reply chunked to 3800 characters per Telegram message.
 3. **Summarizer (`XAI_ROUTER_MODEL`, `max_output_tokens: 1200`)**:
    - After the Telegram reply is delivered, compacts the previous thread summary plus current turn tool outcomes (bounded to 24 KB via `buildSummarizeInput`) into an English factual summary (up to 3500 chars) stored on `bot_threads.summary`.
    - Failures after Telegram delivery throw `PostDeliveryError`. Transient failures release the delivery lease and return `503` on attempts 1–2; retries resume saved state without resending the delivered reply. Terminal failures (including attempt 3) settle with `200` and suppress a second failure notice.
 
 ## Bot Tools and Idempotent Mutation Receipts
 
-The scoring model has access to seven strict-schema tools ([src/server/use-cases/bot/tool-definitions.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/tool-definitions.ts) and [src/server/use-cases/bot/tools.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/tools.ts)):
+The scoring model has access to eight strict-schema tools ([src/server/use-cases/bot/tool-definitions.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/tool-definitions.ts) and [src/server/use-cases/bot/tools.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/tools.ts)):
 
-| Tool            | Type  | Behavior                                                                                                                                                                    |
-| --------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_rubric`   | Read  | Returns current scoring guide and version (fails `413` if serialized UTF-8 exceeds 64 KB).                                                                                  |
-| `find_events`   | Read  | Searches newest-first (up to 20 matches). Text queries default to a 90-day window and scan at most 200 indexed candidates per call with `nextCursor` + `snapshot`.          |
-| `add_event`     | Write | Computes `points = unitPoints * quantity` on the server from the referenced `ruleId` and `rubricVersion` (`scoreForRule`). Stores English text and `id = tg-<operationId>`. |
-| `edit_event`    | Write | Optimistic-concurrency update requiring `id` and current `version`.                                                                                                         |
-| `delete_event`  | Write | Optimistic-concurrency delete requiring `id` and current `version`.                                                                                                         |
-| `update_rubric` | Write | Replaces canonical English guide requiring current `version`; does not rescore old events.                                                                                  |
-| `set_timezone`  | Write | Saves a validated IANA time zone on `users.time_zone` and returns `{ timeZone, currentLocalDateTime }`.                                                                     |
+| Tool               | Type  | Behavior                                                                                                                                                                                                      |
+| ------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_rubric`      | Read  | Returns current scoring guide and version (fails `413` if serialized UTF-8 exceeds 64 KB).                                                                                                                    |
+| `find_events`      | Read  | Searches newest-first (up to 20 matches). Text queries default to a 90-day window and scan at most 200 indexed candidates per call with `nextCursor` + `snapshot`.                                            |
+| `add_event`        | Write | Computes `points = unitPoints * quantity` on the server from the referenced `ruleId` and `rubricVersion` (`scoreForRule`). Stores English title/context/description/score reason and `id = tg-<operationId>`. |
+| `edit_event`       | Write | Optimistic-concurrency update requiring `id` and current `version` (English event text).                                                                                                                      |
+| `delete_event`     | Write | Optimistic-concurrency delete requiring `id` and current `version`.                                                                                                                                           |
+| `update_rubric`    | Write | Replaces the scoring guide requiring current `version` (preserving existing guide language, or using the account's preferred language for an empty guide); does not rescore old events.                       |
+| `set_timezone`     | Write | Saves a validated IANA time zone on `users.time_zone` and returns `{ timeZone, currentLocalDateTime }`.                                                                                                       |
+| `set_point_target` | Write | Saves an explicit point target (`day`/`week`/`month`, `0.01..100000`) fenced on `users.id` when chosen or confirmed by the owner, clearing `usesDefaultTarget` (including `20/day`). Does not rescore events. |
 
-Every write tool computes `operationId = SHA-256("${turnId}:${callId}")` and commits both the D1 mutation and an insert into `bot_operations(id, arguments, result)` (`WHERE changes() > 0`) in **one atomic D1 batch** (`BotStore.commitOperation`). Because `bot_turns.state` checkpoints model tool calls before execution, a retry after a crash replays pending calls against `bot_operations`: matching arguments return the recorded receipt without applying the write twice, while conflicting arguments fail with `409`.
+Every write tool (including `set_point_target`) computes `operationId = SHA-256("${turnId}:${callId}")` and commits both the D1 mutation and an insert into `bot_operations(id, arguments, result)` (`WHERE changes() > 0`) in **one atomic D1 batch** (`BotStore.commitOperation`). Because `bot_turns.state` checkpoints model tool calls before execution, a retry after a crash replays pending calls against `bot_operations`: matching arguments return the recorded receipt without re-applying the write (so a retried target call cannot overwrite a later target change), while conflicting arguments fail with `409`.
 
 ## Turn State Compaction and Failure Semantics
 

@@ -15,7 +15,7 @@ when I authorize it. Verify sign-in options, email, OAuth/MCP, and the secret-
 authenticated Telegram webhook. Do not enable workers.dev or paid add-ons.
 ```
 
-Daymerit records activities and signed points, displays daily/weekly/monthly progress, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram uses xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
+Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram uses xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
 
 [Read the documentation](https://docs.daymerit.io) · [Self-hosting guide](docs/self-hosting/quickstart.md) · [Architecture](docs/architecture/overview.md)
 
@@ -112,14 +112,14 @@ npm run deploy
 
 The helper validates the Telegram bot, prepares the webhook secret, reruns quality/build/preflight/publication checks, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
 
-It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change.
+It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill).
 
 ## 6. Verify your installation
 
 - The homepage offers email and Telegram sign-in; Telegram-only accounts do not require an email address.
 - Registration delivers a verification message from your sender, and recovery works with a separate test account.
 - `/webhook` rejects missing or invalid Telegram secrets. An authorized malformed payload is rejected before AI/tool execution.
-- Your bot records a test activity and links to the correct day; edits to the guide link to the guide.
+- Your bot records a test activity and links to the correct day; edits to the guide link to the guide, and point-target updates link to Settings.
 - Settings → AI connections exposes your origin's `/mcp` endpoint and OAuth connection instructions. Unauthenticated MCP requests receive `401`.
 - A warm browser reload serves HTML and scripts from the service worker. Account data still requires the network; there is no offline data sync.
 
@@ -138,7 +138,7 @@ npm run docs:build           # Static output and internal-link validation
 
 Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, and documentation publishing.
 
-Stored event/guide content is English. The app interface supports ten languages. WhatsApp, calendar merging, self-service account deletion, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
+Stored activities stay English; new scoring guides follow the account's preferred language and existing guides preserve their current language. The app interface supports ten languages. WhatsApp, calendar merging, self-service account deletion, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
 
 ## Fork configuration checklist
 

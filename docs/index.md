@@ -7,10 +7,10 @@ Daymerit is a private activity calendar and personal scoring guide running on Cl
 
 ## How Daymerit Works
 
-- **Web application**: A Preact and Signals client with build-time inlined Linaria CSS, localized in ten UI languages while keeping stored activities and scoring guides in canonical English.
+- **Web application**: A Preact and Signals client with build-time inlined Linaria CSS, localized in ten UI languages (with a localized document title and configurable proportional point targets), keeping stored activities in English while empty scoring guides follow the account's preferred language and existing guides preserve their current language.
 - **Worker backend**: A single Hono route map ([src/server/routes.ts](https://github.com/werreour/daymerit/blob/main/src/server/routes.ts)) enforcing origin checks, session/OAuth authentication, and layered rate limits over Cloudflare D1.
 - **Telegram scoring bot**: A private-chat webhook handler using durable D1 delivery leases, idempotent mutation receipts, and a two-model xAI pipeline (router/summarizer plus scoring model) with strict token, byte, and wall-clock budgets.
-- **Remote MCP server**: Principal-bound calendar and scoring-guide tools at `/mcp`, authorized with OAuth authorization code + PKCE (`S256`) and direct database reads/writes.
+- **Remote MCP server**: Principal-bound calendar, scoring-guide, and preference/target tools at `/mcp`, authorized with OAuth authorization code + PKCE (`S256`) and direct database reads/writes.
 - **Public-shell service worker**: Hard-caches immutable public build assets per release fingerprint while keeping all API, auth, OAuth, MCP, and webhook traffic strictly network-only.
 
 ## Documentation Map
@@ -28,8 +28,8 @@ Daymerit is a private activity calendar and personal scoring guide running on Cl
 - [Auth and Accounts](architecture/auth-and-accounts.md): Client-side PBKDF2 password proofs, server pepper wrapping, Telegram sign-in/linking, empty-account adoption, and session management.
 - [MCP and OAuth](architecture/mcp-and-oauth.md): Protected resource discovery, dynamic public client registration, PKCE consent flow, rotating refresh tokens, and `/mcp` execution.
 - [Telegram and AI](architecture/telegram-and-ai.md): Webhook authentication, durable leases, two-model routing/scoring, turn state compaction, and idempotent tool receipts.
-- [Storage and Schema](architecture/storage-and-schema.md): D1 tables, triggers for revisions and rollups, keyset pagination indexes, and migration `0018`.
-- [Service Worker and Caching](architecture/service-worker-and-caching.md): Canonical shell cache keys, private-parameter bypass rules, and build-fingerprint generation resets.
+- [Storage and Schema](architecture/storage-and-schema.md): D1 tables, triggers for revisions and rollups, keyset pagination indexes, and migrations `0018`–`0019`.
+- [Service Worker and Caching](architecture/service-worker-and-caching.md): Canonical shell cache keys, private-parameter bypass rules, and coordinated build-fingerprint shell recovery.
 - [Frontend](architecture/frontend.md): Preact + Signals stores, conditional `ETag` requests, Linaria inline CSS, i18n catalogs, Markdown sanitization, and client-side ZIP export.
 
 ### Reference

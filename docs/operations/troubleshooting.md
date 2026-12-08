@@ -51,7 +51,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ### `This Telegram account already has a calendar.` (`409`)
 
-- **Cause**: Both the signed-in email account and the Telegram account already contain non-empty data (events, bot turns/threads, active OAuth grants, or rubric `version > 1`). Daymerit does not merge two populated calendars.
+- **Cause**: Both the signed-in email account and the Telegram account already contain non-empty data (events, bot turns/threads, active OAuth grants, rubric `version > 1`, or a saved custom point target in `user_targets`). Daymerit does not merge two populated calendars.
 - **Fix**: Sign in directly with Telegram and attach an unused email in Settings, or keep the two accounts separate.
 
 ## Telegram bot issues
@@ -75,7 +75,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ### `403` JSON-RPC error `-32003` (`Additional permission is required.`)
 
-- **Cause**: The OAuth grant only includes `calendar:read`, and the assistant attempted a write tool (`create_event`, `update_event`, `delete_event`, `update_scoring_guide`). Grant scopes cannot be widened via refresh tokens.
+- **Cause**: The OAuth grant only includes `calendar:read`, and the assistant attempted a write tool (`set_point_target`, `create_event`, `update_event`, `delete_event`, `update_scoring_guide`). Grant scopes cannot be widened via refresh tokens.
 - **Fix**: Re-authorize the assistant requesting both `calendar:read` and `calendar:write`.
 
 ## Browser and Service Worker issues
@@ -83,11 +83,11 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 ### Browser appears stuck on an old build or blank shell
 
 - **Cause**: Stale or partially evicted Cache Storage (`daymerit-shell-*`) or an older Service Worker controller.
-- **Fix**: Navigate to `<PUBLIC_URL>/?reset-sw=1`. This routes through `/sw-update.html`, unregisters `/` Service Workers, deletes all `daymerit-shell-*` caches, and reloads cleanly with a cache-busting query parameter.
+- **Fix**: Navigate to `<PUBLIC_URL>/?reset-sw=1`. This routes through `/sw-update.html`, unregisters `/` Service Workers, clears `daymerit-shell-*` caches, installs and verifies the fresh build inside `/sw-update.html` under a cross-tab reset lock, and returns cleanly to the target route.
 
 ### `409` (`Calendar changed. Refresh and try again.` or `The signed-in account changed.`)
 
-- **Cause**: An activity, scoring guide, or active browser session changed in another tab, Telegram, or an MCP client while paginating or exporting.
+- **Cause**: An activity, scoring guide, point target, or active browser session changed in another tab, Telegram, or an MCP client while paginating or exporting.
 - **Fix**: Refresh the page and retry the edit or ZIP export.
 
 ## Fork configuration checklist

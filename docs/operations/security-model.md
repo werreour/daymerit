@@ -7,7 +7,7 @@ Daymerit is designed around strict tenant isolation, explicit protocol boundarie
 
 ## What Daymerit Is (and Is Not)
 
-- **Not end-to-end encrypted**: Activity titles, dates, points, contexts, descriptions, scoring guides, and Telegram bot conversations are stored in plaintext in Cloudflare D1 so the server, browser views, MCP tools, and Telegram scoring assistant can process them.
+- **Not end-to-end encrypted**: Activity titles, dates, points, contexts, descriptions, scoring guides, point targets, and Telegram bot conversations are stored in plaintext in Cloudflare D1 so the server, browser views, MCP tools, and Telegram scoring assistant can process them.
 - **Operator and provider visibility**: Authorized operators with Cloudflare/D1 access can technically inspect stored rows. External providers receive only the data required for their role:
   - **Cloudflare** hosts the Worker, static assets, rate limits, and D1 database.
   - **Resend** (or optional Cloudflare Email Service) receives recipient email addresses and verification/recovery message content.
@@ -26,7 +26,7 @@ Daymerit is designed around strict tenant isolation, explicit protocol boundarie
 
 ## Principal Binding and Tenant Isolation
 
-- **Server-resolved identity**: Every authenticated path binds the account ID once in trusted server middleware (`accountSession` for browser cookies, `mcpOAuth` for OAuth access tokens, `telegramAccount` for Telegram private chats) before constructing `new Calendar(env, userId)` or `new BotStore(env, userId)`.
+- **Server-resolved identity**: Every authenticated path binds the account ID once in trusted server middleware (`accountSession` for browser cookies, `mcpOAuth` for OAuth access tokens, `telegramAccount` for Telegram private chats) before constructing `new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` (`src/server/models/targets.ts`).
 - **No model-selected account IDs**: Neither MCP tools nor Telegram bot tools accept a user or account parameter. All SQL queries filter explicitly by `user_id`.
 - **Composite event primary key**: Since migration `0018`, `events` uses `PRIMARY KEY (user_id, id)`. An event ID created by one account cannot collide with or overwrite an event ID belonging to another account.
 - **Precondition header**: Browser requests attach `If-Daymerit-Account` to prevent multi-request operations (such as paginated ZIP exports or tab switches) from mixing two accounts if cookies change mid-flight.

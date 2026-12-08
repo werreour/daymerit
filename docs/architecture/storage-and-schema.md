@@ -1,9 +1,9 @@
 ---
 title: Storage and Schema
-description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migration 0018.
+description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0019.
 ---
 
-Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0018_tenant_event_pk_and_order_indexes.sql`), mirrored in Drizzle table definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0019_point_targets.sql`), mirrored in Drizzle table definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
 
 ## Core Tables
 
@@ -20,13 +20,14 @@ Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database 
 
 ### Calendar Data and Materialized Rollups
 
-| Table                    | Primary Key                          | Purpose                                                                                                                                                                                 |
-| ------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `events`                 | `(user_id, id)`                      | User activities: `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `title`, signed `points` (`CHECK (points BETWEEN -999 AND 999)`), `context`, `description`, optimistic `version`, timestamps. |
-| `user_rubrics`           | `user_id`                            | Canonical English scoring guide JSON (`document`), optimistic `version`, `updated_at`.                                                                                                  |
-| `user_revisions`         | `user_id`                            | Monotonic per-user event revision counter (`version`) used for snapshot consistency and `ETag` tags.                                                                                    |
-| `user_daily_summaries`   | `(user_id, date)` (`WITHOUT ROWID`)  | Materialized daily `points` sum and `count > 0` maintained by SQLite triggers.                                                                                                          |
-| `user_monthly_summaries` | `(user_id, month)` (`WITHOUT ROWID`) | Materialized monthly `points` sum and `count > 0` (`month` = `YYYY-MM`) powering month overview and month picker.                                                                       |
+| Table                    | Primary Key                          | Purpose                                                                                                                                                                                                                                    |
+| ------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `events`                 | `(user_id, id)`                      | User activities: `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `title`, signed `points` (`CHECK (points BETWEEN -999 AND 999)`), `context`, `description`, optimistic `version`, timestamps.                                                    |
+| `user_rubrics`           | `user_id`                            | Scoring guide JSON (`document`), optimistic `version`, `updated_at`. New guides start blank (`notes: ""`, `rules: []`) and follow the account's preferred language when populated; existing guides preserve their current language.        |
+| `user_targets`           | `user_id` (`ON DELETE CASCADE`)      | Optional explicit point target (`period` in `'day'` \| `'week'` \| `'month'`, `points` `REAL` `0.01..100000`). Added in `migrations/0019_point_targets.sql` with no backfill; absent rows default to `20/day` (`usesDefaultTarget: true`). |
+| `user_revisions`         | `user_id`                            | Monotonic per-user event revision counter (`version`) used for snapshot consistency and `ETag` tags.                                                                                                                                       |
+| `user_daily_summaries`   | `(user_id, date)` (`WITHOUT ROWID`)  | Materialized daily `points` sum and `count > 0` maintained by SQLite triggers.                                                                                                                                                             |
+| `user_monthly_summaries` | `(user_id, month)` (`WITHOUT ROWID`) | Materialized monthly `points` sum and `count > 0` (`month` = `YYYY-MM`) powering month overview and month picker.                                                                                                                          |
 
 ### OAuth, Rate Limits, and Telegram Bot
 
@@ -67,10 +68,14 @@ Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models
 
 - `INSERT ... SELECT ... WHERE changes() > 0` inside atomic `env.DB.batch([...])` transactions (OAuth token issuance, idempotent `bot_operations` receipts).
 - Materialized CTEs in `reserveD1Limits()` so multi-window rate limits either reserve all sibling keys together or none.
-- `INSERT INTO events ... SELECT ... FROM users WHERE id = ? ON CONFLICT(user_id, id) DO NOTHING RETURNING *` to gate writes on an existing user row.
+- `INSERT INTO events ... SELECT ... FROM users WHERE id = ? ON CONFLICT(user_id, id) DO NOTHING RETURNING *` to gate writes on an existing user row. (Fenced `user_targets` upserts in `src/server/models/targets.ts` are built with Drizzle `insert().select(...).onConflictDoUpdate()` and passed through `prepareSql()` when batched with `bot_operations`.)
 
 ## Migration `0018` Compatibility Warning
 
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
 
 Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a backup, isolated restore test, and brief write pause—see [Backups and Upgrades](../operations/backups-and-upgrades.md).
+
+## Migration `0019` (`user_targets`, Additive)
+
+Migration `migrations/0019_point_targets.sql` is strictly additive: it creates `user_targets` with `ON DELETE CASCADE` to `users(id)` and `CHECK` constraints on `period` and `points`, with **no backfill**. Existing accounts without a `user_targets` row read the default `20/day` (`usesDefaultTarget: true`) until an explicit target is saved. Presence of a `user_targets` row also marks an account non-empty and prevents empty-account adoption during Telegram linking.
