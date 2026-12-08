@@ -2385,11 +2385,13 @@ body.assistant-active #side-panel {
   flex: 0 0 20px;
   width: 20px;
   height: 20px;
+  min-height: 20px;
   margin: 1px 0 0;
   padding: 0;
   accent-color: #49683e;
   cursor: pointer;
 }
 .registration-agreement a {
+  text-decoration: underline;
   text-underline-offset: 3px;
 }

@@ -71,6 +71,7 @@ test('registration requires an unchecked agreement without changing existing sig
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
   const agreement = page.locator('#registration-agreement');
   await expect(agreement).not.toBeChecked();
+  expect((await agreement.boundingBox())?.height).toBe(20);
   await expect(agreement).toHaveAttribute('required', '');
   await page.locator('#auth-email').fill('consent@example.test');
   await page.getByRole('button', { name: 'Send verification email' }).click();
