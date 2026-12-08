@@ -12,3 +12,8 @@ tutorial-videos/
 package-lock.json
 playwright-report/
 test-results/
+
+# Generated documentation site.
+docs-site/node_modules/
+docs-site/dist/
+docs-site/.astro/

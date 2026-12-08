@@ -28,3 +28,8 @@ test-results/
 .local-password-pepper
 
 .local-webhook-secret
+
+# Generated documentation site.
+docs-site/node_modules/
+docs-site/dist/
+docs-site/.astro/

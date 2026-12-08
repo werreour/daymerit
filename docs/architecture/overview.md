@@ -1,0 +1,66 @@
+---
+title: System Overview
+description: High-level architecture, request routing, enforced layer boundaries, and runtime components of Daymerit.
+---
+
+Daymerit runs as a single Cloudflare Worker paired with Cloudflare Workers Static Assets and a Cloudflare D1 SQLite database. All dynamic routes are registered in one file—[src/server/routes.ts](https://github.com/werreour/daymerit/blob/main/src/server/routes.ts)—so authentication, origin verification, and rate-limit policies stay visible in one place.
+
+## Runtime Topology
+
+```text
+Browser / Assistant / Telegram
+  │
+  ├─ Static shell & icons (/, /connect, /terms, /privacy, /app.js, ...)
+  │    └─ Served by Cloudflare Workers Assets (public/_headers)
+  │       └─ Cached on client by /sw.js (public shell only)
+  │
+  └─ Worker-first paths (run_worker_first in wrangler.jsonc)
+       ├─ /api/*           -> Same-origin + cookie session + verified email gate -> D1
+       ├─ /oauth/*         -> Optional same-origin + OAuth + PKCE S256      -> D1
+       ├─ /.well-known/*   -> OAuth protected-resource & AS metadata
+       ├─ /mcp             -> Bearer access token (principal-bound)             -> D1 (no xAI)
+       └─ /webhook         -> X-Telegram-Bot-Api-Secret-Token + D1 lease        -> D1 + xAI + Telegram API
+```
+
+Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/webhook", "/mcp", "/oauth/*", "/.well-known/*"]`). If a non-asset request falls through in `routes.ts`, the final catch-all delegates to `c.env.ASSETS.fetch(c.req.raw)`.
+
+## Repository Layers and Static Enforcement
+
+Daymerit enforces directional module boundaries and forbids runtime import cycles via [scripts/checks/architecture.ts](https://github.com/werreour/daymerit/blob/main/scripts/checks/architecture.ts) (executed during `npm run lint`):
+
+| Layer      | Directory         | Allowed Runtime Imports             |
+| ---------- | ----------------- | ----------------------------------- |
+| Client     | `src/client/`     | `client`, `shared`, `sw/browser`    |
+| Server     | `src/server/`     | `server`, `shared`                  |
+| Shared     | `src/shared/`     | `shared`                            |
+| SW Browser | `src/sw/browser/` | `sw/browser`, `sw/shared`, `shared` |
+| SW Worker  | `src/sw/worker/`  | `sw/worker`, `sw/shared`, `shared`  |
+| SW Shared  | `src/sw/shared/`  | `sw/shared`, `shared`               |
+
+Inside `src/server/`, additional server-internal rules are enforced statically:
+
+- `core/` cannot depend on `models/`, `use-cases/`, or `http/`.
+- `models/` cannot depend on `use-cases/` or `http/`.
+- `use-cases/` cannot depend on `http/`.
+- `http/` cannot import `models/orm/` directly (HTTP handlers go through models and use cases).
+- ESLint ([eslint.config.mjs](https://github.com/werreour/daymerit/blob/main/eslint.config.mjs)) forbids constructing `new Hono()` or importing `Hono` anywhere under `src/server/` except [src/server/routes.ts](https://github.com/werreour/daymerit/blob/main/src/server/routes.ts).
+
+## Core Architectural Invariants
+
+1. **Trusted principal binding**: Every authenticated flow resolves the account ID in trusted server middleware (`accountSession` for browser cookies, `mcpOAuth` for OAuth bearer tokens, or `telegramAccount` for Telegram private chats) and constructs an account-bound service (`new Calendar(env, userId)` or `new BotStore(env, userId)`). Request bodies and AI/MCP tool schemas never accept a user or account selector.
+2. **Composite tenant ownership**: Calendar activities are keyed by `(user_id, id)` in D1 (since migration `0018`). Every query, revision tag, cursor, summary rollup, and export precondition scopes to the authenticated account.
+3. **Canonical English storage, localized UI**: Stored event titles, contexts, descriptions, scoring rules, and guide notes are validated as English (`assertEnglishText` in [src/shared/schemas.ts](https://github.com/werreour/daymerit/blob/main/src/shared/schemas.ts)), while the web UI, email templates, and Telegram auth/error copy support ten locales (`en`, `zh`, `es`, `fr`, `pt`, `ru`, `de`, `ja`, `it`, `uk`). Terms and Privacy notices remain English.
+4. **No queues, durable SQLite state instead**: Telegram webhook processing runs inline with durable D1 leases (`telegram_deliveries`), persisted turn checkpoints (`bot_turns`), and atomic tool-execution receipts (`bot_operations`) rather than a separate queue service.
+5. **Direct MCP without server-side AI**: MCP tool calls at `/mcp` execute directly against `Calendar` and D1. Daymerit never calls xAI for MCP traffic or browser calendar views.
+6. **Public-only client caching**: Wrapped API, auth, OAuth, and MCP responses carry `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer` ([src/server/http/responses.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/responses.ts)). Only public build artifacts enter the service-worker cache.
+
+## Deep Dives
+
+- [Auth and Accounts](auth-and-accounts.md)
+- [MCP and OAuth](mcp-and-oauth.md)
+- [Telegram and AI](telegram-and-ai.md)
+- [Storage and Schema](storage-and-schema.md)
+- [Service Worker and Caching](service-worker-and-caching.md)
+- [Frontend](frontend.md)
+
+The `/webhook` endpoint returns plain-text responses directly; it does not use the JSON response wrapper or its security/cache headers.

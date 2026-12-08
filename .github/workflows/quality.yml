@@ -1,28 +1,182 @@
 name: Quality
+
 on:
   push:
-  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: 'PR number to test; leave both inputs empty to recheck main'
+        required: false
+        type: string
+      approved_sha:
+        description: 'Full 40-character PR head SHA you reviewed and approve'
+        required: false
+        type: string
+
 permissions:
   contents: read
+
+concurrency:
+  group: quality-${{ github.event_name }}-${{ inputs.pull_request || github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  target:
+    name: Validate approved target
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+      pull_request: ${{ steps.target.outputs.pull_request }}
+    steps:
+      - name: Validate main or owner-approved PR commit
+        id: target
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          PR_CI_APPROVER: ${{ vars.PR_CI_APPROVER || github.repository_owner }}
+        with:
+          script: |
+            if (context.ref !== 'refs/heads/main') {
+              throw new Error('Run this trusted workflow from main.');
+            }
+            if (context.eventName === 'push') {
+              core.setOutput('sha', context.sha);
+              core.setOutput('pull_request', '');
+              return;
+            }
+            const approver = process.env.PR_CI_APPROVER.toLowerCase();
+            if (context.eventName !== 'workflow_dispatch' || context.actor.toLowerCase() !== approver) {
+              throw new Error('Only the configured owner may approve a manual CI run.');
+            }
+            const inputs = context.payload.inputs || {};
+            const number = (inputs.pull_request || '').trim();
+            const sha = (inputs.approved_sha || '').trim().toLowerCase();
+            if (!number && !sha) {
+              core.setOutput('sha', context.sha);
+              core.setOutput('pull_request', '');
+              return;
+            }
+            if (!/^[1-9]\d*$/.test(number) || !Number.isSafeInteger(Number(number)) || !/^[a-f0-9]{40}$/.test(sha)) {
+              throw new Error('Provide a PR number and the exact full SHA you reviewed.');
+            }
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(number) });
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            if (pr.state !== 'open' || pr.base.ref !== 'main' || pr.base.repo.full_name !== repository || pr.head.sha !== sha) {
+              throw new Error('Approval must match the current head of an open PR targeting this main branch.');
+            }
+            core.setOutput('sha', sha);
+            core.setOutput('pull_request', number);
+            await core.summary.addRaw(`Approved PR #${number} at ${sha}. New commits require new approval.`).write();
+
   quality:
+    name: App checks
+    needs: target
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.target.outputs.pull_request != '' && format('refs/pull/{0}/head', needs.target.outputs.pull_request) || needs.target.outputs.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - name: Verify the approved checkout
+        env:
+          APPROVED_SHA: ${{ needs.target.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.16.0'
-          cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run quality
       - run: npm run scan:publication
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: browser-test-results
           path: output/playwright/
           retention-days: 7
+
+  documentation:
+    name: Documentation checks and build
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL || 'https://docs.daymerit.io' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.target.outputs.pull_request != '' && format('refs/pull/{0}/head', needs.target.outputs.pull_request) || needs.target.outputs.sha }}
+          persist-credentials: false
+      - name: Verify the approved checkout
+        env:
+          APPROVED_SHA: ${{ needs.target.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.20.0'
+      - run: npm ci --prefix docs-site
+      - run: npm run docs:check
+      - run: npm run docs:build
+      - name: Scan documentation publication
+        run: node scripts/checks/publication.ts
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: docs-site/dist
+
+  pr-status:
+    name: Report approved PR checks
+    needs: [target, quality, documentation]
+    if: always() && !cancelled() && needs.target.result == 'success' && needs.target.outputs.pull_request != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      statuses: write
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          APPROVED_SHA: ${{ needs.target.outputs.sha }}
+          APP_RESULT: ${{ needs.quality.result }}
+          DOCS_RESULT: ${{ needs.documentation.result }}
+        with:
+          script: |
+            const passed = process.env.APP_RESULT === 'success' && process.env.DOCS_RESULT === 'success';
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: process.env.APPROVED_SHA,
+              state: passed ? 'success' : 'failure',
+              context: 'Daymerit / approved PR quality',
+              description: passed ? 'App and documentation checks passed' : 'One or more approved checks did not pass',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });
+
+  publish-docs:
+    name: Publish documentation
+    needs: [quality, documentation]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Deploy checked documentation artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

@@ -77,6 +77,18 @@ describe('publication checks in isolated Git repositories', () => {
     assert.equal(result.output.includes('synthetic multiline'), false);
   });
 
+  test('finds secrets in ignored documentation output without printing values', () => {
+    const directory = repository();
+    const secret = 'synthetic-docs-secret-for-scanner-regression';
+    writeFileSync(join(directory, '.env'), `CUSTOM_SECRET=${secret}`);
+    mkdirSync(join(directory, 'docs-site/dist'), { recursive: true });
+    writeFileSync(join(directory, 'docs-site/dist/index.html'), `<p>${secret}</p>`);
+    const result = scan(directory);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /Possible secret in "docs-site/);
+    assert.equal(result.output.includes(secret), false);
+  });
+
   test('does not classify example placeholders as private credentials', () => {
     const directory = repository();
     const placeholder = 'replace-with-at-least-32-random-characters';

@@ -1,0 +1,72 @@
+---
+title: Telegram and AI
+description: Authenticated Telegram webhook handling, durable D1 leases, two-model xAI routing and scoring, turn compaction, and idempotent tool receipts.
+---
+
+Daymerit's Telegram integration handles two workflows through a single endpoint (`POST /webhook`): browser sign-in/account-linking approval and conversational activity scoring backed by xAI. It runs entirely inside the Cloudflare Worker with D1 state—no background queues or external orchestrators are used.
+
+## Webhook Authentication and Admission
+
+[src/server/http/telegram/webhook.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/telegram/webhook.ts) validates every incoming delivery before touching AI or account state:
+
+1. **Secret header**: Compares SHA-256 digests of `X-Telegram-Bot-Api-Secret-Token` and `env.TELEGRAM_WEBHOOK_SECRET` in constant time (`sameSecret`). Missing or wrong secrets return `403`.
+2. **Method, configuration, and size**: Requires `POST`, configured `TELEGRAM_BOT_TOKEN` and `XAI_API_KEY` (`503` otherwise), and a UTF-8 JSON body of at most **20,000 bytes** (`413` if larger).
+3. **Private chat filtering ([src/server/use-cases/bot/schemas.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/schemas.ts))**: Only private non-bot chats where `chat.id === sender.id` and `sender.id` matches `/^[1-9]\d{0,19}$/` are actionable, and only `message` (text up to 4096 chars) or `callback_query` (never both). Non-actionable updates return `200 OK` immediately.
+4. **Durable delivery lease ([src/server/models/telegram-deliveries.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/telegram-deliveries.ts))**:
+   - Claims `telegram_deliveries(update_id)` with a **180-second** lease (`LEASE_SECONDS = 180`) and up to **3 attempts** (`MAX_DELIVERY_ATTEMPTS = 3`).
+   - Already settled (`done` or `failed`) updates return `200 OK` so Telegram stops retrying.
+   - An active lease held by another invocation returns `503 Busy`.
+   - Before every auth check, account load, DB turn call, and xAI call, the runtime calls `lease.renew()`. If the lease was lost to another worker, processing aborts cleanly.
+   - Settled receipts (`done` or `failed`) are retained for **30 days** for duplicate protection and probabilistically pruned in batches of 100 (10% chance on completion/terminal failure).
+5. **One-time rate-limit admission ([src/server/models/rate-limits.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/rate-limits.ts))**:
+   - Regular text messages use the `scoring` bucket (`12` updates per `60s` per sender); `/start` commands and auth callbacks use the `control` bucket (`30` updates per `60s` per sender).
+   - Admission transitions `telegram_deliveries.rate_admitted` (`0 -> -attempt -> +attempt`) and increments `request_limits` inside a single atomic D1 batch, so retries never double-charge quota and stale leases cannot consume quota.
+   - Rate-limited deliveries are marked terminally `failed` (returning `200 OK` to Telegram) and send at most one rate-limit notice per `retryAfter` window.
+
+## Auth Before Account Provisioning
+
+In [src/server/use-cases/bot/runtime.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/runtime.ts), `createTelegramAuthComposer` runs **before** account resolution. Handling `/start auth_<challenge>` and `auth:approve/deny:<challenge>` callbacks first ensures sign-in or linking never creates an account before the user explicitly approves.
+
+Plain `/start` replies with localized help copy. Any other private text message resolves the user via `telegramAccount(env, senderId, language)` and binds `new BotStore(env, profile.id)` once outside the model layer.
+
+## Two-Model xAI Pipeline
+
+[src/server/use-cases/bot/xai.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/xai.ts) calls `https://api.x.ai/v1/responses` with `store: false`, a 60-second request timeout, and a 256 KB maximum response size:
+
+1. **Router (`XAI_ROUTER_MODEL`, default `grok-4.20-0309-non-reasoning`, `max_output_tokens: 300`)**:
+   - Receives up to 8 recent threads for the chat, up to 4 recent replies from the latest thread, the incoming message (truncated to 4000 chars), and the user's preferred language.
+   - Outputs strict JSON schema `{ inScope, threadId, language }`.
+   - Off-topic requests (general coding, essays, unrelated chat) get a localized refusal without calling the scoring model.
+   - In-scope turns bind to an existing thread or create a new thread ID equal to `turn.id` (`telegram-<update_id>`).
+2. **Scoring assistant (`XAI_MODEL`, default `grok-4.7`, `reasoning: { effort: 'low' }`, `max_output_tokens: 2000`, `parallel_tool_calls: false`)**:
+   - Receives a system prompt containing the canonical English rubric, account time zone (or instructions to ask and call `set_timezone` before resolving relative dates), thread summary, and up to 8 prior turns from that thread.
+   - Runs a checkpointed loop of up to **8 model steps**, at most **8 pending tool calls per response**, **16 total tool calls per turn**, and a **90-second** wall-clock turn window (`TURN_WINDOW_MS = 90_000`).
+   - Appends direct links (`<PUBLIC_URL>/?view=day&date=...` or `/?screen=rubric`) for every successful event or rubric mutation, then sends the plain-text reply chunked to 3800 characters per Telegram message.
+3. **Summarizer (`XAI_ROUTER_MODEL`, `max_output_tokens: 1200`)**:
+   - After the Telegram reply is delivered, compacts the previous thread summary plus current turn tool outcomes (bounded to 24 KB via `buildSummarizeInput`) into an English factual summary (up to 3500 chars) stored on `bot_threads.summary`.
+   - Failures after Telegram delivery throw `PostDeliveryError`. Transient failures release the delivery lease and return `503` on attempts 1–2; retries resume saved state without resending the delivered reply. Terminal failures (including attempt 3) settle with `200` and suppress a second failure notice.
+
+## Bot Tools and Idempotent Mutation Receipts
+
+The scoring model has access to seven strict-schema tools ([src/server/use-cases/bot/tool-definitions.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/tool-definitions.ts) and [src/server/use-cases/bot/tools.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/tools.ts)):
+
+| Tool            | Type  | Behavior                                                                                                                                                                    |
+| --------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_rubric`   | Read  | Returns current scoring guide and version (fails `413` if serialized UTF-8 exceeds 64 KB).                                                                                  |
+| `find_events`   | Read  | Searches newest-first (up to 20 matches). Text queries default to a 90-day window and scan at most 200 indexed candidates per call with `nextCursor` + `snapshot`.          |
+| `add_event`     | Write | Computes `points = unitPoints * quantity` on the server from the referenced `ruleId` and `rubricVersion` (`scoreForRule`). Stores English text and `id = tg-<operationId>`. |
+| `edit_event`    | Write | Optimistic-concurrency update requiring `id` and current `version`.                                                                                                         |
+| `delete_event`  | Write | Optimistic-concurrency delete requiring `id` and current `version`.                                                                                                         |
+| `update_rubric` | Write | Replaces canonical English guide requiring current `version`; does not rescore old events.                                                                                  |
+| `set_timezone`  | Write | Saves a validated IANA time zone on `users.time_zone` and returns `{ timeZone, currentLocalDateTime }`.                                                                     |
+
+Every write tool computes `operationId = SHA-256("${turnId}:${callId}")` and commits both the D1 mutation and an insert into `bot_operations(id, arguments, result)` (`WHERE changes() > 0`) in **one atomic D1 batch** (`BotStore.commitOperation`). Because `bot_turns.state` checkpoints model tool calls before execution, a retry after a crash replays pending calls against `bot_operations`: matching arguments return the recorded receipt without applying the write twice, while conflicting arguments fail with `409`.
+
+## Turn State Compaction and Failure Semantics
+
+[src/server/use-cases/bot/state-budget.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/state-budget.ts) bounds turn context size so D1 rows and model prompts stay predictable:
+
+- Single model output cap: **60,000 bytes** (`MAX_MODEL_OUTPUT_BYTES`).
+- `find_events` output cap: **24,000 bytes** (`MAX_FIND_EVENTS_OUTPUT_BYTES`), progressively trimming descriptions, headers, and event count if needed.
+- Turn state target/cap: compacts older `read_rubric`/`find_events` outputs once state exceeds **64,000 bytes**, trims oldest history pairs if over **150,000 bytes**, and raises `BotExecutionLimitError` (`413`) if still oversized.
+- Transient errors release the lease (`status = 'processing', lease_until = 0`) and return `503` so Telegram retries. Terminal failures (attempt 3, `BotExecutionLimitError`, HTTP `429`, Telegram `400`/`403`) mark `status = 'failed'`, send a localized failure reply when appropriate, and return `200 OK`.

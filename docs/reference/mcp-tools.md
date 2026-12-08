@@ -1,0 +1,158 @@
+---
+title: MCP Tools Reference
+description: Exact tool definitions, OAuth scopes, input validation schemas, optimistic concurrency versions, and responses for Daymerit's /mcp endpoint.
+---
+
+Daymerit serves an authenticated remote MCP server at `POST /mcp` ([src/server/http/mcp/endpoint.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/mcp/endpoint.ts), [src/server/http/mcp/server.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/mcp/server.ts), [src/server/http/mcp/tools.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/mcp/tools.ts)).
+
+Every tool call operates strictly on the OAuth bearer token's authenticated `user_id` via `new Calendar(env, principal.user_id)`. Tool schemas never accept an account or user ID, and **no server-side AI (xAI) is called** when handling MCP requests.
+
+## Protocol & Scope Enforcement
+
+- **Transport**: `POST /mcp` with `Authorization: Bearer rat_<43-chars>` and `Content-Type: application/json` (max `150,000` bytes). Responses use JSON mode (`responseMode: 'json'`) with `Cache-Control: no-store`.
+- **Server identity**: `name: "Daymerit"`, `version: "2.0.0"`.
+- **Scopes**:
+  - `calendar:read`: Registers and permits `list_events`, `get_event`, and `get_scoring_guide`.
+  - `calendar:write`: Registers and permits `create_event`, `update_event`, `delete_event`, and `update_scoring_guide`.
+- **Insufficient scope**: Calling a tool outside the token's granted scope returns HTTP `403`, JSON-RPC error `-32003`, and `WWW-Authenticate: Bearer error="insufficient_scope", scope="<required>", resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+- **Tool result format**: Successful calls return both `content: [{ type: "text", text: JSON.stringify(result) }]` and `structuredContent: result`. Validation or concurrency errors return `{ isError: true, content: [{ type: "text", text: "<message>" }] }`.
+
+## Read Tools (`calendar:read`)
+
+All three read tools advertise `{ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }`.
+
+### `list_events`
+
+Reads activities ordered newest first (`date DESC, time DESC, id DESC`) with keyset pagination.
+
+#### Input (`z.strictObject`)
+
+| Field      | Type                 | Constraints                                                                          |
+| ---------- | -------------------- | ------------------------------------------------------------------------------------ |
+| `from`     | `string` (optional)  | Inclusive `YYYY-MM-DD` (non-`0000` year). Must satisfy `from <= to` when both given. |
+| `to`       | `string` (optional)  | Inclusive `YYYY-MM-DD` (non-`0000` year).                                            |
+| `cursor`   | `string` (optional)  | Opaque base64url cursor (`1..256` chars). **Requires `snapshot`.**                   |
+| `snapshot` | `integer` (optional) | Positive integer matching current account revision (`409` if changed).               |
+| `limit`    | `integer` (optional) | `1..100`, default `50`.                                                              |
+
+#### Output
+
+```json
+{
+  "events": [
+    {
+      "id": "walk-2026-12-05",
+      "date": "2026-12-05",
+      "time": "18:30",
+      "title": "Walk without a phone",
+      "points": 2,
+      "context": "A quiet break after work.",
+      "description": "Forty-five minutes along the river.",
+      "version": 1,
+      "user_id": "acct_...",
+      "created_at": "2026-12-05 18:35:00",
+      "updated_at": "2026-12-05 18:35:00"
+    }
+  ],
+  "nextCursor": null,
+  "snapshot": 4
+}
+```
+
+### `get_event`
+
+Reads one owned event and its current `version`.
+
+- **Input**: `{ "id": string }` matching `/^[a-zA-Z0-9:_-]{1,100}$/`.
+- **Output**: `{ "event": Activity, "url": "<origin>/?view=day&date=<YYYY-MM-DD>&screen=period&month=<YYYY-MM>" }`.
+
+### `get_scoring_guide`
+
+Reads the canonical English scoring guide, general instructions, version, and rendered Markdown.
+
+- **Input**: `{}` (strict empty object).
+- **Output**: `{ "notes": string, "rules": Rule[], "version": number, "updatedAt": string, "markdown": string, "url": "<origin>/?screen=rubric" }`.
+
+## Write Tools (`calendar:write`)
+
+All write tools require canonical English text (`assertEnglishText` rejects Cyrillic, Han, and Arabic scripts) and use optimistic concurrency versions on updates and deletes.
+
+### `create_event`
+
+Directly saves an English event with explicit signed integer points. Advertises `{ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }`.
+
+#### Input (`z.strictObject`)
+
+| Field         | Type      | Required              | Constraints                                                                                                                                                                                    |
+| ------------- | --------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | `string`  | Yes (required on MCP) | `/^[a-zA-Z0-9:_-]{1,100}$/`. Supply a stable unique ID for idempotent retries; retrying with identical fields returns the saved event, while different fields return a conflict error (`409`). |
+| `date`        | `string`  | Yes                   | Valid ISO date `YYYY-MM-DD` (year not `0000`).                                                                                                                                                 |
+| `time`        | `string`  | Yes                   | 24-hour `HH:MM` (`00:00`..`23:59`).                                                                                                                                                            |
+| `title`       | `string`  | Yes                   | Trimmed, `1..300` chars, English.                                                                                                                                                              |
+| `points`      | `integer` | Yes                   | `-999..999`.                                                                                                                                                                                   |
+| `context`     | `string`  | No (default `""`)     | Up to `50,000` chars, English.                                                                                                                                                                 |
+| `description` | `string`  | No (default `""`)     | Up to `50,000` chars, English.                                                                                                                                                                 |
+
+**Output**: `{ "event": Activity, "url": "<origin>/?view=day&date=...&screen=period&month=..." }`.
+
+### `update_event`
+
+Directly edits an owned event. Advertises `{ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }`.
+
+#### Input (`z.strictObject`)
+
+```json
+{
+  "id": "walk-2026-12-05",
+  "version": 1,
+  "changes": {
+    "points": 3,
+    "description": "Extended to sixty minutes."
+  }
+}
+```
+
+- `changes` accepts any subset of `date`, `time`, `title`, `points`, `context`, `description`.
+- Fails with `409 Activity has changed. Read it again.` if `version` does not match.
+- **Output**: `{ "event": Activity, "url": "<origin>/?view=day&date=...&screen=period&month=..." }`.
+
+### `delete_event`
+
+Deletes one owned event. Advertises `{ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }`.
+
+- **Input**: `{ "id": string, "version": positive integer }`.
+- **Output**: `{ "ok": true, "date": "YYYY-MM-DD", "url": "<origin>/?view=day&date=...&screen=period&month=..." }`.
+
+### `update_scoring_guide`
+
+Replaces the canonical English scoring guide without rescoring historical events. Advertises `{ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }`.
+
+#### Input (`z.strictObject`)
+
+```json
+{
+  "version": 1,
+  "document": {
+    "notes": "## General instructions\n\nTarget: 20 points per day.",
+    "rules": [
+      {
+        "id": "focus",
+        "title": "Focused work",
+        "unit": "session",
+        "criteria": "1 point for a short session; up to 10 for deep progress.",
+        "points": { "min": 1, "max": 10 }
+      },
+      {
+        "id": "walk",
+        "title": "Walk without a phone",
+        "unit": "walk",
+        "criteria": "Time outdoors without a phone.",
+        "points": 2
+      }
+    ]
+  }
+}
+```
+
+- Constraints: `notes` max `20,000` chars; `rules` max `200` items with unique `id` matching `/^[a-zA-Z0-9_-]{1,80}$/`; `title`, `unit`, `criteria` each trimmed `1..2000` chars; `points` is either an integer `-999..999` or `{ min, max }` integers in `-999..999` with `min <= max`; entire JSON document max `60,000` UTF-8 bytes; canonical English text.
+- **Output**: `{ "notes": string, "rules": Rule[], "version": number, "url": "<origin>/?screen=rubric" }`.

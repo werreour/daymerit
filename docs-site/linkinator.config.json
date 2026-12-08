@@ -1,0 +1,8 @@
+{
+  "recurse": true,
+  "checkFragments": true,
+  "checkCss": true,
+  "concurrency": 10,
+  "timeout": 10000,
+  "skip": "^(?!http://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]+)?(?:/|$))"
+}

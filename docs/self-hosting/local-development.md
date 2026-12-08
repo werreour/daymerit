@@ -1,0 +1,105 @@
+---
+title: Local Development
+description: Running Daymerit locally with the isolated preview server, local Wrangler D1 runtime, and Telegram polling helper.
+---
+
+Daymerit offers two local run modes depending on whether you are working on the UI/API without external credentials or testing the full Cloudflare Wrangler + Telegram workflow.
+
+## Option 1: Isolated In-Memory Preview (`npm run dev:test`)
+
+The fastest way to run the application locally requires **no `.env` file, no Cloudflare login, no Resend key, no Telegram bot, and no xAI key**:
+
+```bash
+npm run build
+npm run dev:test
+```
+
+[tests/server/index.ts](https://github.com/werreour/daymerit/blob/main/tests/server/index.ts) runs the real Worker (`src/server/worker.ts`) inside Node via `@hono/node-server` on `http://127.0.0.1:8767` (override with `PORT`):
+
+- Uses an isolated in-memory SQLite database migrated through all `migrations/*.sql` files.
+- Uses in-memory rate-limit bindings matching the three Cloudflare native burst bindings.
+- Enables `EMAIL_PREVIEW=true`, storing verification/reset emails in memory at `GET /api/auth/email-preview`.
+- Seeds two demo email accounts (`demo@daymerit.test` and `mobile@daymerit.test`, password `Daymerit-preview-123`) plus an opt-in synthetic Telegram fixture account (`x-preview-fixture: true` header) with sample activities and scoring rules.
+- Replicates Cloudflare Workers Assets canonical HTML redirects (`308` from `/index.html` to `/`, `/terms.html` to `/terms`, etc.) and `public/_headers`.
+
+Playwright E2E tests (`npm run test:e2e`) automatically start `npm run build && npm run dev:test` on port `8770`.
+
+## Option 2: Local Wrangler + D1 Runtime (`npm run dev`)
+
+To test against Wrangler's local D1 runtime and local environment variables:
+
+```bash
+npm run dev
+```
+
+This runs the `dev` script in [package.json](https://github.com/werreour/daymerit/blob/main/package.json):
+
+```bash
+npm run build \
+  && wrangler d1 migrations apply DB --local \
+  && wrangler dev --local --port 8766 --infer-origin-from-routes=false \
+     --env-file .env --var EMAIL_PREVIEW:true --var PUBLIC_URL:http://127.0.0.1:8766
+```
+
+Key behaviors of `npm run dev`:
+
+- Builds `dist/` via `tsx scripts/build/app.ts` first (assets are not hot-reloaded; rerun `npm run build` or restart `npm run dev` after client edits).
+- Applies all D1 migrations locally to `.wrangler/state/`.
+- Forces `EMAIL_PREVIEW=true` and `PUBLIC_URL=http://127.0.0.1:8766` so local testing never sends real emails.
+- Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.
+
+### Minimal Local `.env`
+
+```bash
+PASSWORD_PEPPER=replace-with-local-dev-pepper-at-least-32-chars
+TELEGRAM_BOT_TOKEN=123456789:your_dev_bot_token
+TELEGRAM_BOT_USERNAME=your_dev_bot
+TELEGRAM_WEBHOOK_SECRET=replace-with-local-webhook-secret-32-to-256-chars
+XAI_API_KEY=xai-your-dev-key
+```
+
+> Use a **dedicated development Telegram bot** for local work. Never point local polling at your production bot token.
+
+## Running the Local Telegram Bot (`npm run bot:dev`)
+
+Because Telegram cannot push webhooks directly to `127.0.0.1`, [scripts/dev/telegram.ts](https://github.com/werreour/daymerit/blob/main/scripts/dev/telegram.ts) long-polls `getUpdates` from Telegram and forwards each update as a signed `POST /webhook` request to your local Wrangler server:
+
+```bash
+npm run bot:dev
+```
+
+Built-in safety checks in `scripts/dev/telegram.ts`:
+
+- Rejects placeholder values starting with `replace-` or `change-me` before making any network call.
+- Validates `TELEGRAM_WEBHOOK_SECRET` matches `/^[A-Za-z0-9_-]{32,256}$/`.
+- Calls `getMe` to confirm `TELEGRAM_BOT_USERNAME` matches `TELEGRAM_BOT_TOKEN`.
+- Calls `getWebhookInfo` and **refuses to start** if the bot has an active webhook URL (preventing accidental polling of a production bot).
+- Acquires a PID lock file (`.telegram-auth-<hash>.lock`) and stores the last processed update offset in `.telegram-auth-<hash>` (both ignored by Git and blocked by `scan:publication`).
+- Forwards updates to `${AUTH_API_URL || 'http://127.0.0.1:8766'}/webhook` with `X-Telegram-Bot-Api-Secret-Token` and a 120-second timeout.
+- Stops immediately on Telegram HTTP `409` if another poller is running against the same bot.
+
+## Useful Local Commands
+
+| Command                                   | Purpose                                                                                                                       |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`                           | Bundle client JS, inline Linaria CSS, fingerprint `password-strength-*.js`, generate `version.json` and `sw.js` into `dist/`. |
+| `npm run format` / `npm run format:check` | Format or check formatting with Prettier.                                                                                     |
+| `npm run lint`                            | Run ESLint and static layer/cycle verification (`scripts/checks/architecture.ts`).                                            |
+| `npm run lint:docs`                       | Lint Markdown files (`README.md`, `AGENTS.md`, `docs/**/*.md`) with `markdownlint-cli2`.                                      |
+| `npm run typecheck`                       | Type-check main codebase (`tsconfig.json`) and service worker (`src/sw/tsconfig.json`).                                       |
+| `npm run check:config`                    | Validate `wrangler.jsonc` against `DEFAULT_PUBLIC_URL`, disabled `workers.dev`/preview URLs, and native rate-limit bindings.  |
+| `npm test`                                | Run isolated Vitest suites in `tests/*.test.ts`.                                                                              |
+| `npm run test:e2e`                        | Run Playwright desktop and mobile suites in `tests/e2e/*.spec.ts`.                                                            |
+| `npm run quality`                         | Run all checks above in sequence.                                                                                             |
+| `npm run scan:publication`                | Scan tracked files, untracked non-ignored files, `dist/`, and Git history for forbidden paths or secrets.                     |
+
+## Build Pipeline Notes
+
+[scripts/build/app.ts](https://github.com/werreour/daymerit/blob/main/scripts/build/app.ts) performs six deterministic steps:
+
+1. Recreates `dist/`.
+2. Bundles `app.tsx`, `connect-page.ts`, `sw-update.ts`, and `password-strength.ts` with esbuild + `@wyw-in-js/esbuild` (Linaria).
+3. Content-hashes `password-strength.js` to `password-strength-<16-hex>.js` and rewrites its dynamic import inside `dist/app.js`.
+4. Inlines the extracted Linaria CSS directly into `dist/index.html` and `dist/connect.html` (`<style id="app-styles">`), injects favicon links, and copies `terms.html`, `privacy.html`, `_headers`, `sw-update.html`, and `PUBLIC_ASSETS`.
+5. Computes a SHA-256 `buildId` across all startup assets, the fingerprinted password-strength module, update files, service worker source, and `_headers`.
+6. Writes `dist/version.json` and bundles `dist/sw.js` with `BUILD_ID` baked in.

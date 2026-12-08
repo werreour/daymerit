@@ -72,11 +72,13 @@ function listPublishablePaths(): string[] {
 }
 
 function listBuiltBrowserAssets(): string[] {
-  if (!existsSync('dist')) {
-    return [];
-  }
-  return readdirSync('dist', { recursive: true, encoding: 'utf8' })
-    .map((entry) => join('dist', entry))
+  return ['dist', 'docs-site/dist']
+    .filter((directory) => existsSync(directory))
+    .flatMap((directory) =>
+      readdirSync(directory, { recursive: true, encoding: 'utf8' }).map((entry) =>
+        join(directory, entry),
+      ),
+    )
     .filter(
       (filePath) =>
         /\.(?:html|js|css|json|webmanifest|svg)$/.test(filePath) && statSync(filePath).isFile(),

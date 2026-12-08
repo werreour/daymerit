@@ -1,0 +1,143 @@
+# Deploy your own Daymerit
+
+Copy this prompt into your coding assistant with this repository open:
+
+```text
+Help me deploy my own Daymerit to Cloudflare. Read AGENTS.md and
+docs/self-hosting/quickstart.md, then inspect the current deployment scripts.
+Ask for my domain, Cloudflare account, Telegram bot, and email provider.
+Create resources for my installation; never reuse the upstream database,
+worker, domain, credentials, or support identity. Replace all deployment and
+branding references, including DEFAULT_PUBLIC_URL and the relevant tests.
+Keep credentials in private env files/secrets and never print their values.
+Run the checks and dry run, show me the exact target resources, then deploy
+when I authorize it. Verify sign-in options, email, OAuth/MCP, and the secret-
+authenticated Telegram webhook. Do not enable workers.dev or paid add-ons.
+```
+
+Daymerit records activities and signed points, displays daily/weekly/monthly progress, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram uses xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
+
+[Read the documentation](https://docs.daymerit.io) · [Self-hosting guide](docs/self-hosting/quickstart.md) · [Architecture](docs/architecture/overview.md)
+
+## What you need
+
+- Node.js **22.16+** and npm for the application. The optional docs toolchain needs **Node 24.20+**.
+- Your own Cloudflare account and a domain using Cloudflare DNS. The supplied release checks require a custom domain.
+- A new Telegram bot from [BotFather](https://t.me/BotFather), plus an [xAI API key](https://console.x.ai/). The current deployment helper requires both, even if you only intend to use email/MCP.
+- A verified email sender through [Resend](https://resend.com/) or Cloudflare's email service. Resend is the straightforward path for automated verification/recovery mail.
+- A private place to store a stable password pepper, bot token, API keys, and database backups.
+
+The repository is MIT-licensed. Hosting and AI/email services have their own quotas and billing. The app has execution/rate limits, not a guaranteed monetary spending cap.
+
+## 1. Try it without credentials
+
+Clone your fork and run:
+
+```sh
+npm ci
+npx playwright install chromium
+npm run build
+npm run dev:test
+```
+
+Open <http://127.0.0.1:8767>. The isolated demo uses an in-memory database, fake integrations, and a local email outbox. Nothing is sent to Telegram, xAI, or email providers. Restarting clears the demo.
+
+Demo email: `demo@daymerit.test` · Password: `Daymerit-preview-123`
+
+For persistent local D1 and a separate development bot, follow [local development](docs/self-hosting/local-development.md). Keep development and production bot tokens separate.
+
+## 2. Create your Cloudflare resources
+
+```sh
+npx wrangler login
+npx wrangler d1 create your-daymerit-db
+```
+
+Save the **new** database ID from Wrangler's output. Edit `wrangler.jsonc`:
+
+- Give the Worker a unique `name` for your installation.
+- Replace `database_name` and `database_id` with your new database, keeping the binding named `DB`.
+- Replace the custom-domain route with your hostname, such as `daymerit.example.net`.
+- Keep `workers_dev: false`, `preview_urls: false`, the `ASSETS` binding, `assets.run_worker_first`, and all three native rate-limit bindings.
+- If using Resend only, remove the `send_email` block. If using Cloudflare email, replace its sender with your verified sender.
+
+The committed identifiers point to the upstream installation. **Do not run the deployment helper until every target is yours.**
+
+## 3. Set the public identity
+
+Update these before running checks:
+
+- `DEFAULT_PUBLIC_URL` in `src/shared/config.ts` to your HTTPS origin. The offline configuration check compares the Wrangler route against this default.
+- `SOURCE_URL` in that file to your repository.
+- Support/operator references in `public/terms.html`, `public/privacy.html`, the Settings/export UI, and translated support copy, as appropriate for your installation.
+- Tests that intentionally assert those public URLs and support details when changing them.
+
+Do not change internal cookie or database identifiers on an existing installation merely to rebrand it. See the [complete configuration checklist](docs/self-hosting/configuration.md).
+
+## 4. Configure private production values
+
+```sh
+cp .env.production.example .env.production
+chmod 600 .env.production
+```
+
+Fill the private file:
+
+- `PUBLIC_URL`: your exact HTTPS origin, matching the custom domain and `DEFAULT_PUBLIC_URL`.
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`: your production bot's token and username.
+- `XAI_API_KEY`, and optionally your available scoring/router model IDs.
+- `PASSWORD_PEPPER`: at least 32 cryptographically random characters. Keep this value stable and backed up; changing it invalidates existing email password credentials until recovery.
+- `EMAIL_FROM`: your verified sender, for example `Daymerit <noreply@automation.example.net>`.
+- `RESEND_API_KEY`: a sending-only key for that sender domain if using Resend. Otherwise configure the `EMAIL` binding.
+- `TELEGRAM_WEBHOOK_SECRET`: a separate random secret, or leave it empty so the helper generates and saves one.
+
+Generate secrets in a password manager or a secure local terminal. Never paste production credentials into issues, docs, screenshots, commits, or chat logs. Do not set `EMAIL_PREVIEW=true` in production.
+
+Verify the sending domain's DNS and inbox delivery before inviting email users. [Email setup and failure behavior](docs/self-hosting/email-delivery.md) explains the provider choices.
+
+## 5. Check, then deploy
+
+```sh
+npm run quality
+npm run scan:publication
+npm run preflight
+npx wrangler deploy --dry-run
+```
+
+Review the target Worker, D1 database, custom domain, and sender. For a **new, empty installation**, deploy:
+
+```sh
+npm run deploy
+```
+
+The helper validates the Telegram bot, prepares the webhook secret, reruns quality/build/preflight/publication checks, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
+
+It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change.
+
+## 6. Verify your installation
+
+- The homepage offers email and Telegram sign-in; Telegram-only accounts do not require an email address.
+- Registration delivers a verification message from your sender, and recovery works with a separate test account.
+- `/webhook` rejects missing or invalid Telegram secrets. An authorized malformed payload is rejected before AI/tool execution.
+- Your bot records a test activity and links to the correct day; edits to the guide link to the guide.
+- Settings → AI connections exposes your origin's `/mcp` endpoint and OAuth connection instructions. Unauthenticated MCP requests receive `401`.
+- A warm browser reload serves HTML and scripts from the service worker. Account data still requires the network; there is no offline data sync.
+
+Use a dedicated test account and remove its synthetic records when finished. Do not use paid-provider calls in routine automated tests.
+
+## Development and documentation
+
+```sh
+npm run quality              # App formatting, lint, Markdown lint, types, config, tests, build, browser flows
+npm run scan:publication     # Working tree, public build assets, and reachable Git history
+npm run docs:install         # Separate docs dependencies
+npm run docs:dev             # Starlight preview; use Node 24.20+
+npm run docs:check
+npm run docs:build           # Static output and internal-link validation
+```
+
+Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, and documentation publishing.
+
+Stored event/guide content is English. The app interface supports ten languages. WhatsApp, calendar merging, self-service account deletion, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
+
+When forking, also check URL assertions in `tests/webhook.test.ts`, `tests/e2e/app.spec.ts`, `tests/e2e/legal.spec.ts`, and `tests/mail.test.ts`, and the repository source references in `tests/documentation.test.ts`. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.

@@ -31,7 +31,8 @@ export default tseslint.config(
   {
     ignores: [
       'vendor/**',
-      'node_modules/**',
+      '**/node_modules/**',
+      'docs-site/**',
       'dist/**',
       'output/**',
       'tutorial-videos/**',

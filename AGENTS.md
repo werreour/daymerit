@@ -1,0 +1,41 @@
+# Working on Daymerit
+
+These instructions apply throughout this repository. Read the relevant [architecture docs](docs/architecture/overview.md) and [testing guide](docs/contributing/testing-and-ci.md) before changing behavior.
+
+## Project map
+
+- `src/client/`: Preact, Signals stores, typed API client, i18next catalogs, and colocated Linaria styles.
+- `src/server/`: Hono HTTP handlers/middleware, application use cases, and account-scoped Drizzle models.
+- `src/server/routes.ts`: the single HTTP route map. Keep authentication, authorization, origin checks, and rate limits visible here.
+- `src/shared/`: browser/server contracts and Zod validation. `src/sw/`: separate browser, worker, and shared service-worker modules.
+- `migrations/`: authoritative, ordered D1 schema history. `scripts/`: build, development, checks, and release tools.
+- `tests/`: isolated Vitest suites, Playwright flows, and a fake-service HTTP server. `docs/`: canonical Markdown; `docs-site/`: the static documentation renderer.
+
+## Code and data rules
+
+- Keep strict TypeScript, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Validate external input with Zod; do not cast away uncertainty.
+- Use braces for every branch, template strings, named awaited results before conditions, short cohesive functions, and shallow nesting. ESLint enforces the concrete limits.
+- Keep source identifiers, comments, and internal messages English. Preserve the ten UI translations; Terms and Privacy stay English. Stored activities and guides are canonical English.
+- Prefer existing framework/library capabilities over custom parsers and infrastructure. Keep the resolved layer boundaries and runtime-cycle checks passing.
+- Bind the account in trusted server code before calling models/tools. MCP and bot tools describe **what**, never **whose** data to access. Never accept model-selected account IDs.
+- Events are identified by `(user_id, id)`. Scope every read, mutation, cursor, revision, receipt, and export to the authenticated account.
+- Use Drizzle for ordinary queries; keep explicit SQL when atomic claims, fencing, batches, or query plans make it clearer. Preserve bounded indexed queries and keyset pagination; do not add offset/history scans.
+- Add forward migrations rather than editing applied migrations. Review migration compatibility, backup/restore, and write-pause requirements before production changes.
+- Keep public application CSS inline at build time. The app service worker hard-caches only public shell/assets; APIs, auth, OAuth, MCP, and webhook responses stay network-only.
+- A release generation changes through the existing fingerprint/reset flow. Do not revalidate cached HTML or scripts on every navigation.
+
+## Verification
+
+- Root: `npm ci`, `npx playwright install chromium`, then `npm run quality` and `npm run scan:publication`.
+- Docs: `npm ci --prefix docs-site`, then `npm run docs:check` and `npm run docs:build`. Use Node 24.20+ for the docs toolchain.
+- Routine tests must use isolated databases and mocked Telegram, AI, and email. Never invoke paid AI or send real mail from CI.
+- Add focused regression coverage for security/concurrency failures. Avoid tests that only repeat implementation details.
+- Review mobile/desktop behavior, transitions, keyboard access, translations, and warm service-worker caching when relevant.
+
+## Operational boundaries
+
+- `.env*`, `.dev.vars*`, private backups, browser profiles, recordings, and `output/` are private local state. Read them only for an authorized task; never print credentials or commit them.
+- The committed deployment identifiers are the upstream installation, not safe defaults for a fork. Self-hosters must create their own resources and update all deployment references.
+- Remote migrations, app deployment, repository publication/history rewriting, billing changes, and outbound messages require authorization in the conversation. An explicit request supplies that authorization; do not ask again for already-authorized steps.
+- Publishing documentation is separate from releasing the application. Documentation CI must not access the production database, bot, email, or AI credentials.
+- PR checks require the owner's approval for the exact commit. Never execute PR code in a privileged `pull_request_target` job or give it deployment secrets.

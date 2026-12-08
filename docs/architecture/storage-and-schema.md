@@ -1,0 +1,76 @@
+---
+title: Storage and Schema
+description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migration 0018.
+---
+
+Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0018_tenant_event_pk_and_order_indexes.sql`), mirrored in Drizzle table definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+
+## Core Tables
+
+### Accounts, Sessions, and Auth
+
+| Table                 | Primary Key                                             | Purpose                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`               | `id`                                                    | Canonical account ID (numeric Telegram ID or `acct_<uuid>`), UI `language` (default `'en'`), nullable IANA `time_zone`, `created_at`.                                           |
+| `account_emails`      | `user_id` (`email` unique)                              | Email login credentials: peppered `password_hash`, `salt`, `verified_at`, `password_scheme` (`'pbkdf2-hmac-v1'` or `'legacy-scrypt'`).                                          |
+| `linked_accounts`     | `(provider, provider_id)` + `UNIQUE(user_id, provider)` | Maps `'telegram'` IDs to `users.id`.                                                                                                                                            |
+| `browser_sessions`    | `cookie_hash` (`request_hash` unique)                   | Pending, approved, or denied browser login and Telegram link sessions with `purpose` (`'login'` / `'link'`), `auth_method`, `pending_until`, `expires_at`, and client metadata. |
+| `email_challenges`    | `hash`                                                  | Single-use hashed verification/attach/reset tokens with `purpose`, `expires_at`, `used_at`, and `password_salt`.                                                                |
+| `local_email_preview` | `id`                                                    | Development-only outbox table (capped at 20 rows when `EMAIL_PREVIEW=true` on localhost).                                                                                       |
+
+### Calendar Data and Materialized Rollups
+
+| Table                    | Primary Key                          | Purpose                                                                                                                                                                                 |
+| ------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events`                 | `(user_id, id)`                      | User activities: `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `title`, signed `points` (`CHECK (points BETWEEN -999 AND 999)`), `context`, `description`, optimistic `version`, timestamps. |
+| `user_rubrics`           | `user_id`                            | Canonical English scoring guide JSON (`document`), optimistic `version`, `updated_at`.                                                                                                  |
+| `user_revisions`         | `user_id`                            | Monotonic per-user event revision counter (`version`) used for snapshot consistency and `ETag` tags.                                                                                    |
+| `user_daily_summaries`   | `(user_id, date)` (`WITHOUT ROWID`)  | Materialized daily `points` sum and `count > 0` maintained by SQLite triggers.                                                                                                          |
+| `user_monthly_summaries` | `(user_id, month)` (`WITHOUT ROWID`) | Materialized monthly `points` sum and `count > 0` (`month` = `YYYY-MM`) powering month overview and month picker.                                                                       |
+
+### OAuth, Rate Limits, and Telegram Bot
+
+| Table                 | Primary Key                     | Purpose                                                                                                                     |
+| --------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `oauth_clients`       | `id`                            | Dynamically registered public OAuth clients (`name`, `redirect_uris` JSON).                                                 |
+| `oauth_codes`         | `hash`                          | Single-use PKCE authorization codes (`used`, `expires_at`, `scope`, `resource`).                                            |
+| `oauth_grants`        | `id`                            | Active/revoked assistant grants per user (`revoked`, `scope`, `resource`, `created_at`).                                    |
+| `oauth_tokens`        | `hash`                          | Hashed `access` and `refresh` tokens referencing `grant_id`, `used`, `expires_at`.                                          |
+| `request_limits`      | `key`                           | Hashed D1 fixed-window rate-limit counters (`count`, `reset_at`).                                                           |
+| `telegram_deliveries` | `update_id`                     | Webhook delivery leases (`status`: `processing`/`done`/`failed`, `attempts`, `lease_until`, `rate_admitted`, `updated_at`). |
+| `bot_threads`         | `id`                            | Per-user/chat conversation threads with English `summary` and `language`.                                                   |
+| `bot_turns`           | `id` (`telegram-<update_id>`)   | Checkpointed model `state` JSON, `routing`, `reply`, `delivered`, and `memory_saved` flags.                                 |
+| `bot_operations`      | `id` (`SHA-256(turnId:callId)`) | Durable idempotency receipts storing serialized `arguments` and `result`.                                                   |
+
+Legacy tables `mcp_tokens` (migration `0008`), `auth_attempts` (migration `0009`), and `migration_state` (migration `0008`) remain in the schema for historical compatibility; `linking.ts` still checks `mcp_tokens` before deleting an empty orphan user during account adoption.
+
+## Triggers and Atomic Consistency
+
+SQLite triggers keep calendar metadata synchronized inside the same transaction as every `events` write ([migrations/0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql)):
+
+- **Revision triggers** (`events_revision_insert`, `events_revision_update`, `events_revision_delete`): Increment `user_revisions.version` on every insert, update, or delete (and on both old and new `user_id` if an event changes owner).
+- **Rollup triggers** (`events_summary_insert`, `events_summary_delete`, `events_daily_summary_update_points`, `events_daily_summary_update_move`, `events_monthly_summary_update_points`, `events_monthly_summary_update_move`): Maintain `user_daily_summaries` and `user_monthly_summaries` incrementally, deleting rollup rows automatically when `count` drops to zero.
+- **Link protection trigger** (`protect_telegram_link` in migration `0009`): Aborts approving a `browser_sessions` link row if `telegram_user_id` is already linked to a different `user_id`.
+
+## Keyset Pagination and Indexed Query Plans
+
+Daymerit forbids offset pagination (`offset` query parameters return `400`) and full-history scans. Every list query uses a covering or ordered index with an opaque base64url cursor ([src/shared/cursor.ts](https://github.com/werreour/daymerit/blob/main/src/shared/cursor.ts)):
+
+- **Events** (`events_user_date_time_id` on `(user_id, date DESC, time DESC, id DESC)`): [src/server/models/events-query.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/events-query.ts) builds row-value predicates `(date, time, id) < (?, ?, ?)` and reads `user_revisions` + `events` in **one D1 batch** so callers detect concurrent changes via `snapshot` (`409` on mismatch).
+- **OAuth connections** (`oauth_grants_user_revoked_created_id` on `(user_id, revoked, created_at DESC, id DESC)`): Keyset-paginated by `(created_at, id)`.
+- **Bot threads** (`bot_threads_user_chat_order` on `(user_id, chat_id, updated_at DESC, id DESC)`): Reads the latest 8 threads without temp B-tree sorting.
+- **Bounded probabilistic cleanup**: Expired `browser_sessions`, `oauth_tokens`, `oauth_codes`, `request_limits`, `email_challenges`, and 30-day-old settled `telegram_deliveries` are pruned in batches of `100` using dedicated expiry indexes (`email_challenges_expiry`, `request_limits_expiry`, `oauth_tokens_expiry`, `oauth_codes_expiry`, `browser_sessions_pending`, `telegram_deliveries_settled_expiry`).
+
+## Drizzle vs Explicit SQL
+
+Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models/orm/client.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/client.ts)). Explicit SQL via `prepareSql()` is used where SQLite semantics require it:
+
+- `INSERT ... SELECT ... WHERE changes() > 0` inside atomic `env.DB.batch([...])` transactions (OAuth token issuance, idempotent `bot_operations` receipts).
+- Materialized CTEs in `reserveD1Limits()` so multi-window rate limits either reserve all sibling keys together or none.
+- `INSERT INTO events ... SELECT ... FROM users WHERE id = ? ON CONFLICT(user_id, id) DO NOTHING RETURNING *` to gate writes on an existing user row.
+
+## Migration `0018` Compatibility Warning
+
+Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
+
+Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a backup, isolated restore test, and brief write pause—see [Backups and Upgrades](../operations/backups-and-upgrades.md).

@@ -6,9 +6,9 @@ test('month picker keyboard selection, calendar SVG shape, and passive refresh f
   await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
   await page.goto('/?month=2026-12');
   await expect(page.locator('#range')).toHaveText('December');
+  await expect(page.locator('html')).not.toHaveAttribute('data-booting', '');
 
-  const pathData = await page.locator('.calendar-shape path').getAttribute('d');
-  expect(pathData).toMatch(/^M \d/);
+  await expect(page.locator('.calendar-shape path')).toHaveAttribute('d', /^M \d/);
 
   const pickMonth = page.locator('#pick-month');
   await pickMonth.focus();
