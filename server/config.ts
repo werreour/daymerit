@@ -12,3 +12,9 @@ export function publicOrigin(value?: string): string {
     throw new Error('Public URL must be an origin.');
   return url.origin;
 }
+
+export function telegramAuthUrl(username: string, challenge: string): string {
+  const url = new URL('https://t.me/' + username.replace(/^@/, ''));
+  url.searchParams.set('start', 'auth_' + challenge);
+  return url.href;
+}

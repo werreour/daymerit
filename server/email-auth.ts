@@ -1,3 +1,4 @@
+import { telegramAuthUrl } from './config.js';
 import { browserSession, hash, sameSecret, sessionStatus, sessionUserId } from './auth.js';
 import { publicOrigin } from './config.js';
 import { fail, text, timestamp } from './http.js';
@@ -64,6 +65,11 @@ export async function signIn(
       (new URL(request.url).protocol === 'https:' ? '; Secure' : ''),
   });
 }
+async function mailLimits(request: Request, env: Env, email: string) {
+  await rateLimit(env, 'mail-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 20, 3600);
+  await rateLimit(env, 'mail-minute:' + email, 1, 60);
+  await rateLimit(env, 'mail-hour:' + email, 5, 3600);
+}
 async function deliver(
   request: Request,
   env: Env,
@@ -72,9 +78,7 @@ async function deliver(
   language: string,
   userId: string | null,
 ) {
-  await rateLimit(env, 'mail-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 20, 3600);
-  await rateLimit(env, 'mail-minute:' + email, 1, 60);
-  await rateLimit(env, 'mail-hour:' + email, 5, 3600);
+  await mailLimits(request, env, email);
   const token = randomSecret(),
     now = timestamp(),
     digest = await hash(token);
@@ -174,7 +178,7 @@ export async function emailAuthRoute(
         sessionStatus(session) !== 'approved' ||
         sessionUserId(session) !== existing.user_id ||
         session.auth_method !== 'telegram' ||
-        session.approved_at < timestamp() - 900
+        (session.approved_at ?? 0) < timestamp() - 900
       )
         fail('Sign in with Telegram again before updating this legacy account.', 401);
     }
@@ -184,7 +188,7 @@ export async function emailAuthRoute(
         sessionStatus(session) !== 'approved' ||
         sessionUserId(session) !== challenge.user_id ||
         !session ||
-        session.approved_at < timestamp() - 900
+        (session.approved_at ?? 0) < timestamp() - 900
       )
         fail('Sign in again before changing linked accounts.', 401);
     }
@@ -285,7 +289,9 @@ export async function emailAuthRoute(
       if (!results.at(-1)?.results.length) fail('This link is invalid or has expired.', 410);
     } catch (error) {
       if (error instanceof Error && 'status' in error) throw error;
-      fail('This email is already linked. Sign in instead.', 409);
+      if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
+        fail('This email is already linked. Sign in instead.', 409);
+      throw error;
     }
     await ensureUser(env, userId, challenge.language);
     return signIn(request, env, userId, json);
@@ -302,14 +308,7 @@ export async function emailAuthRoute(
       // Apply identical send limits to unknown addresses, without sending to them.
       if (existing) await deliver(request, env, email, 'reset', language, existing.user_id);
       else {
-        await rateLimit(
-          env,
-          'mail-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'),
-          20,
-          3600,
-        );
-        await rateLimit(env, 'mail-minute:' + email, 1, 60);
-        await rateLimit(env, 'mail-hour:' + email, 5, 3600);
+        await mailLimits(request, env, email);
       }
     } else if (!existing || !existing.verified_at)
       await deliver(
@@ -321,14 +320,7 @@ export async function emailAuthRoute(
         existing?.user_id || null,
       );
     else {
-      await rateLimit(
-        env,
-        'mail-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'),
-        20,
-        3600,
-      );
-      await rateLimit(env, 'mail-minute:' + email, 1, 60);
-      await rateLimit(env, 'mail-hour:' + email, 5, 3600);
+      await mailLimits(request, env, email);
     }
     return json({ status: 'check_email' }, 202);
   }
@@ -371,7 +363,7 @@ export async function accountRoute(
     !session ||
     sessionStatus(session) !== 'approved' ||
     sessionUserId(session) !== userId ||
-    session.approved_at < timestamp() - 900
+    (session.approved_at ?? 0) < timestamp() - 900
   )
     fail('Sign in again before changing linked accounts.', 401);
   if (url.pathname === '/api/account/email' && request.method === 'POST') {
@@ -388,8 +380,14 @@ export async function accountRoute(
   }
   if (url.pathname === '/api/account/telegram' && request.method === 'POST') {
     if (!env.TELEGRAM_BOT_USERNAME) fail('Telegram is not configured.', 503);
+    await rateLimit(env, 'telegram-link:' + userId, 5, 600);
     const challenge = randomSecret(),
       now = timestamp();
+    await env.DB.prepare(
+      'DELETE FROM browser_sessions WHERE cookie_hash IN (SELECT cookie_hash FROM browser_sessions WHERE expires_at<=? LIMIT 100)',
+    )
+      .bind(now)
+      .run();
     await env.DB.prepare(
       "INSERT INTO browser_sessions(cookie_hash,request_hash,pending_until,expires_at,created_at,metadata,purpose,target_user_id) VALUES(?,?,?,?,?,?,'link',?)",
     )
@@ -405,7 +403,7 @@ export async function accountRoute(
       .run();
     return json({
       challenge,
-      botUrl: 'https://t.me/' + env.TELEGRAM_BOT_USERNAME + '?start=auth_' + challenge,
+      botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
       expiresAt: (now + 600) * 1000,
     });
   }
@@ -440,6 +438,7 @@ export async function approveTelegramLink(
   telegramId: string,
   fail: RouteContext['fail'],
 ) {
+  if (!link.target_user_id) fail('Invalid linking request.', 400);
   const targetLink = await env.DB.prepare(
     "SELECT provider_id FROM linked_accounts WHERE provider='telegram' AND user_id=?",
   )
@@ -481,12 +480,24 @@ export async function approveTelegramLink(
   const safe =
     canonical === target
       ? ''
-      : ' AND NOT EXISTS(SELECT 1 FROM events WHERE user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM bot_turns WHERE user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM mcp_tokens WHERE user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM oauth_grants WHERE user_id=target_user_id AND revoked=0) AND (SELECT version FROM user_rubrics WHERE user_id=target_user_id)=1';
+      : " AND NOT EXISTS(SELECT 1 FROM linked_accounts WHERE provider='telegram' AND user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM account_emails WHERE user_id=?) AND NOT EXISTS(SELECT 1 FROM events WHERE user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM bot_turns WHERE user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM mcp_tokens WHERE user_id=target_user_id) AND NOT EXISTS(SELECT 1 FROM oauth_grants WHERE user_id=target_user_id AND revoked=0) AND (SELECT version FROM user_rubrics WHERE user_id=target_user_id)=1";
   const statements = [
     env.DB.prepare(
       "UPDATE browser_sessions SET status='approved',approved_at=?,user_id=?,telegram_user_id=? WHERE request_hash=? AND status='pending' AND pending_until>?" +
-        safe,
-    ).bind(timestamp(), canonical, telegramId, link.request_hash, timestamp()),
+        safe +
+        " AND NOT EXISTS(SELECT 1 FROM linked_accounts WHERE provider='telegram' AND ((provider_id=? AND user_id!=?) OR (user_id=? AND provider_id!=?)))",
+    ).bind(
+      timestamp(),
+      canonical,
+      telegramId,
+      link.request_hash,
+      timestamp(),
+      ...(canonical === target ? [] : [canonical]),
+      telegramId,
+      canonical,
+      canonical,
+      telegramId,
+    ),
   ];
   if (canonical !== target) {
     statements.push(
@@ -514,5 +525,11 @@ export async function approveTelegramLink(
     ).bind(telegramId, canonical, link.request_hash, canonical),
   );
   await env.DB.batch(statements);
+  const approved = await env.DB.prepare(
+    "SELECT s.user_id FROM browser_sessions s JOIN linked_accounts a ON a.provider='telegram' AND a.provider_id=? AND a.user_id=s.user_id WHERE s.request_hash=? AND s.status='approved' AND s.user_id=?",
+  )
+    .bind(telegramId, link.request_hash, canonical)
+    .first();
+  if (!approved) fail('The account changed. Start linking again.', 409);
   return canonical;
 }

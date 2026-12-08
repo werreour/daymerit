@@ -66,17 +66,27 @@ export async function oauthAccess(request: Request, env: Env) {
     ? row
     : null;
 }
-async function issue(env: Env, grantId: string) {
+// Claim and issuance share one D1 transaction. changes() carries the claim's
+// success through each conditional insert; losing requests cannot mint tokens.
+async function issue(
+  env: Env,
+  grantId: string,
+  claim: D1PreparedStatement,
+  afterClaim: D1PreparedStatement[] = [],
+) {
   const access = 'rat_' + randomSecret(),
     refresh = 'rrt_' + randomSecret();
-  await env.DB.batch([
+  const results = await env.DB.batch([
+    claim,
+    ...afterClaim,
     env.DB.prepare(
-      "INSERT INTO oauth_tokens(hash,grant_id,kind,expires_at) VALUES(?,?,'access',?)",
+      "INSERT INTO oauth_tokens(hash,grant_id,kind,expires_at) SELECT ?,?,'access',? WHERE changes()>0",
     ).bind(await hash(access), grantId, now() + 3600),
     env.DB.prepare(
-      "INSERT INTO oauth_tokens(hash,grant_id,kind,expires_at) VALUES(?,?,'refresh',?)",
+      "INSERT INTO oauth_tokens(hash,grant_id,kind,expires_at) SELECT ?,?,'refresh',? WHERE changes()>0",
     ).bind(await hash(refresh), grantId, now() + 30 * 86400),
   ]);
+  if (!results[0]?.results.length) return null;
   return { access_token: access, token_type: 'Bearer', expires_in: 3600, refresh_token: refresh };
 }
 export async function oauthPublic(
@@ -224,21 +234,23 @@ export async function oauthPublic(
           code.resource !== origin + '/mcp'
         )
           error('Invalid authorization grant.');
-        const claimed = await env.DB.prepare(
-          'UPDATE oauth_codes SET used=1 WHERE hash=? AND used=0 AND expires_at>? RETURNING user_id',
-        )
-          .bind(code.hash, now())
-          .first();
-        if (!claimed) error('Invalid authorization grant.');
         if (!(await accountVerifiedForConnections(env, code.user_id)))
           error('Verify your email before connecting an assistant.');
         const id = crypto.randomUUID();
-        await env.DB.prepare(
-          'INSERT INTO oauth_grants(id,user_id,client_id,scope,resource,created_at) VALUES(?,?,?,?,?,?)',
-        )
-          .bind(id, code.user_id, code.client_id, code.scope, code.resource, now())
-          .run();
-        return json({ ...(await issue(env, id)), scope: code.scope });
+        const tokens = await issue(
+          env,
+          id,
+          env.DB.prepare(
+            'UPDATE oauth_codes SET used=1 WHERE hash=? AND used=0 AND expires_at>? RETURNING user_id',
+          ).bind(code.hash, now()),
+          [
+            env.DB.prepare(
+              'INSERT INTO oauth_grants(id,user_id,client_id,scope,resource,created_at) SELECT ?,?,?,?,?,? WHERE changes()>0',
+            ).bind(id, code.user_id, code.client_id, code.scope, code.resource, now()),
+          ],
+        );
+        if (!tokens) error('Invalid authorization grant.');
+        return json({ ...tokens, scope: code.scope });
       }
       if (input.grant_type === 'refresh_token') {
         const token = await env.DB.prepare(
@@ -274,27 +286,41 @@ export async function oauthPublic(
         }
         if (input.scope && scopes(input.scope).some((s) => !token.scope.split(' ').includes(s)))
           error('Permissions cannot be expanded.');
-        const claimed = await env.DB.prepare(
-          'UPDATE oauth_tokens SET used=1 WHERE hash=? AND used=0 RETURNING grant_id',
-        )
-          .bind(token.hash)
-          .first();
-        if (!claimed) error('Invalid authorization grant.');
-        return json({ ...(await issue(env, token.grant_id)), scope: token.scope });
+        const tokens = await issue(
+          env,
+          token.grant_id,
+          env.DB.prepare(
+            'UPDATE oauth_tokens SET used=1 WHERE hash=? AND used=0 AND expires_at>? AND EXISTS(SELECT 1 FROM oauth_grants WHERE id=grant_id AND revoked=0) RETURNING grant_id',
+          ).bind(token.hash, now()),
+        );
+        if (!tokens) {
+          await env.DB.prepare('UPDATE oauth_grants SET revoked=1 WHERE id=?')
+            .bind(token.grant_id)
+            .run();
+          error('Refresh token replay detected.');
+        }
+        return json({ ...tokens, scope: token.scope });
       }
       error('Unsupported grant type.');
     }
     return json({ error: 'invalid_request' }, 404);
   } catch (failure) {
+    if (!(failure instanceof HttpError)) {
+      console.error('OAuth request failed', {
+        kind: failure instanceof Error ? failure.name : 'Unknown',
+      });
+      return json({ error: 'server_error', error_description: 'Authorization failed.' }, 500);
+    }
     return json(
       {
-        error:
-          failure instanceof Error && failure.message === 'Invalid authorization grant.'
-            ? 'invalid_grant'
-            : 'invalid_request',
-        error_description: failure instanceof HttpError ? failure.message : 'Authorization failed.',
+        error: ['Invalid authorization grant.', 'Refresh token replay detected.'].includes(
+          failure.message,
+        )
+          ? 'invalid_grant'
+          : 'invalid_request',
+        error_description: failure.message,
       },
-      failure instanceof HttpError ? failure.status : 400,
+      failure.status,
     );
   }
 }

@@ -1,8 +1,9 @@
+import { telegramAuthUrl } from './config.js';
 import { approveTelegramLink, emailAuthRoute } from './email-auth.js';
 import { fail } from './http.js';
 import { rateLimit } from './rate-limit.js';
 import type { Env, RouteContext, Session } from './types.js';
-import { accountProfile, ensureUser, sessionAccount, telegramAccount } from './users.js';
+import { accountProfile, sessionAccount, telegramAccount } from './users.js';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const PENDING_SECONDS = 10 * 60;
 export const hash = async (value: string) => {
@@ -109,11 +110,7 @@ export async function authRoute(
       return json({
         status: 'pending',
         expiresAt: existing.pending_until * 1000,
-        botUrl:
-          'https://t.me/' +
-          env.TELEGRAM_BOT_USERNAME.replace(/^@/, '') +
-          '?start=auth_' +
-          challenge,
+        botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
       });
     }
     const cookie = random();
@@ -146,11 +143,7 @@ export async function authRoute(
       {
         status: 'pending',
         expiresAt: (timestamp + PENDING_SECONDS) * 1000,
-        botUrl:
-          'https://t.me/' +
-          env.TELEGRAM_BOT_USERNAME.replace(/^@/, '') +
-          '?start=auth_' +
-          challenge,
+        botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
       },
       201,
       {
@@ -220,11 +213,6 @@ export async function authRoute(
       fail('This request belongs to a different Telegram account.', 409);
     if (!['approve', 'deny'].includes(String(input.decision))) fail('Invalid decision.');
     const status = input.decision === 'approve' ? 'approved' : 'denied';
-    const user = await telegramAccount(
-      env,
-      userId,
-      (JSON.parse(session.metadata) as { uiLanguage?: string }).uiLanguage,
-    );
     if (session.purpose === 'link' && status === 'approved') {
       await approveTelegramLink(env, session, userId, fail);
       const linked = await env.DB.prepare(
@@ -236,23 +224,34 @@ export async function authRoute(
         fail('The account changed. Start linking again.', 409);
       return json({ status: 'approved', purpose: 'link' });
     }
+    const user =
+      status === 'approved'
+        ? await telegramAccount(
+            env,
+            userId,
+            (JSON.parse(session.metadata) as { uiLanguage?: string }).uiLanguage,
+          )
+        : null;
     await env.DB.prepare(
       "UPDATE browser_sessions SET status=?,approved_at=?,expires_at=?,user_id=? WHERE request_hash=? AND telegram_user_id=? AND status='pending' AND pending_until>?",
     )
-      .bind(status, now(), now() + SESSION_SECONDS, user.id, requestHash, userId, now())
+      .bind(
+        status,
+        status === 'approved' ? now() : null,
+        status === 'approved'
+          ? now() + SESSION_SECONDS
+          : Math.min(session.expires_at, now() + PENDING_SECONDS),
+        user?.id ?? null,
+        requestHash,
+        userId,
+        now(),
+      )
       .run();
     session = await env.DB.prepare('SELECT * FROM browser_sessions WHERE request_hash=?')
       .bind(requestHash)
       .first<Session>();
     if (!session || session.telegram_user_id !== userId || session.status !== status)
       fail('The decision is already final or this request is unavailable.', 409);
-    if (status === 'approved')
-      await ensureUser(
-        env,
-        userId,
-        (JSON.parse(session.metadata) as { uiLanguage?: string }).uiLanguage ||
-          (JSON.parse(session.metadata) as { language?: string }).language,
-      );
     return json({ status });
   }
   fail('Route not found.', 404);

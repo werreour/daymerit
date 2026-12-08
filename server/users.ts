@@ -1,3 +1,6 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import { database } from './database.js';
+import { users, linkedAccounts, accountEmails } from './database-schema.js';
 import { emptyGuide as initialGuide } from './initial-guide.js';
 import type { Env, Profile, Session, User } from './types.js';
 export const languages = ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'];
@@ -13,9 +16,7 @@ export async function ensureUser(
   userId: string,
   language: unknown = 'en',
 ): Promise<User> {
-  const existing = await env.DB.prepare('SELECT * FROM users WHERE id=?')
-    .bind(userId)
-    .first<User>();
+  const existing = await database(env).select().from(users).where(eq(users.id, userId)).get();
   if (existing) return existing;
   const owner = env.LEGACY_OWNER_ID || allowedUsers(env)[0];
   const statements = [
@@ -46,7 +47,7 @@ export async function ensureUser(
       ).bind(userId),
     );
   await env.DB.batch(statements);
-  const created = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(userId).first<User>();
+  const created = await database(env).select().from(users).where(eq(users.id, userId)).get();
   if (!created) throw Error('Account could not be created.');
   return created;
 }
@@ -55,36 +56,39 @@ export const sessionAccount = (session: Session | null) =>
   session?.user_id || session?.telegram_user_id;
 export async function accountExists(env: Env, userId: string) {
   return !!(
-    userId && (await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(userId).first())
+    userId &&
+    (await database(env).select({ id: users.id }).from(users).where(eq(users.id, userId)).get())
   );
 }
 export async function telegramAccount(env: Env, telegramId: string, language: unknown = 'en') {
   if (!/^[1-9]\d{0,19}$/.test(String(telegramId)))
     throw Object.assign(Error('Invalid Telegram identity.'), { status: 400 });
-  const linked = await env.DB.prepare(
-    "SELECT user_id FROM linked_accounts WHERE provider='telegram' AND provider_id=?",
-  )
-    .bind(String(telegramId))
-    .first<{ user_id: string }>();
+  const linked = await database(env)
+    .select({ user_id: linkedAccounts.user_id })
+    .from(linkedAccounts)
+    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, telegramId)))
+    .get();
   const user = await ensureUser(env, linked?.user_id || String(telegramId), language);
   if (!linked)
-    await env.DB.prepare(
-      "INSERT INTO linked_accounts(provider,provider_id,user_id) VALUES('telegram',?,?) ON CONFLICT(provider,provider_id) DO NOTHING",
-    )
-      .bind(String(telegramId), user.id)
+    await database(env)
+      .insert(linkedAccounts)
+      .values({ provider: 'telegram', provider_id: telegramId, user_id: user.id })
+      .onConflictDoNothing({ target: [linkedAccounts.provider, linkedAccounts.provider_id] })
       .run();
   return user;
 }
 export async function accountProfile(env: Env, userId: string): Promise<Profile> {
   const user = await ensureUser(env, userId);
-  const email = await env.DB.prepare('SELECT email,verified_at FROM account_emails WHERE user_id=?')
-    .bind(userId)
-    .first<{ email: string; verified_at: number | null }>();
-  const telegram = await env.DB.prepare(
-    "SELECT provider_id FROM linked_accounts WHERE user_id=? AND provider='telegram'",
-  )
-    .bind(userId)
-    .first<{ provider_id: string }>();
+  const email = await database(env)
+    .select({ email: accountEmails.email, verified_at: accountEmails.verified_at })
+    .from(accountEmails)
+    .where(eq(accountEmails.user_id, userId))
+    .get();
+  const telegram = await database(env)
+    .select({ provider_id: linkedAccounts.provider_id })
+    .from(linkedAccounts)
+    .where(and(eq(linkedAccounts.user_id, userId), eq(linkedAccounts.provider, 'telegram')))
+    .get();
   return {
     ...user,
     email: email?.email || null,
@@ -95,9 +99,9 @@ export async function accountProfile(env: Env, userId: string): Promise<Profile>
 }
 
 export async function accountVerifiedForConnections(env: Env, userId: string): Promise<boolean> {
-  return !(await env.DB.prepare(
-    'SELECT user_id FROM account_emails WHERE user_id=? AND verified_at IS NULL',
-  )
-    .bind(userId)
-    .first());
+  return !(await database(env)
+    .select({ user_id: accountEmails.user_id })
+    .from(accountEmails)
+    .where(and(eq(accountEmails.user_id, userId), isNull(accountEmails.verified_at)))
+    .get());
 }

@@ -40,11 +40,15 @@ export function createTelegramRuntime({
     const sender = update.callback_query?.from || message?.from;
     const chat = update.callback_query?.message?.chat || message?.chat;
     if (!sender || chat?.type !== 'private' || !/^[1-9]\d{0,19}$/.test(String(sender.id))) return;
+    // Authentication must not register an identity before the user approves it,
+    // especially when linking Telegram to an existing populated email account.
+    if (update.callback_query || /^\/start(?:@\w+)?\s+auth_/.test(message?.text || ''))
+      return handleTelegramUpdate(update, { telegram, backend: authBackend, allowedIds: null });
     await api('/api/bot/profile', {
       userId: String(sender.id),
       language: sender.language_code || 'en',
     });
-    if (update.callback_query || message?.text?.startsWith('/start'))
+    if (message?.text?.startsWith('/start'))
       return handleTelegramUpdate(update, { telegram, backend: authBackend, allowedIds: null });
     if (!message?.text) return;
     // Typing indicators are best effort and must never prevent processing.

@@ -1,3 +1,12 @@
+import type {
+  users,
+  events,
+  browserSessions,
+  accountEmails,
+  userRubrics,
+  botTurns,
+  botThreads,
+} from './database-schema.js';
 export interface EmailBinding {
   send(message: {
     from: import('@cloudflare/workers-types').EmailAddress;
@@ -8,7 +17,7 @@ export interface EmailBinding {
   }): Promise<{ messageId: string }>;
 }
 export interface Env {
-  DB: Pick<D1Database, 'prepare' | 'batch'>;
+  DB: D1Database;
   ASSETS: { fetch(request: Request): Promise<Response> | Response };
   APP_TOKEN?: string;
   PASSWORD_PEPPER?: string;
@@ -26,35 +35,9 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL_PREVIEW?: string;
 }
-export interface User {
-  id: string;
-  language: string;
-  created_at: string;
-}
-export interface EmailAccount {
-  user_id: string;
-  email: string;
-  password_hash: string;
-  password_scheme: string;
-  salt: string;
-  created_at: number;
-  verified_at: number | null;
-}
-export interface Session {
-  cookie_hash: string;
-  request_hash: string;
-  status: string;
-  pending_until: number;
-  expires_at: number;
-  created_at: number;
-  approved_at: number;
-  metadata: string;
-  user_id: string | null;
-  telegram_user_id: string | null;
-  purpose: string;
-  target_user_id: string;
-  auth_method: string;
-}
+export type User = typeof users.$inferSelect;
+export type EmailAccount = typeof accountEmails.$inferSelect;
+export type Session = typeof browserSessions.$inferSelect;
 export interface Rule {
   id: string;
   title: string;
@@ -68,25 +51,8 @@ export interface Guide {
   version?: number;
   updatedAt?: string;
 }
-export interface GuideRow {
-  user_id: string;
-  document: string;
-  version: number;
-  updated_at: string;
-}
-export interface Activity {
-  id: string;
-  date: string;
-  time: string;
-  title: string;
-  points: number;
-  context: string;
-  description: string;
-  version: number;
-  user_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type GuideRow = typeof userRubrics.$inferSelect;
+export type Activity = typeof events.$inferSelect;
 export interface Profile extends User {
   email: string | null;
   emailVerified: boolean;
@@ -128,23 +94,5 @@ export interface TelegramUpdate {
     | undefined;
 }
 export type TelegramCall = (method: string, data?: Record<string, unknown>) => Promise<unknown>;
-export interface TurnRow {
-  id: string;
-  chat_id: string;
-  user_id: string;
-  user_text: string;
-  reply: string | null;
-  state: string;
-  routing: string | null;
-  thread_id: string | null;
-  delivered: number;
-  memory_saved: number;
-}
-export interface ThreadRow {
-  id: string;
-  chat_id: string;
-  user_id: string;
-  language: string;
-  summary: string;
-  updated_at: string;
-}
+export type TurnRow = typeof botTurns.$inferSelect;
+export type ThreadRow = typeof botThreads.$inferSelect;

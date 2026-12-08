@@ -1,3 +1,6 @@
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { database } from './database.js';
+import { events, userRubrics, userRevisions, users } from './database-schema.js';
 import { publicOrigin } from './config.js';
 import {
   authRoute,
@@ -14,7 +17,7 @@ import { mcpRoute, tokenRoute } from './mcp.js';
 import { oauthAccount, oauthPublic } from './oauth.js';
 import { validateDocument } from './rubric.js';
 import { eventInput, guide, integer, parse, type EventInput } from './schemas.js';
-import type { Activity, Dispatch, Env, GuideRow } from './types.js';
+import type { Dispatch, Env } from './types.js';
 import { accountExists, accountProfile, allowedUsers, ensureUser, languages } from './users.js';
 import { telegramWebhook } from './webhook.js';
 
@@ -30,7 +33,7 @@ function validate(value: unknown): EventInput {
   return data;
 }
 
-function validId(id: unknown) {
+function validId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-zA-Z0-9:_-]{1,100}$/.test(id);
 }
 
@@ -98,8 +101,10 @@ const handle: Dispatch = async function (request, env, principal) {
         Object.keys(input).some((k) => k !== 'language')
       )
         fail('Invalid language.');
-      await env.DB.prepare('UPDATE users SET language=? WHERE id=?')
-        .bind(input.language, userId)
+      await database(env)
+        .update(users)
+        .set({ language: input.language })
+        .where(eq(users.id, userId))
         .run();
       return json({ ...user, language: input.language });
     }
@@ -114,12 +119,13 @@ const handle: Dispatch = async function (request, env, principal) {
     return tokenRoute(request, env, userId, { url, json, body, fail });
 
   if (url.pathname === '/api/rubric' && request.method === 'GET') {
-    const row = await env.DB.prepare(
-      'SELECT document,version,updated_at FROM user_rubrics WHERE user_id=?',
-    )
-      .bind(userId)
-      .first<GuideRow>();
-    const etag = '"rubric-' + userId + '-' + row!.version + '"';
+    const row = await database(env)
+      .select()
+      .from(userRubrics)
+      .where(eq(userRubrics.user_id, userId))
+      .get();
+    if (!row) fail('Guide not found.', 404);
+    const etag = '"rubric-' + userId + '-' + row.version + '"';
     if (request.headers.get('If-None-Match') === etag)
       return new Response(null, {
         status: 304,
@@ -127,9 +133,9 @@ const handle: Dispatch = async function (request, env, principal) {
       });
     return json(
       {
-        ...parse(guide, JSON.parse(row!.document)),
-        version: row!.version,
-        updatedAt: row!.updated_at,
+        ...parse(guide, JSON.parse(row.document)),
+        version: row.version,
+        updatedAt: row.updated_at,
       },
       200,
       { ETag: etag },
@@ -139,10 +145,14 @@ const handle: Dispatch = async function (request, env, principal) {
     const input = await body(request);
     validateDocument(input.document, fail);
     if (!Number.isInteger(input.version)) fail('Current guide version required.');
-    const result = await env.DB.prepare(
-      'UPDATE user_rubrics SET document=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND version=?',
-    )
-      .bind(JSON.stringify(input.document), userId, input.version)
+    const result = await database(env)
+      .update(userRubrics)
+      .set({
+        document: JSON.stringify(input.document),
+        version: sql`${userRubrics.version} + 1`,
+        updated_at: sql`CURRENT_TIMESTAMP`,
+      })
+      .where(and(eq(userRubrics.user_id, userId), eq(userRubrics.version, integer(input.version))))
       .run();
     if (!result.meta.changes) fail('Guide has changed. Read it again.', 409);
     return json({ ...input.document, version: integer(input.version) + 1 });
@@ -151,28 +161,38 @@ const handle: Dispatch = async function (request, env, principal) {
     const offset = Number(url.searchParams.get('cursor') || '0');
     const expected = url.searchParams.get('snapshot');
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) fail('Invalid cursor.');
-    const revision = await env.DB.prepare('SELECT version FROM user_revisions WHERE user_id=?')
-      .bind(userId)
-      .first<{ version: number }>();
-    if (!revision) fail('Account is unavailable.', 404);
-    const etag = '"events-' + userId + '-' + revision.version + '"';
-    if (!offset && request.headers.get('If-None-Match') === etag)
-      return new Response(null, {
-        status: 304,
-        headers: { ETag: etag, 'Cache-Control': 'no-store' },
-      });
-    if (offset && expected !== String(revision.version))
-      fail('Calendar changed. Refresh and try again.', 409);
-    const snapshots = await env.DB.batch([
-      env.DB.prepare('SELECT version FROM user_revisions WHERE user_id=?').bind(userId),
-      env.DB.prepare(
-        'SELECT * FROM events WHERE user_id=? ORDER BY date DESC,time DESC,created_at DESC,id DESC LIMIT 51 OFFSET ?',
-      ).bind(userId, offset),
+    if (!offset && request.headers.has('If-None-Match')) {
+      const revision = await database(env)
+        .select({ version: userRevisions.version })
+        .from(userRevisions)
+        .where(eq(userRevisions.user_id, userId))
+        .get();
+      if (!revision) fail('Account is unavailable.', 404);
+      const etag = '"events-' + userId + '-' + revision.version + '"';
+      if (!offset && request.headers.get('If-None-Match') === etag)
+        return new Response(null, {
+          status: 304,
+          headers: { ETag: etag, 'Cache-Control': 'no-store' },
+        });
+    }
+    const db = database(env);
+    const [revisions, rows] = await db.batch([
+      db
+        .select({ version: userRevisions.version })
+        .from(userRevisions)
+        .where(eq(userRevisions.user_id, userId)),
+      db
+        .select()
+        .from(events)
+        .where(eq(events.user_id, userId))
+        .orderBy(desc(events.date), desc(events.time), desc(events.created_at), desc(events.id))
+        .limit(51)
+        .offset(offset),
     ]);
-    const version = (snapshots[0]!.results[0] as { version: number }).version;
+    const version = revisions[0]?.version;
+    if (version === undefined) fail('Account is unavailable.', 404);
     if (offset && expected !== String(version))
       fail('Calendar changed. Refresh and try again.', 409);
-    const rows = snapshots[1]!.results;
     return json(
       {
         events: rows.slice(0, 50),
@@ -189,25 +209,34 @@ const handle: Dispatch = async function (request, env, principal) {
     const data = validate({ context: '', description: '', ...input });
     const id = input.id ?? crypto.randomUUID();
     if (!validId(id)) fail('Invalid ID.');
-    await env.DB.prepare(
-      'INSERT INTO events (id, date, time, title, points, context, description,user_id) VALUES (?, ?, ?, ?, ?, ?, ?,?) ON CONFLICT(id) DO NOTHING',
-    )
-      .bind(id, ...fields.map((field) => data[field]), userId)
+    await database(env)
+      .insert(events)
+      .values({ id, ...data, user_id: userId })
+      .onConflictDoNothing({ target: events.id })
       .run();
-    const event = await env.DB.prepare('SELECT * FROM events WHERE id = ? AND user_id=?')
-      .bind(id, userId)
-      .first<Activity>();
+    const event = await database(env)
+      .select()
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.user_id, userId)))
+      .get();
     if (!event || fields.some((field) => event[field] !== data[field]))
       fail('ID already belongs to a different activity.', 409);
     return json({ event }, 201);
   }
   const match = url.pathname.match(/^\/api\/events\/([^/]+)$/);
   if (match) {
-    const id = decodeURIComponent(match[1] || '');
+    let id: string;
+    try {
+      id = decodeURIComponent(match[1] || '');
+    } catch {
+      fail('Invalid ID.');
+    }
     if (!validId(id)) fail('Invalid ID.');
-    const existing = await env.DB.prepare('SELECT * FROM events WHERE id = ? AND user_id=?')
-      .bind(id, userId)
-      .first<Activity>();
+    const existing = await database(env)
+      .select()
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.user_id, userId)))
+      .get();
     if (!existing) fail('Activity not found.', 404);
     if (request.method === 'GET') return json({ event: existing });
     if (request.method === 'PATCH') {
@@ -216,25 +245,27 @@ const handle: Dispatch = async function (request, env, principal) {
         fail('Unknown field.');
       if (!Number.isInteger(input.version)) fail('Current activity version required.');
       const data = validate({ ...existing, ...input });
-      const result = await env.DB.prepare(
-        'UPDATE events SET date=?, time=?, title=?, points=?, context=?, description=?, version=version+1, updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND user_id=?',
-      )
-        .bind(...fields.map((field) => data[field]), id, input.version, userId)
-        .run();
-      if (!result.meta.changes) fail('Activity has changed. Read it again.', 409);
-      return json({
-        event: await env.DB.prepare('SELECT * FROM events WHERE id=? AND user_id=?')
-          .bind(id, userId)
-          .first(),
-      });
+      const event = await database(env)
+        .update(events)
+        .set({ ...data, version: sql`${events.version} + 1`, updated_at: sql`CURRENT_TIMESTAMP` })
+        .where(
+          and(
+            eq(events.id, id),
+            eq(events.version, integer(input.version)),
+            eq(events.user_id, userId),
+          ),
+        )
+        .returning()
+        .get();
+      if (!event) fail('Activity has changed. Read it again.', 409);
+      return json({ event });
     }
     if (request.method === 'DELETE') {
       const version = Number(url.searchParams.get('version'));
       if (!Number.isInteger(version) || version < 1) fail('Current activity version required.');
-      const result = await env.DB.prepare(
-        'DELETE FROM events WHERE id=? AND version=? AND user_id=?',
-      )
-        .bind(id, version, userId)
+      const result = await database(env)
+        .delete(events)
+        .where(and(eq(events.id, id), eq(events.version, version), eq(events.user_id, userId)))
         .run();
       if (!result.meta.changes) fail('Activity has changed. Read it again.', 409);
       return json({ ok: true });

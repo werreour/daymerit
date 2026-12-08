@@ -194,5 +194,22 @@ assert.equal((await changed.json()).events.length, 1);
 const guide = await read('/api/rubric');
 assert.equal(guide.status, 200);
 assert.equal((await read('/api/rubric', guide.headers.get('ETag'))).status, 304);
+// A stale attempt finishing after another attempt claims the lease must not
+// overwrite that newer attempt's state.
+const stale = await telegramWebhook(request({ ...update, update_id: 104 }), env, dispatch, {
+  fetcher: async () => {
+    sqlite
+      .prepare(
+        "UPDATE telegram_deliveries SET attempts=2,lease_until=?,status='processing' WHERE update_id=104",
+      )
+      .run(Math.floor(Date.now() / 1000) + 180);
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  },
+});
+assert.equal(stale.status, 200);
+assert.equal(
+  sqlite.prepare('SELECT status FROM telegram_deliveries WHERE update_id=104').get()?.status,
+  'processing',
+);
 sqlite.close();
 console.log('Webhook security, deduplication, bounded retries, and change links passed.');

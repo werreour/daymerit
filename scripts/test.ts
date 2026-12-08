@@ -14,6 +14,8 @@ const tests = [
   'scope',
   'security',
   'migrations',
+  'database-schema',
+  'review-regressions',
   'cache-policy',
   'passwords',
   'password-strength',

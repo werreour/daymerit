@@ -4,10 +4,12 @@ import type { Env } from '../server/types.js';
 // A transaction-preserving D1 test double. Row casts mirror D1's generic query API.
 export function database(onQuery: () => void = () => {}) {
   const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys = ON');
   for (const name of readdirSync('migrations')
     .filter((x) => x.endsWith('.sql'))
     .sort())
     sqlite.exec(readFileSync('migrations/' + name, 'utf8'));
+  const batchExecutors = new WeakMap<D1PreparedStatement, <T>() => D1Result<T>>();
   function statement(sql: string, args: SQLInputValue[] = []): D1PreparedStatement {
     const result = <T>(rows: T[]): D1Result<T> => ({
       results: rows,
@@ -16,10 +18,14 @@ export function database(onQuery: () => void = () => {}) {
         duration: 0,
         size_after: 0,
         rows_read: rows.length,
-        rows_written: Number(sqlite.prepare('SELECT changes() n').get()?.n || 0),
+        rows_written: /^\s*(SELECT|PRAGMA|EXPLAIN)\b/i.test(sql)
+          ? 0
+          : Number(sqlite.prepare('SELECT changes() n').get()?.n || 0),
         last_row_id: 0,
         changed_db: true,
-        changes: Number(sqlite.prepare('SELECT changes() n').get()?.n || 0),
+        changes: /^\s*(SELECT|PRAGMA|EXPLAIN)\b/i.test(sql)
+          ? 0
+          : Number(sqlite.prepare('SELECT changes() n').get()?.n || 0),
       },
     });
     function raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
@@ -29,10 +35,11 @@ export function database(onQuery: () => void = () => {}) {
     }): Promise<T[] | [string[], ...T[]]> {
       onQuery();
       const query = sqlite.prepare(sql);
-      const rows = query.all(...args).map((row) => Object.values(row)) as T[];
+      query.setReturnArrays(true);
+      const rows = query.all(...args) as unknown as T[];
       return options?.columnNames ? [query.columns().map((c) => c.name), ...rows] : rows;
     }
-    return {
+    const prepared: D1PreparedStatement = {
       bind(...values: unknown[]) {
         return statement(
           sql,
@@ -65,14 +72,37 @@ export function database(onQuery: () => void = () => {}) {
       },
       raw: raw,
     };
+    batchExecutors.set(prepared, <T>() => {
+      onQuery();
+      return result(sqlite.prepare(sql).all(...args) as T[]);
+    });
+    return prepared;
   }
   const DB: Env['DB'] = {
     prepare: statement,
+    async exec(query: string) {
+      sqlite.exec(query);
+      return { count: 1, duration: 0 };
+    },
+    withSession() {
+      return { prepare: statement, batch: DB.batch.bind(DB), getBookmark: () => null };
+    },
+    dump() {
+      return Promise.reject(
+        new Error('Binary database export is not supported by this test double.'),
+      );
+    },
     async batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
       sqlite.exec('BEGIN');
       try {
         const results: D1Result<T>[] = [];
-        for (const stmt of statements) results.push(await stmt.all<T>());
+        // Execute synchronously inside SQLite's transaction. Awaiting each
+        // statement would let other requests interleave inside an atomic batch.
+        for (const stmt of statements) {
+          const execute = batchExecutors.get(stmt);
+          if (!execute) throw Error('Batch statement belongs to another database.');
+          results.push(execute<T>());
+        }
         sqlite.exec('COMMIT');
         return results;
       } catch (error) {

@@ -72,7 +72,7 @@ export async function telegramWebhook(
   if (existing && existing.lease_until > now()) return new Response('Busy', { status: 503 });
   if (existing && existing.attempts >= 3) {
     await env.DB.prepare(
-      "UPDATE telegram_deliveries SET status='failed',updated_at=? WHERE update_id=? AND lease_until<=?",
+      "UPDATE telegram_deliveries SET status='failed',updated_at=? WHERE update_id=? AND lease_until<=? AND status='processing'",
     )
       .bind(now(), update.update_id, now())
       .run();
@@ -84,12 +84,14 @@ export async function telegramWebhook(
     .bind(update.update_id, now() + 180, now(), now())
     .first<{ attempts: number }>();
   if (!claimed) return new Response('Busy', { status: 503 });
+  const attempt = claimed.attempts;
   async function renew() {
-    await env.DB.prepare(
-      "UPDATE telegram_deliveries SET lease_until=?,updated_at=? WHERE update_id=? AND status='processing'",
+    const renewed = await env.DB.prepare(
+      "UPDATE telegram_deliveries SET lease_until=?,updated_at=? WHERE update_id=? AND status='processing' AND attempts=? RETURNING update_id",
     )
-      .bind(now() + 180, now(), update.update_id)
-      .run();
+      .bind(now() + 180, now(), update.update_id, attempt)
+      .first();
+    if (!renewed) throw Error('Telegram delivery lease was lost.');
   }
   const api = async (path: string, data: Record<string, unknown>) => {
     await renew();
@@ -129,9 +131,9 @@ export async function telegramWebhook(
       await rateLimit(env, 'bot:' + from.id, 12, 60);
     await runtime.handle(update);
     await env.DB.prepare(
-      "UPDATE telegram_deliveries SET status='done',updated_at=? WHERE update_id=?",
+      "UPDATE telegram_deliveries SET status='done',updated_at=? WHERE update_id=? AND attempts=?",
     )
-      .bind(now(), update.update_id)
+      .bind(now(), update.update_id, claimed.attempts)
       .run();
     return new Response('OK');
   } catch (error) {
@@ -141,9 +143,9 @@ export async function telegramWebhook(
         error instanceof Error && 'telegramCode' in error ? Number(error.telegramCode) : 0,
       );
     await env.DB.prepare(
-      'UPDATE telegram_deliveries SET status=?,lease_until=0,updated_at=? WHERE update_id=?',
+      'UPDATE telegram_deliveries SET status=?,lease_until=0,updated_at=? WHERE update_id=? AND attempts=?',
     )
-      .bind(terminal ? 'failed' : 'processing', now(), update.update_id)
+      .bind(terminal ? 'failed' : 'processing', now(), update.update_id, claimed.attempts)
       .run();
     console.error('Telegram update processing failed', {
       updateId: update.update_id,

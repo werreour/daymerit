@@ -121,6 +121,13 @@ export async function botRoute(
         ).bind(threadId, JSON.stringify({ language: input.language }), turn.id),
       ]);
     }
+    const committed = await env.DB.prepare(
+      'SELECT thread_id FROM bot_turns WHERE id=? AND user_id=?',
+    )
+      .bind(turn.id, userId)
+      .first<{ thread_id: string | null }>();
+    if (!committed?.thread_id) fail('Thread not found.', 404);
+    threadId = committed.thread_id;
     const thread = await env.DB.prepare('SELECT * FROM bot_threads WHERE id=? AND user_id=?')
       .bind(threadId, userId)
       .first<ThreadRow>();
@@ -193,17 +200,11 @@ export async function botRoute(
     return json({ ...document, markdown: rubricMarkdown(document) });
   }
   if (name === 'find_events') {
+    const pattern = '%' + (args.query || '').replace(/[\\%_]/g, '\\$&') + '%';
     const { results } = await env.DB.prepare(
-      'SELECT id,date,time,title,points,version,substr(context,1,500) AS context,substr(description,1,1000) AS description FROM events WHERE user_id=? AND date>=? AND date<=? AND (title LIKE ? OR context LIKE ? OR description LIKE ?) ORDER BY date DESC,time DESC LIMIT 20',
+      'SELECT id,date,time,title,points,version,substr(context,1,500) AS context,substr(description,1,1000) AS description FROM events WHERE user_id=? AND date>=? AND date<=? AND (title LIKE ? ESCAPE char(92) OR context LIKE ? ESCAPE char(92) OR description LIKE ? ESCAPE char(92)) ORDER BY date DESC,time DESC LIMIT 20',
     )
-      .bind(
-        userId,
-        args.from || '0001-01-01',
-        args.to || '9999-12-31',
-        '%' + (args.query || '') + '%',
-        '%' + (args.query || '') + '%',
-        '%' + (args.query || '') + '%',
-      )
+      .bind(userId, args.from || '0001-01-01', args.to || '9999-12-31', pattern, pattern, pattern)
       .all();
     return json({ events: results, limit: 20 });
   }
@@ -273,7 +274,7 @@ export async function botRoute(
         'UPDATE events SET date=?,time=?,title=?,points=?,context=?,description=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND user_id=?',
       ).bind(...fields.map((field) => data[field]), args.id, args.version, userId);
       result = {
-        event: { ...data, version: integer(args.version) + 1 },
+        event: { id: existing.id, ...data, version: integer(args.version) + 1 },
         previousDate: existing.date,
       };
     }
