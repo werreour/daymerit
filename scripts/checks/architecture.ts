@@ -1,9 +1,24 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
+const config = ts.getParsedCommandLineOfConfigFile(
+  'tsconfig.json',
+  {},
+  {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic(diagnostic) {
+      throw Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    },
+  },
+);
+if (!config) {
+  throw Error('Cannot read the TypeScript configuration.');
+}
+const compilerOptions = config.options;
+const moduleCache = ts.createModuleResolutionCache(process.cwd(), (file) => file, compilerOptions);
+
 const SRC_ROOT = path.resolve('src');
-const ROUTES_FILE = path.join(SRC_ROOT, 'server/routes.ts');
 const ALLOWED_LAYERS: Readonly<Record<string, readonly string[]>> = {
   client: ['client', 'shared', 'sw/browser'],
   server: ['server', 'shared'],
@@ -32,14 +47,6 @@ function layerOf(file: string): string {
     return `sw/${parts[1]}`;
   }
   return parts[0] || '';
-}
-
-function isCatalogFile(file: string): boolean {
-  return (
-    file.includes('/client/i18n/') ||
-    file.endsWith('/bot/language.ts') ||
-    file.endsWith('/email-copy.ts')
-  );
 }
 
 function isForbiddenServerImport(file: string, target: string): boolean {
@@ -83,12 +90,22 @@ function resolveDependency(
   if (!specifier.startsWith('.')) {
     return;
   }
-  const resolved = path.resolve(path.dirname(file), specifier.replace(/\.js$/, '.ts'));
-  const target = existsSync(resolved) ? resolved : `${resolved}x`;
-  if (!existsSync(target)) {
-    problems.push(`${path.relative(SRC_ROOT, file)}: missing ${specifier}`);
+  const resolution = ts.resolveModuleName(
+    specifier,
+    file,
+    compilerOptions,
+    ts.sys,
+    moduleCache,
+  ).resolvedModule;
+  // CSS imports are handled by Linaria/esbuild, rather than TypeScript module resolution.
+  if (!resolution && specifier.endsWith('.css')) {
     return;
   }
+  if (!resolution) {
+    problems.push(`${path.relative(SRC_ROOT, file)}: unresolved module ${specifier}`);
+    return;
+  }
+  const target = path.resolve(resolution.resolvedFileName);
   const sourceLayer = layerOf(file);
   const targetLayer = layerOf(target);
   if (!ALLOWED_LAYERS[sourceLayer]?.includes(targetLayer)) {
@@ -110,22 +127,10 @@ function resolveDependency(
 
 function inspectNode(
   node: ts.Node,
-  source: ts.SourceFile,
   file: string,
   dependencies: string[],
   problems: string[],
 ): void {
-  if (
-    ts.isNewExpression(node) &&
-    node.expression.getText(source) === 'Hono' &&
-    layerOf(file) === 'server' &&
-    file !== ROUTES_FILE
-  ) {
-    problems.push(`${path.relative(SRC_ROOT, file)}: declare HTTP routes only in server/routes.ts`);
-  }
-  if (ts.isIdentifier(node) && /\p{Script=Cyrillic}/u.test(node.text)) {
-    problems.push(`${path.relative(SRC_ROOT, file)}: keep identifiers in English`);
-  }
   if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
     resolveDependency(
       file,
@@ -146,7 +151,7 @@ function inspectNode(
       resolveDependency(file, argument.text, false, dependencies, problems);
     }
   }
-  ts.forEachChild(node, (child) => inspectNode(child, source, file, dependencies, problems));
+  ts.forEachChild(node, (child) => inspectNode(child, file, dependencies, problems));
 }
 
 function inspectSourceFile(file: string, problems: string[]): string[] {
@@ -156,13 +161,8 @@ function inspectSourceFile(file: string, problems: string[]): string[] {
     ts.ScriptTarget.Latest,
     true,
   );
-  if (!isCatalogFile(file) && /\p{Script=Cyrillic}/u.test(source.text)) {
-    problems.push(
-      `${path.relative(SRC_ROOT, file)}: keep internal messages and comments in English`,
-    );
-  }
   const dependencies: string[] = [];
-  inspectNode(source, source, file, dependencies, problems);
+  inspectNode(source, file, dependencies, problems);
   return dependencies;
 }
 

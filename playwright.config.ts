@@ -8,7 +8,7 @@ export default defineConfig({
   outputDir: 'output/playwright/test-results',
   reporter: [['list'], ['html', { outputFolder: 'output/playwright/report', open: 'never' }]],
   webServer: {
-    command: 'npm run build && npm run preview',
+    command: 'npm run build && npm run dev:test',
     url: 'http://127.0.0.1:8770',
     env: { PORT: '8770' },
     reuseExistingServer: false,

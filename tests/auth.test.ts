@@ -7,7 +7,7 @@ import {
   inspectTelegramAuth,
 } from '../src/server/use-cases/auth/telegram-approval.js';
 import { createTelegramRuntime } from '../src/server/use-cases/bot/runtime.js';
-import { fixture, type RequestOptions } from './support.js';
+import { fixture, issueBrowserSession, type RequestOptions } from './support.js';
 
 describe('Telegram browser auth flow and runtime guards', () => {
   const { env, fetch, sqlite } = fixture();
@@ -408,4 +408,37 @@ describe('Telegram browser auth flow and runtime guards', () => {
     assert.equal(sentOnExpired[0]?.method, 'sendMessage');
     assert.match(sentOnExpired[0]?.body ?? '', /expired/i);
   });
+});
+
+test('Telegram auth requires both a username and a token', async () => {
+  const { env, fetch, sqlite } = fixture();
+  try {
+    delete env.TELEGRAM_BOT_TOKEN;
+    const options = await fetch('https://ritm.test/api/auth/options');
+    const available: unknown = await options.json();
+    assert.deepEqual(available, { email: true, telegram: false, whatsapp: false });
+    const cookie = await issueBrowserSession(env, 'unconfigured-telegram');
+    for (const path of ['/api/auth/request', '/api/account/telegram']) {
+      const response = await fetch(`https://ritm.test${path}`, {
+        method: 'POST',
+        headers: {
+          Origin: 'https://ritm.test',
+          Cookie: cookie,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(response.status, 503);
+    }
+    env.TELEGRAM_BOT_TOKEN = 'test-token';
+    const configured = await fetch('https://ritm.test/api/auth/options');
+    const enabled: unknown = await configured.json();
+    assert.deepEqual(enabled, { email: true, telegram: true, whatsapp: false });
+    env.TELEGRAM_BOT_USERNAME = '';
+    const missingUsername = await fetch('https://ritm.test/api/auth/options');
+    const disabled: unknown = await missingUsername.json();
+    assert.deepEqual(disabled, { email: true, telegram: false, whatsapp: false });
+  } finally {
+    sqlite.close();
+  }
 });

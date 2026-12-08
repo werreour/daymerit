@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { DEFAULT_PUBLIC_URL, publicOrigin } from '../src/shared/config.js';
-import { checkWorkerConfig } from './support/worker-config.js';
+import { DEFAULT_PUBLIC_URL, publicOrigin } from '../../src/shared/config.js';
+import { checkWorkerConfig } from './worker-config.js';
 
 const REQUIRED_PRODUCTION_KEYS = [
   'TELEGRAM_BOT_TOKEN',
@@ -46,5 +46,5 @@ if (args.length === 1 && args[0] === '--config-only') {
 } else if (args.length === 0) {
   runFullPreflight();
 } else {
-  throw Error('Usage: tsx scripts/preflight.ts [--config-only]');
+  throw Error('Usage: npm run preflight -- [--config-only]');
 }

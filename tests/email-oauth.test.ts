@@ -28,6 +28,7 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
     ...createMemoryRateLimits().bindings,
     PASSWORD_PEPPER: 'test-only-pepper-never-use-for-real-accounts',
     TELEGRAM_BOT_USERNAME: 'TestBot',
+    TELEGRAM_BOT_TOKEN: 'test-token',
     ASSETS: { fetch: () => new Response('assets') },
   };
   const origin = 'https://ritm.test';

@@ -14,7 +14,7 @@ import type { TelegramBotServices } from '../src/server/use-cases/bot/runtime.js
 import { createDirectBotService, type BotService } from '../src/server/use-cases/bot/service.js';
 import realWorker from '../src/server/worker.js';
 import { deriveClientHash } from '../src/shared/password-kdf.js';
-import { createMemoryRateLimits } from '../scripts/support/rate-limit.js';
+import { createMemoryRateLimits } from './server/rate-limit.js';
 import { database } from './database.js';
 export { createMemoryRateLimits };
 // Test transports describe expected response shapes; assertions verify the protocol behavior.
@@ -90,6 +90,7 @@ export function fixture() {
     ...rateLimits.bindings,
     PASSWORD_PEPPER: 'test-only-pepper-never-use-for-real-accounts',
     TELEGRAM_BOT_USERNAME: 'TestBot',
+    TELEGRAM_BOT_TOKEN: 'test-token',
     PUBLIC_URL: 'https://ritm.test',
     ASSETS: { fetch: () => new Response('assets') },
     EMAIL: {

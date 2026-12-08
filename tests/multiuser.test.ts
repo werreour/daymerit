@@ -23,6 +23,7 @@ describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog pari
     DB,
     ...createMemoryRateLimits().bindings,
     TELEGRAM_BOT_USERNAME: 'TestBot',
+    TELEGRAM_BOT_TOKEN: 'test-token',
     ASSETS: { fetch: () => new Response('asset') },
   };
   let user123: Awaited<ReturnType<typeof ensureUser>>;

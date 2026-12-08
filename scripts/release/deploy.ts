@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync } from 'node:fs';
 import { GrammyError, type Api } from 'grammy/web';
-import { createTelegramApi } from '../src/server/use-cases/bot/telegram-client.js';
-import { publicOrigin } from '../src/shared/config.js';
+import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
+import { publicOrigin } from '../../src/shared/config.js';
 class SetupError extends Error {}
 function requireValue(name: string) {
   const value = process.env[name]?.trim();

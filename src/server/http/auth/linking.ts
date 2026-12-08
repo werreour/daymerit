@@ -56,7 +56,7 @@ export async function startTelegramLink(
   session: Session,
 ): Promise<Response> {
   requireRecentAccountSession(session, user.id);
-  if (!env.TELEGRAM_BOT_USERNAME) {
+  if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
     fail('Telegram is not configured.', 503);
   }
   const profile = await profileForUser(env, user);

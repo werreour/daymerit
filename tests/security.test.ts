@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { afterAll, describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
 import { readBody } from '../src/server/http/responses.js';
-import { createMemoryRateLimit } from '../scripts/support/rate-limit.js';
-import { readAssetHeaders } from '../scripts/support/asset-headers.js';
+import { createMemoryRateLimit } from './server/rate-limit.js';
+import { readAssetHeaders } from './server/asset-headers.js';
 import { ensureUser } from '../src/server/models/users.js';
 import { passwordRequest, cookie, fixture, tokenFrom, issueTestMcpAccess } from './support.js';
 

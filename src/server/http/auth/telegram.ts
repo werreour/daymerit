@@ -46,11 +46,15 @@ function requestMetadata(request: Request, client: Record<string, unknown>) {
 }
 
 export function readAuthOptions(env: Env): Response {
-  return json({ email: true, telegram: Boolean(env.TELEGRAM_BOT_USERNAME), whatsapp: false });
+  return json({
+    email: true,
+    telegram: Boolean(env.TELEGRAM_BOT_USERNAME && env.TELEGRAM_BOT_TOKEN),
+    whatsapp: false,
+  });
 }
 
 export async function createLoginRequest(request: Request, env: Env): Promise<Response> {
-  if (!env.TELEGRAM_BOT_USERNAME) {
+  if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
     fail('Telegram sign-in is not configured.', 503);
   }
   const client = await readBody(request);

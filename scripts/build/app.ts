@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import wywInJS from '@wyw-in-js/esbuild';
 import { build } from 'esbuild';
-import { PUBLIC_ASSETS, FAVICON_LINKS } from '../src/shared/assets.js';
-import { STARTUP } from '../src/sw/shared/cache-policy.js';
-import { buildLegalPages } from './legal-pages.js';
+import { PUBLIC_ASSETS, FAVICON_LINKS } from '../../src/shared/assets.js';
+import { STARTUP } from '../../src/sw/shared/cache-policy.js';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 
 await prepareOutput();
@@ -76,7 +75,8 @@ async function writePagesAndAssets() {
     );
   }
 
-  await buildLegalPages();
+  await copyFile('public/terms.html', 'dist/terms.html');
+  await copyFile('public/privacy.html', 'dist/privacy.html');
   await copyFile('public/_headers', 'dist/_headers');
 
   await writeFile(

@@ -593,9 +593,7 @@ test('empty-account Telegram adoption poll succeeds across session transition wi
   });
   await page.clock.runFor(1600);
 
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.dataset.sentinel))
-    .toBeUndefined();
+  await expect(page.locator('html')).not.toHaveAttribute('data-sentinel', '1');
   expect(statusPolls).toBe(1);
   expect(statusHeader).toBeUndefined();
   await page.locator('#settings-trigger').click();

@@ -3,23 +3,23 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { serve } from '@hono/node-server';
 import { parse, serialize } from 'hono/utils/cookie';
-import { timestamp } from '../src/server/core/clock.js';
-import { hash } from '../src/server/core/crypto.js';
-import { randomSecret, wrapClientHash } from '../src/server/core/passwords.js';
-import type { Env } from '../src/server/core/types.js';
-import { insertApprovedSession } from '../src/server/models/sessions.js';
-import { ensureUser } from '../src/server/models/users.js';
-import worker from '../src/server/worker.js';
-import { deriveClientHash } from '../src/shared/password-kdf.js';
+import { timestamp } from '../../src/server/core/clock.js';
+import { hash } from '../../src/server/core/crypto.js';
+import { randomSecret, wrapClientHash } from '../../src/server/core/passwords.js';
+import type { Env } from '../../src/server/core/types.js';
+import { insertApprovedSession } from '../../src/server/models/sessions.js';
+import { ensureUser } from '../../src/server/models/users.js';
+import worker from '../../src/server/worker.js';
+import { deriveClientHash } from '../../src/shared/password-kdf.js';
 import {
   CANONICAL_PAGES,
   STARTUP,
   canonicalPagePath,
   optionalAsset,
-} from '../src/sw/shared/cache-policy.js';
-import { database } from '../tests/database.js';
-import { readAssetHeaders } from './support/asset-headers.js';
-import { createMemoryRateLimits } from './support/rate-limit.js';
+} from '../../src/sw/shared/cache-policy.js';
+import { database } from '../database.js';
+import { readAssetHeaders } from './asset-headers.js';
+import { createMemoryRateLimits } from './rate-limit.js';
 
 const PREVIEW_SALT = '00112233445566778899aabbccddeeff';
 
@@ -255,13 +255,9 @@ const env: Env = {
 const previewSessionCookie = await seedPreviewDatabase(env, sqlite);
 
 async function handlePreviewRequest(request: Request): Promise<Response> {
-  const url = new URL(request.url);
   const headers = new Headers(request.headers);
   const previewCookie = assignPreviewClient(headers);
   // Synthetic review data is opt-in and exists only inside this local preview process.
-  if (url.searchParams.get('qa') === 'preview') {
-    headers.set('Cookie', '');
-  }
   if (request.headers.get('x-preview-fixture') === 'true') {
     headers.set('Cookie', `ritm_browser=${previewSessionCookie}`);
   }

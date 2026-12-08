@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { GrammyError, type Api } from 'grammy/web';
 import type { Update } from 'grammy/types';
-import { createTelegramApi } from '../src/server/use-cases/bot/telegram-client.js';
-import { localConfig } from './local-config.js';
+import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
+import { z } from 'zod';
 
 function isLivePid(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) {
@@ -98,11 +98,21 @@ async function pollLoop(api: Api, base: string, secret: string, statePath: strin
   }
 }
 
-const config = localConfig();
+const credential = z
+  .string()
+  .min(1)
+  .refine(
+    (value) => !/^@?(replace-|change-me)/i.test(value),
+    'Replace example credentials with real development values.',
+  );
+const config = z
+  .object({
+    TELEGRAM_BOT_TOKEN: credential,
+    TELEGRAM_BOT_USERNAME: credential,
+    TELEGRAM_WEBHOOK_SECRET: credential.regex(/^[A-Za-z0-9_-]{32,256}$/),
+  })
+  .parse(process.env);
 const base = process.env.AUTH_API_URL || 'http://127.0.0.1:8766';
-if (!config.TELEGRAM_BOT_TOKEN) {
-  throw new Error('Fill the Telegram credentials in .env');
-}
 const api = createTelegramApi(config.TELEGRAM_BOT_TOKEN, { timeoutSeconds: 40 });
 const username = await verifyBotConfiguration(api, config.TELEGRAM_BOT_USERNAME);
 const statePath = `.telegram-auth-${createHash('sha256')

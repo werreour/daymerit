@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseEnv } from 'node:util';
 
 const MAX_SCAN_BYTES = 2_000_000;
 const FORBIDDEN_PATH =
@@ -32,10 +33,14 @@ function collectKnownSecrets(): string[] {
     if (!existsSync(envFile)) {
       continue;
     }
-    for (const line of readFileSync(envFile, 'utf8').split('\n')) {
-      const match = line.match(/^([A-Z_]*(?:TOKEN|SECRET|API_KEY|PEPPER))\s*=\s*(.*)$/);
-      const value = match?.[2]?.trim().replace(/^['"]|['"]$/g, '') ?? '';
-      if (value.length >= 16) {
+    const values = parseEnv(readFileSync(envFile, 'utf8'));
+    for (const [name, value] of Object.entries(values)) {
+      if (
+        value &&
+        value.length >= 16 &&
+        !/^(replace-|change-me)/i.test(value) &&
+        /(?:TOKEN|SECRET|API_KEY|PEPPER)$/.test(name)
+      ) {
         secrets.push(value);
       }
     }
@@ -43,7 +48,7 @@ function collectKnownSecrets(): string[] {
   for (const secretFile of LOCAL_SECRET_FILES) {
     if (existsSync(secretFile)) {
       const value = readFileSync(secretFile, 'utf8').trim();
-      if (value.length >= 16) {
+      if (value.length >= 16 && !/^(replace-|change-me)/i.test(value)) {
         secrets.push(value);
       }
     }
@@ -82,16 +87,21 @@ function scanWorkingTree(paths: readonly string[], knownSecrets: readonly string
   let problems = 0;
   for (const filePath of paths) {
     if (isForbiddenPath(filePath)) {
-      console.error(`Private/generated path would be published: ${filePath}`);
+      console.error(`Private/generated path would be published: ${JSON.stringify(filePath)}`);
       problems += 1;
       continue;
     }
     const stats = statSync(filePath);
-    if (stats.isFile() && stats.size < MAX_SCAN_BYTES) {
-      if (containsSecret(readFileSync(filePath, 'utf8'), knownSecrets)) {
-        console.error(`Possible secret in ${filePath}`);
-        problems += 1;
-      }
+    if (!stats.isFile()) {
+      continue;
+    }
+    if (stats.size > MAX_SCAN_BYTES) {
+      console.warn(`Publication file over 2 MB excluded: ${JSON.stringify(filePath)}`);
+      continue;
+    }
+    if (containsSecret(readFileSync(filePath, 'utf8'), knownSecrets)) {
+      console.error(`Possible secret in ${JSON.stringify(filePath)}`);
+      problems += 1;
     }
   }
   return problems;
@@ -101,56 +111,104 @@ function scanBuiltAssets(assets: readonly string[], knownSecrets: readonly strin
   let problems = 0;
   for (const assetPath of assets) {
     if (containsSecret(readFileSync(assetPath, 'utf8'), knownSecrets)) {
-      console.error(`Possible secret in ${assetPath}`);
+      console.error(`Possible secret in ${JSON.stringify(assetPath)}`);
       problems += 1;
     }
   }
   return problems;
 }
 
-function scanCommitEntries(
-  commit: string,
-  scannedBlobs: Set<string>,
-  knownSecrets: readonly string[],
-): { problems: number; skippedLargeBlobs: number } {
-  let problems = 0;
-  let skippedLargeBlobs = 0;
-  const entries = execFileSync(
-    'git',
-    ['ls-tree', '-r', '--format=%(objectname)%x09%(path)', commit],
-    { encoding: 'utf8' },
-  )
-    .trim()
-    .split('\n')
-    .filter(Boolean);
+interface HistoryBlob {
+  oid: string;
+  path: string;
+  size: number;
+}
 
-  for (const entry of entries) {
-    const separator = entry.indexOf('\t');
-    const blob = entry.slice(0, separator);
-    const filePath = entry.slice(separator + 1);
-    if (isForbiddenPath(filePath)) {
-      console.error(`Private path in history: ${filePath}`);
-      problems += 1;
-    }
-    if (scannedBlobs.has(blob)) {
-      continue;
-    }
-    scannedBlobs.add(blob);
-    const size = Number(execFileSync('git', ['cat-file', '-s', blob], { encoding: 'utf8' }));
-    if (size > MAX_SCAN_BYTES) {
-      skippedLargeBlobs += 1;
-      continue;
-    }
-    const content = execFileSync('git', ['show', blob], {
+function collectHistoryPaths(commits: readonly string[]): {
+  paths: Map<string, string>;
+  problems: number;
+} {
+  const paths = new Map<string, string>();
+  let problems = 0;
+  for (const commit of commits) {
+    const entries = execFileSync('git', ['ls-tree', '-r', '-z', commit], {
       encoding: 'utf8',
-      maxBuffer: 5_000_000,
-    });
-    if (containsSecret(content, knownSecrets)) {
-      console.error(`Possible secret in history:${filePath}`);
-      problems += 1;
+      maxBuffer: 16_000_000,
+    })
+      .split('\0')
+      .filter(Boolean);
+    for (const entry of entries) {
+      const separator = entry.indexOf('\t');
+      const [, type, oid] = entry.slice(0, separator).split(' ');
+      const filePath = entry.slice(separator + 1);
+      if (isForbiddenPath(filePath)) {
+        console.error(`Private path in history: ${JSON.stringify(filePath)}`);
+        problems += 1;
+      }
+      if (oid && type === 'blob' && !paths.has(oid)) {
+        paths.set(oid, filePath);
+      }
     }
   }
-  return { problems, skippedLargeBlobs };
+  return { paths, problems };
+}
+
+function historyBlobs(paths: Map<string, string>): HistoryBlob[] {
+  if (paths.size === 0) {
+    return [];
+  }
+  const metadata = execFileSync(
+    'git',
+    ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'],
+    {
+      input: `${[...paths.keys()].join('\n')}\n`,
+      encoding: 'utf8',
+      maxBuffer: 16_000_000,
+    },
+  );
+  return metadata
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const [oid, type, rawSize] = line.split(' ');
+      const size = Number(rawSize);
+      const path = oid ? paths.get(oid) : undefined;
+      if (!oid || !path || type !== 'blob' || !Number.isSafeInteger(size) || size < 0) {
+        throw Error('Git returned invalid publication scan metadata.');
+      }
+      return { oid, path, size };
+    });
+}
+
+// Keep each batch below 33 MB even for repositories with a large history.
+function scanBlobBatch(blobs: readonly HistoryBlob[], knownSecrets: readonly string[]): number {
+  const output = execFileSync('git', ['cat-file', '--batch'], {
+    input: `${blobs.map((blob) => blob.oid).join('\n')}\n`,
+    maxBuffer: 16 * (MAX_SCAN_BYTES + 128),
+  });
+  let offset = 0;
+  let problems = 0;
+  for (const blob of blobs) {
+    const newline = output.indexOf(10, offset);
+    const header = output.subarray(offset, newline).toString('utf8');
+    if (newline < 0 || header !== `${blob.oid} blob ${blob.size}`) {
+      throw Error('Git returned invalid publication scan content.');
+    }
+    offset = newline + 1;
+    const end = offset + blob.size;
+    if (output[end] !== 10) {
+      throw Error('Git returned truncated publication scan content.');
+    }
+    if (containsSecret(output.subarray(offset, end).toString('utf8'), knownSecrets)) {
+      console.error(`Possible secret in history:${JSON.stringify(blob.path)}`);
+      problems += 1;
+    }
+    offset = end + 1;
+  }
+  if (offset !== output.length) {
+    throw Error('Git returned unexpected publication scan content.');
+  }
+  return problems;
 }
 
 function scanGitHistory(knownSecrets: readonly string[]): {
@@ -162,15 +220,14 @@ function scanGitHistory(knownSecrets: readonly string[]): {
     .trim()
     .split('\n')
     .filter(Boolean);
-  const scannedBlobs = new Set<string>();
-  let problems = 0;
-  let skippedLargeBlobs = 0;
-  for (const commit of commits) {
-    const result = scanCommitEntries(commit, scannedBlobs, knownSecrets);
-    problems += result.problems;
-    skippedLargeBlobs += result.skippedLargeBlobs;
+  const history = collectHistoryPaths(commits);
+  const blobs = historyBlobs(history.paths);
+  const eligible = blobs.filter((blob) => blob.size <= MAX_SCAN_BYTES);
+  let problems = history.problems;
+  for (let index = 0; index < eligible.length; index += 16) {
+    problems += scanBlobBatch(eligible.slice(index, index + 16), knownSecrets);
   }
-  return { commits: commits.length, problems, skippedLargeBlobs };
+  return { commits: commits.length, problems, skippedLargeBlobs: blobs.length - eligible.length };
 }
 
 const knownSecrets = collectKnownSecrets();
