@@ -8,7 +8,12 @@ self.addEventListener('install', (event) => {
   // replacements wait without fetching while the hard cache is active.
   event.waitUntil(
     (async () => {
-      if (self.registration.active) return;
+      if (self.registration.active) {
+        // A legacy controller may be forwarding cache misses forever and never
+        // checking versions. Take over without prefetching, then reset clients.
+        await self.skipWaiting();
+        return;
+      }
       const responses = await Promise.all(
         STARTUP.map(async (path) => {
           // Cloudflare canonicalizes .html URLs. Fetch the canonical page directly;
@@ -38,9 +43,18 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       await self.clients.claim();
-      // A replacement may activate after every old tab closes. It has no new
-      // shell yet: preserve old caches until the first navigation runs the reset.
-      if (!(await caches.has(name))) return;
+      // Replacements have no shell yet. Send existing windows through the
+      // unregister/clear flow; do not wait on a possibly broken old controller.
+      if (!(await caches.has(name))) {
+        const windows = await self.clients.matchAll({ type: 'window' });
+        // Navigation waits for activation to finish. Awaiting it here would
+        // deadlock the reset page behind this activation event.
+        for (const client of windows)
+          void resetWindow(client).catch(() => {
+            /* A closed or already-navigating tab will recover on its next request. */
+          });
+        return;
+      }
       await Promise.all(
         (await caches.keys())
           .filter((key) => key.startsWith(CACHE_PREFIX) && key !== name)
@@ -70,6 +84,13 @@ async function changed(): Promise<boolean> {
     return false;
   }
 }
+async function resetWindow(client: WindowClient): Promise<void> {
+  const current = new URL(client.url);
+  if (current.origin !== self.location.origin || !cacheKey(current, true)) return;
+  await client.navigate(
+    '/sw-update.html#next=' + encodeURIComponent(current.pathname + current.search + current.hash),
+  );
+}
 // A fast fingerprint response can arrive before Chromium exposes the newly
 // navigating window through clients.get(). Wait for that window to commit;
 // otherwise the update notification is silently lost on mobile/slow machines.
@@ -82,10 +103,7 @@ async function retireNavigation(event: FetchEvent): Promise<void> {
       const current = new URL(client.url);
       if (!cacheKey(current, true)) return;
       try {
-        await (client as WindowClient).navigate(
-          '/sw-update.html#next=' +
-            encodeURIComponent(current.pathname + current.search + current.hash),
-        );
+        await resetWindow(client as WindowClient);
         return;
       } catch {
         // Navigation can still be committing. Retry while the same client exists.

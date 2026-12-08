@@ -20,6 +20,22 @@ const env: Env = {
   ASSETS: {
     fetch(request: Request) {
       const pathname = new URL(request.url).pathname;
+      // Local-only migration fixture: reproduce a legacy controller that forwards
+      // shell requests and never checks versions after losing its cache.
+      if (pathname === '/sw.js' && new URL(request.url).searchParams.has('legacy-forwarding'))
+        return new Response(
+          `
+          self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+          self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+          self.addEventListener('fetch', event => {
+            const url = new URL(event.request.url);
+            if (url.origin === self.location.origin && ['/', '/app.js'].includes(url.pathname))
+              event.respondWith(fetch(event.request, {cache: 'no-store'}));
+          });
+        `,
+          { headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' } },
+        );
+
       // Match Workers Assets' production HTML canonicalization in local and CI checks.
       if (['/index.html', '/connect.html', '/terms.html', '/privacy.html'].includes(pathname))
         return Response.redirect(

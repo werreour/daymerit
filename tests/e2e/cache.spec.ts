@@ -121,9 +121,9 @@ test('browser worker updates do not prefetch or replace the hard-cached generati
       const worker = candidate.installing;
       if (worker)
         await new Promise<void>((resolve) => {
-          if (worker.state === 'redundant' || worker.state === 'installed') return resolve();
+          if (worker.state === 'redundant' || worker.state === 'activated') return resolve();
           worker.addEventListener('statechange', () => {
-            if (worker.state === 'redundant' || worker.state === 'installed') resolve();
+            if (worker.state === 'redundant' || worker.state === 'activated') resolve();
           });
         });
     } catch {
@@ -132,8 +132,9 @@ test('browser worker updates do not prefetch or replace the hard-cached generati
     const current = await navigator.serviceWorker.getRegistration();
     return { before, after: current?.active?.scriptURL, waiting: !!current?.waiting };
   });
-  expect(result.after).toBe(result.before);
-  expect(result.waiting).toBe(true);
+  expect(result.after).not.toBe(result.before);
+  expect(result.after).toContain('replacement=1');
+  expect(result.waiting).toBe(false);
   expect(downloads.filter((path) => path !== '/sw.js')).toEqual([]);
   const html = await page.reload();
   expect(html?.fromServiceWorker()).toBe(true);
@@ -175,3 +176,37 @@ test('an incomplete hard cache resets before downloading replacement app files',
   expect(requests.slice(0, resetIndex).filter((path) => path === '/')).toHaveLength(1);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
+
+for (const authenticated of [false, true])
+  test(`legacy forwarding migration stops shell downloads (signed in: ${authenticated})`, async ({
+    page,
+    context,
+  }) => {
+    if (authenticated) await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+    const readyScreen = authenticated
+      ? page.locator('#calendar-screen')
+      : page.getByRole('button', { name: 'Sign in', exact: true });
+    // Public static notice has no application script that could register the current worker.
+    await page.goto('/terms');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js?legacy-forwarding=1');
+      await navigator.serviceWorker.ready;
+    });
+    const reset = page.waitForResponse((response) => response.url().endsWith('/sw-update.html'));
+    await page.goto('/?month=2026-12#settings');
+    await reset;
+    await expect(readyScreen).toBeVisible();
+    await expect(page).toHaveURL(/\/\?month=2026-12#settings$/);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+    });
+    const downloads: string[] = [];
+    context.on('request', (request) => {
+      if (request.serviceWorker() && ['/', '/app.js'].includes(new URL(request.url()).pathname))
+        downloads.push(new URL(request.url()).pathname);
+    });
+    await page.reload();
+    await expect(readyScreen).toBeVisible();
+    expect(downloads).toEqual([]);
+  });
