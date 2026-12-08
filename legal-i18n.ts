@@ -63,3 +63,23 @@ for (const [language, [prefix, conjunction, error]] of Object.entries(agreement)
       'Agree to the Terms of use and Privacy notice to register.': error,
     });
 }
+
+const privacyAcknowledgement: Record<string, [string, string]> = {
+  ru: ['и прочитал раздел', 'Конфиденциальность'],
+  es: ['y he leído el', 'Aviso de privacidad'],
+  pt: ['e li o', 'Aviso de privacidade'],
+  fr: ['et j’ai lu la', 'Notice de confidentialité'],
+  de: ['und habe die folgenden Hinweise gelesen:', 'Datenschutzhinweise'],
+  it: ['e ho letto l’', 'Informativa sulla privacy'],
+  uk: ['і прочитав розділ', 'Конфіденційність'],
+  ja: ['確認しました：', 'プライバシー通知'],
+  zh: ['并已阅读', '隐私声明'],
+};
+for (const [language, [acknowledgement, title]] of Object.entries(privacyAcknowledgement)) {
+  const catalog = catalogs[language];
+  if (catalog)
+    Object.assign(catalog, {
+      'and have read the': acknowledgement,
+      'Privacy notice': title,
+    });
+}

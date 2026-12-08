@@ -70,8 +70,29 @@ test('registration requires an unchecked agreement without changing existing sig
   ).toBeVisible();
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
   const agreement = page.locator('#registration-agreement');
+  await expect(page.locator('#registration-agreement-row')).toContainText(
+    'and have read the Privacy notice',
+  );
   await expect(agreement).not.toBeChecked();
   expect((await agreement.boundingBox())?.height).toBe(20);
+  const spacing = await page.locator('#registration-agreement-row').evaluate((row) => {
+    const checkbox = row.querySelector('input')!.getBoundingClientRect();
+    const text = row.querySelector('span')!.getBoundingClientRect();
+    const email = document.querySelector('#auth-email')!.getBoundingClientRect();
+    const submit = document.querySelector('#email-auth-submit')!.getBoundingClientRect();
+    return {
+      alignedTop: checkbox.top - text.top,
+      alignedLeft: checkbox.left - email.left,
+      textGap: text.left - checkbox.right,
+      before: checkbox.top - email.bottom,
+      after: submit.top - text.bottom,
+    };
+  });
+  expect(spacing.alignedTop).toBeCloseTo(0, 1);
+  expect(spacing.alignedLeft).toBeCloseTo(0, 1);
+  expect(spacing.textGap).toBe(12);
+  expect(spacing.before).toBe(20);
+  expect(spacing.after).toBe(20);
   await expect(agreement).toHaveAttribute('required', '');
   await page.locator('#auth-email').fill('consent@example.test');
   await page.getByRole('button', { name: 'Send verification email' }).click();
