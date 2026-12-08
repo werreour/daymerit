@@ -2368,3 +2368,28 @@ body.assistant-active #side-panel {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+.connection-state .registration-agreement {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  cursor: pointer;
+}
+.connection-state .registration-agreement input {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: #49683e;
+  cursor: pointer;
+}
+.registration-agreement a {
+  text-underline-offset: 3px;
+}

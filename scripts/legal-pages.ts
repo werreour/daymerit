@@ -16,6 +16,10 @@ const pages = {
         '<p>Features may change, and the service may have bugs, downtime or incorrect results. We do not guarantee uninterrupted availability, accurate AI output or any particular improvement in productivity. Scores are personal reflections, not a measure of your worth or professional advice.</p><p>These limitations apply only as far as the law permits. Nothing here excludes rights or responsibilities that cannot legally be excluded.</p>',
       ],
       [
+        'No warranty and limitation of liability',
+        '<p>To the fullest extent permitted by applicable law, Daymerit is provided “as is” and “as available”, without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose and non-infringement.</p><p>To the fullest extent permitted by applicable law, Daymerit and its contributors are not liable for claims, damages or other losses arising from use of, or inability to use, the service, including loss of data, profits or anticipated savings, whether the claim is based in contract, tort or otherwise.</p><p>This does not exclude liability that cannot lawfully be excluded, including fraud, wilful misconduct, death or personal injury caused by negligence where protected by law, or mandatory consumer and data-protection rights. It does not cancel the express export and advance-notice commitments in these terms.</p><p>The application’s source code is licensed under the MIT License. That software license is separate from these terms for the hosted service.</p>',
+      ],
+      [
         'Your account and connected assistants',
         '<p>Keep your account credentials secure. Only connect Telegram accounts and assistants you trust. An authorized assistant may read or change your calendar and scoring guide within the permissions you grant. You can disconnect assistants in Settings. Review AI-created records and correct mistakes.</p>',
       ],
@@ -59,7 +63,7 @@ const pages = {
       ],
       [
         'Access and confidentiality',
-        '<p>We do not sell your personal data or use your private entries for advertising. We do not browse private entries for curiosity or use their contents for product analytics. Operator access is limited to what is needed to provide support, investigate a fault or security incident, operate the service, or comply with law. Product usage statistics, if collected, must be anonymous aggregates rather than your private text.</p><p><strong>Daymerit is not end-to-end encrypted.</strong> The service and the providers needed to carry out a request can process its contents. Authorized operators can technically access stored data. Do not store passwords, secrets or information you are not comfortable sharing with those services.</p>',
+        '<p>We do not sell your personal data or use your private entries for advertising. We collect anonymous, aggregated usage statistics to understand how the service is used and improve it. These statistics must not contain private activity text, conversation contents, email addresses, Telegram identifiers or other information that identifies a user. We do not browse private entries for curiosity or use their contents for product analytics. If you report a bug, we may inspect relevant customer data only at your request and with your permission, limited to investigating that issue. Separate access may be necessary to investigate security incidents or comply with law; it is limited to what is necessary for that purpose.</p><p><strong>Daymerit is not end-to-end encrypted.</strong> The service and the providers needed to carry out a request can process its contents. Authorized operators can technically access stored data. Do not store passwords, secrets or information you are not comfortable sharing with those services.</p>',
       ],
       [
         'Cookies and local storage',
@@ -90,7 +94,7 @@ export async function buildLegalPages() {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${page.title} · Daymerit</title><style>${css}</style></head>
 <body><div class="legal-shell"><header><a class="brand" href="/" aria-label="Daymerit home"><span aria-hidden="true"></span>Daymerit</a><a href="/"><span aria-hidden="true">←</span> Back to Daymerit</a></header>
 <nav aria-label="Legal pages"><a href="/terms" ${slug === 'terms' ? 'aria-current="page"' : ''}>Terms of use</a><a href="/privacy" ${slug === 'privacy' ? 'aria-current="page"' : ''}>Privacy</a></nav>
-<main><p class="eyebrow">English · Updated 7 December 2026</p><h1>${page.title}</h1><p class="summary">${page.summary}</p>${page.sections.map(([title, body]) => `<section><h2>${title}</h2>${body}</section>`).join('')}</main>
+<main><p class="eyebrow">English · Updated 8 December 2026</p><h1>${page.title}</h1><p class="summary">${page.summary}</p>${page.sections.map(([title, body]) => `<section><h2>${title}</h2>${body}</section>`).join('')}</main>
 <footer><span>Daymerit</span>${contact}</footer></div></body></html>`,
     );
   }

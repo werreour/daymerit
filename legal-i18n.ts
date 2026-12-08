@@ -14,3 +14,52 @@ for (const [language, [terms, privacy]] of Object.entries(labels)) {
   const catalog = catalogs[language];
   if (catalog) Object.assign(catalog, { 'Terms of use': terms, Privacy: privacy });
 }
+
+const agreement: Record<string, [string, string, string]> = {
+  ru: [
+    'Я принимаю',
+    'и',
+    'Примите условия использования и политику конфиденциальности для регистрации.',
+  ],
+  es: [
+    'Acepto',
+    'y',
+    'Acepta las condiciones de uso y la política de privacidad para registrarte.',
+  ],
+  pt: [
+    'Aceito',
+    'e',
+    'Aceite os termos de utilização e a política de privacidade para se registar.',
+  ],
+  fr: [
+    'J’accepte',
+    'et',
+    'Acceptez les conditions d’utilisation et la politique de confidentialité pour vous inscrire.',
+  ],
+  de: [
+    'Ich akzeptiere',
+    'und',
+    'Akzeptiere die Nutzungsbedingungen und den Datenschutz, um dich zu registrieren.',
+  ],
+  it: [
+    'Accetto',
+    'e',
+    'Accetta i termini di utilizzo e l’informativa sulla privacy per registrarti.',
+  ],
+  uk: [
+    'Я приймаю',
+    'та',
+    'Прийміть умови використання та політику конфіденційності для реєстрації.',
+  ],
+  ja: ['同意します：', 'および', '登録するには利用規約とプライバシー通知に同意してください。'],
+  zh: ['我同意', '和', '请同意使用条款和隐私声明以注册。'],
+};
+for (const [language, [prefix, conjunction, error]] of Object.entries(agreement)) {
+  const catalog = catalogs[language];
+  if (catalog)
+    Object.assign(catalog, {
+      'I agree to the': prefix,
+      and: conjunction,
+      'Agree to the Terms of use and Privacy notice to register.': error,
+    });
+}

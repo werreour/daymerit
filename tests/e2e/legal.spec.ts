@@ -53,3 +53,41 @@ test('signed-in Settings links to the same public terms', async ({ page }) => {
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
 });
+
+test('registration requires an unchecked agreement without changing existing sign-in', async ({
+  page,
+}) => {
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { telegram: true } }));
+  let sends = 0;
+  await page.route('**/api/auth/register', async (route) => {
+    sends++;
+    await route.fulfill({ json: { status: 'check_email' }, status: 202 });
+  });
+  await page.goto('/');
+  await expect(page.locator('#registration-agreement')).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Continue with Telegram', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Create an account', exact: true }).click();
+  const agreement = page.locator('#registration-agreement');
+  await expect(agreement).not.toBeChecked();
+  await expect(agreement).toHaveAttribute('required', '');
+  await page.locator('#auth-email').fill('consent@example.test');
+  await page.getByRole('button', { name: 'Send verification email' }).click();
+  expect(sends).toBe(0);
+  expect(
+    await agreement.evaluate((input) => (input as HTMLInputElement).validity.valueMissing),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Continue with Telegram', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Continue with Telegram', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('#registration-agreement-row a').first()).toHaveAttribute(
+    'target',
+    '_blank',
+  );
+  await agreement.check();
+  await page.getByRole('button', { name: 'Send verification email' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  expect(sends).toBe(1);
+});

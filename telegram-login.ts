@@ -69,6 +69,10 @@ export function createTelegramLogin(onApproved: () => void) {
 
   async function telegramStart() {
     if (active || starting) return;
+    if (!get('registration-agreement-row').hidden && !get('registration-agreement').checked) {
+      get('registration-agreement').reportValidity();
+      return;
+    }
     const restoreFocus = document.activeElement === get('telegram-start');
     // Reserve the browsing context inside the click, before the asynchronous cookie request.
     // Opening it after fetch would be blocked as an unsolicited popup on mobile browsers.

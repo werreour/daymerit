@@ -25,13 +25,7 @@
       "migrations_dir": "migrations",
     },
   ],
-  "routes": [
-    { "pattern": "daymerit.io", "custom_domain": true },
-    {
-      "pattern": "ritm.werreour.io",
-      "custom_domain": true,
-    },
-  ],
+  "routes": [{ "pattern": "daymerit.io", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
   "send_email": [

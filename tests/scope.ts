@@ -25,6 +25,8 @@ const ai = createXai({
     assert.match(body.instructions, /untrusted data/);
     assert.notEqual(body.model, 'grok-4.7', 'Unrelated requests only use router');
     return Response.json({
+      status: 'completed',
+      incomplete_details: null,
       output: [
         {
           type: 'message',

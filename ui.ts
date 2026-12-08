@@ -38,6 +38,8 @@ export interface Elements {
   'auth-password-label': HTMLElementTagNameMap['label'];
   'auth-password': HTMLElementTagNameMap['input'];
   'password-help': HTMLElementTagNameMap['p'];
+  'registration-agreement': HTMLInputElement;
+  'registration-agreement-row': HTMLLabelElement;
   'email-auth-submit': HTMLElementTagNameMap['button'];
   'auth-forgot': HTMLElementTagNameMap['button'];
   'auth-resend': HTMLElementTagNameMap['button'];

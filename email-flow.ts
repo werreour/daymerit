@@ -91,6 +91,10 @@ export function setupEmailAuth(onApproved: () => void) {
     node.textContent = t(key);
   }
   function render() {
+    const registering = mode === 'register' || (mode === 'complete' && purpose === 'register');
+    get('registration-agreement-row').hidden = !registering;
+    get('registration-agreement').required = registering;
+    get('registration-agreement').disabled = !registering;
     get('email-auth-form').hidden = mode === 'waiting';
     get('auth-email').hidden = mode === 'complete';
     get('auth-email').required = mode !== 'complete';
@@ -177,6 +181,8 @@ export function setupEmailAuth(onApproved: () => void) {
     button.disabled = true;
     try {
       const current = mode;
+      if (!get('registration-agreement-row').hidden && !get('registration-agreement').checked)
+        throw Error('Agree to the Terms of use and Privacy notice to register.');
       let clientHash: string | undefined;
       if (current === 'login' || current === 'complete') {
         const salt =

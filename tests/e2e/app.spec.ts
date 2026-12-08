@@ -15,10 +15,12 @@ async function signup(page: Page, request: APIRequestContext) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
   await page.locator('#auth-email').fill(email);
+  await page.locator('#registration-agreement').check();
   await page.getByRole('button', { name: 'Send verification email', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   await page.goto(await emailLink(request, email));
   await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible();
+  await page.locator('#registration-agreement').check();
   await page.locator('#auth-password').fill('browser-test-password-123');
   await Promise.all([
     page.waitForResponse(
@@ -154,6 +156,7 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
       animations: 'disabled',
     });
     await page.locator('#auth-mode').click();
+    await page.locator('#registration-agreement').check();
     await page.locator('#auth-email').fill('local-preview@example.test');
     await page.route('**/api/auth/register', (route) =>
       route.fulfill({ json: { status: 'check_email' }, status: 202 }),

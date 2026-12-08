@@ -19,6 +19,7 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   const email = 'strength-' + crypto.randomUUID() + '@example.test';
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
   await page.locator('#auth-email').fill(email);
+  await page.locator('#registration-agreement').check();
   await page.getByRole('button', { name: 'Send verification email', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   const outbox = z
@@ -36,6 +37,7 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   expect(loaded.fromServiceWorker()).toBe(true);
   await expect(page.locator('#auth-password')).not.toHaveAttribute('minlength');
   await expect(page.locator('#auth-password')).not.toHaveAttribute('maxlength');
+  await page.locator('#registration-agreement').check();
   await page.locator('#auth-password').fill('a'.repeat(100));
   await expect(page.locator('#password-help')).toHaveAttribute('data-strength', /^[01]$/);
   await page.getByRole('button', { name: 'Save password', exact: true }).click();
@@ -53,6 +55,8 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   const cachedDictionary = page.waitForResponse((response) => response.url() === dictionaryUrl);
   await page.reload();
   expect((await cachedDictionary).fromServiceWorker()).toBe(true);
+  if (await page.locator('#registration-agreement').isVisible())
+    await page.locator('#registration-agreement').check();
   await page.locator('#auth-password').fill('Z8!qT5@mR2');
   await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
@@ -62,6 +66,8 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
   const before = dictionaries;
   await page.locator('#auth-email').fill(email);
+  if (await page.locator('#registration-agreement').isVisible())
+    await page.locator('#registration-agreement').check();
   await page.locator('#auth-password').fill('Z8!qT5@mR2');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();

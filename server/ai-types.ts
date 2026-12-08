@@ -15,7 +15,7 @@ export type ModelItem = z.infer<typeof modelItem>;
 export const modelResponse = z.looseObject({
   output: z.array(modelItem).default([]),
   status: z.string().optional(),
-  incomplete_details: z.object({ reason: z.string().optional() }).optional(),
+  incomplete_details: z.object({ reason: z.string().optional() }).nullable().optional(),
 });
 export type ModelResponse = z.infer<typeof modelResponse>;
 export const routeSchema = z.object({
