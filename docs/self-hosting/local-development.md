@@ -43,7 +43,7 @@ npm run build \
 
 Key behaviors of `npm run dev`:
 
-- Builds `dist/` via `tsx scripts/build/app.ts` first (assets are not hot-reloaded; rerun `npm run build` or restart `npm run dev` after client edits).
+- Builds `dist/` and `docs-site/dist/` via `tsx scripts/build/app.ts` first (assets are not hot-reloaded; rerun `npm run build` or restart `npm run dev` after client edits).
 - Applies all D1 migrations locally to `.wrangler/state/`.
 - Forces `EMAIL_PREVIEW=true` and `PUBLIC_URL=http://127.0.0.1:8766` so local testing never sends real emails.
 - Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.
@@ -80,24 +80,24 @@ Built-in safety checks in `scripts/dev/telegram.ts`:
 
 ## Useful Local Commands
 
-| Command                                   | Purpose                                                                                                                       |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `npm run build`                           | Bundle client JS, inline Linaria CSS, fingerprint `password-strength-*.js`, generate `version.json` and `sw.js` into `dist/`. |
-| `npm run format` / `npm run format:check` | Format or check formatting with Prettier.                                                                                     |
-| `npm run lint`                            | Run ESLint and static layer/cycle verification (`scripts/checks/architecture.ts`).                                            |
-| `npm run lint:docs`                       | Lint Markdown files (`README.md`, `AGENTS.md`, `docs/**/*.md`) with `markdownlint-cli2`.                                      |
-| `npm run typecheck`                       | Type-check main codebase (`tsconfig.json`) and service worker (`src/sw/tsconfig.json`).                                       |
-| `npm run check:config`                    | Validate `wrangler.jsonc` against `DEFAULT_PUBLIC_URL`, disabled `workers.dev`/preview URLs, and native rate-limit bindings.  |
-| `npm test`                                | Run isolated Vitest suites in `tests/*.test.ts`.                                                                              |
-| `npm run test:e2e`                        | Run Playwright desktop and mobile suites in `tests/e2e/*.spec.ts`.                                                            |
-| `npm run quality`                         | Run all checks above in sequence.                                                                                             |
-| `npm run scan:publication`                | Scan tracked files, untracked non-ignored files, `dist/`, and Git history for forbidden paths or secrets.                     |
+| Command                                   | Purpose                                                                                                                                             |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`                           | Bundle client JS, inline Linaria CSS, fingerprint `password-strength-*.js`, generate `version.json` and `sw.js` into `dist/` and `docs-site/dist/`. |
+| `npm run format` / `npm run format:check` | Format or check formatting with Prettier.                                                                                                           |
+| `npm run lint`                            | Run ESLint and static layer/cycle verification (`scripts/checks/architecture.ts`).                                                                  |
+| `npm run lint:docs`                       | Lint Markdown files (`README.md`, `AGENTS.md`, `docs/**/*.md`) with `markdownlint-cli2`.                                                            |
+| `npm run typecheck`                       | Type-check main codebase (`tsconfig.json`) and service worker (`src/sw/tsconfig.json`).                                                             |
+| `npm run check:config`                    | Validate `wrangler.jsonc` against `DEFAULT_PUBLIC_URL`, disabled `workers.dev`/preview URLs, and native rate-limit bindings.                        |
+| `npm test`                                | Run isolated Vitest suites in `tests/*.test.ts`.                                                                                                    |
+| `npm run test:e2e`                        | Run Playwright desktop and mobile suites in `tests/e2e/*.spec.ts`.                                                                                  |
+| `npm run quality`                         | Run all checks above in sequence.                                                                                                                   |
+| `npm run scan:publication`                | Scan tracked files, untracked non-ignored files, `dist/` and `docs-site/dist/`, and Git history for forbidden paths or secrets.                     |
 
 ## Build Pipeline Notes
 
 [scripts/build/app.ts](https://github.com/werreour/daymerit/blob/main/scripts/build/app.ts) performs six deterministic steps:
 
-1. Recreates `dist/`.
+1. Recreates `dist/` and `docs-site/dist/`.
 2. Bundles `app.tsx`, `connect-page.ts`, `sw-update.ts`, and `password-strength.ts` with esbuild + `@wyw-in-js/esbuild` (Linaria).
 3. Content-hashes `password-strength.js` to `password-strength-<16-hex>.js` and rewrites its dynamic import inside `dist/app.js`.
 4. Inlines the extracted Linaria CSS directly into `dist/index.html` and `dist/connect.html` (`<style id="app-styles">`), injects favicon links, and copies `terms.html`, `privacy.html`, `_headers`, `sw-update.html`, and `PUBLIC_ASSETS`.

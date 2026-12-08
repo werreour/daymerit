@@ -100,7 +100,7 @@ If you operate a public or shared instance under your own domain, replace upstre
 - The export-limit error string in all ten locale files under [src/client/i18n/locales/](https://github.com/werreour/daymerit/tree/main/src/client/i18n/locales)
 - Affected test assertions when you change notices or defaults, such as [tests/e2e/legal.spec.ts](https://github.com/werreour/daymerit/blob/main/tests/e2e/legal.spec.ts) and [tests/mail.test.ts](https://github.com/werreour/daymerit/blob/main/tests/mail.test.ts)
 
-Source URL assertions in `tests/webhook.test.ts` and `tests/e2e/app.spec.ts` derive from shared configuration. If changing support/sender wording, also review `tests/e2e/legal.spec.ts`, `tests/mail.test.ts`, and `tests/documentation.test.ts`.
+Public-origin and source URL assertions in `tests/webhook.test.ts` and `tests/e2e/app.spec.ts` derive from shared configuration. If changing support/sender wording, also review `tests/e2e/legal.spec.ts`, `tests/mail.test.ts`, and `tests/documentation.test.ts`.
 
 ## 4. Create Private `.env.production`
 

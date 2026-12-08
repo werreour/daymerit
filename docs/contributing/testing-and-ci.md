@@ -32,7 +32,7 @@ npm run scan:publication
 6. `npm test` — Runs all isolated Vitest suites in `tests/*.test.ts` (`pool: 'forks'`, `isolate: true`, serial execution in [vitest.config.ts](https://github.com/werreour/daymerit/blob/main/vitest.config.ts)).
 7. `npm run test:e2e` — Runs Playwright suites in `tests/e2e/*.spec.ts` against both `Desktop Chrome` and `Pixel 7` mobile viewports ([playwright.config.ts](https://github.com/werreour/daymerit/blob/main/playwright.config.ts)), automatically starting `npm run build && npm run dev:test` on `http://127.0.0.1:8770`.
 
-Finally, `npm run scan:publication` verifies that no private paths, secret patterns, or local env credentials appear in tracked files, untracked publishable files, `dist/`, or Git history.
+Finally, `npm run scan:publication` verifies that no private paths, secret patterns, or local env credentials appear in tracked files, untracked publishable files, `dist/` and `docs-site/dist/`, or Git history.
 
 ### Documentation Verification
 

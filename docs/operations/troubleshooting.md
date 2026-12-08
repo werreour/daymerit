@@ -25,7 +25,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 ### `npm run deploy` fails during Playwright tests
 
 - **Cause**: `npm run deploy` executes `npm run quality`, which runs `playwright test`. Chromium is not installed on the machine, or hardcoded brand/support assertions broke after rebranding.
-- **Fix**: Install Chromium (`npx playwright install --with-deps chromium`). If you changed `SOURCE_URL`, `EMAIL_FROM`, or `help@daymerit.io`, update the corresponding test assertions listed in the [Self-Hosting Quickstart](../self-hosting/quickstart.md).
+- **Fix**: Install Chromium (`npx playwright install --with-deps chromium`). If you changed sender or support wording, review the corresponding test assertions listed in the [Self-Hosting Quickstart](../self-hosting/quickstart.md).
 
 ### `The custom domain is deployed, but this resolver has not refreshed DNS yet.`
 
@@ -92,4 +92,4 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ## Fork configuration checklist
 
-When forking, also check URL assertions in `tests/webhook.test.ts`, `tests/e2e/app.spec.ts`, `tests/e2e/legal.spec.ts`, and `tests/mail.test.ts`, and the repository source references in `tests/documentation.test.ts`. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.
+Public-origin and source-link assertions derive from `DEFAULT_PUBLIC_URL` and `SOURCE_URL` automatically. Review legal and mail assertions if changing support or sender wording, and update source references in `tests/documentation.test.ts` when moving documentation links. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.

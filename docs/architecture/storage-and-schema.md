@@ -42,7 +42,7 @@ Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database 
 | `bot_turns`           | `id` (`telegram-<update_id>`)   | Checkpointed model `state` JSON, `routing`, `reply`, `delivered`, and `memory_saved` flags.                                 |
 | `bot_operations`      | `id` (`SHA-256(turnId:callId)`) | Durable idempotency receipts storing serialized `arguments` and `result`.                                                   |
 
-Legacy tables `mcp_tokens` (migration `0008`), `auth_attempts` (migration `0009`), and `migration_state` (migration `0008`) remain in the schema for historical compatibility; `linking.ts` still checks `mcp_tokens` before deleting an empty orphan user during account adoption.
+Legacy tables `scoring_rubric` (migration `0003`), `event_revision` (migration `0007`), `mcp_tokens` (migration `0008`), `auth_attempts` (migration `0009`), and `migration_state` (migration `0008`) remain in the schema for historical compatibility; `linking.ts` still checks `mcp_tokens` before deleting an empty orphan user during account adoption.
 
 ## Triggers and Atomic Consistency
 
@@ -59,7 +59,7 @@ Daymerit forbids offset pagination (`offset` query parameters return `400`) and 
 - **Events** (`events_user_date_time_id` on `(user_id, date DESC, time DESC, id DESC)`): [src/server/models/events-query.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/events-query.ts) builds row-value predicates `(date, time, id) < (?, ?, ?)` and reads `user_revisions` + `events` in **one D1 batch** so callers detect concurrent changes via `snapshot` (`409` on mismatch).
 - **OAuth connections** (`oauth_grants_user_revoked_created_id` on `(user_id, revoked, created_at DESC, id DESC)`): Keyset-paginated by `(created_at, id)`.
 - **Bot threads** (`bot_threads_user_chat_order` on `(user_id, chat_id, updated_at DESC, id DESC)`): Reads the latest 8 threads without temp B-tree sorting.
-- **Bounded probabilistic cleanup**: Expired `browser_sessions`, `oauth_tokens`, `oauth_codes`, `request_limits`, `email_challenges`, and 30-day-old settled `telegram_deliveries` are pruned in batches of `100` using dedicated expiry indexes (`email_challenges_expiry`, `request_limits_expiry`, `oauth_tokens_expiry`, `oauth_codes_expiry`, `browser_sessions_pending`, `telegram_deliveries_settled_expiry`).
+- **Bounded expiry cleanup**: Expired `browser_sessions`, `oauth_tokens`, `oauth_codes`, `request_limits`, `email_challenges`, and 30-day-old settled `telegram_deliveries` are pruned in batches of `100`. Email-challenge and Telegram-link creation prune on every call; other cleanup paths are probabilistic. Cleanup uses dedicated expiry indexes (`email_challenges_expiry`, `request_limits_expiry`, `oauth_tokens_expiry`, `oauth_codes_expiry`, `browser_sessions_pending`, `browser_sessions_expiry`, `telegram_deliveries_settled_expiry`).
 
 ## Drizzle vs Explicit SQL
 
@@ -74,5 +74,3 @@ Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
 
 Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a backup, isolated restore test, and brief write pause—see [Backups and Upgrades](../operations/backups-and-upgrades.md).
-
-Legacy tables `scoring_rubric` and `event_revision` remain in the schema for compatibility. `browser_sessions_expiry` indexes session expiry. Cleanup is not universally probabilistic: issuing email challenges and starting Telegram links prune expired records on each call.

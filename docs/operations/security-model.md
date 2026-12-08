@@ -54,6 +54,6 @@ Daymerit is designed around strict tenant isolation, explicit protocol boundarie
 
 ## Publication and Secret Hygiene
 
-`npm run scan:publication` ([scripts/checks/publication.ts](https://github.com/werreour/daymerit/blob/main/scripts/checks/publication.ts)) inspects tracked files, untracked non-ignored files, built browser assets in `dist/`, and the full Git commit history (blobs up to 2 MB) for forbidden local paths (`.env*`, `.dev.vars*`, `.private-backups/`, `output/`, lock/token files), known provider key patterns, and values present in local env files—without printing matched secret values. Pattern scanning complements, and does not replace, manual review before publishing changes.
+`npm run scan:publication` ([scripts/checks/publication.ts](https://github.com/werreour/daymerit/blob/main/scripts/checks/publication.ts)) inspects tracked files, untracked non-ignored files, built browser assets in `dist/` and `docs-site/dist/`, and the full Git commit history (blobs up to 2 MB) for forbidden local paths (`.env*`, `.dev.vars*`, `.private-backups/`, `output/`, lock/token files), known provider key patterns, and values present in local env files—without printing matched secret values. Pattern scanning complements, and does not replace, manual review before publishing changes.
 
 The `/webhook` endpoint returns plain-text responses directly; it does not use the JSON response wrapper or its security/cache headers.
