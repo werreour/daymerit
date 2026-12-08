@@ -1,14 +1,16 @@
+// Display order follows worldwide total speakers (native and second-language).
+// Source: Ethnologue, summarized at https://www.visualcapitalist.com/ranked-the-worlds-most-spoken-languages-in-2026/
 export const languages: Record<string, readonly [string, string]> = {
   en: ['English', 'en-GB'],
-  ru: ['Русский', 'ru-RU'],
+  zh: ['简体中文', 'zh-CN'],
   es: ['Español', 'es-ES'],
-  pt: ['Português', 'pt-PT'],
   fr: ['Français', 'fr-FR'],
+  pt: ['Português', 'pt-PT'],
+  ru: ['Русский', 'ru-RU'],
   de: ['Deutsch', 'de-DE'],
+  ja: ['日本語', 'ja-JP'],
   it: ['Italiano', 'it-IT'],
   uk: ['Українська', 'uk-UA'],
-  ja: ['日本語', 'ja-JP'],
-  zh: ['简体中文', 'zh-CN'],
 };
 const keys =
   `Month|Week|Scoring guide|How points work|Activity log|Activities|Context|Description|Statistics|Points for the day|Points for the week|Points for the month|No entries yet.|No entries yet|No rules yet. Tell the bot how you want to score an activity.|Daily points, daily target 20|Daily target · 20|Per {unit}|Version {version} · Edit via Telegram or MCP|Choose month and year|Calendar sections|Previous period|Next period|Calendar details|Back|Confirm in Telegram|Open the bot and approve this browser. Your calendar will open here automatically.|Try again|Choose a month|Month and year|Cancel|Open|This sign-in request has expired.|Sign-in was declined in Telegram.|Waiting for approval. Reconnecting…|Approve sign-in in Telegram|Could not prepare sign-in. Please try again.|Could not load activities.|Could not connect to the server.|Loading your calendar…|no entries|points|Settings|Language|MCP access|Connect your agent directly. Each token can read and edit only your calendar and scoring guide.|Token name|Create token|Revoke|Copy|Token copied|Save this token now. It will only be shown once.|No tokens yet.|Close|Could not save your changes. Please try again.|MCP endpoint|Your calendar is private to your Telegram account.|Calendar language|Daymerit — activity calendar|Copied|Sign out`.split(

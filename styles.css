@@ -1104,6 +1104,9 @@ button:disabled {
   z-index: 1;
   border-bottom: 1px solid #eef1eb;
 }
+#settings-close {
+  margin-right: -12px;
+}
 .settings-heading h2 {
   margin: 0;
   font-size: 26px;
@@ -1149,8 +1152,7 @@ button:disabled {
 }
 .settings-language {
   margin-top: 16px;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
+  padding-bottom: 0;
 }
 .settings-language summary {
   display: flex;
@@ -2394,6 +2396,10 @@ body.assistant-active #side-panel {
 .auth-legal {
   margin-top: 16px;
   justify-content: center;
+}
+.settings-legal a {
+  text-decoration: underline;
+  text-decoration-color: var(--line);
 }
 .settings-legal {
   margin-top: 20px;
