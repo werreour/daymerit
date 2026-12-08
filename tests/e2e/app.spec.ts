@@ -1,3 +1,4 @@
+import { SOURCE_URL } from '../../src/shared/config.js';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 const outbox = z.object({
@@ -40,10 +41,7 @@ test('email-first signup, Settings source link, logout and password recovery', a
 }) => {
   const email = await signup(page, request);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Source code' })).toHaveAttribute(
-    'href',
-    'https://github.com/werreour/daymerit',
-  );
+  await expect(page.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', SOURCE_URL);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('button', { name: 'Forgot password?', exact: true }).click();
   await page.locator('#auth-email').fill(email);

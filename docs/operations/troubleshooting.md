@@ -70,7 +70,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ### `401` on `POST /mcp` or `400 invalid_grant` (`Refresh token replay detected.`)
 
-- **Cause**: Access tokens expire after 1 hour (`3,600`s) and require `resource = https://<origin>/mcp`. Refresh tokens are single-use and rotate on every refresh; if an MCP client retries a refresh with an old token (e.g., two parallel refresh requests), Daymerit revokes the entire grant for safety.
+- **Cause**: Access tokens expire after 1 hour (`3,600`s) and require `resource = <origin>/mcp`. Refresh tokens are single-use and rotate on every refresh; if an MCP client retries a refresh with an old token (e.g., two parallel refresh requests), Daymerit revokes the entire grant for safety.
 - **Fix**: Re-authorize the assistant in its MCP connector settings so it completes a fresh OAuth PKCE flow. Also confirm the account's email is verified (`accountVerifiedForConnections`).
 
 ### `403` JSON-RPC error `-32003` (`Additional permission is required.`)
@@ -89,5 +89,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 - **Cause**: An activity, scoring guide, or active browser session changed in another tab, Telegram, or an MCP client while paginating or exporting.
 - **Fix**: Refresh the page and retry the edit or ZIP export.
+
+## Fork configuration checklist
 
 When forking, also check URL assertions in `tests/webhook.test.ts`, `tests/e2e/app.spec.ts`, `tests/e2e/legal.spec.ts`, and `tests/mail.test.ts`, and the repository source references in `tests/documentation.test.ts`. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.

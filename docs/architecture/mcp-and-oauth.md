@@ -30,7 +30,7 @@ OAuth and MCP clients discover endpoints via well-known GET routes in [src/serve
 Unauthenticated requests to `/mcp` return `401` with:
 
 ```http
-WWW-Authenticate: Bearer resource_metadata="https://<origin>/.well-known/oauth-protected-resource"
+WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"
 ```
 
 ## Public Client Registration (`POST /oauth/register`)

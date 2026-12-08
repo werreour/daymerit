@@ -3,7 +3,7 @@ title: Email Delivery
 description: Configuring Resend on a dedicated sending subdomain, removing the optional EMAIL binding, and testing locally with EMAIL_PREVIEW.
 ---
 
-Daymerit sends transactional emails only for account verification, attaching an email address to an existing account, and password recovery ([src/server/use-cases/auth/email-challenges.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-challenges.ts)). Every link uses a URL fragment (`https://<your-origin>/#email=<token>`) so the secret token is never sent in HTTP request paths, query strings, or server access logs.
+Daymerit sends transactional emails only for account verification, attaching an email address to an existing account, and password recovery ([src/server/use-cases/auth/email-challenges.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-challenges.ts)). Every link uses a URL fragment (`<origin>/#email=<token>`) so the secret token is never sent in HTTP request paths, query strings, or server access logs.
 
 ## Transport Selection Order
 

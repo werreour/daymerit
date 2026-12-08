@@ -1,3 +1,4 @@
+import { DEFAULT_PUBLIC_URL } from '../src/shared/config.js';
 import assert from 'node:assert/strict';
 import { afterAll, describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
@@ -164,7 +165,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     ];
     const links = changeLinks(state);
     assert.equal(links.length, 4);
-    assert.ok(links.includes('https://daymerit.io/?screen=rubric'));
+    assert.ok(links.includes(`${DEFAULT_PUBLIC_URL}/?screen=rubric`));
     assert.ok(links.some((x) => x.includes('date=2026-12-04')));
     assert.ok(
       changeLinks(state, 'http://127.0.0.1:8766').every((x) =>
@@ -222,7 +223,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       },
       bot: checkpointBot,
     });
-    assert.ok(delivered.includes('https://daymerit.io/?view=day&date=2026-12-05'));
+    assert.ok(delivered.includes(`${DEFAULT_PUBLIC_URL}/?view=day&date=2026-12-05`));
     assert.equal(delivered, savedReply);
   });
 

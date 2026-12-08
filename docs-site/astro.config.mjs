@@ -11,6 +11,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Daymerit Docs',
+      markdown: { processedDirs: ['../docs'] },
       description: 'Self-hosting guides and current technical documentation for Daymerit.',
       logo: { src: './public/favicon.svg', replacesTitle: false },
       favicon: '/favicon.svg',

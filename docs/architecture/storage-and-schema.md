@@ -74,3 +74,5 @@ Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
 
 Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a backup, isolated restore test, and brief write pause—see [Backups and Upgrades](../operations/backups-and-upgrades.md).
+
+Legacy tables `scoring_rubric` and `event_revision` remain in the schema for compatibility. `browser_sessions_expiry` indexes session expiry. Cleanup is not universally probabilistic: issuing email challenges and starting Telegram links prune expired records on each call.

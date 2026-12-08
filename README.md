@@ -140,4 +140,6 @@ Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [te
 
 Stored event/guide content is English. The app interface supports ten languages. WhatsApp, calendar merging, self-service account deletion, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
 
+## Fork configuration checklist
+
 When forking, also check URL assertions in `tests/webhook.test.ts`, `tests/e2e/app.spec.ts`, `tests/e2e/legal.spec.ts`, and `tests/mail.test.ts`, and the repository source references in `tests/documentation.test.ts`. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.

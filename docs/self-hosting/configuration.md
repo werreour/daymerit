@@ -68,4 +68,6 @@ Because `npm run check:config` invokes `checkWorkerConfig(DEFAULT_PUBLIC_URL)` w
 2. Update `EMAIL_FROM` in `.env.production` (and optionally the fallback in [src/server/use-cases/auth/mail.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/mail.ts) and [scripts/release/deploy.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/deploy.ts)).
 3. Update operator contact and notice text in `public/terms.html`, `public/privacy.html`, `src/client/settings/SettingsDialog.tsx`, `src/client/settings/data-export.ts`, and `src/client/i18n/locales/*.json`, then adjust any matching assertions in `tests/`.
 
+## Fork configuration checklist
+
 When forking, also check URL assertions in `tests/webhook.test.ts`, `tests/e2e/app.spec.ts`, `tests/e2e/legal.spec.ts`, and `tests/mail.test.ts`, and the repository source references in `tests/documentation.test.ts`. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.
