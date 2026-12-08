@@ -1018,13 +1018,49 @@ button:disabled {
   padding-top: 17px;
 }
 .rubric-rule-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
   gap: 12px;
 }
 .rubric-rule h3 {
+  margin: 0;
   font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.rubric-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: var(--soft);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rubric-score.positive {
+  background: #eaf5d8;
+}
+.rubric-score.negative {
+  background: #f9eeeb;
+}
+.rubric-score-value.positive {
+  color: #36551c;
+}
+.rubric-score-value.negative {
+  color: #a34632;
+}
+.rubric-score-value.neutral {
+  color: var(--ink);
+}
+.rubric-score-separator {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
 }
 .rubric-rule p {
   margin-top: 8px;

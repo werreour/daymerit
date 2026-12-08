@@ -168,3 +168,17 @@ for (const [code, values] of Object.entries(setupRows)) {
   if (values.length !== setupKeys.length) throw Error('Incomplete setup translation ' + code);
   setupKeys.forEach((key, i) => (catalogs[code]![key] = values[i] || key));
 }
+
+const rangeSeparators: Record<string, string> = {
+  en: 'to',
+  ru: 'до',
+  es: 'a',
+  pt: 'a',
+  fr: 'à',
+  de: 'bis',
+  it: 'a',
+  uk: 'до',
+  ja: '〜',
+  zh: '至',
+};
+for (const [code, separator] of Object.entries(rangeSeparators)) catalogs[code]!.to = separator;

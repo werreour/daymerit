@@ -400,19 +400,30 @@ function renderRubric(content: HTMLElement) {
   for (const rule of scoringGuide.rules) {
     const item = element('section', 'rubric-rule');
     const heading = element('div', 'rubric-rule-heading');
-    heading.append(
-      element('h3', '', rule.title),
+    const min = typeof rule.points === 'object' ? rule.points.min : rule.points;
+    const max = typeof rule.points === 'object' ? rule.points.max : rule.points;
+    const tone = min >= 0 && max > 0 ? 'positive' : max <= 0 && min < 0 ? 'negative' : 'neutral';
+    const score = element('span', 'rubric-score ' + tone);
+    const value = (points: number) =>
       element(
         'span',
-        'event-points' +
-          ((typeof rule.points === 'object' ? rule.points.max : rule.points) < 0
-            ? ' negative'
-            : ''),
-        typeof rule.points === 'object'
-          ? signed(rule.points.min) + '–' + signed(rule.points.max)
-          : signed(rule.points),
-      ),
+        'rubric-score-value ' + (points < 0 ? 'negative' : points > 0 ? 'positive' : 'neutral'),
+        signed(points),
+      );
+    score.append(value(min));
+    if (typeof rule.points === 'object') {
+      score.classList.add('rubric-score-range');
+      score.append(element('span', 'rubric-score-separator', t('to')), value(max));
+    }
+    score.setAttribute(
+      'aria-label',
+      (typeof rule.points === 'object'
+        ? signed(min) + ' ' + t('to') + ' ' + signed(max)
+        : signed(min)) +
+        ' ' +
+        t('points'),
     );
+    heading.append(element('h3', '', rule.title), score);
     item.append(
       heading,
       element('p', 'rubric-unit', t('Per {unit}', { unit: rule.unit })),
