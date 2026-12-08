@@ -13,7 +13,17 @@ export function registerAppShell() {
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   }
   // A failed install must not prevent login or rendering.
-  void navigator.serviceWorker
-    .register('/sw.js', { updateViaCache: 'none' })
-    .catch(() => undefined);
+  void (async () => {
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    if (
+      existing?.active?.scriptURL === new URL('/sw.js', location.origin).href &&
+      existing.updateViaCache === 'none'
+    ) {
+      // Explicitly check the script even when an old controller never checks
+      // version.json. Do not rely solely on browser-scheduled update timing.
+      await existing.update();
+    } else {
+      await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+    }
+  })().catch(() => undefined);
 }
