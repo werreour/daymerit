@@ -1,20 +1,40 @@
+import './styles/theme/index.js';
 import { renderAssistantGuide } from './assistant/guide.js';
+import { assistantScreen } from './assistant/guide.styles.js';
 import { revealApp } from './boot.js';
-import { t, translateStatic } from './i18n/register.js';
+import { syncDocumentLanguage, t } from './i18n/register.js';
 import { setupAppInteractions } from './ui/interactions.js';
-import { element } from './ui/dom.js';
+
 setupAppInteractions();
-translateStatic();
-document.title = t('Connect your assistant') + ' — Daymerit';
+syncDocumentLanguage();
+document.title = `${t('Connect your assistant')} — Daymerit`;
+function isSameOriginReferrer(): boolean {
+  if (!document.referrer || location.origin === 'null') {
+    return false;
+  }
+  try {
+    return new URL(document.referrer).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
 function render() {
   const selected = new URL(location.href).searchParams.get('agent') || 'chatgpt';
-  const node = element('assistant-screen');
+  const node = document.getElementById('assistant-screen');
+  if (!node) {
+    return;
+  }
+  node.classList.add(assistantScreen);
   renderAssistantGuide(node, {
     selected,
     backLabel: 'Back',
     onBack: () => {
-      if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back();
-      else location.assign('/');
+      if (history.length > 1 && isSameOriginReferrer()) {
+        history.back();
+      } else {
+        location.assign('/');
+      }
     },
     onSelect: (key) => {
       const url = new URL(location.href);

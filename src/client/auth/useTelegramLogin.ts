@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { pollTelegramAuthStatus, requestTelegramAuth } from '../api/auth.js';
+import { isAbortError } from '../ui/useAbortLifetime.js';
+import {
+  browserContextPayload,
+  handoffTelegramWindow,
+  parseTelegramUrl,
+  reserveTelegramWindow,
+} from './auth-helpers.js';
+
+const INITIAL_POLL_DELAY = 1500;
+const POLL_DELAY = 2500;
+const MAX_POLL_DELAY = 15000;
+const DEFAULT_PENDING_MS = 10 * 60_000;
+
+export interface UseTelegramLoginArgs {
+  active: boolean;
+  sessionKey: number;
+  onApproved: () => void;
+  onFeedback: (key: string, tone: 'neutral' | 'error') => void;
+}
+
+interface PollerState {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  controller: AbortController | null;
+  enabled: boolean;
+  active: boolean;
+  starting: boolean;
+  polling: boolean;
+  expiresAt: number;
+  delay: number;
+  generation: number;
+  onApproved: () => void;
+  onFeedback: (key: string, tone: 'neutral' | 'error') => void;
+}
+
+function closeTelegramWindow(popup: Window | null) {
+  try {
+    if (popup && !popup.closed) {
+      popup.close();
+    }
+  } catch {
+    /* Ignore browser-blocked or cross-origin popup close errors. */
+  }
+}
+
+function resolveExpiresAt(expiresAt: number | null | undefined): number {
+  if (typeof expiresAt === 'number' && Number.isFinite(expiresAt) && expiresAt > 0) {
+    return expiresAt;
+  }
+  return Date.now() + DEFAULT_PENDING_MS;
+}
+
+function handleTerminalStatus(status: string, state: PollerState, stop: () => void): boolean {
+  if (status === 'approved') {
+    stop();
+    state.onApproved();
+    return true;
+  }
+  if (status === 'denied') {
+    stop();
+    state.onFeedback('Sign-in was declined in Telegram.', 'error');
+    return true;
+  }
+  if (status === 'expired') {
+    stop();
+    state.onFeedback('This sign-in request has expired.', 'error');
+    return true;
+  }
+  return false;
+}
+
+async function runPollIteration(state: PollerState, stop: () => void, scheduleNext: () => void) {
+  if (!state.active || state.polling) {
+    return;
+  }
+  clearTimeout(state.timer);
+  state.timer = undefined;
+  if (Date.now() >= state.expiresAt) {
+    stop();
+    state.onFeedback('This sign-in request has expired.', 'error');
+    return;
+  }
+  if (document.visibilityState === 'hidden') {
+    return;
+  }
+  const generation = state.generation;
+  const controller = new AbortController();
+  state.controller = controller;
+  state.polling = true;
+  try {
+    const result = await pollTelegramAuthStatus({ signal: controller.signal });
+    if (!state.active || generation !== state.generation) {
+      return;
+    }
+    state.delay = POLL_DELAY;
+    if (handleTerminalStatus(result.status, state, stop)) {
+      return;
+    }
+  } catch (error) {
+    if (!state.active || generation !== state.generation || isAbortError(error)) {
+      return;
+    }
+    state.delay = Math.min(state.delay * 2, MAX_POLL_DELAY);
+    state.onFeedback('Waiting for approval. Reconnecting…', 'neutral');
+  } finally {
+    if (generation === state.generation) {
+      state.polling = false;
+      if (state.controller === controller) {
+        state.controller = null;
+      }
+    }
+  }
+
+  if (state.active && generation === state.generation) {
+    scheduleNext();
+  }
+}
+
+async function performTelegramStart(
+  state: PollerState,
+  hadFocus: boolean,
+  poll: () => void,
+  setStarting: (value: boolean) => void,
+  setWaitingBotUrl: (url: string | null) => void,
+  setRestoreFocus: (value: boolean) => void,
+) {
+  if (!state.enabled || state.active || state.starting) {
+    return;
+  }
+  const generation = state.generation;
+  const controller = new AbortController();
+  const telegramWindow = reserveTelegramWindow();
+  state.controller = controller;
+  state.starting = true;
+  setStarting(true);
+  state.onFeedback('Approve sign-in in Telegram', 'neutral');
+
+  try {
+    const result = await requestTelegramAuth({
+      payload: browserContextPayload(),
+      signal: controller.signal,
+    });
+    if (generation !== state.generation) {
+      closeTelegramWindow(telegramWindow);
+      return;
+    }
+    if (result.status === 'approved') {
+      closeTelegramWindow(telegramWindow);
+      state.timer = setTimeout(() => {
+        if (generation === state.generation) {
+          state.onApproved();
+        }
+      }, 0);
+      return;
+    }
+    const botUrl = parseTelegramUrl(result.botUrl);
+    const expiresAt = resolveExpiresAt(result.expiresAt);
+    setRestoreFocus(hadFocus);
+    setWaitingBotUrl(botUrl.href);
+    state.onFeedback(
+      'Open the bot and approve this browser. Your calendar will open here automatically.',
+      'neutral',
+    );
+    state.expiresAt = expiresAt;
+    state.delay = POLL_DELAY;
+    state.active = true;
+    const initialWait = Math.min(INITIAL_POLL_DELAY, Math.max(1, expiresAt - Date.now()));
+    state.timer = setTimeout(poll, initialWait);
+    handoffTelegramWindow(telegramWindow, botUrl);
+  } catch (error) {
+    closeTelegramWindow(telegramWindow);
+    if (generation === state.generation && !isAbortError(error)) {
+      state.onFeedback('Could not prepare sign-in. Please try again.', 'error');
+    }
+  } finally {
+    if (generation === state.generation) {
+      state.starting = false;
+      if (state.controller === controller) {
+        state.controller = null;
+      }
+      setStarting(false);
+    }
+  }
+}
+
+export function useTelegramLogin({
+  active,
+  sessionKey,
+  onApproved,
+  onFeedback,
+}: UseTelegramLoginArgs) {
+  const [starting, setStarting] = useState(false);
+  const [waitingBotUrl, setWaitingBotUrl] = useState<string | null>(null);
+  const [restoreFocus, setRestoreFocus] = useState(false);
+
+  const refs = useRef<PollerState>({
+    timer: undefined,
+    controller: null,
+    enabled: active,
+    active: false,
+    starting: false,
+    polling: false,
+    expiresAt: 0,
+    delay: POLL_DELAY,
+    generation: 0,
+    onApproved,
+    onFeedback,
+  });
+  refs.current.enabled = active;
+  refs.current.onApproved = onApproved;
+  refs.current.onFeedback = onFeedback;
+
+  const stop = useCallback(() => {
+    const state = refs.current;
+    state.active = false;
+    state.starting = false;
+    state.polling = false;
+    state.generation += 1;
+    clearTimeout(state.timer);
+    state.timer = undefined;
+    state.controller?.abort();
+    state.controller = null;
+    setStarting(false);
+    setWaitingBotUrl(null);
+    setRestoreFocus(false);
+  }, []);
+
+  const poll = useCallback(() => {
+    const state = refs.current;
+    const scheduleNext = () => {
+      const wait = Math.min(state.delay, Math.max(1, state.expiresAt - Date.now()));
+      state.timer = setTimeout(() => {
+        void runPollIteration(state, stop, scheduleNext);
+      }, wait);
+    };
+    void runPollIteration(state, stop, scheduleNext);
+  }, [stop]);
+
+  useEffect(() => {
+    stop();
+  }, [active, sessionKey, stop]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        clearTimeout(refs.current.timer);
+        refs.current.timer = undefined;
+      } else if (refs.current.active) {
+        poll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
+    };
+  }, [poll, stop]);
+
+  const startSignIn = useCallback(
+    (hadFocus: boolean) =>
+      performTelegramStart(
+        refs.current,
+        hadFocus,
+        poll,
+        setStarting,
+        setWaitingBotUrl,
+        setRestoreFocus,
+      ),
+    [poll],
+  );
+
+  return { starting, waitingBotUrl, restoreFocus, startSignIn };
+}

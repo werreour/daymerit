@@ -14,7 +14,7 @@ dist/
 .playwright-cli/
 output/playwright/
 
-# Private tutorial workspace contains raw recordings, browser state and its own history.
+# Never publish local recordings, browser state or obsolete dependency copies.
 tutorial-videos/
 output/
 vendor/
@@ -26,3 +26,5 @@ test-results/
 .env.production.local
 
 .local-password-pepper
+
+.local-webhook-secret

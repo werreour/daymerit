@@ -7,11 +7,13 @@ async function emailLink(request: APIRequestContext, email: string): Promise<str
   const result = outbox.parse(await (await request.get('/api/auth/email-preview')).json());
   const message = result.messages.find((item) => item.recipient === email);
   const link = message?.text.match(/http[^\s]+#email=[\w-]+/)?.[0];
-  if (!link) throw Error('Missing local verification email');
+  if (!link) {
+    throw Error('Missing local verification email');
+  }
   return link;
 }
 async function signup(page: Page, request: APIRequestContext) {
-  const email = 'browser-' + crypto.randomUUID() + '@example.test';
+  const email = `browser-${crypto.randomUUID()}@example.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
   await page.locator('#auth-email').fill(email);
@@ -61,8 +63,12 @@ test('calendar navigation, week chart, event detail, guide Markdown and settings
   const after = await page.locator('#calendar-widget').boundingBox();
   expect(after?.width).toBe(before?.width);
   expect(after?.x).toBe(before?.x);
-  if (await page.locator('#back').isVisible()) await page.locator('#back').click();
-  else await page.goto('/?month=2026-12&date=2026-12-05');
+  const backVisible = await page.locator('#back').isVisible();
+  if (backVisible) {
+    await page.locator('#back').click();
+  } else {
+    await page.goto('/?month=2026-12&date=2026-12-05');
+  }
   await page.locator('[data-date="2026-12-05"]').click();
   await expect(page.locator('.event-row')).toBeVisible();
   await page.locator('.event-row').click();
@@ -70,7 +76,7 @@ test('calendar navigation, week chart, event detail, guide Markdown and settings
   await page.goto('/?screen=rubric&month=2026-12');
   await expect(page.locator('.rubric-notes h2')).toHaveText('General instruction');
   await page.goto('/?month=2026-12');
-  await page.getByRole('button', { name: 'Next period' }).click();
+  await page.getByRole('button', { name: 'Next month' }).click();
   await expect(page.locator('#range-year')).toHaveText('2027');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('#connection-guide-link').click();
@@ -103,7 +109,7 @@ test('MCP authorization uses signed-in identity and explicit permission consent'
     scope: 'calendar:read',
     state: 'demo-state',
   });
-  await page.goto('/oauth/authorize?' + query.toString());
+  await page.goto(`/oauth/authorize?${query.toString()}`);
   await expect(page.locator('#oauth-dialog')).toBeVisible();
   await expect(page.locator('#oauth-app-name')).toHaveText('Demo assistant');
   await expect(page.locator('#oauth-permissions')).toContainText('Read your calendar');
@@ -113,10 +119,10 @@ test('MCP authorization uses signed-in identity and explicit permission consent'
   await page.getByRole('button', { name: 'Allow access', exact: true }).click();
   await expect(page).toHaveURL(/assistant\.example\/callback\?.*code=/);
 });
-for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
-  test('language layout ' + lang, async ({ page }, info) => {
+for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh']) {
+  test(`language layout ${lang}`, async ({ page }, info) => {
     await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
-    await page.goto('/?screen=rubric&month=2026-12&lang=' + lang);
+    await page.goto(`/?screen=rubric&month=2026-12&lang=${lang}`);
     await expect(page.locator('.rubric-rule')).toHaveCount(2);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -124,16 +130,16 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
     );
     await expect(page.locator('html')).not.toHaveAttribute('data-booting', '');
     await page.screenshot({
-      path: 'output/playwright/languages/' + info.project.name + '-' + lang + '.png',
+      path: `output/playwright/languages/${info.project.name}-${lang}.png`,
       fullPage: true,
       animations: 'disabled',
     });
-    await page.goto('/?month=2026-12&lang=' + lang);
+    await page.goto(`/?month=2026-12&lang=${lang}`);
     await page.locator('#settings-trigger').click();
     await expect(page.locator('#settings-dialog')).toBeVisible();
     await expect(page.locator('html')).not.toHaveAttribute('data-booting', '');
     await page.screenshot({
-      path: 'output/playwright/languages/' + info.project.name + '-' + lang + '-settings.png',
+      path: `output/playwright/languages/${info.project.name}-${lang}-settings.png`,
       fullPage: true,
       animations: 'disabled',
     });
@@ -141,8 +147,7 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
       node.scrollTop = node.scrollHeight;
     });
     await page.screenshot({
-      path:
-        'output/playwright/languages/' + info.project.name + '-' + lang + '-settings-bottom.png',
+      path: `output/playwright/languages/${info.project.name}-${lang}-settings-bottom.png`,
       fullPage: true,
       animations: 'disabled',
     });
@@ -151,7 +156,7 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
     await page.goto('/');
     await expect(page.locator('html')).not.toHaveAttribute('data-booting', '');
     await page.screenshot({
-      path: 'output/playwright/languages/' + info.project.name + '-' + lang + '-signin.png',
+      path: `output/playwright/languages/${info.project.name}-${lang}-signin.png`,
       fullPage: true,
       animations: 'disabled',
     });
@@ -165,25 +170,26 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
     await expect(page.locator('#email-auth-form')).toBeHidden();
     await expect(page.locator('html')).not.toHaveAttribute('data-booting', '');
     await page.screenshot({
-      path: 'output/playwright/languages/' + info.project.name + '-' + lang + '-check-email.png',
+      path: `output/playwright/languages/${info.project.name}-${lang}-check-email.png`,
       fullPage: true,
       animations: 'disabled',
     });
     await page.route('**/api/auth/email/inspect', (route) =>
       route.fulfill({ json: { purpose: 'register', language: lang } }),
     );
-    await page.goto('/#email=' + 'v'.repeat(43));
+    await page.goto(`/#email=${'v'.repeat(43)}`);
     await expect(page.locator('#auth-password')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
     await expect(page.locator('html')).not.toHaveAttribute('data-booting', '');
     await page.screenshot({
-      path: 'output/playwright/languages/' + info.project.name + '-' + lang + '-verify.png',
+      path: `output/playwright/languages/${info.project.name}-${lang}-verify.png`,
       fullPage: true,
       animations: 'disabled',
     });
   });
+}
 
 test('password recovery completes and the new password works', async ({ page, request }, info) => {
   const demo = info.project.name === 'mobile' ? 'mobile@daymerit.test' : 'demo@daymerit.test';

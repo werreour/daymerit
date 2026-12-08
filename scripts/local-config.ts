@@ -1,43 +1,41 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-if (existsSync('.env')) process.loadEnvFile('.env');
+
+if (existsSync('.env')) {
+  process.loadEnvFile('.env');
+}
+
+function ensureLocalSecret(filePath: string): string {
+  if (!existsSync(filePath)) {
+    writeFileSync(filePath, randomBytes(32).toString('base64url'), { mode: 0o600 });
+  }
+  return readFileSync(filePath, 'utf8').trim();
+}
+
 export function localConfig() {
-  if (!existsSync('.local-api-token'))
-    writeFileSync('.local-api-token', randomBytes(32).toString('base64url'), { mode: 0o600 });
-  const token = readFileSync('.local-api-token', 'utf8').trim();
-  if (!existsSync('.local-password-pepper'))
-    writeFileSync('.local-password-pepper', randomBytes(32).toString('base64url'), { mode: 0o600 });
-  const pepper = readFileSync('.local-password-pepper', 'utf8').trim();
+  const pepper = ensureLocalSecret('.local-password-pepper');
+  const webhookSecret = ensureLocalSecret('.local-webhook-secret');
   return {
     TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
-    TELEGRAM_ALLOWED_USER_IDS: process.env.TELEGRAM_ALLOWED_USER_IDS || '',
     TELEGRAM_BOT_USERNAME: process.env.TELEGRAM_BOT_TOKEN
-      ? process.env.TELEGRAM_BOT_USERNAME || 'Trtatatabot'
+      ? process.env.TELEGRAM_BOT_USERNAME || ''
       : '',
-    APP_TOKEN: token,
+    TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET || webhookSecret,
+    XAI_API_KEY: process.env.XAI_API_KEY || '',
+    XAI_MODEL: process.env.XAI_MODEL || 'grok-4.7',
+    XAI_ROUTER_MODEL: process.env.XAI_ROUTER_MODEL || 'grok-4.20-0309-non-reasoning',
     PASSWORD_PEPPER: process.env.PASSWORD_PEPPER || pepper,
     EMAIL_PREVIEW: 'true',
     PUBLIC_URL: 'http://127.0.0.1:8766',
-    LEGACY_OWNER_ID:
-      process.env.LEGACY_OWNER_ID ||
-      (process.env.TELEGRAM_ALLOWED_USER_IDS || '').split(/[\s,]+/)[0],
   };
 }
+
 if (process.argv[1]?.endsWith('/local-config.ts')) {
-  const config = localConfig();
-  if (!process.env.LEGACY_OWNER_ID && config.LEGACY_OWNER_ID) {
-    const { appendFileSync } = await import('node:fs');
-    appendFileSync('.env', '\nLEGACY_OWNER_ID=' + config.LEGACY_OWNER_ID + '\n');
-  }
-  // The bot token stays in the local bot process. The Worker needs its username and allowlist.
-  const { TELEGRAM_BOT_TOKEN: _botToken, ...workerConfig } = config;
-  writeFileSync(
-    '.dev.vars',
-    Object.entries(workerConfig)
-      .map(([name, value]) => name + '=' + JSON.stringify(value))
-      .join('\n') + '\n',
-    { mode: 0o600 },
-  );
+  // Local polling forwards updates to the same authenticated webhook used in production.
+  const lines = Object.entries(localConfig())
+    .filter(([, value]) => value !== undefined)
+    .map(([name, value]) => `${name}=${JSON.stringify(value)}`);
+  writeFileSync('.dev.vars', `${lines.join('\n')}\n`, { mode: 0o600 });
   chmodSync('.dev.vars', 0o600);
   console.log('Prepared local Telegram authentication.');
 }

@@ -1,6 +1,8 @@
 // The same browser-side KDF used by Shared Memory. Passwords never leave this module.
 export async function deriveClientHash(password: string, salt: string): Promise<string> {
-  if (!/^[a-f0-9]{32}$/.test(salt)) throw Error('Invalid password salt.');
+  if (!/^[a-f0-9]{32}$/.test(salt)) {
+    throw Error('Invalid password salt.');
+  }
   const material = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password),

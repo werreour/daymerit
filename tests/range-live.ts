@@ -1,21 +1,29 @@
-if (process.env.DAYMERIT_LIVE_TESTS !== 'true')
+if (process.env.DAYMERIT_LIVE_TESTS !== 'true') {
   throw Error('Live checks require DAYMERIT_LIVE_TESTS=true and may call paid AI.');
+}
 // Optional live model check. Only synthetic records in an in-memory database; no Telegram messages.
 import assert from 'node:assert/strict';
-import { createXai, processScoringMessage } from '../src/server/bot/scoring-agent.js';
-import { ensureUser } from '../src/server/auth/users.js';
+import { existsSync } from 'node:fs';
+import { BotStore } from '../src/server/models/bot.js';
+import { telegramAccount } from '../src/server/models/users.js';
+import { createXai, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
+import { createDirectBotService } from '../src/server/use-cases/bot/service.js';
 import { database } from './database.js';
-import worker from './support.js';
-process.loadEnvFile('.env');
-if (!process.env.XAI_API_KEY) throw Error('Missing local xAI key');
+import { createMemoryRateLimits } from './support.js';
+if (existsSync('.env')) {
+  process.loadEnvFile('.env');
+}
+if (!process.env.XAI_API_KEY) {
+  throw Error('Missing local xAI key');
+}
 const { DB, sqlite } = database();
 const env = {
   ASSETS: { fetch: () => new Response('assets') },
+  ...createMemoryRateLimits().bindings,
   DB,
-  APP_TOKEN: 'live-range-test-internal-key'.repeat(2),
-  TELEGRAM_ALLOWED_USER_IDS: '123',
 };
-await ensureUser(env, '123');
+const profile = await telegramAccount(env, '123');
+const bot = createDirectBotService(new BotStore(env, profile.id), profile);
 sqlite.prepare('UPDATE user_rubrics SET document=? WHERE user_id=?').run(
   JSON.stringify({
     notes: 'Only record explicitly requested activities.',
@@ -30,42 +38,28 @@ sqlite.prepare('UPDATE user_rubrics SET document=? WHERE user_id=?').run(
       },
     ],
   }),
-  '123',
+  profile.id,
 );
-const api = async (path: string, data: Record<string, unknown>) => {
-  const r = await worker.fetch(
-    new Request('https://ritm.test' + path, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + env.APP_TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
-    env,
-  );
-  const result = await r.json();
-  if (!r.ok) throw Object.assign(Error(result.error), { status: r.status });
-  return result;
-};
 let calls = 0;
 const ai = createXai({
   key: process.env.XAI_API_KEY,
   model: process.env.XAI_MODEL || 'grok-4.7',
   routerModel: process.env.XAI_ROUTER_MODEL || 'grok-4.20-0309-non-reasoning',
-  beforeRequest: async () => console.log('Live model request ' + ++calls),
+  beforeRequest: async () => console.log(`Live model request ${++calls}`),
 });
 let reply = '';
 await processScoringMessage({
   update: { update_id: 1 },
-  userId: '123',
   chatId: 123,
   text: 'I walked for 30 minutes at a moderate pace today. Please record it.',
-  api,
+  bot,
   ai,
   send: async (text) => {
     reply = text;
     console.log('Confirmation received');
   },
 });
-const rows = sqlite.prepare('SELECT * FROM events WHERE user_id=?').all('123');
+const rows = sqlite.prepare('SELECT * FROM events WHERE user_id=?').all(profile.id);
 assert.equal(rows.length, 1);
 assert.equal(rows[0]!.points, 4);
 assert.match(String(rows[0]!.context), /Scoring:/);

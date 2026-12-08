@@ -1,0 +1,42 @@
+{
+  "en": {
+    "updating": "Updating…",
+    "updateFailed": "Could not update. Check your connection, then reload this page."
+  },
+  "zh": {
+    "updating": "正在更新…",
+    "updateFailed": "无法更新。请检查网络连接，然后重新加载此页面。"
+  },
+  "es": {
+    "updating": "Actualizando…",
+    "updateFailed": "No se pudo actualizar. Comprueba tu conexión y vuelve a cargar esta página."
+  },
+  "fr": {
+    "updating": "Mise à jour…",
+    "updateFailed": "La mise à jour a échoué. Vérifiez votre connexion, puis rechargez cette page."
+  },
+  "pt": {
+    "updating": "A atualizar…",
+    "updateFailed": "Não foi possível atualizar. Verifica a tua ligação e recarrega esta página."
+  },
+  "ru": {
+    "updating": "Обновление…",
+    "updateFailed": "Не удалось обновить приложение. Проверьте подключение и перезагрузите страницу."
+  },
+  "de": {
+    "updating": "Wird aktualisiert…",
+    "updateFailed": "Die Aktualisierung ist fehlgeschlagen. Prüfe deine Verbindung und lade diese Seite neu."
+  },
+  "ja": {
+    "updating": "更新中…",
+    "updateFailed": "更新できませんでした。接続を確認してから、このページを再読み込みしてください。"
+  },
+  "it": {
+    "updating": "Aggiornamento…",
+    "updateFailed": "Impossibile aggiornare. Controlla la connessione e ricarica questa pagina."
+  },
+  "uk": {
+    "updating": "Оновлення…",
+    "updateFailed": "Не вдалося оновити застосунок. Перевірте з’єднання та перезавантажте сторінку."
+  }
+}

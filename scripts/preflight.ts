@@ -1,42 +1,50 @@
-import ts from 'typescript';
-import { z } from 'zod';
-import { existsSync, readFileSync } from 'node:fs';
-import { publicOrigin } from '../src/shared/config.js';
-if (existsSync('.env.production')) process.loadEnvFile('.env.production');
-for (const key of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_BOT_USERNAME', 'XAI_API_KEY', 'PASSWORD_PEPPER'])
-  if (!process.env[key]?.trim()) throw Error('Missing production configuration: ' + key);
-if (process.env.TELEGRAM_ALLOWED_USER_IDS?.trim() && !process.env.LEGACY_OWNER_ID?.trim())
-  throw Error('Preserve LEGACY_OWNER_ID for an existing installation.');
-const origin = publicOrigin(process.env.PUBLIC_URL);
-const parsed = ts.parseConfigFileTextToJson(
-  'wrangler.jsonc',
-  readFileSync('wrangler.jsonc', 'utf8'),
-);
-if (parsed.error) throw Error('Invalid Wrangler JSONC configuration.');
-const configValue: unknown = parsed.config;
-const config = z
-  .object({
-    workers_dev: z.boolean().optional(),
-    routes: z
-      .array(z.object({ pattern: z.string(), custom_domain: z.boolean().optional() }))
-      .optional(),
-  })
-  .parse(configValue);
-if (config.workers_dev !== false) throw Error('workers.dev must remain disabled.');
-if (
-  !config.routes?.some((route) => route.custom_domain && route.pattern === new URL(origin).hostname)
-)
-  throw Error('Custom domain route must match PUBLIC_URL.');
-if (process.env.EMAIL_PREVIEW === 'true')
-  throw Error('Email preview must never be enabled in production.');
+import { existsSync } from 'node:fs';
+import { DEFAULT_PUBLIC_URL, publicOrigin } from '../src/shared/config.js';
+import { checkWorkerConfig } from './support/worker-config.js';
 
-if (
-  (process.env.PASSWORD_PEPPER?.length || 0) < 32 ||
-  /^(replace-|change-me)/i.test(process.env.PASSWORD_PEPPER || '')
-)
-  throw Error('PASSWORD_PEPPER must contain at least 32 random characters.');
+const REQUIRED_PRODUCTION_KEYS = [
+  'TELEGRAM_BOT_TOKEN',
+  'TELEGRAM_BOT_USERNAME',
+  'XAI_API_KEY',
+  'PASSWORD_PEPPER',
+] as const;
 
-console.log('Local production configuration checks passed. No remote changes made.');
-console.log(
-  'Before activation: verify the sender domain, confirm Email Service eligibility, take a database backup, and test delivery.',
-);
+function runConfigOnlyCheck(): void {
+  checkWorkerConfig(DEFAULT_PUBLIC_URL);
+  console.log(
+    'Worker custom domain, disabled preview URLs, and native rate-limit bindings checked.',
+  );
+}
+
+function runFullPreflight(): void {
+  if (existsSync('.env.production')) {
+    process.loadEnvFile('.env.production');
+  }
+  for (const key of REQUIRED_PRODUCTION_KEYS) {
+    if (!process.env[key]?.trim()) {
+      throw Error(`Missing production configuration: ${key}`);
+    }
+  }
+  const origin = publicOrigin(process.env.PUBLIC_URL);
+  checkWorkerConfig(origin);
+  if (process.env.EMAIL_PREVIEW === 'true') {
+    throw Error('Email preview must never be enabled in production.');
+  }
+  const pepper = process.env.PASSWORD_PEPPER || '';
+  if (pepper.length < 32 || /^(replace-|change-me)/i.test(pepper)) {
+    throw Error('PASSWORD_PEPPER must contain at least 32 random characters.');
+  }
+  console.log('Local production configuration checks passed. No remote changes made.');
+  console.log(
+    'Before activation: verify the sender domain and configured email provider, take a database backup, and test delivery.',
+  );
+}
+
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === '--config-only') {
+  runConfigOnlyCheck();
+} else if (args.length === 0) {
+  runFullPreflight();
+} else {
+  throw Error('Usage: tsx scripts/preflight.ts [--config-only]');
+}

@@ -1,0 +1,274 @@
+import { fail } from '../../../shared/errors.js';
+import { text } from '../../../shared/schemas.js';
+import { timestamp } from '../../core/clock.js';
+import { hash, sameSecret } from '../../core/crypto.js';
+import { clientProof, decoySalt, randomSecret, wrapClientHash } from '../../core/passwords.js';
+import type { EmailAccount, Env } from '../../core/types.js';
+import { createApprovedSession, SESSION_SECONDS } from '../../models/sessions.js';
+import { accountExists, findUser, languageCode, profileForUser } from '../../models/users.js';
+import {
+  attachmentStatements,
+  type Challenge,
+  completeChallengeBatch,
+  consumeChallengeStatement,
+  consumeOwnedChallengeStatement,
+  deliver,
+  emailValue,
+  findActiveChallenge,
+  findEmailAccount,
+  hasLinkedTelegram,
+  listLocalEmailPreview,
+  recoveryStatements,
+  registrationStatements,
+  verificationStatements,
+} from '../../use-cases/auth/email-challenges.js';
+import { localMail } from '../../use-cases/auth/mail.js';
+import { enforceAuthLoginLimits, enforceMailSendLimits } from '../middlewares/rate-limit.js';
+import { browserSession, sessionCookie } from '../middlewares/session.js';
+import { isRecentSession } from '../../core/session.js';
+import { json, readBody } from '../responses.js';
+
+interface ChallengeContext {
+  challenge: Challenge;
+  existing: EmailAccount | null;
+  verifyPassword: boolean;
+  salt: string;
+}
+
+export async function signIn(
+  request: Request,
+  env: Env,
+  userId: string,
+  method = 'email',
+): Promise<Response> {
+  const account = await findUser(env, userId);
+  if (!account) {
+    fail('Account is not available.', 403);
+  }
+  const previous = await browserSession(request, env);
+  const cookie = randomSecret();
+  const now = timestamp();
+  await createApprovedSession(
+    env,
+    {
+      cookieHash: await hash(cookie),
+      requestHash: await hash(randomSecret()),
+      now,
+      userId,
+      authMethod: method,
+    },
+    { replaceCookieHash: previous?.cookie_hash },
+  );
+  const user = await profileForUser(env, account);
+  return json({ status: 'approved', user }, 200, {
+    'Set-Cookie': sessionCookie(request, cookie, SESSION_SECONDS),
+  });
+}
+
+export async function readEmailPreview(request: Request, env: Env): Promise<Response> {
+  if (!localMail(request, env)) {
+    fail('Route not found.', 404);
+  }
+  const messages = await listLocalEmailPreview(env);
+  return json({ messages });
+}
+
+async function loadChallengeContext(
+  env: Env,
+  input: Record<string, unknown>,
+): Promise<ChallengeContext> {
+  const token = text(input.token, 100, 'Link');
+  if (!/^[\w-]{43}$/.test(token)) {
+    fail('This link is invalid or has expired.', 410);
+  }
+  const challenge = await findActiveChallenge(env, token);
+  if (!challenge) {
+    fail('This link is invalid or has expired.', 410);
+  }
+  const existing = await findEmailAccount(env, challenge.email);
+  if (challenge.purpose !== 'register') {
+    const userExists = challenge.user_id ? await accountExists(env, challenge.user_id) : false;
+    if (!userExists) {
+      fail('This link is invalid or has expired.', 410);
+    }
+  }
+  if (
+    (challenge.purpose === 'verify' || challenge.purpose === 'reset') &&
+    (!existing || !challenge.user_id || existing.user_id !== challenge.user_id)
+  ) {
+    fail('This link is invalid or has expired.', 410);
+  }
+  const verifyPassword =
+    challenge.purpose === 'verify' && existing?.password_scheme === 'pbkdf2-hmac-v1';
+  const salt = verifyPassword && existing ? existing.salt : challenge.password_salt;
+  if (!salt) {
+    fail('This link is invalid or has expired. Request a new link.', 410);
+  }
+  return { challenge, existing, verifyPassword, salt };
+}
+
+function verifyExistingPasswordProof(context: ChallengeContext, digest: string): void {
+  if (!context.verifyPassword) {
+    return;
+  }
+  const matches =
+    context.existing &&
+    context.existing.user_id === context.challenge.user_id &&
+    sameSecret(digest, context.existing.password_hash);
+  if (!matches) {
+    fail('Email or password is incorrect.', 401);
+  }
+}
+
+// Legacy linked accounts must prove Telegram ownership too: email-only recovery must
+// not leave an attacker who preclaimed the address attached through Telegram.
+async function enforceLegacyTelegramGuard(
+  request: Request,
+  env: Env,
+  existing: EmailAccount | null,
+): Promise<void> {
+  if (existing?.password_scheme !== 'legacy-scrypt') {
+    return;
+  }
+  const linked = await hasLinkedTelegram(env, existing.user_id);
+  if (!linked) {
+    return;
+  }
+  const session = await browserSession(request, env);
+  if (!isRecentSession(session, existing.user_id, 'telegram')) {
+    fail('Sign in with Telegram again before updating this legacy account.', 401);
+  }
+}
+
+async function enforceAttachmentGuard(
+  request: Request,
+  env: Env,
+  challenge: Challenge,
+): Promise<void> {
+  if (challenge.purpose !== 'attach') {
+    return;
+  }
+  const session = await browserSession(request, env);
+  if (!isRecentSession(session, challenge.user_id)) {
+    fail('Sign in again before changing linked accounts.', 401);
+  }
+}
+
+function buildCompletionStatements(
+  env: Env,
+  context: ChallengeContext,
+  userId: string,
+  digest: string,
+  now: number,
+): D1PreparedStatement[] {
+  const { challenge, existing, verifyPassword, salt } = context;
+  if (challenge.purpose === 'register') {
+    return [
+      ...registrationStatements(env, challenge, userId, digest, salt, now),
+      consumeChallengeStatement(env, challenge.hash, now),
+    ];
+  }
+  if (challenge.purpose === 'attach') {
+    return [
+      ...attachmentStatements(env, challenge, userId, digest, salt, now),
+      consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now),
+    ];
+  }
+  if (!existing || existing.user_id !== userId) {
+    fail('This link is invalid or has expired.', 410);
+  }
+  const updates = verifyPassword
+    ? verificationStatements(env, challenge, userId, digest, salt, now)
+    : recoveryStatements(env, challenge, userId, digest, salt, now, challenge.purpose === 'verify');
+  return [...updates, consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now)];
+}
+
+export async function inspectEmailChallenge(request: Request, env: Env): Promise<Response> {
+  const input = await readBody(request);
+  const { challenge, salt, verifyPassword } = await loadChallengeContext(env, input);
+  return json({
+    purpose: challenge.purpose,
+    language: challenge.language,
+    salt,
+    settingPassword: !verifyPassword,
+  });
+}
+
+export async function completeEmailChallenge(request: Request, env: Env): Promise<Response> {
+  const input = await readBody(request);
+  const context = await loadChallengeContext(env, input);
+  await enforceAuthLoginLimits(request, env, context.challenge.email);
+  const proof = clientProof(input.clientHash);
+  const digest = await wrapClientHash(env, proof);
+  verifyExistingPasswordProof(context, digest);
+  await enforceLegacyTelegramGuard(request, env, context.existing);
+  await enforceAttachmentGuard(request, env, context.challenge);
+  const userId = context.challenge.user_id || `acct_${crypto.randomUUID()}`;
+  const statements = buildCompletionStatements(env, context, userId, digest, timestamp());
+  await completeChallengeBatch(env, statements);
+  return signIn(request, env, userId);
+}
+
+export async function sendRegistrationOrVerification(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const input = await readBody(request);
+  const email = emailValue(input.email);
+  const language = languageCode(input.language);
+  await enforceMailSendLimits(request, env, email);
+  const existing = await findEmailAccount(env, email);
+  if (!existing) {
+    await deliver(request, env, email, 'register', language, null);
+  } else if (!existing.verified_at) {
+    const userExists = await accountExists(env, existing.user_id);
+    if (userExists) {
+      await deliver(request, env, email, 'verify', language, existing.user_id);
+    }
+  }
+  return json({ status: 'check_email' }, 202);
+}
+
+export async function sendPasswordReset(request: Request, env: Env): Promise<Response> {
+  const input = await readBody(request);
+  const email = emailValue(input.email);
+  const language = languageCode(input.language);
+  // Apply identical send limits before account lookup so unknown addresses share the same quota.
+  await enforceMailSendLimits(request, env, email);
+  const existing = await findEmailAccount(env, email);
+  if (existing) {
+    const userExists = await accountExists(env, existing.user_id);
+    if (userExists) {
+      await deliver(request, env, email, 'reset', language, existing.user_id);
+    }
+  }
+  return json({ status: 'check_email' }, 202);
+}
+
+export async function readPasswordInit(request: Request, env: Env): Promise<Response> {
+  const input = await readBody(request);
+  const email = emailValue(input.email);
+  const existing = await findEmailAccount(env, email);
+  const salt =
+    existing?.password_scheme === 'pbkdf2-hmac-v1' ? existing.salt : await decoySalt(env, email);
+  return json({ salt });
+}
+
+export async function loginWithEmail(request: Request, env: Env): Promise<Response> {
+  const input = await readBody(request);
+  const email = emailValue(input.email);
+  await enforceAuthLoginLimits(request, env, email);
+  const existing = await findEmailAccount(env, email);
+  const digest = await wrapClientHash(env, clientProof(input.clientHash));
+  if (
+    !existing ||
+    existing.password_scheme !== 'pbkdf2-hmac-v1' ||
+    !sameSecret(digest, existing.password_hash)
+  ) {
+    fail('Email or password is incorrect.', 401);
+  }
+  if (!existing.verified_at) {
+    return json({ status: 'verification_required' }, 403);
+  }
+  return signIn(request, env, existing.user_id);
+}

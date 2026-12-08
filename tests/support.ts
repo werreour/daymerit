@@ -1,12 +1,32 @@
-import { deriveClientHash } from '../src/shared/password-kdf.js';
-import type { ModelItem } from '../src/server/bot/ai-types.js';
-import type { Activity, Env, Guide, Profile } from '../src/server/types.js';
+import { timestamp } from '../src/server/core/clock.js';
+import { hash } from '../src/server/core/crypto.js';
+import { randomSecret } from '../src/server/core/passwords.js';
+import type { Activity, Env, Guide, Profile, User } from '../src/server/core/types.js';
+import { BotStore } from '../src/server/models/bot.js';
+import { insertApprovedSession } from '../src/server/models/sessions.js';
+import { ensureUser, telegramAccount } from '../src/server/models/users.js';
+import {
+  decideTelegramAuth,
+  inspectTelegramAuth,
+} from '../src/server/use-cases/auth/telegram-approval.js';
+import type { ModelItem } from '../src/server/use-cases/bot/ai-types.js';
+import type { TelegramBotServices } from '../src/server/use-cases/bot/runtime.js';
+import { createDirectBotService, type BotService } from '../src/server/use-cases/bot/service.js';
 import realWorker from '../src/server/worker.js';
+import { deriveClientHash } from '../src/shared/password-kdf.js';
+import { createMemoryRateLimits } from '../scripts/support/rate-limit.js';
 import { database } from './database.js';
+export { createMemoryRateLimits };
 // Test transports describe expected response shapes; assertions verify the protocol behavior.
 export interface TestReply extends Profile, Guide {
-  nextCursor: number | null;
+  nextCursor: string | null;
   snapshot: number;
+  month: string;
+  days: { date: string; points: number; count: number }[];
+  months: string[];
+  partial: boolean;
+  scanned: number;
+  searchedRange: { from: string | null; to: string | null };
   status: string;
   error: string;
   expiresAt: number;
@@ -63,16 +83,12 @@ export const worker = {
 export default worker;
 export function fixture() {
   const { DB, sqlite } = database();
+  const rateLimits = createMemoryRateLimits();
   const emails: { to: string; text: string }[] = [];
-  const env: Env & {
-    APP_TOKEN: string;
-    TELEGRAM_ALLOWED_USER_IDS: string;
-    TELEGRAM_BOT_USERNAME: string;
-  } = {
+  const env: Env & { TELEGRAM_BOT_USERNAME: string } = {
     DB,
-    APP_TOKEN: 'isolated-test-key-'.repeat(3),
+    ...rateLimits.bindings,
     PASSWORD_PEPPER: 'test-only-pepper-never-use-for-real-accounts',
-    TELEGRAM_ALLOWED_USER_IDS: '123',
     TELEGRAM_BOT_USERNAME: 'TestBot',
     PUBLIC_URL: 'https://ritm.test',
     ASSETS: { fetch: () => new Response('assets') },
@@ -87,6 +103,10 @@ export function fixture() {
     env,
     sqlite,
     emails,
+    resetRateLimits: () => {
+      sqlite.prepare('DELETE FROM request_limits').run();
+      rateLimits.reset();
+    },
     fetch: async (input: string | URL | Request, init?: RequestInit) =>
       worker.fetch(input instanceof Request ? input : new Request(input, init), env),
   };
@@ -95,22 +115,26 @@ export interface RequestOptions {
   method?: string;
   data?: unknown;
   cookie?: string | undefined;
-  admin?: boolean;
-  internal?: boolean;
   headers?: Record<string, string>;
 }
 export function cookie(response: Response): string {
   const value = response.headers.get('Set-Cookie')?.split(';')[0];
-  if (!value) throw Error('Missing cookie');
+  if (!value) {
+    throw Error('Missing cookie');
+  }
   return value;
 }
 export function tokenFrom(text: string): string {
   const token = text.match(/#email=([\w-]{43})/)?.[1];
-  if (!token) throw Error('Missing email link');
+  if (!token) {
+    throw Error('Missing email link');
+  }
   return token;
 }
 export function sqlRow(value: unknown): Record<string, string | number | null> {
-  if (!value || typeof value !== 'object') throw Error('Missing database row');
+  if (!value || typeof value !== 'object') {
+    throw Error('Missing database row');
+  }
   return value as Record<string, string | number | null>;
 }
 export async function testJson(response: Response): Promise<TestReply> {
@@ -125,8 +149,9 @@ export async function passwordRequest(env: Env, path: string, value: unknown): P
     typeof value !== 'object' ||
     !('password' in value) ||
     typeof value.password !== 'string'
-  )
+  ) {
     return value;
+  }
   const data = value as Record<string, unknown>;
   if (!['/api/auth/login', '/api/auth/email/complete'].includes(path)) {
     const { password: _password, ...rest } = data;
@@ -136,7 +161,7 @@ export async function passwordRequest(env: Env, path: string, value: unknown): P
   const endpoint =
     typeof token === 'string' ? '/api/auth/email/inspect' : '/api/auth/password-init';
   const response = await worker.fetch(
-    new Request('https://ritm.test' + endpoint, {
+    new Request(`https://ritm.test${endpoint}`, {
       method: 'POST',
       headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
       body: JSON.stringify(typeof token === 'string' ? { token } : { email: data.email }),
@@ -148,5 +173,65 @@ export async function passwordRequest(env: Env, path: string, value: unknown): P
   return {
     ...rest,
     clientHash: response.ok ? await deriveClientHash(value.password, result.salt) : '0'.repeat(64),
+  };
+}
+
+// OAuth fixtures use the same grant/token tables as the public consent flow.
+export async function issueTestMcpAccess(env: Env, userId: string, origin = 'https://ritm.test') {
+  await ensureUser(env, userId);
+  const id = crypto.randomUUID();
+  const token = `rat_${randomSecret()}`;
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO oauth_clients(id,name,redirect_uris,created_at) VALUES(?,?,?,?)',
+    ).bind(id, 'Test assistant', '[]', now),
+    env.DB.prepare(
+      'INSERT INTO oauth_grants(id,user_id,client_id,scope,resource,created_at) VALUES(?,?,?,?,?,?)',
+    ).bind(id, userId, id, 'calendar:read calendar:write', `${origin}/mcp`, now),
+    env.DB.prepare(
+      "INSERT INTO oauth_tokens(hash,grant_id,kind,expires_at) VALUES(?,?,'access',?)",
+    ).bind(await hash(token), id, now + 3600),
+  ]);
+  return { id, token };
+}
+
+export async function issueBrowserSession(
+  env: Env,
+  userId: string,
+  authMethod: 'telegram' | 'email' = 'telegram',
+): Promise<string> {
+  await ensureUser(env, userId);
+  const secret = randomSecret();
+  await insertApprovedSession(env, {
+    cookieHash: await hash(secret),
+    requestHash: await hash(randomSecret()),
+    now: timestamp(),
+    userId,
+    authMethod,
+  });
+  return `ritm_browser=${secret}`;
+}
+
+export async function createTestBotService(
+  env: Env,
+  telegramId: string,
+  language = 'en',
+): Promise<{ profile: User; store: BotStore; bot: BotService }> {
+  const profile = await telegramAccount(env, telegramId, language);
+  const store = new BotStore(env, profile.id);
+  return { profile, store, bot: createDirectBotService(store, profile) };
+}
+
+export function createTestTelegramServices(env: Env): TelegramBotServices {
+  return {
+    auth: {
+      inspect: (challenge, userId) => inspectTelegramAuth(env, challenge, userId),
+      decide: (challenge, userId, decision) => decideTelegramAuth(env, challenge, userId, decision),
+    },
+    async account(senderId, language) {
+      const profile = await telegramAccount(env, senderId, language);
+      return createDirectBotService(new BotStore(env, profile.id), profile);
+    },
   };
 }

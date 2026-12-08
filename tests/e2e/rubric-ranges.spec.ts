@@ -42,31 +42,28 @@ test('scoring ranges distinguish endpoints, preserve criteria and fit narrow pan
       },
     }),
   );
-  const languages: Record<string, string> = {
-    en: 'to',
-    ru: 'до',
-    es: 'a',
-    pt: 'a',
-    fr: 'à',
-    de: 'bis',
-    it: 'a',
-    uk: 'до',
-    ja: '〜',
-    zh: '至',
+  const languages: Record<string, { separator: string; neutralAria: string }> = {
+    en: { separator: 'to', neutralAria: '−2 to +2 points' },
+    ru: { separator: '…', neutralAria: 'Баллы: от −2 до +2' },
+    es: { separator: 'a', neutralAria: 'De −2 a +2 puntos' },
+    pt: { separator: 'a', neutralAria: 'De −2 a +2 pontos' },
+    fr: { separator: 'à', neutralAria: 'De −2 à +2 points' },
+    de: { separator: 'bis', neutralAria: '−2 bis +2 Punkte' },
+    it: { separator: '…', neutralAria: 'Da −2 a +2 punti' },
+    uk: { separator: '…', neutralAria: 'Бали: від −2 до +2' },
+    ja: { separator: '〜', neutralAria: '−2〜+2ポイント' },
+    zh: { separator: '至', neutralAria: '−2至+2积分' },
   };
-  for (const [language, separator] of Object.entries(languages)) {
-    await page.goto('/?screen=rubric&month=2026-12&lang=' + language);
+  for (const [language, { separator, neutralAria }] of Object.entries(languages)) {
+    await page.goto(`/?screen=rubric&month=2026-12&lang=${language}`);
     const ranges = page.locator('.rubric-score-range');
     await expect(ranges).toHaveCount(3);
-    await expect(ranges.nth(0)).toHaveText('+5' + separator + '+10');
-    await expect(ranges.nth(1)).toHaveText('−8' + separator + '−2');
+    await expect(ranges.nth(0)).toHaveText(`+5${separator}+10`);
+    await expect(ranges.nth(1)).toHaveText(`−8${separator}−2`);
     await expect(ranges.nth(2)).toHaveClass(/neutral/);
     await expect(ranges.nth(2).locator('.negative')).toHaveText('−2');
     await expect(ranges.nth(2).locator('.positive')).toHaveText('+2');
-    await expect(ranges.nth(2)).toHaveAttribute(
-      'aria-label',
-      new RegExp('−2 ' + separator + ' \\+2'),
-    );
+    await expect(ranges.nth(2)).toHaveAttribute('aria-label', neutralAria);
     await expect(page.locator('.rubric-rule').first().locator('.markdown strong')).toHaveText(
       '7 points',
     );
@@ -79,7 +76,7 @@ test('scoring ranges distinguish endpoints, preserve criteria and fit narrow pan
     );
     expect(fits).toBe(true);
     await page.screenshot({
-      path: 'output/ui-review/rubric-range-' + test.info().project.name + '-' + language + '.png',
+      path: `output/ui-review/rubric-range-${test.info().project.name}-${language}.png`,
       animations: 'disabled',
     });
   }

@@ -7,12 +7,13 @@ test('public notices are accessible before sign-in and cached for offline readin
   await page.goto('/');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller)
+    if (!navigator.serviceWorker.controller) {
       await new Promise<void>((resolve) =>
         navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
           once: true,
         }),
       );
+    }
   });
   await page.locator('.auth-legal').getByRole('link', { name: 'Terms of use' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of use');

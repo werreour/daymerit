@@ -1,0 +1,161 @@
+import { fail } from '../../../shared/errors.js';
+import { assertEnglishText } from '../../../shared/schemas.js';
+import { scoreForRule } from '../../../shared/rubric.js';
+import { formatDateTimeInZone } from '../../../shared/time-zone.js';
+import { validateActivity } from '../../core/calendar-input.js';
+import { hash } from '../../core/crypto.js';
+import type { Activity } from '../../core/types.js';
+import type { BotStore, WritePlan } from '../../models/bot.js';
+import { jsonUtf8Bytes, MAX_RUBRIC_TOOL_OUTPUT_BYTES } from './state-budget.js';
+import type { BotToolCall } from './tool-definitions.js';
+
+type WriteToolCall = Exclude<BotToolCall, { name: 'read_rubric' | 'find_events' }>;
+
+async function requireOwnedActivity(
+  store: BotStore,
+  id: string,
+  version: number,
+): Promise<Activity> {
+  const existing = await store.readActivity(id);
+  if (!existing) {
+    fail('Event not found.', 404);
+  }
+  if (existing.version !== version) {
+    fail('Event changed. Read it again.', 409);
+  }
+  return existing;
+}
+
+function planUpdateRubric(
+  store: BotStore,
+  args: Extract<BotToolCall, { name: 'update_rubric' }>['args'],
+): WritePlan {
+  assertEnglishText(JSON.stringify(args.document), 'Translate all stored text into English first.');
+  return {
+    mutation: store.updateGuideStatement(args.document, args.version),
+    result: { version: args.version + 1, ...args.document },
+  };
+}
+
+async function planAddEvent(
+  store: BotStore,
+  args: Extract<BotToolCall, { name: 'add_event' }>['args'],
+  operationId: string,
+): Promise<WritePlan> {
+  const currentGuide = await store.readGuide();
+  if (currentGuide.version !== args.rubricVersion) {
+    fail('Scoring guide changed. Read it again.', 409);
+  }
+  const rule = currentGuide.rules.find(({ id }) => id === args.ruleId);
+  if (!rule) {
+    fail('Add a matching rule to the scoring guide first.');
+  }
+  const points = scoreForRule(rule, args.quantity, args.unitPoints, args.scoreReason);
+  const context = [args.context, args.scoreReason ? `Scoring: ${args.scoreReason}` : '']
+    .filter(Boolean)
+    .join('\n\n');
+  const data = validateActivity({
+    date: args.date,
+    time: args.time,
+    title: args.title,
+    points,
+    context,
+    description: args.description,
+  });
+  const id = `tg-${operationId}`;
+  return {
+    mutation: store.insertActivityForGuideStatement(id, data, currentGuide.version),
+    result: {
+      event: { id, ...data, version: 1 },
+      rule: rule.title,
+      quantity: args.quantity,
+    },
+  };
+}
+
+async function planEditEvent(
+  store: BotStore,
+  args: Extract<BotToolCall, { name: 'edit_event' }>['args'],
+): Promise<WritePlan> {
+  const existing = await requireOwnedActivity(store, args.id, args.version);
+  const data = validateActivity({ ...existing, ...args.changes });
+  return {
+    mutation: store.updateActivityStatement(args.id, args.version, data),
+    result: {
+      event: { id: existing.id, ...data, version: args.version + 1 },
+      previousDate: existing.date,
+    },
+  };
+}
+
+async function planDeleteEvent(
+  store: BotStore,
+  args: Extract<BotToolCall, { name: 'delete_event' }>['args'],
+): Promise<WritePlan> {
+  const existing = await requireOwnedActivity(store, args.id, args.version);
+  return {
+    mutation: store.deleteActivityStatement(args.id, args.version),
+    result: { deleted: existing },
+  };
+}
+
+function planSetTimeZone(
+  store: BotStore,
+  args: Extract<BotToolCall, { name: 'set_timezone' }>['args'],
+): WritePlan {
+  const currentLocalDateTime = formatDateTimeInZone(new Date(), args.timeZone);
+  return {
+    mutation: store.updateTimeZoneStatement(args.timeZone),
+    result: { timeZone: args.timeZone, currentLocalDateTime },
+  };
+}
+
+function buildWritePlan(
+  store: BotStore,
+  call: WriteToolCall,
+  operationId: string,
+): Promise<WritePlan> | WritePlan {
+  switch (call.name) {
+    case 'update_rubric':
+      return planUpdateRubric(store, call.args);
+    case 'add_event':
+      return planAddEvent(store, call.args, operationId);
+    case 'edit_event':
+      return planEditEvent(store, call.args);
+    case 'delete_event':
+      return planDeleteEvent(store, call.args);
+    case 'set_timezone':
+      return planSetTimeZone(store, call.args);
+  }
+}
+
+export async function executeBotTool(store: BotStore, call: BotToolCall): Promise<unknown> {
+  const turn = await store.readTurn(call.turnId);
+  if (!turn || turn.reply) {
+    fail('Request is already complete or was not found.', 409);
+  }
+  if (call.name === 'read_rubric') {
+    const document = await store.readGuide();
+    if (jsonUtf8Bytes(document) > MAX_RUBRIC_TOOL_OUTPUT_BYTES) {
+      fail(
+        'Scoring guide is too large for Telegram tools. Review it in the web app and shorten it via MCP before editing it here.',
+        413,
+      );
+    }
+    return document;
+  }
+  if (call.name === 'find_events') {
+    return store.findActivities(call.args);
+  }
+  const operationId = await hash(`${call.turnId}:${call.callId}`);
+  const argumentsText = store.operationArguments(call.name, call.args);
+  const previous = await store.readOperation(operationId);
+  if (previous) {
+    if (previous.arguments !== argumentsText) {
+      fail('Conflicting repeated tool call.', 409);
+    }
+    return JSON.parse(previous.result) as unknown;
+  }
+  const plan = await buildWritePlan(store, call, operationId);
+  return store.commitOperation(operationId, argumentsText, plan);
+}

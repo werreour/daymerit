@@ -1,0 +1,184 @@
+import { css } from '@linaria/core';
+
+export const globals = css`
+  :global() {
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body,
+    h1,
+    h2,
+    h3,
+    p,
+    ul {
+      margin: 0;
+    }
+
+    body {
+      min-height: 100svh;
+    }
+
+    #app {
+      display: contents;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button,
+    select,
+    input {
+      font: inherit;
+      color: inherit;
+    }
+
+    button,
+    a,
+    [role='option'],
+    [role='radio'] {
+      touch-action: manipulation;
+    }
+
+    button {
+      cursor: pointer;
+      transition:
+        transform 140ms ease,
+        background-color 140ms ease,
+        color 140ms ease;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+
+    :focus-visible {
+      outline: 2px solid #486b40;
+      outline-offset: 3px;
+    }
+
+    :focus:not(:focus-visible) {
+      outline: none;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    dialog {
+      width: min(340px, calc(100% - 38px));
+      padding: 22px;
+      color: inherit;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--card-shadow);
+    }
+
+    dialog::backdrop {
+      background: #16251929;
+      animation: backdrop-appear 180ms ease-out;
+    }
+
+    dialog[open] {
+      animation: dialog-appear 180ms ease-out;
+    }
+
+    dialog h2 {
+      font-size: 22px;
+      letter-spacing: -0.03em;
+    }
+
+    ::view-transition-old(root) {
+      animation: route-out 130ms ease-in both;
+    }
+
+    ::view-transition-new(root) {
+      animation: route-in 190ms ease-out both;
+    }
+
+    .page-leaving {
+      animation: route-out 130ms ease-in both;
+    }
+
+    @media (min-width: 761px) {
+      html {
+        scrollbar-gutter: stable;
+      }
+
+      body {
+        display: grid;
+        grid-template-areas: 'header header' 'calendar rail';
+        grid-template-columns: minmax(0, 620px) minmax(280px, 360px);
+        grid-template-rows: auto 1fr;
+        column-gap: 48px;
+        width: min(1050px, calc(100% - 80px));
+        margin-inline: auto;
+      }
+
+      body::after {
+        content: '';
+        grid-area: rail;
+        align-self: stretch;
+        justify-self: start;
+        width: 0;
+        margin-top: 99px;
+        margin-bottom: 24px;
+        border-left: 1px solid var(--line);
+        pointer-events: none;
+        z-index: 2;
+      }
+    }
+
+    @media (max-width: 760px) {
+      body.panel-open {
+        overflow: hidden;
+      }
+    }
+
+    body.guide-body {
+      overflow: auto;
+    }
+
+    body.assistant-active,
+    body.guide-body {
+      display: block;
+      width: 100%;
+      margin: 0;
+    }
+
+    body.assistant-active::after,
+    body.guide-body::after {
+      display: none;
+    }
+
+    /* A background data refresh must never stack two routed screens. */
+    body.assistant-active #calendar-screen,
+    body.assistant-active #side-panel {
+      display: none !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none !important;
+      }
+    }
+  }
+`;

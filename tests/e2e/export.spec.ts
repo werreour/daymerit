@@ -15,7 +15,9 @@ test('Settings downloads activity Markdown and states both notice commitments', 
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^daymerit-\d{4}-\d{2}-\d{2}\.zip$/);
   const path = await download.path();
-  if (!path) throw Error('Missing downloaded archive');
+  if (!path) {
+    throw Error('Missing downloaded archive');
+  }
   const files = unzipSync(await readFile(path));
   expect(Object.keys(files)).toContain('scoring-guide.md');
   expect(strFromU8(files['days/2026-12-05.md']!)).toContain('Walk without a phone');

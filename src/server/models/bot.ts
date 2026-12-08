@@ -1,0 +1,684 @@
+import { and, desc, eq, exists, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import {
+  decodeEventCursor,
+  encodeEventCursor,
+  type EventCursorKey,
+} from '../../shared/calendar-api.js';
+import { fail } from '../../shared/errors.js';
+import { parse, storedGuide, type EventInput, type Guide } from '../../shared/schemas.js';
+import type { Activity, Env, ThreadRow, TurnRow } from '../core/types.js';
+import { eventsKeysetWhere } from './events-query.js';
+import { database, prepareSql } from './orm/client.js';
+import {
+  botOperations,
+  botThreads,
+  botTurns,
+  events,
+  userRevisions,
+  userRubrics,
+  users,
+} from './orm/schema.js';
+
+export const BOT_FIND_EVENTS_LIMIT = 20;
+export const BOT_TEXT_SEARCH_CANDIDATE_LIMIT = 200;
+export const BOT_TEXT_SEARCH_DEFAULT_DAYS = 90;
+
+const ONE_DAY_MS = 86_400_000;
+
+export interface BotOperationRecord {
+  arguments: string;
+  result: string;
+}
+
+export interface TurnMessageSummary {
+  user_text: string;
+  reply: string;
+}
+
+export interface WritePlan {
+  mutation: D1PreparedStatement;
+  result: unknown;
+}
+
+export interface ActivitySearchQuery {
+  from?: string | undefined;
+  to?: string | undefined;
+  query?: string | undefined;
+  cursor?: string | undefined;
+  snapshot?: number | undefined;
+}
+
+export interface ActivitySearchItem {
+  id: string;
+  date: string;
+  time: string;
+  title: string;
+  points: number;
+  version: number;
+  context: string;
+  description: string;
+}
+
+export interface ActivitySearchResult {
+  events: ActivitySearchItem[];
+  limit: number;
+  nextCursor: string | null;
+  snapshot: number;
+  partial: boolean;
+  scanned: number;
+  searchedRange: { from: string | null; to: string | null };
+}
+
+export interface StoredGuide extends Guide {
+  version: number;
+}
+
+export interface TurnStateUpdate {
+  id: string;
+  state: unknown[];
+  reply?: string | undefined;
+  delivered?: boolean | undefined;
+  memorySaved?: boolean | undefined;
+}
+
+function formatUtcIsoDate(ms: number): string {
+  const date = new Date(ms);
+  const year = date.getUTCFullYear();
+  if (year < 1) {
+    return '0001-01-01';
+  }
+  if (year > 9999) {
+    return '9999-12-31';
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function shiftIsoDate(isoDate: string, days: number): string {
+  const year = Number(isoDate.slice(0, 4));
+  const month = Number(isoDate.slice(5, 7)) - 1;
+  const day = Number(isoDate.slice(8, 10));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
+  return formatUtcIsoDate(date.getTime() + days * ONE_DAY_MS);
+}
+
+interface ScannedActivityRow {
+  id: string;
+  date: string;
+  time: string;
+  matched: number;
+  title: string | null;
+  points: number | null;
+  version: number | null;
+  context: string | null;
+  description: string | null;
+}
+
+function summarizeScannedMatches(
+  scannedRows: readonly ScannedActivityRow[],
+  snapshot: number,
+  range: { from: string; to: string | undefined },
+): ActivitySearchResult {
+  const matches: ActivitySearchItem[] = [];
+  for (const row of scannedRows) {
+    if (row.matched === 1) {
+      matches.push({
+        id: row.id,
+        date: row.date,
+        time: row.time,
+        title: row.title ?? '',
+        points: row.points ?? 0,
+        version: row.version ?? 1,
+        context: row.context ?? '',
+        description: row.description ?? '',
+      });
+      if (matches.length > BOT_FIND_EVENTS_LIMIT) {
+        break;
+      }
+    }
+  }
+  const page = matches.slice(0, BOT_FIND_EVENTS_LIMIT);
+  let nextCursor: string | null = null;
+  if (matches.length > BOT_FIND_EVENTS_LIMIT) {
+    const lastMatch = page.at(-1);
+    nextCursor = lastMatch ? encodeEventCursor(lastMatch) : null;
+  } else if (scannedRows.length === BOT_TEXT_SEARCH_CANDIDATE_LIMIT) {
+    const lastScanned = scannedRows.at(-1);
+    nextCursor = lastScanned ? encodeEventCursor(lastScanned) : null;
+  }
+  return {
+    events: page,
+    limit: BOT_FIND_EVENTS_LIMIT,
+    nextCursor,
+    snapshot,
+    partial: nextCursor !== null,
+    scanned: scannedRows.length,
+    searchedRange: { from: range.from, to: range.to ?? null },
+  };
+}
+
+function resolveTextSearchRange(
+  from: string | undefined,
+  to: string | undefined,
+): { from: string; to: string | undefined } {
+  if (from !== undefined) {
+    return { from, to };
+  }
+  const effectiveTo = to ?? shiftIsoDate(new Date().toISOString().slice(0, 10), 1);
+  return {
+    from: shiftIsoDate(effectiveTo, -BOT_TEXT_SEARCH_DEFAULT_DAYS),
+    to: effectiveTo,
+  };
+}
+
+// The authenticated account is bound once at construction.
+// Query and mutation methods never accept an account selector from tool or request bodies.
+export class BotStore {
+  private readonly env: Pick<Env, 'DB'>;
+  private readonly orm: ReturnType<typeof database>;
+
+  constructor(
+    env: Env,
+    private readonly userId: string,
+  ) {
+    this.env = env;
+    this.orm = database(env);
+  }
+
+  operationArguments(name: string, args: unknown): string {
+    return JSON.stringify({ userId: this.userId, name, args });
+  }
+
+  async readGuide(): Promise<StoredGuide> {
+    const row = await this.orm
+      .select()
+      .from(userRubrics)
+      .where(eq(userRubrics.user_id, this.userId))
+      .get();
+    if (!row) {
+      fail('Guide not found.', 404);
+    }
+    return { version: row.version, ...parse(storedGuide, JSON.parse(row.document) as unknown) };
+  }
+
+  async createOrReadTurn(id: string, chatId: string, text: string): Promise<TurnRow> {
+    await this.orm
+      .insert(botTurns)
+      .values({ id, chat_id: chatId, user_id: this.userId, user_text: text })
+      .onConflictDoNothing({ target: botTurns.id })
+      .run();
+    const turn = await this.orm.select().from(botTurns).where(eq(botTurns.id, id)).get();
+    if (
+      !turn ||
+      turn.user_id !== this.userId ||
+      turn.chat_id !== chatId ||
+      turn.user_text !== text
+    ) {
+      fail('Message conflict.', 409);
+    }
+    return turn;
+  }
+
+  async readTurn(id: string): Promise<TurnRow | null> {
+    const turn = await this.orm
+      .select()
+      .from(botTurns)
+      .where(and(eq(botTurns.id, id), eq(botTurns.user_id, this.userId)))
+      .get();
+    return turn ?? null;
+  }
+
+  readThreads(chatId: string): Promise<ThreadRow[]> {
+    return this.orm
+      .select()
+      .from(botThreads)
+      .where(and(eq(botThreads.user_id, this.userId), eq(botThreads.chat_id, chatId)))
+      .orderBy(desc(botThreads.updated_at), desc(botThreads.id))
+      .limit(8)
+      .all();
+  }
+
+  async readRecentReplies(
+    threadId: string,
+    excludeTurnId: string,
+    limit: number,
+  ): Promise<TurnMessageSummary[]> {
+    const results = await this.orm
+      .select({ user_text: botTurns.user_text, reply: botTurns.reply })
+      .from(botTurns)
+      .where(
+        and(
+          eq(botTurns.user_id, this.userId),
+          eq(botTurns.thread_id, threadId),
+          isNotNull(botTurns.reply),
+          ne(botTurns.id, excludeTurnId),
+        ),
+      )
+      .orderBy(desc(sql`rowid`))
+      .limit(limit)
+      .all();
+    return results
+      .flatMap((row) =>
+        row.reply === null ? [] : [{ user_text: row.user_text, reply: row.reply }],
+      )
+      .reverse();
+  }
+
+  async bindTurnToThread(
+    turn: TurnRow,
+    requestedThreadId: string | null | undefined,
+    language: string,
+  ): Promise<void> {
+    if (turn.user_id !== this.userId) {
+      fail('Message not found.', 404);
+    }
+    const targetId = requestedThreadId || turn.id;
+    const existing = await this.orm
+      .select()
+      .from(botThreads)
+      .where(eq(botThreads.id, targetId))
+      .get();
+    if (existing && (existing.chat_id !== turn.chat_id || existing.user_id !== this.userId)) {
+      fail('Invalid thread.', 403);
+    }
+    if (requestedThreadId && !existing) {
+      fail('Thread not found.', 404);
+    }
+    const pendingTurn = and(
+      eq(botTurns.id, turn.id),
+      eq(botTurns.user_id, this.userId),
+      eq(botTurns.chat_id, turn.chat_id),
+      isNull(botTurns.thread_id),
+    );
+    const canBind = exists(
+      this.orm
+        .select({ one: sql`1` })
+        .from(botTurns)
+        .where(pendingTurn),
+    );
+    const routing = JSON.stringify({ inScope: true, threadId: targetId, language });
+    const ownedThread = exists(
+      this.orm
+        .select({ one: sql`1` })
+        .from(botThreads)
+        .where(
+          and(
+            eq(botThreads.id, targetId),
+            eq(botThreads.user_id, this.userId),
+            eq(botThreads.chat_id, turn.chat_id),
+          ),
+        ),
+    );
+    const results = await this.env.DB.batch([
+      prepareSql(
+        this.env,
+        sql`
+          INSERT INTO bot_threads(id, chat_id, language, user_id)
+          SELECT ${targetId}, ${turn.chat_id}, ${language}, ${this.userId}
+          WHERE ${canBind}
+          ON CONFLICT(id) DO NOTHING
+        `,
+      ),
+      prepareSql(
+        this.env,
+        this.orm
+          .update(botThreads)
+          .set({ language, updated_at: sql`CURRENT_TIMESTAMP` })
+          .where(
+            and(
+              eq(botThreads.id, targetId),
+              eq(botThreads.user_id, this.userId),
+              eq(botThreads.chat_id, turn.chat_id),
+              canBind,
+            ),
+          ),
+      ),
+      prepareSql(
+        this.env,
+        this.orm
+          .update(botTurns)
+          .set({ thread_id: targetId, routing })
+          .where(and(pendingTurn, ownedThread)),
+      ),
+    ]);
+    if ((results[2]?.meta.changes ?? 0) === 0) {
+      const committed = await this.readTurn(turn.id);
+      if (!committed) {
+        fail('Message not found.', 404);
+      }
+      if (!committed.thread_id) {
+        fail('Invalid thread.', 403);
+      }
+    }
+  }
+
+  async readRoutedThread(turnId: string): Promise<ThreadRow | null> {
+    const row = await this.orm
+      .select({ thread: botThreads })
+      .from(botTurns)
+      .innerJoin(
+        botThreads,
+        and(
+          eq(botThreads.id, botTurns.thread_id),
+          eq(botThreads.user_id, this.userId),
+          eq(botThreads.chat_id, botTurns.chat_id),
+        ),
+      )
+      .where(and(eq(botTurns.id, turnId), eq(botTurns.user_id, this.userId)))
+      .get();
+    return row?.thread ?? null;
+  }
+
+  async updateThreadSummary(threadId: string, summary: string): Promise<void> {
+    await this.orm
+      .update(botThreads)
+      .set({ summary, updated_at: sql`CURRENT_TIMESTAMP` })
+      .where(and(eq(botThreads.id, threadId), eq(botThreads.user_id, this.userId)))
+      .run();
+  }
+
+  async updateTurnState(update: TurnStateUpdate): Promise<boolean> {
+    const result = await this.orm
+      .update(botTurns)
+      .set({
+        state: JSON.stringify(update.state),
+        reply: sql`COALESCE(${update.reply ?? null}, ${botTurns.reply})`,
+        delivered: sql`MAX(${botTurns.delivered}, ${update.delivered ? 1 : 0})`,
+        memory_saved: sql`MAX(${botTurns.memory_saved}, ${update.memorySaved ? 1 : 0})`,
+      })
+      .where(and(eq(botTurns.id, update.id), eq(botTurns.user_id, this.userId)))
+      .run();
+    return result.meta.changes > 0;
+  }
+
+  async readOperation(operationId: string): Promise<BotOperationRecord | null> {
+    const row = await this.orm
+      .select({ arguments: botOperations.arguments, result: botOperations.result })
+      .from(botOperations)
+      .where(eq(botOperations.id, operationId))
+      .get();
+    return row ?? null;
+  }
+
+  async findActivities(query: ActivitySearchQuery): Promise<ActivitySearchResult> {
+    if (query.from && query.to && query.from > query.to) {
+      fail('Invalid date range.');
+    }
+    const cursorKey = query.cursor ? decodeEventCursor(query.cursor) : null;
+    if (query.cursor && !cursorKey) {
+      fail('Invalid cursor.');
+    }
+    if (query.cursor && query.snapshot === undefined) {
+      fail('Snapshot is required when using a cursor.');
+    }
+    const term = (query.query ?? '').trim();
+    if (!term) {
+      return this.findActivitiesByRange(
+        query.from,
+        query.to,
+        cursorKey ?? undefined,
+        query.snapshot,
+      );
+    }
+    if (cursorKey && query.from === undefined) {
+      fail('Continue text searches with searchedRange.from from the previous page.');
+    }
+    return this.findActivitiesByText(
+      term,
+      query.from,
+      query.to,
+      cursorKey ?? undefined,
+      query.snapshot,
+    );
+  }
+
+  private async findActivitiesByRange(
+    from: string | undefined,
+    to: string | undefined,
+    cursor: EventCursorKey | undefined,
+    expectedSnapshot: number | undefined,
+  ): Promise<ActivitySearchResult> {
+    const [revisions, rows] = await this.orm.batch([
+      this.orm
+        .select({ version: userRevisions.version })
+        .from(userRevisions)
+        .where(eq(userRevisions.user_id, this.userId)),
+      this.orm
+        .select({
+          id: events.id,
+          date: events.date,
+          time: events.time,
+          title: events.title,
+          points: events.points,
+          version: events.version,
+          context: sql<string>`substr(${events.context}, 1, 500)`,
+          description: sql<string>`substr(${events.description}, 1, 1000)`,
+        })
+        .from(events)
+        .where(eventsKeysetWhere(this.userId, { from, to, cursor }))
+        .orderBy(desc(events.date), desc(events.time), desc(events.id))
+        .limit(BOT_FIND_EVENTS_LIMIT + 1),
+    ]);
+    const snapshot = this.requireMatchingSnapshot(revisions[0]?.version, expectedSnapshot);
+    const page = rows.slice(0, BOT_FIND_EVENTS_LIMIT);
+    const last = page.at(-1);
+    const nextCursor = rows.length > BOT_FIND_EVENTS_LIMIT && last ? encodeEventCursor(last) : null;
+    return {
+      events: page,
+      limit: BOT_FIND_EVENTS_LIMIT,
+      nextCursor,
+      snapshot,
+      partial: nextCursor !== null,
+      scanned: page.length,
+      searchedRange: { from: from ?? null, to: to ?? null },
+    };
+  }
+
+  private async findActivitiesByText(
+    term: string,
+    from: string | undefined,
+    to: string | undefined,
+    cursor: EventCursorKey | undefined,
+    expectedSnapshot: number | undefined,
+  ): Promise<ActivitySearchResult> {
+    const range = resolveTextSearchRange(from, to);
+    const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+    const candidates = this.orm
+      .select({
+        id: events.id,
+        date: events.date,
+        time: events.time,
+        title: events.title,
+        points: events.points,
+        version: events.version,
+        context: events.context,
+        description: events.description,
+        matched:
+          sql<number>`(${events.title} LIKE ${pattern} ESCAPE char(92) OR ${events.context} LIKE ${pattern} ESCAPE char(92) OR ${events.description} LIKE ${pattern} ESCAPE char(92))`.as(
+            'matched',
+          ),
+      })
+      .from(events)
+      .where(eventsKeysetWhere(this.userId, { from: range.from, to: range.to, cursor }))
+      .orderBy(desc(events.date), desc(events.time), desc(events.id))
+      .limit(BOT_TEXT_SEARCH_CANDIDATE_LIMIT)
+      .as('candidates');
+    const [revisions, scannedRows] = await this.orm.batch([
+      this.orm
+        .select({ version: userRevisions.version })
+        .from(userRevisions)
+        .where(eq(userRevisions.user_id, this.userId)),
+      this.orm
+        .select({
+          id: candidates.id,
+          date: candidates.date,
+          time: candidates.time,
+          matched: candidates.matched,
+          title: sql<
+            string | null
+          >`CASE WHEN ${candidates.matched} THEN ${candidates.title} ELSE NULL END`,
+          points: sql<
+            number | null
+          >`CASE WHEN ${candidates.matched} THEN ${candidates.points} ELSE NULL END`,
+          version: sql<
+            number | null
+          >`CASE WHEN ${candidates.matched} THEN ${candidates.version} ELSE NULL END`,
+          context: sql<
+            string | null
+          >`CASE WHEN ${candidates.matched} THEN substr(${candidates.context}, 1, 500) ELSE NULL END`,
+          description: sql<
+            string | null
+          >`CASE WHEN ${candidates.matched} THEN substr(${candidates.description}, 1, 1000) ELSE NULL END`,
+        })
+        .from(candidates),
+    ]);
+    const snapshot = this.requireMatchingSnapshot(revisions[0]?.version, expectedSnapshot);
+    return summarizeScannedMatches(scannedRows, snapshot, range);
+  }
+
+  private requireMatchingSnapshot(
+    version: number | undefined,
+    expectedSnapshot: number | undefined,
+  ): number {
+    if (version === undefined) {
+      fail('Account is unavailable.', 404);
+    }
+    if (expectedSnapshot !== undefined && expectedSnapshot !== version) {
+      fail('Calendar changed. Refresh and try again.', 409);
+    }
+    return version;
+  }
+
+  async readActivity(id: string): Promise<Activity | null> {
+    const activity = await this.orm
+      .select()
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.user_id, this.userId)))
+      .get();
+    return activity ?? null;
+  }
+
+  updateGuideStatement(document: Guide, version: number): D1PreparedStatement {
+    const userExists = exists(
+      this.orm
+        .select({ one: sql`1` })
+        .from(users)
+        .where(eq(users.id, this.userId)),
+    );
+    return prepareSql(
+      this.env,
+      this.orm
+        .update(userRubrics)
+        .set({
+          document: JSON.stringify(document),
+          version: sql`${userRubrics.version} + 1`,
+          updated_at: sql`CURRENT_TIMESTAMP`,
+        })
+        .where(
+          and(eq(userRubrics.user_id, this.userId), eq(userRubrics.version, version), userExists),
+        ),
+    );
+  }
+
+  insertActivityForGuideStatement(
+    id: string,
+    activity: EventInput,
+    guideVersion: number,
+  ): D1PreparedStatement {
+    return prepareSql(
+      this.env,
+      sql`
+        INSERT INTO events(id, date, time, title, points, context, description, user_id)
+        SELECT
+          ${id}, ${activity.date}, ${activity.time}, ${activity.title},
+          ${activity.points}, ${activity.context}, ${activity.description}, ${this.userId}
+        WHERE EXISTS(
+          SELECT 1 FROM users WHERE id = ${this.userId}
+        ) AND EXISTS(
+          SELECT 1 FROM user_rubrics
+          WHERE user_id = ${this.userId} AND version = ${guideVersion}
+        )
+      `,
+    );
+  }
+
+  updateActivityStatement(id: string, version: number, activity: EventInput): D1PreparedStatement {
+    return prepareSql(
+      this.env,
+      this.orm
+        .update(events)
+        .set({
+          date: activity.date,
+          time: activity.time,
+          title: activity.title,
+          points: activity.points,
+          context: activity.context,
+          description: activity.description,
+          version: sql`${events.version} + 1`,
+          updated_at: sql`CURRENT_TIMESTAMP`,
+        })
+        .where(
+          and(eq(events.id, id), eq(events.version, version), eq(events.user_id, this.userId)),
+        ),
+    );
+  }
+
+  deleteActivityStatement(id: string, version: number): D1PreparedStatement {
+    return prepareSql(
+      this.env,
+      this.orm
+        .delete(events)
+        .where(
+          and(eq(events.id, id), eq(events.version, version), eq(events.user_id, this.userId)),
+        ),
+    );
+  }
+
+  updateTimeZoneStatement(timeZone: string): D1PreparedStatement {
+    return prepareSql(
+      this.env,
+      this.orm.update(users).set({ time_zone: timeZone }).where(eq(users.id, this.userId)),
+    );
+  }
+
+  private verifyOperationReceipt(record: BotOperationRecord, argumentsText: string): unknown {
+    if (record.arguments !== argumentsText) {
+      fail('Conflicting repeated tool call.', 409);
+    }
+    return JSON.parse(record.result) as unknown;
+  }
+
+  async commitOperation(
+    operationId: string,
+    argumentsText: string,
+    plan: WritePlan,
+  ): Promise<unknown> {
+    // Mutation and receipt share a transaction, so retrying cannot apply it twice.
+    const resultJson = JSON.stringify(plan.result);
+    const receipt = prepareSql(
+      this.env,
+      sql`
+        INSERT INTO bot_operations(id, arguments, result)
+        SELECT ${operationId}, ${argumentsText}, ${resultJson}
+        WHERE changes() > 0
+      `,
+    );
+    try {
+      const results = await this.env.DB.batch([plan.mutation, receipt]);
+      if ((results[1]?.meta.changes ?? 0) > 0) {
+        return JSON.parse(resultJson) as unknown;
+      }
+    } catch (error) {
+      const winner = await this.readOperation(operationId);
+      if (winner) {
+        return this.verifyOperationReceipt(winner, argumentsText);
+      }
+      throw error;
+    }
+    const saved = await this.readOperation(operationId);
+    if (!saved) {
+      fail('Data changed. Read the record again before retrying.', 409);
+    }
+    return this.verifyOperationReceipt(saved, argumentsText);
+  }
+}

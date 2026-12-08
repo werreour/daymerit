@@ -1,87 +1,121 @@
 import { createHash } from 'node:crypto';
+import wywInJS from '@wyw-in-js/esbuild';
 import { build } from 'esbuild';
 import { PUBLIC_ASSETS, FAVICON_LINKS } from '../src/shared/assets.js';
+import { STARTUP } from '../src/sw/shared/cache-policy.js';
 import { buildLegalPages } from './legal-pages.js';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-await rm('dist', { recursive: true, force: true });
-await mkdir('dist', { recursive: true });
-await build({
-  entryPoints: {
-    app: 'src/client/app.ts',
-    'connect-page': 'src/client/connect-page.ts',
-    'sw-update': 'src/client/sw-update.ts',
-    'password-strength': 'src/client/auth/password-strength.ts',
-  },
-  external: ['./password-strength.js'],
-  bundle: true,
-  format: 'esm',
-  target: 'es2022',
-  outdir: 'dist',
-  minify: true,
-});
-const strengthBytes = await readFile('dist/password-strength.js');
-const strengthName =
-  'password-strength-' +
-  createHash('sha256').update(strengthBytes).digest('hex').slice(0, 16) +
-  '.js';
-await rename('dist/password-strength.js', 'dist/' + strengthName);
-await writeFile(
-  'dist/app.js',
-  (await readFile('dist/app.js', 'utf8')).replaceAll('./password-strength.js', './' + strengthName),
-);
-const css = await readFile('src/client/styles.css', 'utf8');
-await writeFile('dist/styles.css', css);
-for (const name of ['index.html', 'connect.html']) {
-  const html = await readFile('src/client/' + name, 'utf8');
+
+await prepareOutput();
+await bundleClient();
+const strengthName = await fingerprintPasswordStrength();
+await writePagesAndAssets();
+const buildId = await fingerprintBuild(strengthName);
+await bundleServiceWorker(buildId);
+
+async function prepareOutput() {
+  await rm('dist', { recursive: true, force: true });
+  await mkdir('dist', { recursive: true });
+}
+
+async function bundleClient() {
+  await build({
+    entryPoints: {
+      app: 'src/client/app.tsx',
+      'connect-page': 'src/client/connect-page.ts',
+      'sw-update': 'src/sw/browser/update.ts',
+      'password-strength': 'src/client/auth/password-strength.ts',
+    },
+    external: ['./password-strength.js'],
+    bundle: true,
+    jsx: 'automatic',
+    jsxImportSource: 'preact',
+    format: 'esm',
+    target: 'es2022',
+    outdir: 'dist',
+    minify: true,
+    plugins: [
+      wywInJS({
+        filter: /\.styles\.ts$/,
+        sourceMap: false,
+        prefixer: false,
+      }),
+    ],
+  });
+}
+
+async function fingerprintPasswordStrength() {
+  const strengthBytes = await readFile('dist/password-strength.js');
+  const strengthName = `password-strength-${createHash('sha256')
+    .update(strengthBytes)
+    .digest('hex')
+    .slice(0, 16)}.js`;
+  await rename('dist/password-strength.js', `dist/${strengthName}`);
+  const app = await readFile('dist/app.js', 'utf8');
+  if (!app.includes('./password-strength.js')) {
+    throw Error('Password strength module import was not found in the application bundle.');
+  }
+  await writeFile('dist/app.js', app.replaceAll('./password-strength.js', `./${strengthName}`));
+  return strengthName;
+}
+
+async function writePagesAndAssets() {
+  const css = await readFile('dist/app.css', 'utf8');
+  await rm('dist/app.css', { force: true });
+  await rm('dist/connect-page.css', { force: true });
+  for (const name of ['index.html', 'connect.html']) {
+    const html = await readFile(`src/client/${name}`, 'utf8');
+    await writeFile(
+      `dist/${name}`,
+      html
+        .replace('<!-- app-icons -->', FAVICON_LINKS)
+        .replace(
+          /<link\s+rel="stylesheet"\s+href="\/?styles\.css"\s*\/?>/,
+          `<style id="app-styles">${css}</style>`,
+        ),
+    );
+  }
+
+  await buildLegalPages();
+  await copyFile('public/_headers', 'dist/_headers');
+
   await writeFile(
-    'dist/' + name,
-    html
-      .replace('<!-- app-icons -->', FAVICON_LINKS)
-      .replace(
-        /<link\s+rel="stylesheet"\s+href="\/?styles\.css"\s*\/?>/,
-        '<style id="app-styles">' + css + '</style>',
-      ),
+    'dist/sw-update.html',
+    (await readFile('src/sw/browser/update.html', 'utf8')).replace(
+      '<!-- app-icons -->',
+      FAVICON_LINKS,
+    ),
   );
+  for (const path of PUBLIC_ASSETS) {
+    await copyFile(`public${path}`, `dist${path}`);
+  }
 }
 
-await buildLegalPages();
-await copyFile('public/_headers', 'dist/_headers');
-
-await writeFile(
-  'dist/sw-update.html',
-  (await readFile('src/client/sw-update.html', 'utf8')).replace(
-    '<!-- app-icons -->',
-    FAVICON_LINKS,
-  ),
-);
-for (const path of PUBLIC_ASSETS) await copyFile('public' + path, 'dist' + path);
-const fingerprint = createHash('sha256');
-for (const path of [
-  'dist/index.html',
-  'dist/connect.html',
-  'dist/terms.html',
-  'dist/privacy.html',
-  'dist/app.js',
-  'dist/connect-page.js',
-  'dist/styles.css',
-  'dist/' + strengthName,
-  'dist/sw-update.html',
-  'dist/sw-update.js',
-  'src/sw/sw.ts',
-  'src/shared/cache-policy.ts',
-  'public/_headers',
-  ...PUBLIC_ASSETS.map((path) => 'dist' + path),
-]) {
-  fingerprint.update(path).update(await readFile(path));
+async function fingerprintBuild(strengthName: string) {
+  const fingerprint = createHash('sha256');
+  for (const path of [
+    ...STARTUP.map((asset) => `dist${asset}`),
+    `dist/${strengthName}`,
+    'dist/sw-update.html',
+    'dist/sw-update.js',
+    'src/sw/worker/sw.ts',
+    'src/sw/shared/cache-policy.ts',
+    'public/_headers',
+  ]) {
+    fingerprint.update(path).update(await readFile(path));
+  }
+  return fingerprint.digest('hex');
 }
-const buildId = fingerprint.digest('hex');
-await writeFile('dist/version.json', JSON.stringify({ buildId }));
-await build({
-  entryPoints: ['src/sw/sw.ts'],
-  bundle: true,
-  format: 'iife',
-  target: 'es2022',
-  outfile: 'dist/sw.js',
-  minify: true,
-  define: { BUILD_ID: JSON.stringify(buildId) },
-});
+
+async function bundleServiceWorker(buildId: string) {
+  await writeFile('dist/version.json', JSON.stringify({ buildId }));
+  await build({
+    entryPoints: ['src/sw/worker/sw.ts'],
+    bundle: true,
+    format: 'iife',
+    target: 'es2022',
+    outfile: 'dist/sw.js',
+    minify: true,
+    define: { BUILD_ID: JSON.stringify(buildId) },
+  });
+}

@@ -9,7 +9,9 @@ const checker = new ZxcvbnFactory({
   dictionary: { ...common, ...english },
 });
 export function checkPasswordStrength(password: string, userInputs: string[] = []) {
-  if (!password || password.length > 256) return { score: 0, acceptable: false };
+  if (!password || password.length > 256) {
+    return { score: 0, acceptable: false };
+  }
   const { score } = checker.check(password, ['Daymerit', ...userInputs.filter(Boolean)]);
   // Match Shared Memory's acceptance threshold (zxcvbn scores range from 0 to 4).
   return { score, acceptable: score >= 2 };

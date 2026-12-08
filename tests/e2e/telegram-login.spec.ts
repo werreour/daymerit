@@ -5,10 +5,11 @@ for (const blocked of [false, true]) {
     page,
     context,
   }) => {
-    if (blocked)
+    if (blocked) {
       await page.addInitScript(() => {
         window.open = () => null;
       });
+    }
     await page.route('**/api/auth/options', (route) => route.fulfill({ json: { telegram: true } }));
     await page.route('**/api/auth/status', (route) =>
       route.fulfill({ json: { status: 'pending' } }),
@@ -54,3 +55,47 @@ for (const blocked of [false, true]) {
     }
   });
 }
+
+test('returning to tab while signed out preserves active Telegram polling and email inputs', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-08T12:00:00Z') });
+  let statusPolls = 0;
+
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.route('**/api/profile', (route) =>
+    route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
+  );
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { telegram: true } }));
+  await page.route('**/api/auth/request', (route) =>
+    route.fulfill({
+      json: {
+        status: 'pending',
+        expiresAt: new Date('2026-12-08T12:05:00Z').getTime(),
+        botUrl: 'https://t.me/DaymeritDemoBot?start=stay-alive',
+      },
+    }),
+  );
+  await page.route('**/api/auth/status', (route) => {
+    statusPolls += 1;
+    return route.fulfill({ json: { status: 'pending' } });
+  });
+
+  await page.goto('/');
+  await page.locator('#auth-email').fill('keep.me@example.test');
+  await page.locator('#auth-password').fill('unsaved-password-123');
+  await page.getByRole('button', { name: 'Continue with Telegram', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Open Telegram', exact: true })).toBeVisible();
+
+  // Simulate returning from Telegram/password manager >1s later while still signed out.
+  await page.clock.runFor(2000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.runFor(3000);
+
+  await expect(page.getByRole('link', { name: 'Open Telegram', exact: true })).toBeVisible();
+  await expect(page.locator('#auth-email')).toHaveValue('keep.me@example.test');
+  await expect(page.locator('#auth-password')).toHaveValue('unsaved-password-123');
+  expect(statusPolls).toBeGreaterThanOrEqual(2);
+});

@@ -1,0 +1,411 @@
+import assert from 'node:assert/strict';
+import type { Update } from 'grammy/types';
+import { afterAll, describe, test } from 'vitest';
+import { HttpError } from '../src/shared/errors.js';
+import {
+  decideTelegramAuth,
+  inspectTelegramAuth,
+} from '../src/server/use-cases/auth/telegram-approval.js';
+import { createTelegramRuntime } from '../src/server/use-cases/bot/runtime.js';
+import { fixture, type RequestOptions } from './support.js';
+
+describe('Telegram browser auth flow and runtime guards', () => {
+  const { env, fetch, sqlite } = fixture();
+  const userId = '123';
+  const allowedNumericId = Number(userId);
+  const base = 'http://127.0.0.1:8766';
+
+  afterAll(() => {
+    sqlite.close();
+  });
+
+  async function call(path: string, { method = 'GET', data, cookie }: RequestOptions = {}) {
+    const response = await fetch(base + path, {
+      method,
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    });
+    return {
+      status: response.status,
+      data: await response.json(),
+      cookie: response.headers.get('set-cookie')?.split(';')[0],
+    };
+  }
+
+  test('binds cookies, resumes pending challenges, enforces inspect/approve/deny rules, and revokes on logout', async () => {
+    const first = await call('/api/auth/request', {
+      method: 'POST',
+      data: { screen: '390 × 844', timezone: 'Europe/Lisbon' },
+    });
+    assert.equal(first.status, 201);
+    assert.equal(first.data.status, 'pending');
+    assert.ok(first.data.botUrl.startsWith('https://t.me/TestBot?start=auth_'));
+    assert.equal((await call('/api/events', { cookie: first.cookie })).status, 401);
+    const resume = await call('/api/auth/request', {
+      method: 'POST',
+      data: {},
+      cookie: first.cookie,
+    });
+    assert.equal(resume.data.botUrl, first.data.botUrl);
+    const challenge = new URL(first.data.botUrl).searchParams.get('start')!.slice(5);
+    const botPath = `/api/auth/bot/${challenge}`;
+    assert.equal(
+      (await call(`${botPath}/inspect`, { method: 'POST', data: { userId }, cookie: first.cookie }))
+        .status,
+      404,
+    );
+    await assert.rejects(inspectTelegramAuth(env, challenge, 'not-allowed'), { status: 403 });
+    await assert.rejects(decideTelegramAuth(env, challenge, userId, 'approve'), { status: 409 });
+    const inspect = await inspectTelegramAuth(env, challenge, userId);
+    assert.equal(inspect.status, 'pending');
+    await assert.rejects(decideTelegramAuth(env, challenge, '456', 'approve'), {
+      status: 409,
+    });
+    assert.equal(inspect.metadata.screen, '390 × 844');
+    const second = await call('/api/auth/request', { method: 'POST', data: {} });
+    try {
+      assert.notEqual(first.cookie, second.cookie);
+      const approved = await decideTelegramAuth(env, challenge, userId, 'approve');
+      assert.equal(approved.status, 'approved');
+      assert.equal(
+        (await decideTelegramAuth(env, challenge, userId, 'approve')).status,
+        'approved',
+      );
+      await assert.rejects(decideTelegramAuth(env, challenge, userId, 'deny'), { status: 409 });
+      assert.equal(
+        (await call('/api/auth/status', { cookie: first.cookie })).data.status,
+        'approved',
+      );
+      assert.equal((await call('/api/events', { cookie: first.cookie })).status, 200);
+      assert.equal((await call('/api/events', { cookie: second.cookie })).status, 401);
+      assert.equal(
+        (await call('/api/session', { method: 'POST', data: { token: 'obsolete'.repeat(5) } }))
+          .status,
+        401,
+      );
+      const secondChallenge = new URL(second.data.botUrl).searchParams.get('start')!.slice(5);
+      await inspectTelegramAuth(env, secondChallenge, userId);
+      await decideTelegramAuth(env, secondChallenge, userId, 'deny');
+      assert.equal(
+        (await call('/api/auth/status', { cookie: second.cookie })).data.status,
+        'denied',
+      );
+    } finally {
+      for (const cookie of [first.cookie, second.cookie]) {
+        await call('/api/auth/logout', { method: 'POST', data: {}, cookie });
+      }
+    }
+    assert.equal((await call('/api/events', { cookie: first.cookie })).status, 401);
+  });
+
+  test('ignores unauthorized senders and group chats while handling approval callbacks, 400 not-modified, transient errors, and 410 expiry', async () => {
+    const challenge = 'c'.repeat(43);
+    const sent: { method: string; data: Record<string, unknown> }[] = [];
+    const telegramFetcher: typeof fetch = async (url, init) => {
+      const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+      const method = href.split('/').pop() ?? '';
+      const data =
+        typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      sent.push({ method, data });
+      return Response.json({
+        ok: true,
+        result: method === 'sendMessage' ? { message_id: 1 } : true,
+      });
+    };
+    const deniedRuntime = createTelegramRuntime({
+      token: 'mock',
+      allowedIds: [userId],
+      fetcher: telegramFetcher,
+      services: {
+        auth: {
+          inspect: () => {
+            throw Error('Unauthorized inspect call');
+          },
+          decide: () => {
+            throw Error('Unauthorized decide call');
+          },
+        },
+        account: () => {
+          throw Error('Unauthorized account call');
+        },
+      },
+    });
+    const unauthorizedUpdates: Update[] = [
+      {
+        update_id: 98,
+        message: {
+          message_id: 1,
+          date: 1_700_000_000,
+          from: { id: -999, is_bot: false, first_name: 'Denied' },
+          chat: { id: -999, type: 'private', first_name: 'Denied' },
+          text: `/start auth_${challenge}`,
+        },
+      },
+      {
+        update_id: 99,
+        callback_query: {
+          id: 'test',
+          chat_instance: 'ci-denied',
+          from: { id: -999, is_bot: false, first_name: 'Denied' },
+          message: {
+            message_id: 1,
+            date: 1_700_000_000,
+            chat: { id: -999, type: 'private', first_name: 'Denied' },
+          },
+          data: `auth:approve:${challenge}`,
+        },
+      },
+      {
+        update_id: 990,
+        message: {
+          message_id: 2,
+          date: 1_700_000_000,
+          from: { id: allowedNumericId + 1, is_bot: false, first_name: 'Other' },
+          chat: { id: allowedNumericId + 1, type: 'private', first_name: 'Other' },
+          text: `/start auth_${challenge}`,
+        },
+      },
+      {
+        update_id: 991,
+        message: {
+          message_id: 3,
+          date: 1_700_000_000,
+          from: { id: allowedNumericId, is_bot: false, first_name: 'Allowed' },
+          chat: { id: allowedNumericId + 1, type: 'private', first_name: 'Mismatch' },
+          text: `/start auth_${challenge}`,
+        },
+      },
+      {
+        update_id: 992,
+        message: {
+          message_id: 4,
+          date: 1_700_000_000,
+          from: { id: allowedNumericId, is_bot: false, first_name: 'Allowed' },
+          chat: { id: -100, type: 'group', title: 'Group' },
+          text: `/start auth_${challenge}`,
+        },
+      },
+    ];
+    for (const update of unauthorizedUpdates) {
+      await deniedRuntime.handle(update);
+    }
+    assert.equal(sent.length, 0);
+
+    const allowedRuntime = createTelegramRuntime({
+      token: 'mock',
+      allowedIds: [userId],
+      fetcher: telegramFetcher,
+      services: {
+        auth: {
+          inspect: async () => ({
+            purpose: 'login',
+            status: 'pending',
+            createdAt: Date.now(),
+            metadata: { host: 'localhost', screen: '390 × 844' },
+          }),
+          decide: async () => ({ status: 'approved' }),
+        },
+        account: () => {
+          throw Error('Auth flow must not resolve or register account before consent');
+        },
+      },
+    });
+    await allowedRuntime.handle({
+      update_id: 100,
+      message: {
+        message_id: 5,
+        date: 1_700_000_000,
+        from: { id: allowedNumericId, is_bot: false, first_name: 'Allowed', language_code: 'en' },
+        chat: { id: allowedNumericId, type: 'private', first_name: 'Allowed' },
+        text: `/start auth_${challenge}`,
+      },
+    });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]?.method, 'sendMessage');
+    assert.ok(sent[0]?.data.reply_markup);
+
+    await allowedRuntime.handle({
+      update_id: 101,
+      callback_query: {
+        id: 'cb-approve',
+        chat_instance: 'ci-allowed',
+        from: { id: allowedNumericId, is_bot: false, first_name: 'Allowed', language_code: 'en' },
+        message: {
+          message_id: 5,
+          date: 1_700_000_000,
+          chat: { id: allowedNumericId, type: 'private', first_name: 'Allowed' },
+        },
+        data: `auth:approve:${challenge}`,
+      },
+    });
+    assert.equal(sent.length, 3);
+    assert.equal(sent[1]?.method, 'answerCallbackQuery');
+    assert.equal(sent[2]?.method, 'editMessageReplyMarkup');
+    assert.deepEqual(sent[2]?.data.reply_markup, { inline_keyboard: [] });
+
+    // Telegram 400 ("message is not modified") on keyboard removal must not fail an approved callback.
+    const sentOnNotModified: string[] = [];
+    const bestEffortRuntime = createTelegramRuntime({
+      token: 'mock',
+      allowedIds: [userId],
+      fetcher: async (url) => {
+        const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+        const method = href.split('/').pop() ?? '';
+        sentOnNotModified.push(method);
+        if (method === 'editMessageReplyMarkup') {
+          return Response.json({
+            ok: false,
+            error_code: 400,
+            description: 'Bad Request: message is not modified',
+          });
+        }
+        return Response.json({ ok: true, result: true });
+      },
+      services: {
+        auth: {
+          inspect: async () => ({
+            purpose: 'login',
+            status: 'pending',
+            createdAt: Date.now(),
+            metadata: { host: 'localhost' },
+          }),
+          decide: async () => ({ status: 'approved' }),
+        },
+        account: () => {
+          throw Error('Auth callback must not resolve account');
+        },
+      },
+    });
+    await bestEffortRuntime.handle({
+      update_id: 102,
+      callback_query: {
+        id: 'cb-approve-not-modified',
+        chat_instance: 'ci-allowed',
+        from: { id: allowedNumericId, is_bot: false, first_name: 'Allowed', language_code: 'en' },
+        message: {
+          message_id: 5,
+          date: 1_700_000_000,
+          chat: { id: allowedNumericId, type: 'private', first_name: 'Allowed' },
+        },
+        data: `auth:approve:${challenge}`,
+      },
+    });
+    assert.deepEqual(sentOnNotModified, ['answerCallbackQuery', 'editMessageReplyMarkup']);
+
+    // Non-4xx errors (lease loss, transient DB / 5xx) must rethrow with zero outbound Telegram sends.
+    const sentOnTransient: string[] = [];
+    for (const thrown of [
+      new Error('Telegram delivery lease was lost.'),
+      new HttpError('Database temporarily unavailable.', 503),
+    ]) {
+      const failingRuntime = createTelegramRuntime({
+        token: 'mock',
+        allowedIds: [userId],
+        fetcher: async (url) => {
+          const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+          sentOnTransient.push(href.split('/').pop() ?? '');
+          return Response.json({ ok: true, result: true });
+        },
+        services: {
+          auth: {
+            inspect: async () => {
+              throw thrown;
+            },
+            decide: async () => {
+              throw thrown;
+            },
+          },
+          account: () => {
+            throw Error('Auth flow must not resolve account');
+          },
+        },
+      });
+      await assert.rejects(
+        failingRuntime.handle({
+          update_id: 103,
+          message: {
+            message_id: 6,
+            date: 1_700_000_000,
+            from: {
+              id: allowedNumericId,
+              is_bot: false,
+              first_name: 'Allowed',
+              language_code: 'en',
+            },
+            chat: { id: allowedNumericId, type: 'private', first_name: 'Allowed' },
+            text: `/start auth_${challenge}`,
+          },
+        }),
+        (err) => err === thrown,
+      );
+      await assert.rejects(
+        failingRuntime.handle({
+          update_id: 104,
+          callback_query: {
+            id: 'cb-transient',
+            chat_instance: 'ci-allowed',
+            from: {
+              id: allowedNumericId,
+              is_bot: false,
+              first_name: 'Allowed',
+              language_code: 'en',
+            },
+            message: {
+              message_id: 6,
+              date: 1_700_000_000,
+              chat: { id: allowedNumericId, type: 'private', first_name: 'Allowed' },
+            },
+            data: `auth:approve:${challenge}`,
+          },
+        }),
+        (err) => err === thrown,
+      );
+    }
+    assert.equal(sentOnTransient.length, 0, 'No outbound Telegram calls on lease loss or 5xx');
+
+    // Intended 4xx HttpError (e.g. 410 expired) still replies cleanly to the user.
+    const sentOnExpired: { method: string; body: string }[] = [];
+    const expiredRuntime = createTelegramRuntime({
+      token: 'mock',
+      allowedIds: [userId],
+      fetcher: async (url, init) => {
+        const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+        sentOnExpired.push({
+          method: href.split('/').pop() ?? '',
+          body: typeof init?.body === 'string' ? init.body : '',
+        });
+        return Response.json({ ok: true, result: true });
+      },
+      services: {
+        auth: {
+          inspect: async () => {
+            throw new HttpError('Expired', 410);
+          },
+          decide: async () => {
+            throw new HttpError('Expired', 410);
+          },
+        },
+        account: () => {
+          throw Error('Auth flow must not resolve account');
+        },
+      },
+    });
+    await expiredRuntime.handle({
+      update_id: 105,
+      message: {
+        message_id: 7,
+        date: 1_700_000_000,
+        from: { id: allowedNumericId, is_bot: false, first_name: 'Allowed', language_code: 'en' },
+        chat: { id: allowedNumericId, type: 'private', first_name: 'Allowed' },
+        text: `/start auth_${challenge}`,
+      },
+    });
+    assert.equal(sentOnExpired.length, 1);
+    assert.equal(sentOnExpired[0]?.method, 'sendMessage');
+    assert.match(sentOnExpired[0]?.body ?? '', /expired/i);
+  });
+});

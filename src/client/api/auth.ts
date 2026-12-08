@@ -1,0 +1,154 @@
+import { z } from 'zod';
+import {
+  ApiError,
+  fetchRawJson,
+  parseRetryAfterSeconds,
+  requestJson,
+  responseError,
+} from './transport.js';
+
+export const AUTH_TIMEOUT_MS = 20_000;
+const TELEGRAM_STATUS_TIMEOUT_MS = 10_000;
+export const AUTH_ERROR = 'Could not connect to the server.';
+
+export const emailInspectSchema = z.object({
+  salt: z.string().optional(),
+  settingPassword: z.boolean().optional(),
+  purpose: z.string().optional(),
+  language: z.string().optional(),
+});
+
+export const passwordInitSchema = z.object({
+  salt: z.string(),
+});
+
+export const authStatusSchema = z.object({
+  status: z.string().optional(),
+});
+
+export const authOptionsSchema = z.object({
+  telegram: z.boolean().optional(),
+});
+
+export const telegramAuthResponseSchema = z.object({
+  status: z.string(),
+  expiresAt: z.number().nullable().optional(),
+  botUrl: z.string().optional(),
+  error: z.string().optional(),
+});
+
+export type EmailAuthEndpoint = 'login' | 'register' | 'forgot-password' | 'email/complete';
+export type EmailAuthOutcome = 'approved' | 'check_email' | 'verification_required';
+export type TelegramAuthResponse = z.infer<typeof telegramAuthResponseSchema>;
+
+export function getAuthOptions(options: { signal?: AbortSignal | undefined } = {}) {
+  return requestJson('/api/auth/options', {
+    schema: authOptionsSchema,
+    fallbackError: AUTH_ERROR,
+    signal: options.signal,
+  });
+}
+
+export function inspectEmailChallenge(params: { token: string; signal?: AbortSignal | undefined }) {
+  return requestJson('/api/auth/email/inspect', {
+    method: 'POST',
+    data: { token: params.token },
+    schema: emailInspectSchema,
+    timeoutMs: AUTH_TIMEOUT_MS,
+    fallbackError: AUTH_ERROR,
+    signal: params.signal,
+  });
+}
+
+export function initEmailPassword(params: { email: string; signal?: AbortSignal | undefined }) {
+  return requestJson('/api/auth/password-init', {
+    method: 'POST',
+    data: { email: params.email },
+    schema: passwordInitSchema,
+    timeoutMs: AUTH_TIMEOUT_MS,
+    fallbackError: AUTH_ERROR,
+    signal: params.signal,
+  });
+}
+
+export async function submitEmailFlow(params: {
+  endpoint: EmailAuthEndpoint;
+  email: string;
+  clientHash?: string | undefined;
+  language: string;
+  token?: string | null | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<EmailAuthOutcome> {
+  const { response, data } = await fetchRawJson(`/api/auth/${params.endpoint}`, {
+    method: 'POST',
+    data: {
+      email: params.email,
+      clientHash: params.clientHash,
+      language: params.language,
+      token: params.token,
+    },
+    timeoutMs: AUTH_TIMEOUT_MS,
+    signal: params.signal,
+  });
+  const parsed = authStatusSchema.safeParse(data);
+  const status = parsed.success ? parsed.data.status : undefined;
+  if (status === 'verification_required') {
+    return 'verification_required';
+  }
+  if (!response.ok) {
+    throw new ApiError(
+      responseError(data, AUTH_ERROR),
+      response.status,
+      parseRetryAfterSeconds(response.headers.get('Retry-After')),
+    );
+  }
+  return status === 'approved' ? 'approved' : 'check_email';
+}
+
+export function resendEmailAuth(params: {
+  endpoint: 'resend' | 'forgot-password';
+  email: string;
+  language: string;
+  signal?: AbortSignal | undefined;
+}): Promise<unknown> {
+  return requestJson(`/api/auth/${params.endpoint}`, {
+    method: 'POST',
+    data: { email: params.email, language: params.language },
+    timeoutMs: AUTH_TIMEOUT_MS,
+    fallbackError: AUTH_ERROR,
+    signal: params.signal,
+  });
+}
+
+export function requestTelegramAuth(params: {
+  payload: Record<string, unknown>;
+  signal?: AbortSignal | undefined;
+}): Promise<TelegramAuthResponse> {
+  return requestJson('/api/auth/request', {
+    method: 'POST',
+    data: params.payload,
+    schema: telegramAuthResponseSchema,
+    signal: params.signal,
+  });
+}
+
+export function pollTelegramAuthStatus(
+  options: { signal?: AbortSignal | undefined } = {},
+): Promise<TelegramAuthResponse> {
+  return requestJson('/api/auth/status', {
+    schema: telegramAuthResponseSchema,
+    timeoutMs: TELEGRAM_STATUS_TIMEOUT_MS,
+    fallbackError: AUTH_ERROR,
+    signal: options.signal,
+  });
+}
+
+export function logoutSession(
+  options: { signal?: AbortSignal | undefined } = {},
+): Promise<unknown> {
+  return requestJson('/api/auth/logout', {
+    method: 'POST',
+    data: {},
+    signal: options.signal,
+  });
+}

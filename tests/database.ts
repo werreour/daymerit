@@ -1,14 +1,15 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { Env } from '../src/server/types.js';
+import type { Env } from '../src/server/core/types.js';
 // A transaction-preserving D1 test double. Row casts mirror D1's generic query API.
 export function database(onQuery: () => void = () => {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
   for (const name of readdirSync('migrations')
     .filter((x) => x.endsWith('.sql'))
-    .sort())
-    sqlite.exec(readFileSync('migrations/' + name, 'utf8'));
+    .sort()) {
+    sqlite.exec(readFileSync(`migrations/${name}`, 'utf8'));
+  }
   const batchExecutors = new WeakMap<D1PreparedStatement, <T>() => D1Result<T>>();
   function statement(sql: string, args: SQLInputValue[] = []): D1PreparedStatement {
     const result = <T>(rows: T[]): D1Result<T> => ({
@@ -50,8 +51,9 @@ export function database(onQuery: () => void = () => {}) {
               typeof value === 'number' ||
               typeof value === 'bigint' ||
               ArrayBuffer.isView(value)
-            )
+            ) {
               return value as SQLInputValue;
+            }
             throw Error('Unsupported database binding');
           }),
         );
@@ -100,7 +102,9 @@ export function database(onQuery: () => void = () => {}) {
         // statement would let other requests interleave inside an atomic batch.
         for (const stmt of statements) {
           const execute = batchExecutors.get(stmt);
-          if (!execute) throw Error('Batch statement belongs to another database.');
+          if (!execute) {
+            throw Error('Batch statement belongs to another database.');
+          }
           results.push(execute<T>());
         }
         sqlite.exec('COMMIT');

@@ -8,15 +8,19 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   let dictionaries = 0;
   let completions = 0;
   page.on('request', (event) => {
-    if (/\/password-strength-[a-f0-9]{16}\.js$/.test(event.url())) dictionaries++;
-    if (event.url().endsWith('/api/auth/email/complete')) completions++;
+    if (/\/password-strength-[a-f0-9]{16}\.js$/.test(event.url())) {
+      dictionaries++;
+    }
+    if (event.url().endsWith('/api/auth/email/complete')) {
+      completions++;
+    }
   });
   await page.goto('/');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
   expect(dictionaries, 'No dictionary download for login').toBe(0);
-  const email = 'strength-' + crypto.randomUUID() + '@example.test';
+  const email = `strength-${crypto.randomUUID()}@example.test`;
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
   await page.locator('#auth-email').fill(email);
   await page.locator('#registration-agreement').check();
@@ -28,7 +32,9 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   const link = outbox.messages
     .find((item) => item.recipient === email)
     ?.text.match(/http[^\s]+#email=[\w-]+/)?.[0];
-  if (!link) throw Error('Missing verification link');
+  if (!link) {
+    throw Error('Missing verification link');
+  }
   const firstDictionary = page.waitForResponse((response) =>
     /\/password-strength-[a-f0-9]{16}\.js$/.test(response.url()),
   );
@@ -55,8 +61,10 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   const cachedDictionary = page.waitForResponse((response) => response.url() === dictionaryUrl);
   await page.reload();
   expect((await cachedDictionary).fromServiceWorker()).toBe(true);
-  if (await page.locator('#registration-agreement').isVisible())
+  const agreementVisibleAfterReload = await page.locator('#registration-agreement').isVisible();
+  if (agreementVisibleAfterReload) {
     await page.locator('#registration-agreement').check();
+  }
   await page.locator('#auth-password').fill('Z8!qT5@mR2');
   await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
@@ -66,8 +74,10 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
   const before = dictionaries;
   await page.locator('#auth-email').fill(email);
-  if (await page.locator('#registration-agreement').isVisible())
+  const agreementVisibleAfterLogout = await page.locator('#registration-agreement').isVisible();
+  if (agreementVisibleAfterLogout) {
     await page.locator('#registration-agreement').check();
+  }
   await page.locator('#auth-password').fill('Z8!qT5@mR2');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();

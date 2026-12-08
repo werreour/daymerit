@@ -10,15 +10,22 @@
     "exactOptionalPropertyTypes": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "resolveJsonModule": true
   },
   "include": [
     "src/client/**/*.ts",
+    "src/client/**/*.tsx",
     "src/server/**/*.ts",
     "src/shared/**/*.ts",
     "scripts/**/*.ts",
     "tests/**/*.ts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "vitest.config.ts",
+    "src/sw/browser/**/*.ts",
+    "src/sw/shared/**/*.ts"
   ],
   "exclude": ["node_modules", "dist", "vendor", "tutorial-videos", "output"]
 }

@@ -1,7 +1,7 @@
-import './account.js';
-import './email.js';
-import './export.js';
-import './guide.js';
-import './legal.js';
-import './password.js';
 export * from './index.js';
+export {
+  LocalizedText,
+  formatLocalizedText,
+  type LocalizedSlots,
+  type LocalizedTextProps,
+} from './LocalizedText.js';

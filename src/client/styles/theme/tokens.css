@@ -1,0 +1,80 @@
+:root {
+  color-scheme: light;
+  --ink: #1d2722;
+  --muted: #56655c;
+  --line: #e3e9e3;
+  --paper: #f7f9f6;
+  --soft: #edf2eb;
+  --lime: #d7edaf;
+  --negative: #93453d;
+  --widget-width: 332px;
+  --card-shadow: 0 2px 3px #2138250b;
+  font:
+    16px/1.45 Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: var(--ink);
+  background: #fff;
+}
+
+/* Native cross-document view transitions and shared keyframes stay verbatim outside Stylis. */
+@view-transition {
+  navigation: auto;
+}
+
+@keyframes dialog-appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes backdrop-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-disappear {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+@keyframes backdrop-disappear {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes route-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes route-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

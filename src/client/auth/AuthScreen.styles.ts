@@ -1,0 +1,314 @@
+import { css } from '@linaria/core';
+
+export const connectionState = css`
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 16px;
+  background: white;
+  z-index: 5;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(24px, 8vh, 80px) 24px max(24px, env(safe-area-inset-bottom));
+
+  @media (max-width: 420px) {
+    padding-top: 24px;
+  }
+`;
+
+export const authCard = css`
+  width: min(360px, 100%);
+  margin: 0 auto;
+  text-align: left;
+
+  h1 {
+    font-size: 30px;
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+    margin: 0 0 24px;
+  }
+`;
+
+/* A single header anchors the sign-in composition. */
+export const authHeader = css`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 32px;
+
+  @media (max-width: 420px) {
+    margin-bottom: 24px;
+  }
+`;
+
+export const authBrand = css`
+  margin: 0;
+`;
+
+export const languageGlobe = css`
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+`;
+
+export const languageChevron = css`
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
+`;
+
+export const loginLanguage = css`
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 44px;
+  max-width: 65%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #dfe6dc;
+  border-radius: 9px;
+  background: #fafbf8;
+  text-decoration: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    background: #eaf1e2;
+    border-color: #a9bb9a;
+  }
+`;
+
+export const registrationAgreement = css`
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  padding: 12px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  cursor: pointer;
+
+  input {
+    width: 20px;
+    height: 20px;
+    min-height: 20px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: white;
+    accent-color: #49683e;
+    cursor: pointer;
+  }
+
+  a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+`;
+
+export const authForm = css`
+  display: grid;
+  width: 100%;
+  gap: 8px;
+
+  > label:not(.${registrationAgreement}) {
+    font-size: 14px;
+    color: var(--muted);
+
+    &:not(:first-child) {
+      margin-top: 8px;
+    }
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  > input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: white;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  > button {
+    padding: 9px 16px;
+    background: var(--lime);
+    border: 0;
+    border-radius: 9px;
+    min-height: 48px;
+    margin-top: 12px;
+    font-weight: 650;
+  }
+
+  /* The agreement row already provides the same 20px breathing room on both sides. */
+  &:has(.${registrationAgreement}:not([hidden])) > button {
+    margin-top: 0;
+  }
+`;
+
+export const authHelp = css`
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+`;
+
+export const passwordHelp = css`
+  min-height: 40px;
+
+  &[data-strength='0'],
+  &[data-strength='1'] {
+    color: #a34632;
+  }
+
+  &[data-strength='3'],
+  &[data-strength='4'] {
+    color: #486b40;
+  }
+`;
+
+export const authActions = css`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+  row-gap: 4px;
+  margin-top: 8px;
+`;
+
+export const authTextButton = css`
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  padding: 8px 0;
+  min-height: 44px;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+`;
+
+export const authDivider = css`
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+
+  span {
+    padding: 0;
+  }
+
+  @media (max-width: 420px) {
+    margin: 20px 0;
+  }
+`;
+
+export const authSecondary = css`
+  background: #f3f6f0;
+  border: 1px solid var(--line);
+  min-height: 48px;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 22px;
+  border-radius: 9px;
+`;
+
+export const telegramLogin = css`
+  margin: 0;
+  text-decoration: none;
+`;
+
+export const telegramWaiting = css`
+  &::before {
+    content: '';
+    width: 12px;
+    height: 12px;
+    margin-right: 10px;
+    border: 2px solid #d5dfcc;
+    border-top-color: #486b40;
+    border-radius: 50%;
+    animation: auth-waiting 900ms linear infinite;
+  }
+
+  @keyframes auth-waiting {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;
+
+export const authLegal = css`
+  margin-top: 20px;
+  justify-content: center;
+`;
+
+export const authFeedback = css`
+  margin-top: 16px;
+
+  p {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  p[data-tone='error'] {
+    color: #a34632;
+  }
+`;
+
+export const retryButton = css`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: var(--lime);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+  border: 0;
+  border-radius: 9px;
+  margin-top: 12px;
+  cursor: pointer;
+`;

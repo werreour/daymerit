@@ -10,12 +10,16 @@ export function createRouter<T>(
   window.addEventListener('popstate', read);
 
   return {
-    start: read,
+    destroy() {
+      window.removeEventListener('popstate', read);
+    },
     go(route: T, { replace = false } = {}) {
       const url = format(route);
-      if (new URL(url, location.href).href === location.href) return;
+      if (new URL(url, location.href).href === location.href) {
+        return;
+      }
       if (replace) {
-        history.replaceState(null, '', url);
+        history.replaceState(history.state, '', url);
       } else {
         history.pushState({ ritm: true }, '', url);
       }

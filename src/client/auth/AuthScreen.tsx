@@ -1,0 +1,471 @@
+import { cx } from '@linaria/core';
+import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
+import { sessionStore, type AuthMode } from '../stores/index.js';
+import { brandMark, icon, legalLinks, wordmark } from '../ui/controls.styles.js';
+import { headingCopyKey, submitCopyKey } from './auth-helpers.js';
+import * as styles from './AuthScreen.styles.js';
+import {
+  useEmailAuth,
+  usePasswordStrength,
+  type FeedbackTone,
+  type StrengthHint,
+} from './useEmailAuth.js';
+import { useTelegramLogin } from './useTelegramLogin.js';
+
+function AuthHeader({
+  language,
+  onOpenSettings,
+}: {
+  language: string;
+  onOpenSettings: () => void;
+}) {
+  const activeName = languages[language]?.[0] ?? '';
+  return (
+    <div class={styles.authHeader}>
+      <a class={cx(wordmark, styles.authBrand)} href="./">
+        <img
+          class={brandMark}
+          src="/favicon.svg"
+          width={23}
+          height={23}
+          alt=""
+          aria-hidden="true"
+        />
+        Daymerit
+      </a>
+      <button
+        type="button"
+        class={styles.loginLanguage}
+        id="login-language"
+        aria-label={t('Language: {language}', { language: activeName })}
+        aria-haspopup="dialog"
+        onClick={onOpenSettings}
+      >
+        <svg class={cx(icon, styles.languageGlobe)} viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z" />
+        </svg>
+        <span id="login-language-value">{activeName}</span>
+        <svg class={cx(icon, styles.languageChevron)} aria-hidden="true">
+          <use href="#icon-down" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+interface EmailFormProps {
+  showForm: boolean;
+  mode: AuthMode;
+  purpose: string;
+  registering: boolean;
+  needsPassword: boolean;
+  emailHidden: boolean;
+  choosing: boolean;
+  email: string;
+  password: string;
+  agreementChecked: boolean;
+  submitting: boolean;
+  strengthHint: StrengthHint;
+  agreementRef: { current: HTMLInputElement | null };
+  onEmailInput: (value: string) => void;
+  onPasswordInput: (value: string) => void;
+  onAgreementChange: (checked: boolean) => void;
+  onSubmit: (event: SubmitEvent) => void;
+}
+
+function RegistrationAgreement(
+  props: Pick<
+    EmailFormProps,
+    'registering' | 'agreementRef' | 'agreementChecked' | 'onAgreementChange'
+  >,
+) {
+  return (
+    <label
+      id="registration-agreement-row"
+      class={styles.registrationAgreement}
+      hidden={!props.registering}
+    >
+      <input
+        ref={props.agreementRef}
+        id="registration-agreement"
+        type="checkbox"
+        required={props.registering}
+        disabled={!props.registering}
+        checked={props.agreementChecked}
+        onChange={(event) => props.onAgreementChange(event.currentTarget.checked)}
+      />
+      <span>
+        <LocalizedText
+          message="I agree to the {terms} and have read the {privacy}."
+          slots={{
+            terms: (
+              <a href="/terms" target="_blank" rel="noopener noreferrer">
+                {t('Terms of use')}
+              </a>
+            ),
+            privacy: (
+              <a href="/privacy" target="_blank" rel="noopener noreferrer">
+                {t('Privacy notice')}
+              </a>
+            ),
+          }}
+        />
+      </span>
+    </label>
+  );
+}
+
+function EmailAuthForm(props: EmailFormProps) {
+  return (
+    <form
+      id="email-auth-form"
+      class={styles.authForm}
+      hidden={!props.showForm}
+      onSubmit={props.onSubmit}
+    >
+      <label htmlFor="auth-email" hidden={props.emailHidden}>
+        {t('Email')}
+      </label>
+      <input
+        id="auth-email"
+        type="email"
+        autoComplete="username"
+        name="email"
+        required={!props.emailHidden}
+        disabled={props.emailHidden}
+        hidden={props.emailHidden}
+        maxLength={254}
+        inputMode="email"
+        value={props.email}
+        onInput={(event) => props.onEmailInput(event.currentTarget.value)}
+      />
+      <label id="auth-password-label" htmlFor="auth-password" hidden={!props.needsPassword}>
+        {t('Password')}
+      </label>
+      <input
+        id="auth-password"
+        type="password"
+        autoComplete={props.choosing ? 'new-password' : 'current-password'}
+        name="password"
+        required={props.needsPassword}
+        disabled={!props.needsPassword}
+        hidden={!props.needsPassword}
+        aria-describedby={props.choosing ? 'password-help' : undefined}
+        value={props.password}
+        onInput={(event) => props.onPasswordInput(event.currentTarget.value)}
+      />
+      <p
+        id="password-help"
+        class={cx(styles.authHelp, styles.passwordHelp)}
+        role="status"
+        hidden={!props.choosing}
+        data-strength={
+          props.strengthHint.score !== null ? String(props.strengthHint.score) : undefined
+        }
+      >
+        {props.strengthHint.text}
+      </p>
+      <RegistrationAgreement
+        registering={props.registering}
+        agreementRef={props.agreementRef}
+        agreementChecked={props.agreementChecked}
+        onAgreementChange={props.onAgreementChange}
+      />
+      <button id="email-auth-submit" type="submit" disabled={props.submitting}>
+        {t(submitCopyKey(props.mode, props.purpose))}
+      </button>
+    </form>
+  );
+}
+
+function AuthActions({
+  signedOut,
+  mode,
+  resending,
+  onForgot,
+  onResend,
+  onToggleMode,
+}: {
+  signedOut: boolean;
+  mode: AuthMode;
+  resending: boolean;
+  onForgot: () => void;
+  onResend: () => void;
+  onToggleMode: () => void;
+}) {
+  return (
+    <div class={styles.authActions}>
+      <button
+        id="auth-forgot"
+        type="button"
+        class={styles.authTextButton}
+        hidden={!signedOut || mode !== 'login'}
+        onClick={onForgot}
+      >
+        {t('Forgot password?')}
+      </button>
+      <button
+        id="auth-resend"
+        type="button"
+        class={styles.authTextButton}
+        hidden={!signedOut || mode !== 'waiting'}
+        disabled={resending}
+        onClick={onResend}
+      >
+        {t('Resend email')}
+      </button>
+      <button
+        id="auth-mode"
+        type="button"
+        class={styles.authTextButton}
+        hidden={!signedOut}
+        onClick={onToggleMode}
+      >
+        {t(mode === 'login' ? 'Create an account' : 'Back to sign in')}
+      </button>
+    </div>
+  );
+}
+
+function AuthTelegramAndFeedback(props: {
+  telegramAvailable: boolean;
+  telegramStarting: boolean;
+  waitingBotUrl: string | null;
+  displayedFeedback: string;
+  feedbackTone: FeedbackTone;
+  showRetryButton: boolean;
+  telegramStartRef: { current: HTMLButtonElement | null };
+  telegramLinkRef: { current: HTMLAnchorElement | null };
+  onTelegramStart: () => void;
+  onRetry: () => void;
+}) {
+  const showFeedback = Boolean(props.displayedFeedback) || props.showRetryButton;
+  return (
+    <>
+      <div class={styles.authDivider} id="auth-divider" hidden={!props.telegramAvailable}>
+        <span>{t('or')}</span>
+      </div>
+      <button
+        ref={props.telegramStartRef}
+        type="button"
+        id="telegram-start"
+        class={styles.authSecondary}
+        hidden={!props.telegramAvailable || Boolean(props.waitingBotUrl)}
+        disabled={props.telegramStarting}
+        aria-busy={props.telegramStarting ? 'true' : undefined}
+        onClick={props.onTelegramStart}
+      >
+        {t('Continue with Telegram')}
+      </button>
+      <a
+        ref={props.telegramLinkRef}
+        id="telegram-login"
+        class={cx(
+          styles.authSecondary,
+          styles.telegramLogin,
+          Boolean(props.waitingBotUrl) && styles.telegramWaiting,
+        )}
+        href={props.waitingBotUrl ?? '#'}
+        target="_blank"
+        rel="noopener noreferrer"
+        hidden={!props.waitingBotUrl}
+      >
+        {t(props.waitingBotUrl ? 'Open Telegram' : 'Continue with Telegram')}
+      </a>
+      <div class={styles.authFeedback} hidden={!showFeedback}>
+        <p
+          id="connection-message"
+          role={props.feedbackTone === 'error' ? 'alert' : 'status'}
+          data-tone={props.feedbackTone}
+        >
+          {props.displayedFeedback}
+        </p>
+        <button
+          type="button"
+          id="retry-connection"
+          class={styles.retryButton}
+          hidden={!props.showRetryButton}
+          onClick={props.onRetry}
+        >
+          {t('Try again')}
+        </button>
+      </div>
+      <nav class={cx(legalLinks, styles.authLegal, 'auth-legal')} aria-label={t('Legal')}>
+        <a href="/terms">{t('Terms of use')}</a>
+        <a href="/privacy">{t('Privacy')}</a>
+      </nav>
+    </>
+  );
+}
+
+function useAuthCardController() {
+  const phase = sessionStore.phase.value;
+  const language = getLanguage();
+  const authSessionKey = sessionStore.authSessionKey.value;
+  const authBootstrap = sessionStore.authBootstrap.value;
+  const connectionError = sessionStore.connectionError.value;
+  const signedOut = phase === 'signed_out';
+  const agreementRef = useRef<HTMLInputElement>(null);
+  const telegramStartRef = useRef<HTMLButtonElement>(null);
+  const telegramLinkRef = useRef<HTMLAnchorElement>(null);
+
+  const onApproved = useCallback(() => {
+    void sessionStore.refresh();
+  }, []);
+
+  const form = useEmailAuth(
+    signedOut,
+    authSessionKey,
+    authBootstrap,
+    onApproved,
+    sessionStore.clearEmailBootstrapToken,
+  );
+  const { setFeedback } = form;
+  const onTelegramFeedback = useCallback(
+    (key: string, tone: FeedbackTone) => {
+      setFeedback({ key, tone });
+    },
+    [setFeedback],
+  );
+
+  const telegram = useTelegramLogin({
+    active: signedOut,
+    sessionKey: authSessionKey,
+    onApproved,
+    onFeedback: onTelegramFeedback,
+  });
+
+  useLayoutEffect(() => {
+    if (telegram.waitingBotUrl && telegram.restoreFocus) {
+      telegramLinkRef.current?.focus({ preventScroll: true });
+    }
+  }, [telegram.waitingBotUrl, telegram.restoreFocus]);
+
+  const choosing = signedOut && form.mode === 'complete' && form.settingPassword;
+  const strengthHint = usePasswordStrength(
+    choosing,
+    form.password,
+    form.email,
+    form.pendingEmail,
+    language,
+  );
+  const displayedFeedback =
+    phase === 'loading' || phase === 'error'
+      ? t(connectionError)
+      : form.feedback
+        ? t(form.feedback.key)
+        : '';
+  const feedbackTone: FeedbackTone =
+    phase === 'error'
+      ? 'error'
+      : phase === 'loading'
+        ? 'neutral'
+        : (form.feedback?.tone ?? 'neutral');
+
+  return {
+    phase,
+    language,
+    authBootstrap,
+    signedOut,
+    form,
+    telegram,
+    choosing,
+    strengthHint,
+    displayedFeedback,
+    feedbackTone,
+    agreementRef,
+    telegramStartRef,
+    telegramLinkRef,
+  };
+}
+
+function AuthCardContent() {
+  const {
+    phase,
+    language,
+    authBootstrap,
+    signedOut,
+    form,
+    telegram,
+    choosing,
+    strengthHint,
+    displayedFeedback,
+    feedbackTone,
+    agreementRef,
+    telegramStartRef,
+    telegramLinkRef,
+  } = useAuthCardController();
+
+  return (
+    <div class={styles.authCard}>
+      <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
+      <h1 id="auth-heading">{t(headingCopyKey(form.mode, form.purpose))}</h1>
+      <EmailAuthForm
+        showForm={signedOut && form.mode !== 'waiting'}
+        mode={form.mode}
+        purpose={form.purpose}
+        registering={form.registering}
+        needsPassword={form.mode === 'login' || form.mode === 'complete'}
+        emailHidden={form.mode === 'complete'}
+        choosing={choosing}
+        email={form.email}
+        password={form.password}
+        agreementChecked={form.agreementChecked}
+        submitting={form.submitting}
+        strengthHint={strengthHint}
+        agreementRef={agreementRef}
+        onEmailInput={form.setEmail}
+        onPasswordInput={(value) => {
+          form.setPassword(value);
+          if (choosing) {
+            form.setFeedback(null);
+          }
+        }}
+        onAgreementChange={form.setAgreementChecked}
+        onSubmit={(event) => void form.handleSubmit(event)}
+      />
+      <AuthActions
+        signedOut={signedOut}
+        mode={form.mode}
+        resending={form.resending}
+        onForgot={() => form.switchMode('forgot')}
+        onResend={() => void form.handleResend()}
+        onToggleMode={() => form.switchMode(form.mode === 'login' ? 'register' : 'login')}
+      />
+      <AuthTelegramAndFeedback
+        telegramAvailable={signedOut && Boolean(authBootstrap?.telegramAvailable)}
+        telegramStarting={telegram.starting}
+        waitingBotUrl={telegram.waitingBotUrl}
+        displayedFeedback={displayedFeedback}
+        feedbackTone={feedbackTone}
+        showRetryButton={phase === 'error'}
+        telegramStartRef={telegramStartRef}
+        telegramLinkRef={telegramLinkRef}
+        onTelegramStart={() => {
+          if (form.registering && !form.agreementChecked) {
+            agreementRef.current?.reportValidity();
+            return;
+          }
+          void telegram.startSignIn(document.activeElement === telegramStartRef.current);
+        }}
+        onRetry={() => void sessionStore.refresh()}
+      />
+    </div>
+  );
+}
+
+export function AuthScreen() {
+  const phase = sessionStore.phase.value;
+  return (
+    <section
+      id="connection-state"
+      class={styles.connectionState}
+      aria-live="polite"
+      hidden={phase === 'authenticated'}
+    >
+      <AuthCardContent />
+    </section>
+  );
+}

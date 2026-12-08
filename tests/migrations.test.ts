@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync, backup } from 'node:sqlite';
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, test } from 'vitest';
+
+describe('additive SQLite migrations and backup/restore', () => {
+  const handles: DatabaseSync[] = [];
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    while (handles.length) {
+      handles.pop()?.close();
+    }
+    while (tempDirs.length) {
+      const dir = tempDirs.pop();
+      if (dir) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test('preserves legacy records across migrations 0001..latest, enforces composite PK & triggers, and survives SQLite backup/restore', async () => {
+    const original = new DatabaseSync(':memory:');
+    handles.push(original);
+    const migrations = readdirSync('migrations')
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    for (const name of migrations.filter((name) => name < '0010')) {
+      original.exec(readFileSync(`migrations/${name}`, 'utf8'));
+    }
+    original.prepare('INSERT INTO users(id) VALUES(?)').run('legacy-email');
+    original
+      .prepare(
+        'INSERT INTO account_emails(user_id,email,password_hash,salt,created_at) VALUES(?,?,?,?,?)',
+      )
+      .run('legacy-email', 'synthetic@example.test', 'hash', 'salt', 1);
+    original
+      .prepare(
+        "INSERT INTO browser_sessions(cookie_hash,request_hash,status,pending_until,expires_at,created_at,metadata,user_id) VALUES(?,?,'approved',?,?,?,?,?)",
+      )
+      .run('cookie', 'request', 1, 9999999999, 1, '{}', 'legacy-email');
+    original
+      .prepare('INSERT INTO events(id,date,time,title,points,user_id) VALUES(?,?,?,?,?,?)')
+      .run('kept', '2026-12-01', '10:00', 'Synthetic activity', 3, 'legacy-email');
+
+    for (const name of migrations.filter((name) => name >= '0010' && name < '0018')) {
+      original.exec(readFileSync(`migrations/${name}`, 'utf8'));
+    }
+    assert.equal(
+      original.prepare('SELECT auth_method FROM browser_sessions').get()?.auth_method,
+      'email',
+    );
+    assert.equal(
+      original.prepare('SELECT verified_at FROM account_emails').get()?.verified_at,
+      null,
+    );
+    assert.equal(original.prepare('SELECT title FROM events').get()?.title, 'Synthetic activity');
+    const revBefore0018 = original
+      .prepare('SELECT version FROM user_revisions WHERE user_id = ?')
+      .get('legacy-email')?.version;
+    const createdBefore0018 = original
+      .prepare('SELECT created_at, updated_at, version FROM events WHERE id = ?')
+      .get('kept');
+
+    for (const name of migrations.filter((name) => name >= '0018')) {
+      original.exec(readFileSync(`migrations/${name}`, 'utf8'));
+    }
+    // Migration 0018 rebuilds events with composite PK (user_id, id) without altering rows, revisions, or rollups.
+    assert.equal(original.prepare('SELECT title FROM events').get()?.title, 'Synthetic activity');
+    assert.deepEqual(
+      original
+        .prepare('SELECT created_at, updated_at, version FROM events WHERE user_id = ? AND id = ?')
+        .get('legacy-email', 'kept'),
+      createdBefore0018,
+    );
+    assert.equal(
+      original.prepare('SELECT version FROM user_revisions WHERE user_id = ?').get('legacy-email')
+        ?.version,
+      revBefore0018,
+    );
+    assert.deepEqual(
+      original
+        .prepare('SELECT user_id, date, points, count FROM user_daily_summaries')
+        .all()
+        .map((row) => ({ ...row })),
+      [{ user_id: 'legacy-email', date: '2026-12-01', points: 3, count: 1 }],
+    );
+    assert.deepEqual(
+      original
+        .prepare('SELECT user_id, month, points, count FROM user_monthly_summaries')
+        .all()
+        .map((row) => ({ ...row })),
+      [{ user_id: 'legacy-email', month: '2026-12', points: 3, count: 1 }],
+    );
+
+    // Post-0018: another user can reuse 'kept' while same-user duplicate fails, and all 9 triggers stay active.
+    original
+      .prepare('INSERT INTO events(id,date,time,title,points,user_id) VALUES(?,?,?,?,?,?)')
+      .run('kept', '2026-12-01', '11:00', 'Other user same ID', 4, 'other-user');
+    assert.throws(() =>
+      original
+        .prepare('INSERT INTO events(id,date,time,title,points,user_id) VALUES(?,?,?,?,?,?)')
+        .run('kept', '2026-12-01', '12:00', 'Duplicate same user', 2, 'legacy-email'),
+    );
+    assert.deepEqual(
+      original
+        .prepare('SELECT user_id, date, points, count FROM user_daily_summaries ORDER BY user_id')
+        .all()
+        .map((row) => ({ ...row })),
+      [
+        { user_id: 'legacy-email', date: '2026-12-01', points: 3, count: 1 },
+        { user_id: 'other-user', date: '2026-12-01', points: 4, count: 1 },
+      ],
+    );
+    const eventTriggers = original
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events' ORDER BY name",
+      )
+      .all()
+      .map((row) => row.name);
+    assert.equal(eventTriggers.length, 9);
+    original.prepare('DELETE FROM events WHERE user_id = ? AND id = ?').run('other-user', 'kept');
+
+    const directory = mkdtempSync(join(tmpdir(), 'daymerit-backup-'));
+    tempDirs.push(directory);
+    const path = join(directory, 'backup.sqlite');
+    await backup(original, path);
+    const restored = new DatabaseSync(path);
+    handles.push(restored);
+    assert.equal(
+      restored
+        .prepare('SELECT user_id FROM events WHERE user_id=? AND id=?')
+        .get('legacy-email', 'kept')?.user_id,
+      'legacy-email',
+    );
+    assert.equal(
+      restored.prepare('SELECT email FROM account_emails').get()?.email,
+      'synthetic@example.test',
+    );
+  });
+});
