@@ -209,3 +209,38 @@ test('password recovery completes and the new password works', async ({ page, re
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
 });
+
+test('Telegram users can use the calendar without email and opt into email linking', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+  await page.route('**/api/profile', (route) =>
+    route.fulfill({
+      json: {
+        id: '123',
+        language: 'en',
+        created_at: '2026-12-08 10:00:00',
+        email: null,
+        emailVerified: false,
+        telegram: { id: '123' },
+        whatsapp: { implemented: false, linked: false },
+      },
+    }),
+  );
+  await page.goto('/?month=2026-12');
+  await expect(page.locator('#calendar-screen')).toBeVisible();
+  await page.locator('#settings-trigger').click();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
+  await expect(page.locator('#account-email-value')).toBeHidden();
+  await expect(page.locator('#add-email-form')).toBeHidden();
+  await page.getByText('Add email (optional)', { exact: true }).click();
+  await expect(page.locator('#add-email-form')).toBeVisible();
+  await page.route('**/api/account/email', (route) =>
+    route.fulfill({ json: { status: 'check_email' }, status: 202 }),
+  );
+  await page.locator('#account-email').fill('optional@example.test');
+  await page.locator('#add-email-form button').click();
+  await expect(page.locator('#account-email-status')).toHaveText('Check your email');
+  await page.locator('#settings-close').click();
+  await expect(page.locator('#calendar-screen')).toBeVisible();
+});

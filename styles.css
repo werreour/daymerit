@@ -1210,13 +1210,27 @@ button:disabled {
 .settings-address summary::-webkit-details-marker {
   display: none;
 }
-.settings-address summary::before {
-  content: '›';
-  font-size: 18px;
+.settings-address summary .icon {
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
   transition: transform 160ms ease;
 }
-.settings-address[open] summary::before {
-  transform: rotate(90deg);
+.settings-address[open] summary .icon {
+  transform: rotate(0);
+}
+.settings-email-link summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.settings-email-link form {
+  margin-top: 12px;
 }
 /* Account for the URL row's padded touch target when spacing the next heading. */
 #mcp-settings + #account-settings {

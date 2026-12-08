@@ -65,11 +65,13 @@ export function setupSettings() {
     get('account-email-value').textContent = profile.email
       ? profile.email + (profile.emailVerified ? ' ✓' : '')
       : t('No email linked');
+    get('account-email-value').hidden = !profile.email;
+    get('email-link-settings').hidden = !!profile.email;
     get('verify-account-email').hidden = !profile.email || profile.emailVerified;
     get('add-email-form').hidden = !!profile.email;
     get('telegram-account-state').textContent = t(profile.telegram ? 'Connected' : 'Not connected');
     get('link-telegram').textContent = t(profile.telegram ? 'Disconnect' : 'Connect');
-    get('link-telegram').disabled = !!profile.telegram && !profile.email;
+    get('link-telegram').disabled = !!profile.telegram && !profile.emailVerified;
   }
   async function renderConnections() {
     const { connections } = z

@@ -64,6 +64,7 @@ export interface Elements {
   'language-options': HTMLElementTagNameMap['div'];
   'account-settings': HTMLElementTagNameMap['section'];
   'account-email-value': HTMLElementTagNameMap['p'];
+  'email-link-settings': HTMLDetailsElement;
   'add-email-form': HTMLElementTagNameMap['form'];
   'account-email': HTMLElementTagNameMap['input'];
   'account-password': HTMLElementTagNameMap['input'];

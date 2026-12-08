@@ -391,7 +391,10 @@
         >
         <ul id="connection-list" class="token-list"></ul>
         <details class="settings-address">
-          <summary data-i18n="Connection URL">Connection URL</summary>
+          <summary>
+            <svg class="icon" aria-hidden="true"><use href="#icon-down" /></svg
+            ><span data-i18n="Connection URL">Connection URL</span>
+          </summary>
           <label data-i18n="Connection URL" for="mcp-endpoint">Connection URL</label>
           <div class="connection-url">
             <input id="mcp-endpoint" readonly /><button
@@ -411,24 +414,29 @@
           Verify your email
         </button>
         <p id="account-email-status" class="settings-note" role="status" hidden></p>
-        <form id="add-email-form" hidden>
-          <label for="account-email" data-i18n="Email">Email</label
-          ><input
-            id="account-email"
-            type="email"
-            autocomplete="username"
-            maxlength="254"
-            required
-          />
-          <input
-            id="account-password"
-            type="password"
-            autocomplete="new-password"
-            hidden
-            disabled
-          />
-          <button type="submit" data-i18n="Send verification email">Send verification email</button>
-        </form>
+        <details id="email-link-settings" class="settings-email-link" hidden>
+          <summary data-i18n="Add email (optional)">Add email (optional)</summary>
+          <form id="add-email-form" hidden>
+            <label for="account-email" data-i18n="Email">Email</label
+            ><input
+              id="account-email"
+              type="email"
+              autocomplete="username"
+              maxlength="254"
+              required
+            />
+            <input
+              id="account-password"
+              type="password"
+              autocomplete="new-password"
+              hidden
+              disabled
+            />
+            <button type="submit" data-i18n="Send verification email">
+              Send verification email
+            </button>
+          </form>
+        </details>
         <h3 data-i18n="Linked accounts">Linked accounts</h3>
         <div class="linked-account">
           <span>Telegram <small id="telegram-account-state"></small></span

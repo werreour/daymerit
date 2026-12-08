@@ -20,3 +20,18 @@ for (const [code, row] of Object.entries(rows)) {
   if (values.length !== keys.length) throw Error('Incomplete account translation ' + code);
   keys.forEach((key, i) => (catalogs[code]![key] = values[i] || key));
 }
+
+const optionalEmail: Record<string, string> = {
+  en: 'Add email (optional)',
+  ru: 'Добавить почту (необязательно)',
+  es: 'Añadir correo (opcional)',
+  fr: 'Ajouter une adresse e-mail (facultatif)',
+  pt: 'Adicionar email (opcional)',
+  de: 'E-Mail hinzufügen (optional)',
+  ja: 'メールアドレスを追加（任意）',
+  it: 'Aggiungi email (facoltativo)',
+  uk: 'Додати пошту (необов’язково)',
+  zh: '添加邮箱（可选）',
+};
+for (const [code, label] of Object.entries(optionalEmail))
+  catalogs[code]!['Add email (optional)'] = label;
