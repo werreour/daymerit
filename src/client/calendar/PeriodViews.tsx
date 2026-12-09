@@ -4,13 +4,14 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Activity } from '../api/calendar.js';
 import { t } from '../i18n/register.js';
 import { actionButton } from '../ui/controls.styles.js';
+import { DEFAULT_TARGET, dailyTarget, periodTarget } from '../../shared/targets.js';
+import { sessionStore } from '../stores/index.js';
+import { getLocale } from '../i18n/register.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import {
-  dayTarget,
   capitalize,
   format,
   iso,
-  oneDay,
   panelKind,
   rangeTitle,
   scoreLabels,
@@ -259,7 +260,10 @@ export function StatsPanel({
       total += points;
     }
   }
-  const target = ((+end - +start) / oneDay + 1) * dayTarget;
+  const target = periodTarget(sessionStore.profile.value?.target ?? DEFAULT_TARGET, start, end);
+  const targetLabel = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(
+    target,
+  );
   const eyebrow =
     route.view === 'month'
       ? capitalize(format(start, { month: 'long', year: 'numeric' }))
@@ -270,8 +274,8 @@ export function StatsPanel({
       <p class={panelEyebrow}>{eyebrow}</p>
       <h2 class={panelTitle}>{t(title)}</h2>
       <p class={styles.score}>
-        {String(total).replace('-', '−')}
-        <span>{` / ${target}`}</span>
+        {new Intl.NumberFormat(getLocale()).format(total).replace('-', '−')}
+        <span>{` / ${targetLabel}`}</span>
       </p>
       <p class={panelNote}>{t(scoreLabels[route.view])}</p>
     </>
@@ -290,8 +294,13 @@ function WeekChart({
   const weekdays = weekdayNames();
   const dates = weekdays.map((_, offset) => shift(start, offset));
   const values = dates.map((date) => totals.get(iso(date)));
+  const target = sessionStore.profile.value?.target ?? DEFAULT_TARGET;
+  const targets = dates.map((date) => dailyTarget(target, date));
   const minimum = Math.min(0, ...values.map((value) => value ?? 0));
-  const maximum = Math.max(dayTarget * 1.15, ...values.map((value) => value ?? 0));
+  const maximum = Math.max(
+    ...targets.map((value) => value * 1.15),
+    ...values.map((value) => value ?? 0),
+  );
   const position = (value: number) => ((value - minimum) / (maximum - minimum)) * 100;
   const zero = position(0);
 
@@ -300,9 +309,8 @@ function WeekChart({
       <div
         class={cx(styles.weekChart, 'week-chart')}
         role="group"
-        aria-label={t('Daily points, daily target 20')}
+        aria-label={t('Daily points and target')}
         style={{
-          '--target-line': `${position(dayTarget)}%`,
           '--zero-line': `${zero}%`,
         }}
       >
@@ -315,7 +323,10 @@ function WeekChart({
               className={styles.chartDay}
               ariaLabel={dayAriaLabel(date, value)}
             >
-              <span class={styles.chartPlot}>
+              <span
+                class={styles.chartPlot}
+                style={{ '--target-line': `${position(targets[offset] ?? 0)}%` }}
+              >
                 {value !== undefined && (
                   <span
                     class={cx(styles.chartBar, value < 0 && styles.chartBarNegative)}
@@ -332,7 +343,18 @@ function WeekChart({
           );
         })}
       </div>
-      <figcaption class={styles.chartCaption}>{t('Daily target · 20')}</figcaption>
+      <figcaption class={styles.chartCaption}>
+        {t('Target · {points} / {period}', {
+          points: new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(
+            target.points,
+          ),
+          period: /^(de|ja|zh)\b/.test(getLocale())
+            ? t({ day: 'Day', week: 'Week', month: 'Month' }[target.period])
+            : t({ day: 'Day', week: 'Week', month: 'Month' }[target.period]).toLocaleLowerCase(
+                getLocale(),
+              ),
+        })}
+      </figcaption>
     </figure>
   );
 }
@@ -362,7 +384,7 @@ export function PeriodPanel({
         totals={totals}
         start={start}
         end={end}
-        title={route.view === 'week' ? 'Week' : 'Month'}
+        title={{ day: 'Day', week: 'Week', month: 'Month' }[route.view]}
       />
       {route.view === 'week' && <WeekChart route={route} start={start} totals={totals} />}
       <h3 class={styles.periodEventsTitle}>{t('Activities')}</h3>

@@ -195,5 +195,16 @@
   "Disconnect linked account": "Отключить",
   "Load more": "Показать ещё",
   "Read and write": "Чтение и запись",
-  "Read only": "Только чтение"
+  "Read only": "Только чтение",
+  "Point target": "Цель по баллам",
+  "Choose one period. The others scale proportionally with the number of days.": "Выберите один период. Остальные рассчитываются пропорционально количеству дней.",
+  "Target period": "Период цели",
+  "Save target": "Сохранить цель",
+  "Proportional targets": "Цели на другие периоды",
+  "Daily points and target": "Баллы и цель по дням",
+  "Target · {points} / {period}": "Цель · {points} / {period}",
+  "Day": "День",
+  "Points": "Баллы",
+  "Saving…": "Сохранение…",
+  "About Daymerit": "О Daymerit"
 }

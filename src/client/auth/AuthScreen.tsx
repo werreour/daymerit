@@ -292,7 +292,8 @@ function AuthTelegramAndFeedback(props: {
           {t('Try again')}
         </button>
       </div>
-      <nav class={cx(legalLinks, styles.authLegal, 'auth-legal')} aria-label={t('Legal')}>
+      <nav class={cx(legalLinks, styles.authLegal, 'auth-legal')} aria-label="Daymerit">
+        <a href="/landing">{t('About Daymerit')}</a>
         <a href="/terms">{t('Terms of use')}</a>
         <a href="/privacy">{t('Privacy')}</a>
       </nav>

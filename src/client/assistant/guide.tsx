@@ -267,6 +267,9 @@ export function AssistantGuide({
       <p class={styles.assistantReassurance}>
         {t('Your calendar stays yours. Disconnect any time in Settings.')}
       </p>
+      <a class={styles.assistantFooterLink} href="/landing">
+        {t('About Daymerit')}
+      </a>
     </div>
   );
 }

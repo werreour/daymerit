@@ -195,5 +195,16 @@
   "Disconnect linked account": "Déconnecter",
   "Load more": "Charger plus",
   "Read and write": "Lecture et écriture",
-  "Read only": "Lecture seule"
+  "Read only": "Lecture seule",
+  "Point target": "Objectif de points",
+  "Choose one period. The others scale proportionally with the number of days.": "Choisissez une période. Les autres sont calculées proportionnellement au nombre de jours.",
+  "Target period": "Période de l’objectif",
+  "Save target": "Enregistrer l’objectif",
+  "Proportional targets": "Objectifs proportionnels",
+  "Daily points and target": "Points et objectif par jour",
+  "Target · {points} / {period}": "Objectif · {points} / {period}",
+  "Day": "Jour",
+  "Points": "Points",
+  "Saving…": "Enregistrement…",
+  "About Daymerit": "À propos de Daymerit"
 }

@@ -21,6 +21,9 @@ concurrency:
   group: quality-${{ github.event_name }}-${{ inputs.pull_request || github.ref }}
   cancel-in-progress: false
 
+env:
+  HUSKY: 0
+
 jobs:
   target:
     name: Validate approved target

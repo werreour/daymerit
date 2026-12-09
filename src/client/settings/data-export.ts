@@ -1,3 +1,4 @@
+import { DEFAULT_TARGET } from '../../shared/targets.js';
 import { CALENDAR_PAGE_MAX_LIMIT, eventsPageSchema } from '../../shared/calendar-api.js';
 import type { Guide } from '../../shared/schemas.js';
 import { rubricMarkdown } from '../../shared/rubric.js';
@@ -181,6 +182,8 @@ export async function markdownExport(
   const finalProfile = profileSchema.parse(await retryRead('/api/profile', profile.id, signal));
   if (
     finalProfile.id !== profile.id ||
+    JSON.stringify(finalProfile.target ?? DEFAULT_TARGET) !==
+      JSON.stringify(profile.target ?? DEFAULT_TARGET) ||
     finalEvents.snapshot !== snapshot ||
     finalGuide.version !== guide.version
   ) {
@@ -238,6 +241,8 @@ For other personal-data requests or deletion, contact help@daymerit.io.
 - Account ID: ${inline(profile.id)}
 - Created: ${inline(profile.created_at)}
 - Language: ${inline(profile.language)}
+- Point target: ${profile.target?.points ?? DEFAULT_TARGET.points} per ${profile.target?.period ?? DEFAULT_TARGET.period}
+- Uses default target: ${String(profile.target?.usesDefaultTarget ?? true)}
 - Time zone: ${inline(profile.time_zone || 'Not set')}
 - Email: ${inline(profile.email || 'Not linked')}
 - Email verified: ${String(profile.emailVerified)}

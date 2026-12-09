@@ -1,9 +1,15 @@
+import { LANDING_IMAGES } from '../../shared/landing-media.js';
 import { PUBLIC_ASSETS } from '../../shared/assets.js';
 // Only immutable, public build output belongs in Cache Storage.
 export const CACHE_PREFIX = 'daymerit-shell-';
+export const RESET_CACHE = 'daymerit-reset-pending';
+export const RESET_KEY = '/shell-reset';
+export const SHELL_RESET_LOCK = 'daymerit-shell-reset';
+export const SHELL_STATUS = 'daymerit:shell-status';
 export const CANONICAL_PAGES: Readonly<Record<string, string>> = {
   '/': '/index.html',
   '/connect': '/connect.html',
+  '/landing': '/landing.html',
   '/terms': '/terms.html',
   '/privacy': '/privacy.html',
 };
@@ -14,7 +20,9 @@ export const STARTUP = [
   ...Object.values(CANONICAL_PAGES),
   '/app.js',
   '/connect-page.js',
+  '/landing.js',
   ...PUBLIC_ASSETS,
+  ...LANDING_IMAGES,
 ];
 export function canonicalPagePath(htmlPath: string): string | undefined {
   return Object.hasOwn(PAGE_SOURCES, htmlPath) ? PAGE_SOURCES[htmlPath] : undefined;
@@ -22,7 +30,9 @@ export function canonicalPagePath(htmlPath: string): string | undefined {
 export function isShellPage(pathname: string): boolean {
   return Object.hasOwn(CANONICAL_PAGES, pathname) || Object.hasOwn(PAGE_SOURCES, pathname);
 }
-export const optionalAsset = (path: string) => /^\/password-strength-[a-f0-9]{16}\.js$/.test(path);
+export const optionalAsset = (path: string) =>
+  /^\/password-strength-[a-f0-9]{16}\.js$/.test(path) ||
+  /^\/landing-media\/[a-z-]+-[a-f0-9]{16}\.(png|webp|mp4)$/.test(path);
 export function cacheKey(url: URL, navigation: boolean): string | null {
   if (
     new URLSearchParams(url.hash.slice(1)).has('email') ||

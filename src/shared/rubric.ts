@@ -1,9 +1,16 @@
 import { fail } from './errors.js';
-import { assertEnglishText, guide, parse } from './schemas.js';
+import { guide, parse } from './schemas.js';
 import type { Guide, Rule } from './schemas.js';
 export function validateDocument(value: unknown): asserts value is Guide {
   parse(guide, value);
-  assertEnglishText(JSON.stringify(value), 'Store scoring guide text in English.');
+}
+export function guideHasContent(document: Guide): boolean {
+  const initialNotes =
+    'Target: 20 points per day. Add or change scoring rules only at the owner request. Ask for the score when no rule applies.';
+  return (
+    document.rules.length > 0 ||
+    Boolean(document.notes.trim() && document.notes.trim() !== initialNotes)
+  );
 }
 export function scoreForRule(rule: Rule, quantity: unknown, selected: unknown, reason: unknown) {
   if (

@@ -3,7 +3,7 @@ title: Frontend Architecture
 description: Preact and Signals stores, typed API transport, Linaria inline CSS, ten-locale i18n, Markdown rendering, and client-side data export.
 ---
 
-The Daymerit web client lives under [src/client/](https://github.com/werreour/daymerit/tree/main/src/client) and compiles into two page entry points (`app.tsx` for `/` and `connect-page.ts` for `/connect`), plus a lazy password-strength chunk (`password-strength-<hash>.js`).
+The Daymerit web client lives under [src/client/](https://github.com/werreour/daymerit/tree/main/src/client) and compiles into three page entry points (`app.tsx` for `/`, `connect-page.ts` for `/connect`, and `landing/index.tsx` for `/landing`), plus a lazy password-strength chunk (`password-strength-<hash>.js`).
 
 ## State Management: Preact + Signals Stores
 
@@ -45,6 +45,12 @@ All browser API calls flow through [src/client/api/transport.ts](https://github.
 - Both `<html lang>` and `document.title` (`'Daymerit — activity calendar'`) are localized immediately on initialization via `syncDocumentLanguage()` (using `instance.getFixedT(...)`) and updated on every `languageChanged` event.
 - Calendar dates, weekday names, and ranges use `Intl.DateTimeFormat` with the active locale and account time zone ([src/client/calendar/model.ts](https://github.com/werreour/daymerit/blob/main/src/client/calendar/model.ts)); point totals and targets use `Intl.NumberFormat`.
 - ESLint's `source/english-text` rule keeps source identifiers and comments in English; translation strings belong strictly in the locale JSON catalogs and dedicated server copy tables.
+
+## Public Landing Page
+
+`src/client/landing/` contains the public product overview, its own ten-locale copy, and colocated styles. The build prerenders English HTML with `preact-render-to-string` and inlines the extracted CSS. JavaScript hydrates that markup and selects the preferred language before the initial reveal; readable English remains available without JavaScript. The language picker shares the app's preference resolution and storage key through `src/client/i18n/preferences.ts`.
+
+The landing page makes no account-data requests. Its GitHub link uses `SOURCE_URL`; logos open the application, and `About Daymerit` links return from sign-in, Settings, assistant instructions, and legal pages. Terms and Privacy remain English. Fictional demo images and two five-second clips live in `public/landing-media/` with content-addressed filenames. Screenshots are precached with the public shell; clips load on demand and enter the same immutable cache. Captured product UI stays English, with a note on translated landing pages.
 
 ## Point Targets and Proportional Progress
 

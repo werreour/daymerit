@@ -1,6 +1,9 @@
 /// <reference lib="webworker" />
 import {
   CACHE_PREFIX,
+  RESET_CACHE,
+  RESET_KEY,
+  SHELL_STATUS,
   STARTUP,
   cacheKey,
   canonicalPagePath,
@@ -10,12 +13,21 @@ import {
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD_ID: string;
 const name = CACHE_PREFIX + BUILD_ID;
+self.addEventListener('message', (event) => {
+  if (event.data === SHELL_STATUS) {
+    event.ports[0]?.postMessage({ type: SHELL_STATUS, buildId: BUILD_ID });
+  }
+});
 self.addEventListener('install', (event) => {
   // Only an unregistered/clean browser may precache a generation. Browser
   // replacements wait without fetching while the hard cache is active.
   event.waitUntil(
     (async () => {
-      if (self.registration.active) {
+      const marker = await caches.match(RESET_KEY, { cacheName: RESET_CACHE });
+      const resetId = new URL(self.location.href).searchParams.get('reset');
+      const markerValue = marker ? await marker.text() : null;
+      const resetAuthorized = Boolean(resetId && markerValue === resetId);
+      if (self.registration.active && !resetAuthorized) {
         // A legacy controller may be forwarding cache misses forever and never
         // checking versions. Take over without prefetching, then reset clients.
         await self.skipWaiting();
@@ -39,9 +51,8 @@ self.addEventListener('install', (event) => {
       try {
         const cache = await caches.open(name);
         await Promise.all(STARTUP.map((path, i) => cache.put(path, responses[i]!)));
-        if (!self.registration.active) {
-          await self.skipWaiting();
-        }
+        await caches.delete(RESET_CACHE);
+        await self.skipWaiting();
       } catch (error) {
         await caches.delete(name);
         throw error;
@@ -92,6 +103,7 @@ async function changed(): Promise<boolean> {
       typeof data === 'object' &&
       'buildId' in data &&
       typeof data.buildId === 'string' &&
+      /^[a-f0-9]{64}$/.test(data.buildId) &&
       data.buildId !== BUILD_ID
     );
   } catch {
@@ -113,7 +125,7 @@ async function resetWindow(client: WindowClient): Promise<boolean> {
   ));
 }
 // A fast fingerprint response can arrive before Chromium exposes the newly
-// navigating window through clients.get(). Wait for that window to commit;
+// navigating window through clients.matchAll(). Wait for that window to commit;
 // otherwise the update notification is silently lost on mobile/slow machines.
 async function retireNavigation(event: FetchEvent): Promise<void> {
   const navigation = event.request.mode === 'navigate';
@@ -124,8 +136,9 @@ async function retireNavigation(event: FetchEvent): Promise<void> {
   for (let attempt = 0; attempt < 40; attempt++) {
     // Chromium can retire the resultingClientId while committing a navigation.
     // Recover the committed same-route window instead of losing the update.
-    const direct = id ? await self.clients.get(id) : undefined;
     const windows = await self.clients.matchAll({ type: 'window' });
+    // An obsolete worker must not redirect a window already claimed by its replacement.
+    const direct = windows.find((client) => client.id === id);
     const matching = windows.filter((candidate) => {
       const current = new URL(candidate.url);
       return (

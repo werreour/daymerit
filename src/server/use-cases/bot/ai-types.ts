@@ -51,6 +51,7 @@ export interface BotThread {
 }
 
 export interface OpenedTurn {
+  target?: import('../../../shared/targets.js').TargetSettings;
   turn: BotTurn;
   threads: BotThread[];
   recent: { user_text: string; reply: string }[];

@@ -9,6 +9,7 @@ import { parse, storedGuide, type EventInput, type Guide } from '../../shared/sc
 import type { Activity, Env, ThreadRow, TurnRow } from '../core/types.js';
 import { eventsKeysetWhere } from './events-query.js';
 import { database, prepareSql } from './orm/client.js';
+import { TargetStore } from './targets.js';
 import {
   botOperations,
   botThreads,
@@ -187,6 +188,12 @@ export class BotStore {
 
   operationArguments(name: string, args: unknown): string {
     return JSON.stringify({ userId: this.userId, name, args });
+  }
+  readTarget() {
+    return new TargetStore(this.env, this.userId).read();
+  }
+  updateTargetStatement(target: import('../../shared/targets.js').PointTarget) {
+    return new TargetStore(this.env, this.userId).statement(target);
   }
 
   async readGuide(): Promise<StoredGuide> {

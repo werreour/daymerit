@@ -209,3 +209,14 @@ export const assistantReassurance = css`
   line-height: 1.6;
   padding: 18px 12px;
 `;
+
+export const assistantFooterLink = css`
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+`;

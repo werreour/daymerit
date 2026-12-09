@@ -32,6 +32,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html',
   '.css': 'text/css',
   '.js': 'text/javascript',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
 };
 
 const LEGACY_FORWARDING_SW = `

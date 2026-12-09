@@ -34,6 +34,15 @@ npm run scan:publication
 
 Finally, `npm run scan:publication` verifies that no private paths, secret patterns, or local env credentials appear in tracked files, untracked publishable files, `dist/` and `docs-site/dist/`, or Git history.
 
+### Git Hooks
+
+`npm ci` (or `npm install`) installs Husky through the root `prepare` script. Hooks are versioned in `.husky/` and enabled locally via `core.hooksPath=.husky/_`.
+
+- **Before commit**: `npm run check:commit` runs formatting, type-aware ESLint and architecture checks, Markdown lint, strict TypeScript, and configuration validation. These non-mutating checks inspect the whole working tree, including unstaged changes.
+- **Before push**: `npm run check:push` runs isolated unit/integration tests, desktop/mobile Playwright tests (including the production build), and the publication scan. Install Chromium with `npx playwright install chromium` before the first push.
+
+Both hooks stop Git on failure and never invoke paid AI, send real email, deploy, or access production data. They do not stage or rewrite files. Hook checks can also be run manually with `git hook run pre-commit` and `git hook run pre-push`, without creating a commit or pushing. CI sets `HUSKY=0` and runs the required checks explicitly.
+
 ### Documentation Verification
 
 Canonical documentation lives as plain Markdown in `docs/**/*.md` and is rendered by a separate Astro Starlight project in `docs-site/` using a glob content loader (using Node 24.20+):

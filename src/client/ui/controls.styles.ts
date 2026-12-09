@@ -138,5 +138,8 @@ export const legalLinks = css`
     align-items: center;
     min-height: 44px;
     text-underline-offset: 4px;
+    &:hover {
+      color: var(--ink);
+    }
   }
 `;

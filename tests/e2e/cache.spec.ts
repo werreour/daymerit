@@ -1,3 +1,4 @@
+import { LANDING_IMAGES } from '../../src/shared/landing-media.js';
 import { PUBLIC_ASSETS } from '../../src/shared/assets.js';
 import { test, expect } from '@playwright/test';
 for (const missingClient of [false, true]) {
@@ -23,7 +24,7 @@ for (const missingClient of [false, true]) {
         throw Error('Missing active service worker');
       }
       await worker.evaluate(
-        "Object.defineProperty(self.clients, 'get', {value: async () => undefined})",
+        "const original = self.clients.matchAll.bind(self.clients); Object.defineProperty(self.clients, 'matchAll', {value: async (options) => (await original(options)).map(client => new Proxy(client, {get(target, property) { if (property === 'id') { return 'retired-client'; } const value = Reflect.get(target, property, target); return typeof value === 'function' ? value.bind(target) : value; }}))})",
       );
     }
     const keys = await page.evaluate(async () => {
@@ -35,11 +36,14 @@ for (const missingClient of [false, true]) {
       [
         '/app.js',
         '/connect-page.js',
+        '/landing.js',
+        '/landing.html',
         '/connect.html',
         '/index.html',
         '/terms.html',
         '/privacy.html',
         ...PUBLIC_ASSETS,
+        ...LANDING_IMAGES,
       ].sort(),
     );
     const workerDownloads: string[] = [];
@@ -71,7 +75,7 @@ for (const missingClient of [false, true]) {
     let checks = 0;
     await context.route('**/version.json', async (route) => {
       checks++;
-      await route.fulfill({ json: { buildId: 'new-test-generation' } });
+      await route.fulfill({ json: { buildId: '0'.repeat(64) } });
     });
     const updatePage = page.waitForResponse((response) =>
       response.url().endsWith('/sw-update.html'),
@@ -123,9 +127,11 @@ for (const missingClient of [false, true]) {
       ),
     ).toBe(true);
     await context.setOffline(false);
+    await page.evaluate(() => caches.open('daymerit-shell-stale'));
     await page.goto('/?reset-sw=1#settings');
     await expect(page).toHaveURL(/\/#settings$/);
     await expect(page.locator('html')).not.toHaveAttribute('data-booting');
+    expect(await page.evaluate(() => caches.has('daymerit-shell-stale'))).toBe(false);
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) {
@@ -203,7 +209,7 @@ for (const missingClient of [false, true]) {
         throw Error('Missing active service worker');
       }
       await worker.evaluate(
-        "Object.defineProperty(self.clients, 'get', {value: async () => undefined})",
+        "const original = self.clients.matchAll.bind(self.clients); Object.defineProperty(self.clients, 'matchAll', {value: async (options) => (await original(options)).map(client => new Proxy(client, {get(target, property) { if (property === 'id') { return 'retired-client'; } const value = Reflect.get(target, property, target); return typeof value === 'function' ? value.bind(target) : value; }}))})",
       );
     }
     const requests: string[] = [];
@@ -350,4 +356,176 @@ test('cache registration and reset cleanup do not wait for reveal animation', as
     await navigator.serviceWorker.ready;
   });
   await expect(page.locator('html')).toHaveAttribute('data-booting');
+});
+
+for (const retainedRegistration of [false, true]) {
+  test(`hard reset with another controlled tab stays cached (retained registration: ${retainedRegistration})`, async ({
+    page,
+    context,
+  }) => {
+    if (retainedRegistration) {
+      // Model unregister resolving before another client's registration is retired.
+      await page.addInitScript(() => {
+        ServiceWorkerRegistration.prototype.unregister = async () => true;
+      });
+    }
+    await page.goto('/');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    const background = await context.newPage();
+    await background.goto('/terms');
+    await expect
+      .poll(() => background.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+      .toBe(true);
+    await page.evaluate(async () => {
+      const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
+      await (await caches.open(name)).delete('/app.js');
+    });
+    const firstReset = page.waitForResponse((response) =>
+      response.url().includes('/sw-update.html'),
+    );
+    await page.reload();
+    await firstReset;
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'));
+          return name ? Boolean(await (await caches.open(name)).match('/app.js')) : false;
+        }),
+      )
+      .toBe(true);
+    const resets: string[] = [];
+    const downloads: string[] = [];
+    context.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/sw-update.html') {
+        resets.push(path);
+      }
+      if (path === '/sw.js' || (request.serviceWorker() && ['/', '/app.js'].includes(path))) {
+        downloads.push(path);
+      }
+    });
+    const installedScript = await page.evaluate(
+      async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.scriptURL,
+    );
+    for (let reload = 0; reload < 3; reload++) {
+      const appScript = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/app.js',
+      );
+      const response = await page.reload();
+      expect((await appScript).fromServiceWorker()).toBe(true);
+      expect(
+        await page.evaluate(
+          async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.scriptURL,
+        ),
+      ).toBe(installedScript);
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+      expect(response?.fromServiceWorker()).toBe(true);
+    }
+    expect(resets).toEqual([]);
+    expect(downloads).toEqual([]);
+    await background.close();
+  });
+}
+
+test('failed replacement installation stays on the updater and a retry recovers', async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => {
+    ServiceWorkerRegistration.prototype.unregister = async () => true;
+  });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
+    await (await caches.open(name)).delete('/app.js');
+  });
+  await context.route('**/app.js', async (route) => {
+    if (route.request().serviceWorker()) {
+      await route.abort('failed');
+      return;
+    }
+    await route.continue();
+  });
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText(
+    'Could not update. Check your connection, then reload this page.',
+  );
+  await expect(page).toHaveURL(/\/sw-update\.html/);
+  expect(await page.evaluate(() => caches.has('daymerit-reset-pending'))).toBe(false);
+  await context.unroute('**/app.js');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  const warm = await page.reload();
+  expect(warm?.fromServiceWorker()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+});
+
+test('simultaneous updater tabs share one completed reset', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const second = await context.newPage();
+  await second.goto('/terms');
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
+    await (await caches.open(name)).delete('/app.js');
+  });
+  const scripts: string[] = [];
+  context.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/sw.js') {
+      scripts.push(request.url());
+    }
+  });
+  await Promise.all([
+    page.goto('/sw-update.html#next=%2F'),
+    second.goto('/sw-update.html#next=%2Fterms'),
+  ]);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(second).toHaveURL(/\/terms$/);
+  await expect(second.locator('h1')).toBeVisible();
+  expect(scripts.filter((url) => new URL(url).searchParams.has('reset'))).toHaveLength(1);
+  const warm = await page.reload();
+  expect(warm?.fromServiceWorker()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+});
+
+test('a normal tab cannot replace the worker while another tab installs a reset', async ({
+  page,
+  context,
+}) => {
+  // Start without an active worker, as after a completed unregister in another tab.
+  await page.goto('/terms');
+  let release = () => {};
+  let markInstalling = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const installing = new Promise<void>((resolve) => {
+    markInstalling = resolve;
+  });
+  await context.route('**/app.js', async (route) => {
+    if (route.request().serviceWorker()) {
+      markInstalling();
+      await held;
+    }
+    await route.continue();
+  });
+  await page.goto('/sw-update.html#next=%2F');
+  await installing;
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  release();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect
+    .poll(() => second.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+  const warm = await second.reload();
+  expect(warm?.fromServiceWorker()).toBe(true);
+  await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });

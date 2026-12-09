@@ -11,6 +11,7 @@ import { downloadMarkdownExport } from './data-export.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
 import { SettingsMcpSection } from './SettingsMcpSection.js';
+import { TargetSettings } from './TargetSettings.js';
 
 const CLOSE_ANIMATION_FALLBACK = 240;
 
@@ -484,6 +485,14 @@ function SettingsDialogContent({
         detailsRef={languageDetailsRef}
         onSelect={(code) => void selectLanguage(code)}
       />
+      {profile && (
+        <TargetSettings
+          profile={profile}
+          open={open}
+          onProfileChange={setProfile}
+          onError={showError}
+        />
+      )}
       <SettingsMcpSection
         profile={profile}
         open={open}
@@ -508,7 +517,8 @@ function SettingsDialogContent({
         exportStatus={exportStatus}
         onExport={() => void handleDataExport()}
       />
-      <nav class={cx(legalLinks, styles.settingsLegal, 'settings-legal')} aria-label={t('Legal')}>
+      <nav class={cx(legalLinks, styles.settingsLegal, 'settings-legal')} aria-label="Daymerit">
+        <a href="/landing">{t('About Daymerit')}</a>
         <a href="/terms">{t('Terms of use')}</a>
         <a href="/privacy">{t('Privacy')}</a>
       </nav>

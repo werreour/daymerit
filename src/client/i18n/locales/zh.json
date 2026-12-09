@@ -195,5 +195,16 @@
   "Disconnect linked account": "解除关联",
   "Load more": "加载更多",
   "Read and write": "读取和写入",
-  "Read only": "仅读取"
+  "Read only": "仅读取",
+  "Point target": "积分目标",
+  "Choose one period. The others scale proportionally with the number of days.": "选择一个周期，其他周期的目标将按天数成比例计算。",
+  "Target period": "目标周期",
+  "Save target": "保存目标",
+  "Proportional targets": "其他周期的目标",
+  "Daily points and target": "每日积分与目标",
+  "Target · {points} / {period}": "目标 · {points} / {period}",
+  "Day": "日",
+  "Points": "积分",
+  "Saving…": "正在保存…",
+  "About Daymerit": "关于Daymerit"
 }

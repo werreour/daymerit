@@ -1029,6 +1029,108 @@ async function testEmptyAccountAdoptionToctouProtectsCustomizedRubric(): Promise
   }
 }
 
+async function testEmptyAccountAdoptionProtectsCustomPointTarget(): Promise<void> {
+  const { env, sqlite, request, registerEmailAccount } = createHarness();
+  try {
+    await telegramAccount(env, '408', 'en');
+    const { sessionCookie: preflightCookie, user: preflightUser } = await registerEmailAccount(
+      'adopt-target-preflight@example.test',
+      'adopt-target-password-123',
+    );
+    const savedTarget = await request('/api/profile', {
+      method: 'PATCH',
+      cookie: preflightCookie,
+      data: { target: { period: 'day', points: 20 } },
+    });
+    assert.equal(savedTarget.status, 200);
+    const preflightLink = await request('/api/account/telegram', {
+      method: 'POST',
+      cookie: preflightCookie,
+      data: {},
+    });
+    assert.equal(preflightLink.status, 200);
+    const { challenge: preflightChallenge } = await testJson(preflightLink);
+    assert.equal((await inspectTelegramAuth(env, preflightChallenge, '408')).status, 'pending');
+    await assert.rejects(decideTelegramAuth(env, preflightChallenge, '408', 'approve'), {
+      status: 409,
+    });
+    assert.ok(sqlite.prepare('SELECT id FROM users WHERE id=?').get(preflightUser.id));
+    assert.equal(
+      sqlRow(
+        sqlite
+          .prepare('SELECT user_id FROM account_emails WHERE email=?')
+          .get('adopt-target-preflight@example.test'),
+      ).user_id,
+      preflightUser.id,
+    );
+    const preflightTarget = sqlRow(
+      sqlite
+        .prepare('SELECT period, points FROM user_targets WHERE user_id=?')
+        .get(preflightUser.id),
+    );
+    assert.equal(preflightTarget.period, 'day');
+    assert.equal(preflightTarget.points, 20);
+
+    await telegramAccount(env, '409', 'en');
+    const { sessionCookie: racedCookie, user: racedUser } = await registerEmailAccount(
+      'adopt-target-toctou@example.test',
+      'adopt-target-toctou-password-123',
+    );
+    const racedLink = await request('/api/account/telegram', {
+      method: 'POST',
+      cookie: racedCookie,
+      data: {},
+    });
+    assert.equal(racedLink.status, 200);
+    const { challenge: racedChallenge } = await testJson(racedLink);
+    assert.equal((await inspectTelegramAuth(env, racedChallenge, '409')).status, 'pending');
+
+    // Simulate a custom target save arriving between canAdoptEmptyAccount and the atomic batch.
+    const originalBatch = env.DB.batch.bind(env.DB);
+    let batchCount = 0;
+    async function raceTargetBatch<T = unknown>(
+      statements: D1PreparedStatement[],
+    ): Promise<D1Result<T>[]> {
+      batchCount += 1;
+      if (batchCount === 2) {
+        sqlite
+          .prepare('INSERT INTO user_targets(user_id, period, points) VALUES(?, ?, ?)')
+          .run(racedUser.id, 'week', 105);
+      }
+      return originalBatch<T>(statements);
+    }
+    env.DB.batch = raceTargetBatch;
+    try {
+      await assert.rejects(decideTelegramAuth(env, racedChallenge, '409', 'approve'), {
+        status: 409,
+      });
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+
+    assert.ok(sqlite.prepare('SELECT id FROM users WHERE id=?').get(racedUser.id));
+    assert.ok(
+      sqlite.prepare('SELECT user_id FROM user_revisions WHERE user_id=?').get(racedUser.id),
+    );
+    assert.ok(sqlite.prepare('SELECT user_id FROM user_rubrics WHERE user_id=?').get(racedUser.id));
+    assert.equal(
+      sqlRow(
+        sqlite
+          .prepare('SELECT user_id FROM account_emails WHERE email=?')
+          .get('adopt-target-toctou@example.test'),
+      ).user_id,
+      racedUser.id,
+    );
+    const racedTarget = sqlRow(
+      sqlite.prepare('SELECT period, points FROM user_targets WHERE user_id=?').get(racedUser.id),
+    );
+    assert.equal(racedTarget.period, 'week');
+    assert.equal(racedTarget.points, 105);
+  } finally {
+    sqlite.close();
+  }
+}
+
 async function testDeletedAccountCannotBeResurrectedByEmailOrTelegram(): Promise<void> {
   const { env, sqlite, emails, resetRateLimits, request, registerEmailAccount, loginWithTelegram } =
     createHarness();
@@ -1378,7 +1480,7 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
     );
 
     assert.equal(batchCalls, 1, 'profileForUser must issue a single db.batch roundtrip');
-    assert.equal(capturedProfileSql.length, 2);
+    assert.equal(capturedProfileSql.length, 3);
     for (const sqlText of capturedProfileSql) {
       assert.ok(!sqlText.includes('"users"'), `profileForUser should not join users: ${sqlText}`);
       const plan = (
@@ -1576,6 +1678,10 @@ describe('authentication concurrency and race regressions', () => {
   test(
     'protects customized rubric from empty-account adoption TOCTOU race',
     testEmptyAccountAdoptionToctouProtectsCustomizedRubric,
+  );
+  test(
+    'protects custom point target during empty-account adoption preflight and TOCTOU race',
+    testEmptyAccountAdoptionProtectsCustomPointTarget,
   );
   test(
     'allows Telegram link status polling beyond the recent-auth window',

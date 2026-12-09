@@ -149,14 +149,16 @@ export const globals = css`
     }
 
     body.assistant-active,
-    body.guide-body {
+    body.guide-body,
+    body.landing-body {
       display: block;
       width: 100%;
       margin: 0;
     }
 
     body.assistant-active::after,
-    body.guide-body::after {
+    body.guide-body::after,
+    body.landing-body::after {
       display: none;
     }
 

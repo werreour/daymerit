@@ -28,7 +28,7 @@ describe('MCP SDK StreamableHTTP client integration', () => {
     });
     client = new Client({ name: 'Ritm integration check', version: '1.0.0' });
     await client.connect(transport);
-    assert.equal((await client.listTools()).tools.length, 7);
+    assert.equal((await client.listTools()).tools.length, 9);
     const created = await client.callTool({
       name: 'create_event',
       arguments: {

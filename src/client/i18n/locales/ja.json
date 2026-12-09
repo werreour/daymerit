@@ -195,5 +195,16 @@
   "Disconnect linked account": "連携を解除",
   "Load more": "もっと読み込む",
   "Read and write": "読み取りと書き込み",
-  "Read only": "読み取り専用"
+  "Read only": "読み取り専用",
+  "Point target": "ポイント目標",
+  "Choose one period. The others scale proportionally with the number of days.": "期間を1つ選ぶと、他の期間の目標は日数に応じて計算されます。",
+  "Target period": "目標の期間",
+  "Save target": "目標を保存",
+  "Proportional targets": "他の期間の目標",
+  "Daily points and target": "日ごとのポイントと目標",
+  "Target · {points} / {period}": "目標 · {points} / {period}",
+  "Day": "日",
+  "Points": "ポイント",
+  "Saving…": "保存中…",
+  "About Daymerit": "Daymeritについて"
 }

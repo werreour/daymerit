@@ -195,5 +195,16 @@
   "Disconnect linked account": "Trennen",
   "Load more": "Mehr laden",
   "Read and write": "Lesen und Schreiben",
-  "Read only": "Nur Lesen"
+  "Read only": "Nur Lesen",
+  "Point target": "Punkteziel",
+  "Choose one period. The others scale proportionally with the number of days.": "Wähle einen Zeitraum. Die anderen werden proportional zur Anzahl der Tage berechnet.",
+  "Target period": "Zielzeitraum",
+  "Save target": "Ziel speichern",
+  "Proportional targets": "Anteilig berechnete Ziele",
+  "Daily points and target": "Tägliche Punkte und Ziel",
+  "Target · {points} / {period}": "Ziel · {points} / {period}",
+  "Day": "Tag",
+  "Points": "Punkte",
+  "Saving…": "Wird gespeichert…",
+  "About Daymerit": "Über Daymerit"
 }

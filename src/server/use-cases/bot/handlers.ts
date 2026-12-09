@@ -28,7 +28,8 @@ export async function openBotTurn(
   const latest = threads[0];
   const recent = latest ? await store.readRecentReplies(latest.id, payload.id, 4) : [];
   const rubric = await store.readGuide();
-  return { turn: formatTurn(turn), threads, profile, recent, rubric };
+  const target = await store.readTarget();
+  return { turn: formatTurn(turn), threads, profile, recent, rubric, target };
 }
 
 export async function routeBotTurn(store: BotStore, payload: BotRoutePayload): Promise<RoutedTurn> {

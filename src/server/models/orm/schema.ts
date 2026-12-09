@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 const createdAt = () =>
   text()
@@ -10,6 +10,14 @@ export const users = sqliteTable('users', {
   language: text().notNull().default('en'),
   time_zone: text(),
   created_at: createdAt(),
+});
+export const userTargets = sqliteTable('user_targets', {
+  user_id: text()
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  period: text().notNull(),
+  points: real().notNull(),
 });
 export const events = sqliteTable(
   'events',

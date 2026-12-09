@@ -1,7 +1,14 @@
 import { and, eq, isNull, notExists, sql } from 'drizzle-orm';
 import { database, prepareSql } from './orm/client.js';
 import { emptyGuide as initialGuide } from './orm/initial-guide.js';
-import { accountEmails, linkedAccounts, userRevisions, userRubrics, users } from './orm/schema.js';
+import {
+  accountEmails,
+  linkedAccounts,
+  userRevisions,
+  userRubrics,
+  users,
+  userTargets,
+} from './orm/schema.js';
 import { fail } from '../../shared/errors.js';
 import {
   SUPPORTED_LANGUAGES,
@@ -9,6 +16,7 @@ import {
   type LanguageCode,
 } from '../../shared/i18n/languages.js';
 import type { Env, Profile, User } from '../core/types.js';
+import { DEFAULT_TARGET, pointTargetSchema } from '../../shared/targets.js';
 
 export const languages = SUPPORTED_LANGUAGES;
 export const emptyGuide = initialGuide;
@@ -210,7 +218,7 @@ export async function telegramAccount(
 
 export async function profileForUser(env: Env, user: User): Promise<Profile> {
   const db = database(env);
-  const [emailRows, telegramRows] = await db.batch([
+  const [emailRows, telegramRows, targetRows] = await db.batch([
     db
       .select({ email: accountEmails.email, verified_at: accountEmails.verified_at })
       .from(accountEmails)
@@ -221,11 +229,20 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
       .from(linkedAccounts)
       .where(and(eq(linkedAccounts.user_id, user.id), eq(linkedAccounts.provider, 'telegram')))
       .limit(1),
+    db
+      .select({ period: userTargets.period, points: userTargets.points })
+      .from(userTargets)
+      .where(eq(userTargets.user_id, user.id))
+      .limit(1),
   ]);
+  const target = targetRows[0];
   const email = emailRows[0];
   const telegram = telegramRows[0];
   return {
     ...user,
+    target: target
+      ? { ...pointTargetSchema.parse(target), usesDefaultTarget: false }
+      : { ...DEFAULT_TARGET },
     email: email?.email || null,
     emailVerified: Boolean(email?.verified_at),
     telegram: telegram ? { id: telegram.provider_id } : null,

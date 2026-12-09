@@ -159,7 +159,7 @@ describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog pari
         env,
       );
     assert.equal((await mcp('initialize', { protocolVersion: '2025-11-25' })).status, 200);
-    assert.equal((await (await mcp('tools/list', {})).json()).result.tools.length, 7);
+    assert.equal((await (await mcp('tools/list', {})).json()).result.tools.length, 9);
     assert.equal((await mcp('tools/list', {}, 1, 'invalid')).status, 401);
     let result = await (
       await mcp('tools/call', { name: 'create_event', arguments: { ...event, id: 'mcp-event' } })

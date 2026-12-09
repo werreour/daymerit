@@ -135,12 +135,19 @@
       }
       footer {
         display: flex;
+        flex-wrap: wrap;
+        align-items: center;
         justify-content: space-between;
         gap: 16px;
         border-top: 1px solid #e1e7de;
         padding: 24px 0 36px;
         font-size: 13px;
         color: #58665d;
+      }
+      footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
       }
       @keyframes appear {
         from {
@@ -295,7 +302,9 @@
           </p>
         </section>
       </main>
-      <footer><span>Daymerit</span><a href="mailto:help@daymerit.io">help@daymerit.io</a></footer>
+      <footer>
+        <a href="/landing">About Daymerit</a><a href="mailto:help@daymerit.io">help@daymerit.io</a>
+      </footer>
     </div>
   </body>
 </html>

@@ -30,6 +30,16 @@ describe('service worker cache policy', () => {
   test('maps canonical navigation pages and strips unsafe query params', () => {
     assert.equal(cacheKey(new URL('/?month=2026-12', origin), true), '/index.html');
     assert.equal(cacheKey(new URL('/connect', origin), true), '/connect.html');
+    assert.equal(cacheKey(new URL('/landing', origin), true), '/landing.html');
+    assert.equal(cacheKey(new URL('/landing.js', origin), false), '/landing.js');
+    assert.equal(
+      cacheKey(new URL('/landing-media/week-0123456789abcdef.mp4', origin), false),
+      '/landing-media/week-0123456789abcdef.mp4',
+    );
+    assert.equal(
+      cacheKey(new URL('/landing-media/week-0123456789abcdef.mp4?email=private', origin), false),
+      null,
+    );
     for (const name of ['terms', 'privacy']) {
       assert.equal(cacheKey(new URL(`/${name}`, origin), true), `/${name}.html`);
       assert.equal(cacheKey(new URL(`/${name}.html`, origin), true), `/${name}.html`);

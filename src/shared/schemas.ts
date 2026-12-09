@@ -13,7 +13,9 @@ export const rule = z.strictObject({
     .trim()
     .min(1)
     .max(2000)
-    .describe('English Markdown scoring criteria. Preserve formatting when editing.'),
+    .describe(
+      'Markdown scoring criteria in the existing guide language, or the user preferred language for a new guide. Preserve formatting when editing.',
+    ),
   points: z.union([
     z.int().min(-999).max(999),
     z
@@ -27,7 +29,7 @@ const baseGuide = z
       .string()
       .max(20000)
       .describe(
-        'English Markdown general scoring instructions, shown above all rules. Preserve unrelated instructions.',
+        'Markdown general scoring instructions, shown above all rules. Keep the existing guide language and preserve unrelated instructions.',
       ),
     rules: z.array(rule).max(200),
   })

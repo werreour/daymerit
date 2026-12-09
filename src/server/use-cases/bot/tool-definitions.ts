@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { eventCursorSchema, isoDateSchema } from '../../../shared/calendar-api.js';
 import { eventFields, guide, type EventInput } from '../../../shared/schemas.js';
 import { timeZoneSchema } from '../../../shared/time-zone.js';
+import { pointTargetSchema } from '../../../shared/targets.js';
 
 // Grok strict schemas require every advertised property; optional model fields accept null and normalize to undefined.
 function optionalModelField<T extends z.ZodType>(schema: T) {
@@ -78,7 +79,7 @@ const readRubricTool = defineBotTool(
 
 const updateRubricTool = defineBotTool(
   'update_rubric',
-  'Replace the English scoring document only when the owner asks to establish or change scoring. Preserve unrelated rules. Does not rescore existing events.',
+  'Replace the scoring document only when the owner asks to establish or change scoring. Preserve the existing guide language; use the account preferred language for an empty guide. Preserve unrelated rules. Does not rescore existing events.',
   z.strictObject({
     version: z.int().positive(),
     document: guide,
@@ -99,7 +100,7 @@ const findEventsTool = defineBotTool(
 
 const addEventTool = defineBotTool(
   'add_event',
-  'Record an event using a current rubric rule. Backend computes points = selected unit value × quantity. For a fixed rule pass null for unitPoints and scoreReason. For a range rule choose integer unitPoints between points.min and points.max using its criteria and include an English scoreReason; ask if necessary details are missing. Translate all stored text into English. Date and time use the owner’s configured account time zone (or the updated timeZone and currentLocalDateTime returned by set_timezone in this turn). If no time zone is configured yet, ask for the owner’s time zone or city and save it with set_timezone before resolving relative dates or current time. Ask for a scoring rule if none fits.',
+  'Record an event using a current rubric rule. Backend computes points = selected unit value × quantity. For a fixed rule pass null for unitPoints and scoreReason. For a range rule choose integer unitPoints between points.min and points.max using its criteria and include an English scoreReason; ask if necessary details are missing. Translate the event title, context, description and score reason into English. Date and time use the owner’s configured account time zone (or the updated timeZone and currentLocalDateTime returned by set_timezone in this turn). If no time zone is configured yet, ask for the owner’s time zone or city and save it with set_timezone before resolving relative dates or current time. Ask for a scoring rule if none fits.',
   z.strictObject({
     title: eventFields.title,
     date: eventFields.date,
@@ -140,6 +141,11 @@ const setTimeZoneTool = defineBotTool(
     timeZone: timeZoneSchema,
   }),
 );
+const setTargetTool = defineBotTool(
+  'set_point_target',
+  'Set the owner point target only when they choose or confirm a value. Choose one period (day, week, month); other periods are proportional and respect month lengths. Even explicitly saving 20 per day clears usesDefaultTarget. Do not silently accept the default for the owner.',
+  pointTargetSchema,
+);
 
 const botToolList = [
   readRubricTool,
@@ -149,6 +155,7 @@ const botToolList = [
   editEventTool,
   deleteEventTool,
   setTimeZoneTool,
+  setTargetTool,
 ] as const;
 
 export const botToolCallSchema = z.discriminatedUnion('name', [
@@ -159,6 +166,7 @@ export const botToolCallSchema = z.discriminatedUnion('name', [
   editEventTool.callSchema,
   deleteEventTool.callSchema,
   setTimeZoneTool.callSchema,
+  setTargetTool.callSchema,
 ]);
 export type BotToolCall = z.infer<typeof botToolCallSchema>;
 

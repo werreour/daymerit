@@ -232,7 +232,7 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
         env,
       );
     const listed = await (await mcp(tokens.access_token)).json();
-    assert.equal(listed.result.tools.length, 3, 'Read-only consent excludes write tools');
+    assert.equal(listed.result.tools.length, 4, 'Read-only consent excludes write tools');
     const write = await worker.fetch(
       new Request(`${origin}/mcp`, {
         method: 'POST',

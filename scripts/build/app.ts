@@ -3,7 +3,11 @@ import wywInJS from '@wyw-in-js/esbuild';
 import { build } from 'esbuild';
 import { PUBLIC_ASSETS, FAVICON_LINKS } from '../../src/shared/assets.js';
 import { STARTUP } from '../../src/sw/shared/cache-policy.js';
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import landingCopy from '../../src/client/landing/locales/en.json' with { type: 'json' };
+import { DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
+import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 
 await prepareOutput();
 await bundleClient();
@@ -21,6 +25,7 @@ async function bundleClient() {
   await build({
     entryPoints: {
       app: 'src/client/app.tsx',
+      landing: 'src/client/landing/index.tsx',
       'connect-page': 'src/client/connect-page.ts',
       'sw-update': 'src/sw/browser/update.ts',
       'password-strength': 'src/client/auth/password-strength.ts',
@@ -75,6 +80,7 @@ async function writePagesAndAssets() {
     );
   }
 
+  await writeLandingPage();
   await copyFile('public/terms.html', 'dist/terms.html');
   await copyFile('public/privacy.html', 'dist/privacy.html');
   await copyFile('public/_headers', 'dist/_headers');
@@ -88,6 +94,67 @@ async function writePagesAndAssets() {
   );
   for (const path of PUBLIC_ASSETS) {
     await copyFile(`public${path}`, `dist${path}`);
+  }
+}
+
+async function renderLandingHtml(): Promise<string> {
+  await build({
+    entryPoints: ['src/client/landing/prerender.tsx'],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    jsx: 'automatic',
+    jsxImportSource: 'preact',
+    outfile: 'output/build/landing-render.mjs',
+    plugins: [wywInJS({ filter: /\.styles\.ts$/, sourceMap: false, prefixer: false })],
+  });
+  const rendered: unknown = await import(
+    pathToFileURL(resolve('output/build/landing-render.mjs')).href
+  );
+  if (
+    !rendered ||
+    typeof rendered !== 'object' ||
+    !('html' in rendered) ||
+    typeof rendered.html !== 'string'
+  ) {
+    throw Error('Landing page prerender did not produce HTML.');
+  }
+  return rendered.html;
+}
+
+function escapeMarkup(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+async function writeLandingPage() {
+  const content = await renderLandingHtml();
+  const css = await readFile('dist/landing.css', 'utf8');
+  const template = await readFile('src/client/landing.html', 'utf8');
+  await writeFile(
+    'dist/landing.html',
+    template
+      .replace('<!-- app-icons -->', FAVICON_LINKS)
+      .replace(
+        '<link rel="stylesheet" href="/landing.css" />',
+        `<style id="landing-styles">${css}</style>`,
+      )
+      .replace('<!-- landing-content -->', content)
+      .replaceAll('__PUBLIC_ORIGIN__', DEFAULT_PUBLIC_URL)
+      .replace('__LANDING_TITLE__', escapeMarkup(landingCopy['Page title']))
+      .replace('__LANDING_DESCRIPTION__', escapeMarkup(landingCopy['Page description'])),
+  );
+  await rm('dist/landing.css', { force: true });
+  await mkdir('dist/landing-media', { recursive: true });
+  const media = await readdir('public/landing-media');
+  for (const name of media) {
+    if (!/^[a-z-]+-[a-f0-9]{16}\.(png|webp|mp4)$/.test(name)) {
+      throw Error('Only fingerprinted, sanitized landing media belongs in public/landing-media.');
+    }
+    await copyFile(`public/landing-media/${name}`, `dist/landing-media/${name}`);
   }
 }
 

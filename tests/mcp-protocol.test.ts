@@ -90,7 +90,7 @@ describe('MCP protocol validation and hardening', () => {
     const modernBody = z
       .object({ result: z.object({ tools: z.array(z.unknown()) }) })
       .parse(await modern.json());
-    assert.equal(modernBody.result.tools.length, 7);
+    assert.equal(modernBody.result.tools.length, 9);
 
     for (const response of [modern, badVersion, badAccept, oversized, wrongResource]) {
       assert.equal(response.headers.get('Cache-Control'), 'no-store');

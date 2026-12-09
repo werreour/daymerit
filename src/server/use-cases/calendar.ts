@@ -23,6 +23,8 @@ import {
 import type { Activity, Env } from '../core/types.js';
 import { eventsKeysetWhere } from '../models/events-query.js';
 import { database, prepareSql } from '../models/orm/client.js';
+import { TargetStore } from '../models/targets.js';
+import type { PointTarget } from '../../shared/targets.js';
 import {
   events,
   userDailySummaries,
@@ -55,6 +57,20 @@ export class Calendar {
     }
     const document = parse(storedGuide, JSON.parse(stored.document));
     return { ...document, version: stored.version, updatedAt: stored.updated_at };
+  }
+  async getPreferences() {
+    const user = await this.db
+      .select({ language: users.language, timeZone: users.time_zone })
+      .from(users)
+      .where(eq(users.id, this.userId))
+      .get();
+    if (!user) {
+      fail('Account not found.', 404);
+    }
+    return { ...user, target: await new TargetStore(this.env, this.userId).read() };
+  }
+  async setPointTarget(input: PointTarget) {
+    return new TargetStore(this.env, this.userId).save(input);
   }
 
   async saveGuide(input: GuideUpdate) {

@@ -195,5 +195,16 @@
   "Disconnect linked account": "Disconnect",
   "Load more": "Load more",
   "Read and write": "Read and write",
-  "Read only": "Read only"
+  "Read only": "Read only",
+  "Point target": "Point target",
+  "Choose one period. The others scale proportionally with the number of days.": "Choose one period. The others scale proportionally with the number of days.",
+  "Target period": "Target period",
+  "Save target": "Save target",
+  "Proportional targets": "Proportional targets",
+  "Daily points and target": "Daily points and target",
+  "Target · {points} / {period}": "Target · {points} / {period}",
+  "Day": "Day",
+  "Points": "Points",
+  "Saving…": "Saving…",
+  "About Daymerit": "About Daymerit"
 }

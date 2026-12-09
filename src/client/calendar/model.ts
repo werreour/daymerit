@@ -2,7 +2,6 @@ import { isValidTimeZone } from '../../shared/time-zone.js';
 import { getLanguage, getLocale, t } from '../i18n/register.js';
 import type { Activity } from '../api/calendar.js';
 export const oneDay = 86_400_000;
-export const dayTarget = 20;
 
 export const weekdayNames = () =>
   getLanguage() === 'pt'

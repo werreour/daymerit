@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { timeZoneSchema } from '../../shared/time-zone.js';
 import { requestJson } from './transport.js';
+import { pointTargetSchema, type PointTarget } from '../../shared/targets.js';
 
 export const profileSchema = z.object({
   id: z.string(),
   language: z.string(),
+  target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
   time_zone: timeZoneSchema.nullable().optional(),
   created_at: z.string(),
   email: z.string().nullable(),
@@ -36,12 +38,14 @@ export function getProfile(options: { signal?: AbortSignal | undefined } = {}): 
 }
 
 export function updateProfile(params: {
+  target?: PointTarget | undefined;
   language?: string | undefined;
   timeZone?: string | undefined;
   expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<Profile> {
   const data = {
+    ...(params.target !== undefined ? { target: params.target } : {}),
     ...(params.language !== undefined ? { language: params.language } : {}),
     ...(params.timeZone !== undefined ? { timeZone: params.timeZone } : {}),
   };

@@ -13,6 +13,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { unionAll } from 'drizzle-orm/sqlite-core';
 import { database } from './orm/client.js';
 import {
   accountEmails,
@@ -27,6 +28,7 @@ import {
   userRevisions,
   userRubrics,
   users,
+  userTargets,
 } from './orm/schema.js';
 import { timestamp } from '../core/clock.js';
 import type { Env } from '../core/types.js';
@@ -183,39 +185,47 @@ export async function canAdoptEmptyAccount(
   telegramOwnerId: string,
 ): Promise<boolean> {
   const db = database(env);
-  const [userEvents, userTurns, userThreads, activeGrants, guides, ownerEmails] = await db.batch([
-    db.select({ id: events.id }).from(events).where(eq(events.user_id, emptyUserId)).limit(1),
-    db.select({ id: botTurns.id }).from(botTurns).where(eq(botTurns.user_id, emptyUserId)).limit(1),
-    db
-      .select({ id: botThreads.id })
-      .from(botThreads)
-      .where(eq(botThreads.user_id, emptyUserId))
-      .limit(1),
-    db
-      .select({ id: oauthGrants.id })
-      .from(oauthGrants)
-      .where(and(eq(oauthGrants.user_id, emptyUserId), eq(oauthGrants.revoked, 0)))
-      .limit(1),
-    db
-      .select({ version: userRubrics.version })
-      .from(userRubrics)
-      .where(eq(userRubrics.user_id, emptyUserId))
-      .limit(1),
-    db
-      .select({ user_id: accountEmails.user_id })
-      .from(accountEmails)
-      .where(eq(accountEmails.user_id, telegramOwnerId))
-      .limit(1),
-  ]);
+  const [userEvents, userTurns, userThreads, activeGrants, customSettings, ownerEmails] =
+    await db.batch([
+      db.select({ id: events.id }).from(events).where(eq(events.user_id, emptyUserId)).limit(1),
+      db
+        .select({ id: botTurns.id })
+        .from(botTurns)
+        .where(eq(botTurns.user_id, emptyUserId))
+        .limit(1),
+      db
+        .select({ id: botThreads.id })
+        .from(botThreads)
+        .where(eq(botThreads.user_id, emptyUserId))
+        .limit(1),
+      db
+        .select({ id: oauthGrants.id })
+        .from(oauthGrants)
+        .where(and(eq(oauthGrants.user_id, emptyUserId), eq(oauthGrants.revoked, 0)))
+        .limit(1),
+      unionAll(
+        db
+          .select({ user_id: userRubrics.user_id })
+          .from(userRubrics)
+          .where(and(eq(userRubrics.user_id, emptyUserId), gt(userRubrics.version, 1))),
+        db
+          .select({ user_id: userTargets.user_id })
+          .from(userTargets)
+          .where(eq(userTargets.user_id, emptyUserId)),
+      ),
+      db
+        .select({ user_id: accountEmails.user_id })
+        .from(accountEmails)
+        .where(eq(accountEmails.user_id, telegramOwnerId))
+        .limit(1),
+    ]);
   if (
     userEvents.length > 0 ||
     userTurns.length > 0 ||
     userThreads.length > 0 ||
-    activeGrants.length > 0
+    activeGrants.length > 0 ||
+    customSettings.length > 0
   ) {
-    return false;
-  }
-  if ((guides[0]?.version ?? 0) > 1) {
     return false;
   }
   return ownerEmails.length === 0;
@@ -303,6 +313,12 @@ function emptyTargetAccountGuards(db: ReturnType<typeof database>, telegramOwner
           and(eq(userRubrics.user_id, browserSessions.target_user_id), gt(userRubrics.version, 1)),
         ),
     ),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(userTargets)
+        .where(eq(userTargets.user_id, browserSessions.target_user_id)),
+    ),
   );
 }
 
@@ -357,6 +373,12 @@ function orphanAccountRemovableGuard(
         .select({ one: sql`1` })
         .from(oauthGrants)
         .where(eq(oauthGrants.user_id, emptyTargetUserId)),
+    ),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(userTargets)
+        .where(eq(userTargets.user_id, emptyTargetUserId)),
     ),
     sql`NOT EXISTS (SELECT 1 FROM mcp_tokens WHERE user_id = ${emptyTargetUserId})`,
   );

@@ -1,5 +1,4 @@
 import { fail } from '../../../shared/errors.js';
-import { assertEnglishText } from '../../../shared/schemas.js';
 import { scoreForRule } from '../../../shared/rubric.js';
 import { formatDateTimeInZone } from '../../../shared/time-zone.js';
 import { validateActivity } from '../../core/calendar-input.js';
@@ -30,7 +29,6 @@ function planUpdateRubric(
   store: BotStore,
   args: Extract<BotToolCall, { name: 'update_rubric' }>['args'],
 ): WritePlan {
-  assertEnglishText(JSON.stringify(args.document), 'Translate all stored text into English first.');
   return {
     mutation: store.updateGuideStatement(args.document, args.version),
     result: { version: args.version + 1, ...args.document },
@@ -126,6 +124,11 @@ function buildWritePlan(
       return planDeleteEvent(store, call.args);
     case 'set_timezone':
       return planSetTimeZone(store, call.args);
+    case 'set_point_target':
+      return {
+        mutation: store.updateTargetStatement(call.args),
+        result: { ...call.args, usesDefaultTarget: false },
+      };
   }
 }
 

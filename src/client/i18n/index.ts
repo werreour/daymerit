@@ -20,76 +20,38 @@ import {
   isSupportedLanguage,
   languages,
   localeForLanguage,
-  normalizeLanguage,
   type LanguageCode,
 } from '../../shared/i18n/languages.js';
 
+import {
+  browserLanguagePreferences,
+  LANGUAGE_STORAGE_KEY,
+  resolveInitialLanguage,
+  type LanguagePreferences,
+} from './preferences.js';
+export type { LanguageStorage } from './preferences.js';
+
 export { languages };
 
-const STORAGE_KEY = 'ritm-language';
 const DOCUMENT_TITLE_KEY = 'Daymerit — activity calendar';
 
 export const catalogs: TranslationResources = { en, zh, es, fr, pt, ru, de, ja, it, uk };
 
-export type LanguageStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export type DocumentLike = Pick<Document, 'title'> & { documentElement: Pick<HTMLElement, 'lang'> };
 
-export interface ClientI18nEnvironment {
-  storage?: LanguageStorage | null;
-  navigatorLanguage?: string | null;
+export interface ClientI18nEnvironment extends LanguagePreferences {
   document?: DocumentLike | null;
-  search?: string | null;
 }
 
 export interface SetLanguageOptions {
   persist?: boolean | undefined;
 }
 
-function readDefaultStorage(): LanguageStorage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 function defaultEnvironment(): ClientI18nEnvironment {
-  if (typeof window === 'undefined') {
-    return {};
-  }
   return {
-    storage: readDefaultStorage(),
-    navigatorLanguage: typeof navigator !== 'undefined' ? navigator.language : null,
-    document: typeof document !== 'undefined' ? document : null,
-    search: typeof location !== 'undefined' ? location.search : null,
+    ...browserLanguagePreferences(),
+    document: typeof document === 'undefined' ? null : document,
   };
-}
-
-function resolveQueryLanguage(search: string | null | undefined): LanguageCode | null {
-  if (!search) {
-    return null;
-  }
-  const value = new URLSearchParams(search).get('lang');
-  return value && isSupportedLanguage(value) ? value : null;
-}
-
-function resolveInitialLanguage(environment: ClientI18nEnvironment): LanguageCode {
-  const preview = resolveQueryLanguage(environment.search);
-  if (preview) {
-    return preview;
-  }
-  try {
-    const stored = environment.storage?.getItem(STORAGE_KEY);
-    if (stored) {
-      return isSupportedLanguage(stored) ? stored : DEFAULT_LANGUAGE;
-    }
-  } catch {
-    /* Storage may be blocked; fall back to navigator language or default. */
-  }
-  if (environment.navigatorLanguage) {
-    return normalizeLanguage(environment.navigatorLanguage);
-  }
-  return DEFAULT_LANGUAGE;
 }
 
 export async function createClientI18n(environment: ClientI18nEnvironment = {}) {
@@ -112,7 +74,10 @@ export async function createClientI18n(environment: ClientI18nEnvironment = {}) 
       return;
     }
     targetDocument.documentElement.lang = currentLanguage.peek();
-    targetDocument.title = translateWith(instance.t, DOCUMENT_TITLE_KEY);
+    targetDocument.title = translateWith(
+      instance.getFixedT(currentLanguage.peek()),
+      DOCUMENT_TITLE_KEY,
+    );
   };
 
   instance.on('languageChanged', (next: string) => {
@@ -126,7 +91,7 @@ export async function createClientI18n(environment: ClientI18nEnvironment = {}) 
     }
     if (options.persist !== false) {
       try {
-        environment.storage?.setItem(STORAGE_KEY, code);
+        environment.storage?.setItem(LANGUAGE_STORAGE_KEY, code);
       } catch {
         /* Storage may be blocked; retain the language in memory. */
       }
@@ -140,6 +105,8 @@ export async function createClientI18n(environment: ClientI18nEnvironment = {}) 
       instance.off('languageChanged', listener);
     };
   };
+
+  syncDocumentLanguage();
 
   return {
     getLanguage,

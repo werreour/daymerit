@@ -195,5 +195,16 @@
   "Disconnect linked account": "Відключити",
   "Load more": "Показати ще",
   "Read and write": "Читання і запис",
-  "Read only": "Лише читання"
+  "Read only": "Лише читання",
+  "Point target": "Ціль у балах",
+  "Choose one period. The others scale proportionally with the number of days.": "Виберіть один період. Решта розраховується пропорційно кількості днів.",
+  "Target period": "Період цілі",
+  "Save target": "Зберегти ціль",
+  "Proportional targets": "Цілі на інші періоди",
+  "Daily points and target": "Бали й ціль за днями",
+  "Target · {points} / {period}": "Ціль · {points} / {period}",
+  "Day": "День",
+  "Points": "Бали",
+  "Saving…": "Збереження…",
+  "About Daymerit": "Про Daymerit"
 }

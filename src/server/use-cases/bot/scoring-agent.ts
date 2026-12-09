@@ -33,6 +33,7 @@ const MAX_TOTAL_TOOL_CALLS = 16;
 const EVENT_MUTATION_TOOLS = new Set(['add_event', 'edit_event', 'delete_event']);
 
 interface ToolOutput {
+  usesDefaultTarget?: boolean;
   error?: unknown;
   version?: number;
   event?: { date: string };
@@ -80,6 +81,9 @@ function collectMutationLinks(
 ): void {
   if (toolName === 'update_rubric' && Number.isInteger(result.version)) {
     urls.add(new URL('/?screen=rubric', publicUrl).href);
+  }
+  if (toolName === 'set_point_target' && result.usesDefaultTarget === false) {
+    urls.add(new URL('/#settings', publicUrl).href);
   }
   if (!toolName || !EVENT_MUTATION_TOOLS.has(toolName)) {
     return;
@@ -390,6 +394,8 @@ async function executeTurn(
     opened.rubric,
     routed.thread.summary,
     opened.profile?.time_zone ?? null,
+    undefined,
+    { language: opened.profile?.language ?? 'en', target: opened.target },
   );
   let reply = await runModelSteps(context, instructions, state);
   if (!reply) {
