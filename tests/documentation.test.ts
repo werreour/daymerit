@@ -51,4 +51,32 @@ describe('documentation source references', () => {
       assert.equal(readFileSync(file, 'utf8').includes(upstreamId), false, file);
     }
   });
+
+  test('bot architecture, limits, and security docs stay aligned on 36-day 200-event find_events cap and reflection scope', () => {
+    const telegramDoc = readFileSync('docs/architecture/telegram-and-ai.md', 'utf8');
+    const limitsDoc = readFileSync('docs/reference/limits.md', 'utf8');
+    const securityDoc = readFileSync('docs/operations/security-model.md', 'utf8');
+
+    assert.match(
+      telegramDoc,
+      /up to `200` when both `from` and `to` are provided and span at most `36` inclusive days/,
+    );
+    assert.match(telegramDoc, /record-grounded reflections/i);
+    assert.match(telegramDoc, /48,000 bytes/);
+    assert.match(telegramDoc, /per-day `\{ date, count, points \}` rollups/);
+    assert.match(telegramDoc, /totalPoints/);
+
+    assert.match(
+      limitsDoc,
+      /`48,000` UTF-8 bytes; default `20` matches \(up to `200` when `from` and `to` span `<= 36` inclusive days/,
+    );
+    assert.match(limitsDoc, /older `find_events` pages `> 25` events roll up per day/);
+
+    assert.match(
+      securityDoc,
+      /up to `200` only when both `from` and `to` span at most `36` inclusive days/,
+    );
+    assert.match(securityDoc, /record-grounded reflections/i);
+    assert.match(securityDoc, /training or study plans\/programs/i);
+  });
 });

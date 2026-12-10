@@ -3,6 +3,7 @@ import { eventCursorSchema, isoDateSchema } from '../../../shared/calendar-api.j
 import { eventFields, guide, type EventInput } from '../../../shared/schemas.js';
 import { timeZoneSchema } from '../../../shared/time-zone.js';
 import { pointTargetSchema } from '../../../shared/targets.js';
+import { BOT_FIND_EVENTS_RANGE_MAX_LIMIT } from '../../models/bot.js';
 
 // Grok strict schemas require every advertised property; optional model fields accept null and normalize to undefined.
 function optionalModelField<T extends z.ZodType>(schema: T) {
@@ -88,11 +89,12 @@ const updateRubricTool = defineBotTool(
 
 const findEventsTool = defineBotTool(
   'find_events',
-  'Find existing events ordered newest first before editing, deleting, or answering history questions. Dates are inclusive YYYY-MM-DD. Returns at most 20 matches with snapshot, nextCursor, partial, and scanned metadata. Non-empty text queries default to a recent 90-day window when from is omitted and scan at most 200 indexed candidates per call. When partial is true and nextCursor is non-null, pass cursor, snapshot, and searchedRange.from/to to continue scanning older events.',
+  'Find existing events ordered newest first before editing, deleting, reviewing, or reflecting on history. Dates are inclusive YYYY-MM-DD. Defaults to 20 matches per call; pass limit up to 200 when both from and to are provided and span at most 36 inclusive days (ranges over 36 days or without both bounds stay capped at 20). Returns totalPoints, snapshot, nextCursor, partial, and scanned metadata. Non-empty text queries default to a recent 90-day window when from is omitted and scan at most 200 indexed candidates per call. When partial is true and nextCursor is non-null, pass cursor, snapshot, and searchedRange.from/to to continue scanning older events.',
   z.strictObject({
     from: optionalModelField(isoDateSchema),
     to: optionalModelField(isoDateSchema),
     query: optionalModelField(z.string().max(500)),
+    limit: optionalModelField(z.int().min(1).max(BOT_FIND_EVENTS_RANGE_MAX_LIMIT)),
     cursor: optionalModelField(eventCursorSchema),
     snapshot: optionalModelField(z.int().positive()),
   }),

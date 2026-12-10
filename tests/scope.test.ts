@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterAll, describe, test } from 'vitest';
 import type { Ai } from '../src/server/use-cases/bot/ai-types.js';
 import { createXai, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
+import { systemPrompt, tools } from '../src/server/use-cases/bot/xai.js';
 import { createTestBotService, fixture } from './support.js';
 
 describe('bot scope routing', () => {
@@ -127,5 +128,65 @@ describe('bot scope routing', () => {
     });
     assert.equal(main, 1);
     assert.match(reply, /活動/);
+  });
+
+  test('advertises record-grounded reflection scope and 36-day / 200-event find_events range cap in router, systemPrompt, and tool schema', async () => {
+    let routerInstructions = '';
+    const ai = createXai({
+      key: 'fake',
+      fetcher: async (_url, init) => {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '') as {
+          instructions: string;
+        };
+        routerInstructions = body.instructions;
+        return Response.json({
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: JSON.stringify({ inScope: true, threadId: null, language: 'English' }),
+                },
+              ],
+            },
+          ],
+        });
+      },
+    });
+    await ai.route({
+      threads: [],
+      recent: [],
+      message: 'Reflect on my last 14 days',
+      preferredLanguage: 'en',
+    });
+    assert.match(routerInstructions, /brief reflections, recaps, or pattern summaries/i);
+    assert.match(routerInstructions, /12-week training plan/i);
+    assert.match(routerInstructions, /training or study plans and programs/i);
+    assert.match(
+      routerInstructions,
+      /even if framed as a scoring rule or referencing logged activities/i,
+    );
+
+    const prompt = systemPrompt('English', { version: 1, notes: '', rules: [] }, null, 'UTC');
+    assert.match(prompt, /brief observations and pattern summaries strictly about the owner/i);
+    assert.match(prompt, /at most 36 inclusive days/i);
+    assert.match(prompt, /limit up to 200/i);
+    assert.match(prompt, /multi-month reviews/i);
+    assert.match(prompt, /server-computed totalPoints/i);
+    assert.match(
+      prompt,
+      /Do not write code, essays, homework, training or study plans, programs, long-form writing, roleplay, or general advice/i,
+    );
+
+    const findTool = tools.find((tool) => tool.name === 'find_events');
+    assert.ok(findTool);
+    assert.match(findTool.description, /up to 200/);
+    assert.match(findTool.description, /36 inclusive days/);
+    assert.match(findTool.description, /totalPoints/);
+    assert.ok('limit' in findTool.parameters.properties);
+    assert.ok(findTool.parameters.required.includes('limit'));
   });
 });

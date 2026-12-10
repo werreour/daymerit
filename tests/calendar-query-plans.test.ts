@@ -683,6 +683,30 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     assert.ok(!keysetPlan.some((line) => line.includes('TEMP B-TREE')));
 
     const botStore = new BotStore(env, 'plan-u1');
+    const boundedRange200Sql = await captureCompiledSql(env, () =>
+      botStore.findActivities({
+        from: '2026-11-01',
+        to: '2026-12-06',
+        limit: 200,
+      }),
+    );
+    assert.equal(boundedRange200Sql.length, 2);
+    const boundedRange200Plan = assertNoFullTableScan(
+      sqlite,
+      'BotStore.findActivities 36-day 200-event range',
+      boundedRange200Sql[1]!,
+    );
+    assert.ok(
+      boundedRange200Plan.some((line) =>
+        line.includes('INDEX events_user_date_time_id (user_id=? AND date>? AND date<?)'),
+      ),
+      `Unexpected 200-event range plan: ${boundedRange200Plan.join(' | ')}`,
+    );
+    assert.ok(
+      !boundedRange200Plan.some((line) => line.includes('TEMP B-TREE')),
+      `BotStore.findActivities 200-event range must not require TEMP B-TREE: ${boundedRange200Plan.join(' | ')}`,
+    );
+
     const textSearchSql = await captureCompiledSql(env, () =>
       botStore.findActivities({
         from: '2024-01-01',

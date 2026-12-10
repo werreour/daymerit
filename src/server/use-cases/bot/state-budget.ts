@@ -1,3 +1,4 @@
+import { encodeEventCursor } from '../../../shared/calendar-api.js';
 import { HttpError } from '../../../shared/errors.js';
 import { jsonUtf8Bytes, truncateUtf8, utf8Bytes } from '../../../shared/text.js';
 import type { ModelItem } from './ai-types.js';
@@ -13,13 +14,15 @@ export class BotExecutionLimitError extends HttpError {
 
 export const MAX_MODEL_OUTPUT_BYTES = 60_000;
 export const MAX_RUBRIC_TOOL_OUTPUT_BYTES = 64_000;
-export const MAX_FIND_EVENTS_OUTPUT_BYTES = 24_000;
+export const MAX_FIND_EVENTS_OUTPUT_BYTES = 48_000;
 export const COMPACT_STATE_TARGET_BYTES = 64_000;
 export const MAX_TURN_STATE_BYTES = 150_000;
 export const MAX_SUMMARIZE_INPUT_BYTES = 24_000;
 
 const READ_ONLY_TOOLS = new Set(['read_rubric', 'find_events']);
+const COMPACT_EVENTS_DETAIL_LIMIT = 25;
 const FIND_EVENTS_META_KEYS = [
+  'totalPoints',
   'limit',
   'nextCursor',
   'snapshot',
@@ -121,12 +124,70 @@ export function serializeToolOutput(
   if (utf8Bytes(withPreviews) <= maxBytes) {
     return withPreviews;
   }
+  const withShortPreviews = JSON.stringify({
+    ...meta,
+    events: record.events.map((event) => compactEvent(event, 120, 100) ?? {}),
+    truncated: true,
+  });
+  if (utf8Bytes(withShortPreviews) <= maxBytes) {
+    return withShortPreviews;
+  }
   const headers = record.events.map((event) => compactEvent(event, 120) ?? {});
   const headersJson = JSON.stringify({ ...meta, events: headers, truncated: true });
   if (utf8Bytes(headersJson) <= maxBytes) {
     return headersJson;
   }
-  return boundFindEventsFallback(meta, headers, maxBytes);
+  const shortHeaders = record.events.map((event) => compactEvent(event, 60) ?? {});
+  const shortHeadersJson = JSON.stringify({ ...meta, events: shortHeaders, truncated: true });
+  if (utf8Bytes(shortHeadersJson) <= maxBytes) {
+    return shortHeadersJson;
+  }
+  return boundFindEventsFallback(meta, shortHeaders, maxBytes);
+}
+
+function cursorForEvent(event: Record<string, unknown> | undefined): string | null {
+  if (
+    event &&
+    typeof event.date === 'string' &&
+    typeof event.time === 'string' &&
+    typeof event.id === 'string'
+  ) {
+    return encodeEventCursor({ date: event.date, time: event.time, id: event.id });
+  }
+  return null;
+}
+
+function sumEventPoints(events: readonly unknown[]): number {
+  let total = 0;
+  for (const entry of events) {
+    const record = asRecord(entry);
+    if (record && typeof record.points === 'number' && Number.isFinite(record.points)) {
+      total += record.points;
+    }
+  }
+  return total;
+}
+
+function rollupEventsByDay(
+  events: readonly unknown[],
+): { date: string; count: number; points: number }[] {
+  const byDate = new Map<string, { date: string; count: number; points: number }>();
+  for (const entry of events) {
+    const record = asRecord(entry);
+    if (!record || typeof record.date !== 'string') {
+      continue;
+    }
+    const points =
+      typeof record.points === 'number' && Number.isFinite(record.points) ? record.points : 0;
+    const existing = byDate.get(record.date);
+    if (existing) {
+      existing.count += 1;
+      existing.points += points;
+    } else {
+      byDate.set(record.date, { date: record.date, count: 1, points });
+    }
+  }
+  return [...byDate.values()];
 }
 
 function boundFindEventsFallback(
@@ -135,25 +196,49 @@ function boundFindEventsFallback(
   maxBytes: number,
 ): string {
   const kept: Record<string, unknown>[] = [];
+  const hasTotalPoints = 'totalPoints' in meta;
+  let keptPoints = 0;
   for (const event of headers) {
-    const entry = { ...event, title: truncateUtf8(str(event, 'title'), 60) };
+    const entry: Record<string, unknown> = {
+      ...event,
+      title: truncateUtf8(str(event, 'title'), 60),
+    };
+    const entryPoints =
+      typeof event.points === 'number' && Number.isFinite(event.points) ? event.points : 0;
+    const nextKeptCount = kept.length + 1;
+    const omitted = headers.length - nextKeptCount;
+    const nextCursor =
+      omitted > 0 ? (cursorForEvent(entry) ?? meta.nextCursor ?? null) : (meta.nextCursor ?? null);
     const candidate = JSON.stringify({
       ...meta,
+      ...(hasTotalPoints ? { totalPoints: keptPoints + entryPoints } : {}),
+      nextCursor,
       partial: true,
       events: [...kept, entry],
-      omittedEvents: headers.length - kept.length - 1,
+      omittedEvents: omitted,
       truncated: true,
     });
     if (utf8Bytes(candidate) > maxBytes) {
       break;
     }
     kept.push(entry);
+    keptPoints += entryPoints;
   }
+  const omitted = headers.length - kept.length;
+  const lastKept = kept.at(-1);
+  const nextCursor =
+    kept.length > 0
+      ? omitted > 0
+        ? (cursorForEvent(lastKept) ?? meta.nextCursor ?? null)
+        : (meta.nextCursor ?? null)
+      : null;
   const bounded = JSON.stringify({
     ...meta,
+    ...(hasTotalPoints ? { totalPoints: keptPoints } : {}),
+    nextCursor,
     partial: true,
     events: kept,
-    omittedEvents: headers.length - kept.length,
+    omittedEvents: omitted,
     truncated: true,
   });
   if (utf8Bytes(bounded) <= maxBytes) {
@@ -181,9 +266,24 @@ function compactOlderReadOutput(name: string, raw: string | undefined): string {
     return JSON.stringify({ version: parsed.version, ruleCount, compacted: true });
   }
   const events = Array.isArray(parsed.events) ? parsed.events : [];
+  const meta = findEventsMeta(parsed);
+  const totalPoints =
+    typeof parsed.totalPoints === 'number' ? parsed.totalPoints : sumEventPoints(events);
+  if (events.length > COMPACT_EVENTS_DETAIL_LIMIT) {
+    return JSON.stringify({
+      ...meta,
+      count: events.length,
+      eventCount: events.length,
+      totalPoints,
+      days: rollupEventsByDay(events),
+      omittedEventDetails: true,
+      compacted: true,
+    });
+  }
   return JSON.stringify({
-    ...findEventsMeta(parsed),
+    ...meta,
     eventCount: events.length,
+    totalPoints,
     events: events.map((entry) => compactEvent(entry, 80) ?? {}),
     compacted: true,
   });
@@ -297,6 +397,7 @@ function summarizeToolResult(name: string, raw: string | undefined): Record<stri
       name,
       ok: true,
       eventCount: typeof parsed.eventCount === 'number' ? parsed.eventCount : events.length,
+      ...(typeof parsed.totalPoints === 'number' ? { totalPoints: parsed.totalPoints } : {}),
       events: events.slice(0, 20).map((entry) => compactEvent(entry, 80)),
     };
   }

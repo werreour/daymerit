@@ -21,6 +21,8 @@ import {
 } from './orm/schema.js';
 
 export const BOT_FIND_EVENTS_LIMIT = 20;
+export const BOT_FIND_EVENTS_RANGE_MAX_LIMIT = 200;
+export const BOT_FIND_EVENTS_RANGE_MAX_DAYS = 36;
 export const BOT_TEXT_SEARCH_CANDIDATE_LIMIT = 200;
 export const BOT_TEXT_SEARCH_DEFAULT_DAYS = 90;
 
@@ -45,6 +47,7 @@ export interface ActivitySearchQuery {
   from?: string | undefined;
   to?: string | undefined;
   query?: string | undefined;
+  limit?: number | undefined;
   cursor?: string | undefined;
   snapshot?: number | undefined;
 }
@@ -62,6 +65,7 @@ export interface ActivitySearchItem {
 
 export interface ActivitySearchResult {
   events: ActivitySearchItem[];
+  totalPoints: number;
   limit: number;
   nextCursor: string | null;
   snapshot: number;
@@ -94,6 +98,50 @@ function formatUtcIsoDate(ms: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+function parseUtcIsoDateMs(isoDate: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    return null;
+  }
+  const year = Number(isoDate.slice(0, 4));
+  const month = Number(isoDate.slice(5, 7)) - 1;
+  const day = Number(isoDate.slice(8, 10));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month || date.getUTCDate() !== day) {
+    return null;
+  }
+  return date.getTime();
+}
+
+function inclusiveDaySpan(from: string, to: string): number | null {
+  const fromMs = parseUtcIsoDateMs(from);
+  const toMs = parseUtcIsoDateMs(to);
+  if (fromMs === null || toMs === null || toMs < fromMs) {
+    return null;
+  }
+  return Math.round((toMs - fromMs) / ONE_DAY_MS) + 1;
+}
+
+function resolveFindEventsLimit(
+  from: string | undefined,
+  to: string | undefined,
+  requestedLimit: number | undefined,
+): number {
+  const spanDays = from && to ? inclusiveDaySpan(from, to) : null;
+  const maxLimit =
+    spanDays !== null && spanDays >= 1 && spanDays <= BOT_FIND_EVENTS_RANGE_MAX_DAYS
+      ? BOT_FIND_EVENTS_RANGE_MAX_LIMIT
+      : BOT_FIND_EVENTS_LIMIT;
+  if (requestedLimit === undefined) {
+    return BOT_FIND_EVENTS_LIMIT;
+  }
+  const normalized = Math.floor(requestedLimit);
+  if (!Number.isFinite(normalized) || normalized < 1) {
+    return 1;
+  }
+  return Math.min(normalized, maxLimit);
+}
+
 function shiftIsoDate(isoDate: string, days: number): string {
   const year = Number(isoDate.slice(0, 4));
   const month = Number(isoDate.slice(5, 7)) - 1;
@@ -119,6 +167,7 @@ function summarizeScannedMatches(
   scannedRows: readonly ScannedActivityRow[],
   snapshot: number,
   range: { from: string; to: string | undefined },
+  limit: number,
 ): ActivitySearchResult {
   const matches: ActivitySearchItem[] = [];
   for (const row of scannedRows) {
@@ -133,14 +182,15 @@ function summarizeScannedMatches(
         context: row.context ?? '',
         description: row.description ?? '',
       });
-      if (matches.length > BOT_FIND_EVENTS_LIMIT) {
+      if (matches.length > limit) {
         break;
       }
     }
   }
-  const page = matches.slice(0, BOT_FIND_EVENTS_LIMIT);
+  const page = matches.slice(0, limit);
+  const totalPoints = page.reduce((sum, item) => sum + item.points, 0);
   let nextCursor: string | null = null;
-  if (matches.length > BOT_FIND_EVENTS_LIMIT) {
+  if (matches.length > limit) {
     const lastMatch = page.at(-1);
     nextCursor = lastMatch ? encodeEventCursor(lastMatch) : null;
   } else if (scannedRows.length === BOT_TEXT_SEARCH_CANDIDATE_LIMIT) {
@@ -149,7 +199,8 @@ function summarizeScannedMatches(
   }
   return {
     events: page,
-    limit: BOT_FIND_EVENTS_LIMIT,
+    totalPoints,
+    limit,
     nextCursor,
     snapshot,
     partial: nextCursor !== null,
@@ -420,11 +471,13 @@ export class BotStore {
     if (query.cursor && query.snapshot === undefined) {
       fail('Snapshot is required when using a cursor.');
     }
+    const limit = resolveFindEventsLimit(query.from, query.to, query.limit);
     const term = (query.query ?? '').trim();
     if (!term) {
       return this.findActivitiesByRange(
         query.from,
         query.to,
+        limit,
         cursorKey ?? undefined,
         query.snapshot,
       );
@@ -436,6 +489,7 @@ export class BotStore {
       term,
       query.from,
       query.to,
+      limit,
       cursorKey ?? undefined,
       query.snapshot,
     );
@@ -444,6 +498,7 @@ export class BotStore {
   private async findActivitiesByRange(
     from: string | undefined,
     to: string | undefined,
+    limit: number,
     cursor: EventCursorKey | undefined,
     expectedSnapshot: number | undefined,
   ): Promise<ActivitySearchResult> {
@@ -466,15 +521,17 @@ export class BotStore {
         .from(events)
         .where(eventsKeysetWhere(this.userId, { from, to, cursor }))
         .orderBy(desc(events.date), desc(events.time), desc(events.id))
-        .limit(BOT_FIND_EVENTS_LIMIT + 1),
+        .limit(limit + 1),
     ]);
     const snapshot = this.requireMatchingSnapshot(revisions[0]?.version, expectedSnapshot);
-    const page = rows.slice(0, BOT_FIND_EVENTS_LIMIT);
+    const page = rows.slice(0, limit);
+    const totalPoints = page.reduce((sum, item) => sum + item.points, 0);
     const last = page.at(-1);
-    const nextCursor = rows.length > BOT_FIND_EVENTS_LIMIT && last ? encodeEventCursor(last) : null;
+    const nextCursor = rows.length > limit && last ? encodeEventCursor(last) : null;
     return {
       events: page,
-      limit: BOT_FIND_EVENTS_LIMIT,
+      totalPoints,
+      limit,
       nextCursor,
       snapshot,
       partial: nextCursor !== null,
@@ -487,6 +544,7 @@ export class BotStore {
     term: string,
     from: string | undefined,
     to: string | undefined,
+    limit: number,
     cursor: EventCursorKey | undefined,
     expectedSnapshot: number | undefined,
   ): Promise<ActivitySearchResult> {
@@ -542,7 +600,7 @@ export class BotStore {
         .from(candidates),
     ]);
     const snapshot = this.requireMatchingSnapshot(revisions[0]?.version, expectedSnapshot);
-    return summarizeScannedMatches(scannedRows, snapshot, range);
+    return summarizeScannedMatches(scannedRows, snapshot, range, limit);
   }
 
   private requireMatchingSnapshot(

@@ -70,4 +70,91 @@ describe('bot long conversation memory', () => {
     });
     assert.equal(calls, 1);
   });
+
+  test('supports a 14-day record-grounded reflection turn using find_events limit 200', async () => {
+    const { bot, profile } = await createTestBotService(config, '789');
+    const insertEvent = sqlite.prepare(
+      'INSERT INTO events(id, date, time, title, points, context, description, user_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (let i = 0; i < 35; i++) {
+      const day = String((i % 14) + 1).padStart(2, '0');
+      insertEvent.run(
+        `refl-${i}`,
+        `2026-12-${day}`,
+        `08:${String(i % 60).padStart(2, '0')}`,
+        `Deep work block ${i}`,
+        5,
+        'Focused morning session',
+        'Completed milestone without distractions',
+        profile.id,
+      );
+    }
+    let step = 0;
+    let delivered = '';
+    const ai: Ai = {
+      route: async () => ({ inScope: true, threadId: null, language: 'English' }),
+      respond: async ({ input }) => {
+        step++;
+        if (step === 1) {
+          return {
+            output: [
+              {
+                type: 'function_call',
+                call_id: 'refl-find-1',
+                name: 'find_events',
+                arguments: JSON.stringify({
+                  from: '2026-12-01',
+                  to: '2026-12-14',
+                  query: null,
+                  limit: 200,
+                  cursor: null,
+                  snapshot: null,
+                }),
+              },
+            ],
+          };
+        }
+        const items = z.array(modelItem).parse(input);
+        const toolOutput = items.find(
+          (item) => item.type === 'function_call_output' && item.call_id === 'refl-find-1',
+        );
+        assert.ok(toolOutput?.output);
+        const parsed = JSON.parse(toolOutput.output) as {
+          events: unknown[];
+          limit: number;
+          partial: boolean;
+        };
+        assert.equal(parsed.limit, 200);
+        assert.equal(parsed.events.length, 35);
+        assert.equal(parsed.partial, false);
+        return {
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'Over the last 14 days you logged 35 deep work blocks totaling +175 points.',
+                },
+              ],
+            },
+          ],
+        };
+      },
+      summarize: async () => 'Reviewed 35 activities across 2026-12-01 to 2026-12-14.',
+    };
+    await processScoringMessage({
+      update: { update_id: 98_765 },
+      chatId: 789,
+      text: 'How did my last 14 days go?',
+      bot,
+      ai,
+      send: async (text) => {
+        delivered = text;
+      },
+    });
+    assert.equal(step, 2);
+    assert.match(delivered, /35 deep work blocks/);
+  });
 });
