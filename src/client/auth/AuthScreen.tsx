@@ -348,20 +348,22 @@ function useAuthCardController() {
     [setFeedback],
   );
 
+  const telegramAllowed = signedOut && form.mode !== 'complete';
   const telegram = useTelegramLogin({
-    active: signedOut,
+    active: telegramAllowed,
     sessionKey: authSessionKey,
     onApproved,
     onFeedback: onTelegramFeedback,
   });
 
   useLayoutEffect(() => {
-    if (telegram.waitingBotUrl && telegram.restoreFocus) {
+    if (telegramAllowed && telegram.waitingBotUrl && telegram.restoreFocus) {
       telegramLinkRef.current?.focus({ preventScroll: true });
     }
-  }, [telegram.waitingBotUrl, telegram.restoreFocus]);
+  }, [telegramAllowed, telegram.waitingBotUrl, telegram.restoreFocus]);
 
-  const choosing = signedOut && form.mode === 'complete' && form.settingPassword;
+  const choosing =
+    signedOut && form.mode === 'complete' && form.requiresPassword && form.settingPassword;
   const strengthHint = usePasswordStrength(
     choosing,
     form.password,
@@ -387,6 +389,7 @@ function useAuthCardController() {
     language,
     authBootstrap,
     signedOut,
+    telegramAllowed,
     form,
     telegram,
     choosing,
@@ -405,6 +408,7 @@ function AuthCardContent() {
     language,
     authBootstrap,
     signedOut,
+    telegramAllowed,
     form,
     telegram,
     choosing,
@@ -436,7 +440,7 @@ function AuthCardContent() {
         mode={form.mode}
         purpose={form.purpose}
         registering={form.registering}
-        needsPassword={form.mode === 'login' || form.mode === 'complete'}
+        needsPassword={form.mode === 'login' || (form.mode === 'complete' && form.requiresPassword)}
         passwordLabel={t(passwordLabelCopyKey(form.mode, form.purpose, form.settingPassword))}
         emailHidden={form.mode === 'complete'}
         choosing={choosing}
@@ -465,9 +469,9 @@ function AuthCardContent() {
         onToggleMode={() => form.switchMode(form.mode === 'login' ? 'register' : 'login')}
       />
       <AuthTelegramAndFeedback
-        telegramAvailable={signedOut && Boolean(authBootstrap?.telegramAvailable)}
+        telegramAvailable={telegramAllowed && Boolean(authBootstrap?.telegramAvailable)}
         telegramStarting={telegram.starting}
-        waitingBotUrl={telegram.waitingBotUrl}
+        waitingBotUrl={telegramAllowed ? telegram.waitingBotUrl : null}
         displayedFeedback={displayedFeedback}
         feedbackTone={feedbackTone}
         showRetryButton={phase === 'error'}

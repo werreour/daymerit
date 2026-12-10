@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Update } from 'grammy/types';
 import { afterAll, describe, test } from 'vitest';
 import { HttpError } from '../src/shared/errors.js';
+import { hash } from '../src/server/core/crypto.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
@@ -438,6 +439,103 @@ test('Telegram auth requires both a username and a token', async () => {
     const missingUsername = await fetch('https://ritm.test/api/auth/options');
     const disabled: unknown = await missingUsername.json();
     assert.deepEqual(disabled, { email: true, telegram: false, whatsapp: false });
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('POST /api/auth/logout invalidates all sessions for the signed-in user without affecting other users or allowing pending logout hijack', async () => {
+  const { env, fetch, sqlite } = fixture();
+  try {
+    const userASession1 = await issueBrowserSession(env, '99001');
+    const userASession2 = await issueBrowserSession(env, '99001');
+    const userBSession = await issueBrowserSession(env, '99002');
+
+    const getEvents = (cookie: string) =>
+      fetch('https://ritm.test/api/events', { headers: { Cookie: cookie } });
+    const postLogout = (cookie: string) =>
+      fetch('https://ritm.test/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://ritm.test',
+          Cookie: cookie,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+
+    assert.equal((await getEvents(userASession1)).status, 200);
+    assert.equal((await getEvents(userASession2)).status, 200);
+    assert.equal((await getEvents(userBSession)).status, 200);
+
+    // An unapproved pending Telegram login claimed by user A must NOT revoke user A's approved sessions.
+    const pendingRes = await fetch('https://ritm.test/api/auth/request', {
+      method: 'POST',
+      headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(pendingRes.status, 201);
+    const pendingCookie = pendingRes.headers.get('Set-Cookie')?.split(';')[0] ?? '';
+    const pendingData = (await pendingRes.json()) as { botUrl: string };
+    const pendingChallenge = new URL(pendingData.botUrl).searchParams.get('start')!.slice(5);
+    await inspectTelegramAuth(env, pendingChallenge, '99001');
+
+    assert.equal((await postLogout(pendingCookie)).status, 200);
+    assert.equal((await getEvents(userASession1)).status, 200);
+    assert.equal((await getEvents(userASession2)).status, 200);
+
+    // An expired cookie for User A must NOT revoke User A's active sessions.
+    const expiredCookie = await issueBrowserSession(env, '99001');
+    const expiredSecret = expiredCookie.slice('ritm_browser='.length);
+    const expiredTime = Math.floor(Date.now() / 1000) - 60;
+    sqlite
+      .prepare('UPDATE browser_sessions SET expires_at=? WHERE cookie_hash=?')
+      .run(expiredTime, await hash(expiredSecret));
+    assert.equal((await postLogout(expiredCookie)).status, 200);
+    assert.equal((await getEvents(userASession1)).status, 200);
+    assert.equal((await getEvents(userASession2)).status, 200);
+
+    // Logging out Session 1 revokes BOTH Session 1 and Session 2 for User A, while User B stays 200.
+    const logoutRes = await postLogout(userASession1);
+    assert.equal(logoutRes.status, 200);
+    assert.match(logoutRes.headers.get('Set-Cookie') ?? '', /Max-Age=0/);
+    assert.equal((await getEvents(userASession1)).status, 401);
+    assert.equal((await getEvents(userASession2)).status, 401);
+    assert.equal((await getEvents(userBSession)).status, 200);
+
+    // UUID user with linked Telegram: logout revokes approved sessions + linked Telegram pending rows,
+    // while leaving another user's sessions untouched.
+    const uuidUserId = 'acct_logout_uuid_user';
+    const uuidSession1 = await issueBrowserSession(env, uuidUserId, 'email');
+    const uuidSession2 = await issueBrowserSession(env, uuidUserId, 'telegram');
+    sqlite
+      .prepare(
+        "INSERT INTO linked_accounts(provider, provider_id, user_id) VALUES('telegram', ?, ?)",
+      )
+      .run('99003', uuidUserId);
+    const linkedPendingRes = await fetch('https://ritm.test/api/auth/request', {
+      method: 'POST',
+      headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(linkedPendingRes.status, 201);
+    const linkedPendingCookie = linkedPendingRes.headers.get('Set-Cookie')?.split(';')[0] ?? '';
+    const linkedPendingData = (await linkedPendingRes.json()) as { botUrl: string };
+    const linkedPendingChallenge = new URL(linkedPendingData.botUrl).searchParams
+      .get('start')!
+      .slice(5);
+    await inspectTelegramAuth(env, linkedPendingChallenge, '99003');
+
+    assert.equal((await postLogout(uuidSession1)).status, 200);
+    assert.equal((await getEvents(uuidSession1)).status, 401);
+    assert.equal((await getEvents(uuidSession2)).status, 401);
+    const linkedPendingStatus = (await (
+      await fetch('https://ritm.test/api/auth/status', {
+        headers: { Cookie: linkedPendingCookie },
+      })
+    ).json()) as { status: string };
+    assert.equal(linkedPendingStatus.status, 'expired');
+    assert.equal((await getEvents(userBSession)).status, 200);
   } finally {
     sqlite.close();
   }

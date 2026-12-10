@@ -7,6 +7,7 @@ import { randomSecret } from '../../core/passwords.js';
 import type { Env, Profile, Session } from '../../core/types.js';
 import {
   createPendingLoginSession,
+  deleteAllSessionsForUser,
   deleteSessionByCookieHash,
   PENDING_SECONDS,
   SESSION_SECONDS,
@@ -122,7 +123,12 @@ export async function readAuthStatus(request: Request, env: Env): Promise<Respon
 export async function logoutSession(request: Request, env: Env): Promise<Response> {
   const session = await browserSession(request, env);
   if (session) {
-    await deleteSessionByCookieHash(env, session.cookie_hash);
+    const userId = sessionStatus(session) === 'approved' ? sessionUserId(session) : null;
+    if (userId) {
+      await deleteAllSessionsForUser(env, userId, session.cookie_hash);
+    } else {
+      await deleteSessionByCookieHash(env, session.cookie_hash);
+    }
   }
   return json({ ok: true }, 200, {
     'Set-Cookie': sessionCookie(request, '', 0),

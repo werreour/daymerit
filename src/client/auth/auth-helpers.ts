@@ -66,8 +66,8 @@ export function passwordLabelCopyKey(
   purpose: string,
   settingPassword: boolean,
 ): string {
-  if (mode === 'complete' && purpose === 'change_email') {
-    return settingPassword ? 'New password' : 'Current password';
+  if (mode === 'complete' && purpose === 'change_email' && settingPassword) {
+    return 'New password';
   }
   return 'Password';
 }
@@ -92,10 +92,22 @@ export async function deriveSubmissionHash(params: {
   password: string;
   proofSalt: string;
   settingPassword: boolean;
+  requiresPassword?: boolean;
   pendingEmail: string;
 }): Promise<string | undefined> {
-  const { mode, email, password, proofSalt, settingPassword, pendingEmail } = params;
+  const {
+    mode,
+    email,
+    password,
+    proofSalt,
+    settingPassword,
+    requiresPassword = true,
+    pendingEmail,
+  } = params;
   if (mode !== 'login' && mode !== 'complete') {
+    return undefined;
+  }
+  if (mode === 'complete' && !requiresPassword) {
     return undefined;
   }
   let salt = proofSalt;

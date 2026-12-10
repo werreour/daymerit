@@ -1,7 +1,7 @@
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { database } from './orm/client.js';
-import { accountEmails, browserSessions, users } from './orm/schema.js';
+import { accountEmails, browserSessions, linkedAccounts, users } from './orm/schema.js';
 import type { Env, Session, User } from '../core/types.js';
 
 export interface ApprovedAccountSession {
@@ -90,6 +90,7 @@ function buildApprovedSessionInsert(
     cookieHash: string;
     requestHash: string;
     now: number;
+    approvedAt?: number | undefined;
     userId: string;
     authMethod: string;
   },
@@ -101,11 +102,38 @@ function buildApprovedSessionInsert(
     pending_until: record.now,
     expires_at: record.now + SESSION_SECONDS,
     created_at: record.now,
-    approved_at: record.now,
+    approved_at: record.approvedAt ?? record.now,
     metadata: '{}',
     user_id: record.userId,
     auth_method: record.authMethod,
   });
+}
+
+function userBrowserSessionsWhere(
+  db: ReturnType<typeof database>,
+  userId: string,
+  cookieHash?: string,
+): SQL {
+  const linkedTelegramIds = db
+    .select({ provider_id: linkedAccounts.provider_id })
+    .from(linkedAccounts)
+    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
+  const branches: SQL[] = [
+    eq(browserSessions.user_id, userId),
+    eq(browserSessions.target_user_id, userId),
+    and(
+      isNull(browserSessions.user_id),
+      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
+    )!,
+    and(
+      eq(browserSessions.user_id, ''),
+      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
+    )!,
+  ];
+  if (cookieHash) {
+    branches.unshift(eq(browserSessions.cookie_hash, cookieHash));
+  }
+  return or(...branches)!;
 }
 
 type SessionInsertQuery = ReturnType<typeof buildPendingLoginInsert>;
@@ -114,10 +142,30 @@ async function runSessionCreateBatch(
   db: ReturnType<typeof database>,
   insertQuery: SessionInsertQuery,
   now: number,
-  options?: { replaceCookieHash?: string | undefined; cleanup?: boolean | undefined },
+  options?: {
+    replaceCookieHash?: string | undefined;
+    revokeOtherSessionsForUser?: string | undefined;
+    keepCookieHash?: string | undefined;
+    cleanup?: boolean | undefined;
+  },
 ): Promise<void> {
   const statements: [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]] = [insertQuery];
-  if (options?.replaceCookieHash) {
+  if (options?.revokeOtherSessionsForUser && options.keepCookieHash) {
+    statements.push(
+      db
+        .delete(browserSessions)
+        .where(
+          and(
+            ne(browserSessions.cookie_hash, options.keepCookieHash),
+            userBrowserSessionsWhere(
+              db,
+              options.revokeOtherSessionsForUser,
+              options.replaceCookieHash,
+            ),
+          ),
+        ),
+    );
+  } else if (options?.replaceCookieHash) {
     statements.push(
       db.delete(browserSessions).where(eq(browserSessions.cookie_hash, options.replaceCookieHash)),
     );
@@ -150,13 +198,21 @@ export async function createApprovedSession(
     cookieHash: string;
     requestHash: string;
     now: number;
+    approvedAt?: number | undefined;
     userId: string;
     authMethod: string;
   },
-  options?: { replaceCookieHash?: string | undefined; cleanup?: boolean | undefined },
+  options?: {
+    replaceCookieHash?: string | undefined;
+    revokeOtherSessionsForUser?: string | undefined;
+    cleanup?: boolean | undefined;
+  },
 ): Promise<void> {
   const db = database(env);
-  await runSessionCreateBatch(db, buildApprovedSessionInsert(db, record), record.now, options);
+  await runSessionCreateBatch(db, buildApprovedSessionInsert(db, record), record.now, {
+    ...options,
+    keepCookieHash: record.cookieHash,
+  });
 }
 
 export async function insertPendingLoginSession(
@@ -208,6 +264,18 @@ export async function deleteSessionByCookieHash(env: Env, cookieHash: string): P
   await database(env)
     .delete(browserSessions)
     .where(eq(browserSessions.cookie_hash, cookieHash))
+    .run();
+}
+
+export async function deleteAllSessionsForUser(
+  env: Env,
+  userId: string,
+  cookieHash: string,
+): Promise<void> {
+  const db = database(env);
+  await db
+    .delete(browserSessions)
+    .where(userBrowserSessionsWhere(db, userId, cookieHash))
     .run();
 }
 

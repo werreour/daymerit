@@ -3,7 +3,7 @@ import { text } from '../../../shared/schemas.js';
 import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
 import { clientProof, decoySalt, randomSecret, wrapClientHash } from '../../core/passwords.js';
-import type { EmailAccount, Env } from '../../core/types.js';
+import type { EmailAccount, Env, Session } from '../../core/types.js';
 import { createApprovedSession, SESSION_SECONDS } from '../../models/sessions.js';
 import { accountExists, findUser, languageCode, profileForUser } from '../../models/users.js';
 import {
@@ -35,6 +35,8 @@ interface ChallengeContext {
   existing: EmailAccount | null;
   currentEmail: EmailAccount | null;
   verifyPassword: boolean;
+  settingPassword: boolean;
+  requiresPassword: boolean;
   salt: string;
 }
 
@@ -43,6 +45,7 @@ export async function signIn(
   env: Env,
   userId: string,
   method = 'email',
+  options?: { approvedAt?: number | undefined; revokeOtherSessions?: boolean | undefined },
 ): Promise<Response> {
   const account = await findUser(env, userId);
   if (!account) {
@@ -57,10 +60,14 @@ export async function signIn(
       cookieHash: await hash(cookie),
       requestHash: await hash(randomSecret()),
       now,
+      approvedAt: options?.approvedAt,
       userId,
       authMethod: method,
     },
-    { replaceCookieHash: previous?.cookie_hash },
+    {
+      replaceCookieHash: previous?.cookie_hash,
+      revokeOtherSessionsForUser: options?.revokeOtherSessions ? userId : undefined,
+    },
   );
   const user = await profileForUser(env, account);
   return json({ status: 'approved', user }, 200, {
@@ -113,23 +120,36 @@ async function loadChallengeContext(
       fail('This email is already linked. Sign in instead.', 409);
     }
   }
-  const passwordAccount = challenge.purpose === 'change_email' ? currentEmail : existing;
+  const isModernChangeEmail =
+    challenge.purpose === 'change_email' && currentEmail?.password_scheme !== 'legacy-scrypt';
   const verifyPassword =
-    (challenge.purpose === 'verify' || challenge.purpose === 'change_email') &&
-    passwordAccount?.password_scheme === 'pbkdf2-hmac-v1';
-  const salt = verifyPassword && passwordAccount ? passwordAccount.salt : challenge.password_salt;
-  if (!salt) {
+    challenge.purpose === 'verify' && existing?.password_scheme === 'pbkdf2-hmac-v1';
+  const requiresPassword = !isModernChangeEmail;
+  const settingPassword = requiresPassword && !verifyPassword;
+  const salt = isModernChangeEmail
+    ? ''
+    : verifyPassword && existing
+      ? existing.salt
+      : challenge.password_salt;
+  if (requiresPassword && !salt) {
     fail('This link is invalid or has expired. Request a new link.', 410);
   }
-  return { challenge, existing, currentEmail, verifyPassword, salt };
+  return {
+    challenge,
+    existing,
+    currentEmail,
+    verifyPassword,
+    settingPassword,
+    requiresPassword,
+    salt,
+  };
 }
 
 function verifyExistingPasswordProof(context: ChallengeContext, digest: string): void {
   if (!context.verifyPassword) {
     return;
   }
-  const account =
-    context.challenge.purpose === 'change_email' ? context.currentEmail : context.existing;
+  const account = context.existing;
   const matches =
     account &&
     account.user_id === context.challenge.user_id &&
@@ -163,24 +183,52 @@ async function enforceAttachmentGuard(
   request: Request,
   env: Env,
   challenge: Challenge,
-): Promise<void> {
+): Promise<Session | null> {
   if (challenge.purpose !== 'attach' && challenge.purpose !== 'change_email') {
-    return;
+    return null;
   }
   const session = await browserSession(request, env);
-  if (!isRecentSession(session, challenge.user_id)) {
+  if (!session || !isRecentSession(session, challenge.user_id)) {
     fail('Sign in again before changing linked accounts.', 401);
   }
+  return session;
 }
 
 function buildCompletionStatements(
   env: Env,
   context: ChallengeContext,
   userId: string,
-  digest: string,
+  digest: string | null,
   now: number,
 ): D1PreparedStatement[] {
-  const { challenge, existing, currentEmail, verifyPassword, salt } = context;
+  const { challenge, existing, currentEmail, verifyPassword, settingPassword, salt } = context;
+  if (challenge.purpose === 'change_email') {
+    if (!currentEmail || currentEmail.user_id !== userId || !currentEmail.verified_at) {
+      fail('This link is invalid or has expired.', 410);
+    }
+    const preservePassword = !settingPassword;
+    const targetDigest = preservePassword ? currentEmail.password_hash : digest;
+    const targetSalt = preservePassword ? currentEmail.salt : salt;
+    if (!targetDigest || !targetSalt) {
+      fail('This link is invalid or has expired.', 410);
+    }
+    return [
+      ...changeEmailStatements(
+        env,
+        challenge,
+        currentEmail,
+        userId,
+        targetDigest,
+        targetSalt,
+        now,
+        preservePassword,
+      ),
+      consumeOwnedChallengeStatement(env, challenge, userId, targetDigest, targetSalt, now),
+    ];
+  }
+  if (!digest) {
+    fail('This link is invalid or has expired.', 410);
+  }
   if (challenge.purpose === 'register') {
     return [
       ...registrationStatements(env, challenge, userId, digest, salt, now),
@@ -190,24 +238,6 @@ function buildCompletionStatements(
   if (challenge.purpose === 'attach') {
     return [
       ...attachmentStatements(env, challenge, userId, digest, salt, now),
-      consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now),
-    ];
-  }
-  if (challenge.purpose === 'change_email') {
-    if (!currentEmail || currentEmail.user_id !== userId || !currentEmail.verified_at) {
-      fail('This link is invalid or has expired.', 410);
-    }
-    return [
-      ...changeEmailStatements(
-        env,
-        challenge,
-        currentEmail,
-        userId,
-        digest,
-        salt,
-        now,
-        verifyPassword,
-      ),
       consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now),
     ];
   }
@@ -222,12 +252,16 @@ function buildCompletionStatements(
 
 export async function inspectEmailChallenge(request: Request, env: Env): Promise<Response> {
   const input = await readBody(request);
-  const { challenge, salt, verifyPassword } = await loadChallengeContext(env, input);
+  const { challenge, salt, settingPassword, requiresPassword } = await loadChallengeContext(
+    env,
+    input,
+  );
   return json({
     purpose: challenge.purpose,
     language: challenge.language,
     salt,
-    settingPassword: !verifyPassword,
+    settingPassword,
+    requiresPassword,
     ...(challenge.purpose === 'change_email' ? { email: challenge.email } : {}),
   });
 }
@@ -236,19 +270,31 @@ export async function completeEmailChallenge(request: Request, env: Env): Promis
   const input = await readBody(request);
   const context = await loadChallengeContext(env, input);
   await enforceAuthLoginLimits(request, env, context.challenge.email);
-  await enforceAttachmentGuard(request, env, context.challenge);
+  const callerSession = await enforceAttachmentGuard(request, env, context.challenge);
   if (context.challenge.purpose === 'change_email' && context.currentEmail) {
     await enforceAuthLoginLimits(request, env, context.currentEmail.email);
   }
-  const proof = clientProof(input.clientHash);
-  const digest = await wrapClientHash(env, proof);
-  verifyExistingPasswordProof(context, digest);
+  let digest: string | null = null;
+  if (context.requiresPassword) {
+    const proof = clientProof(input.clientHash);
+    digest = await wrapClientHash(env, proof);
+    verifyExistingPasswordProof(context, digest);
+  }
   const guardAccount =
     context.challenge.purpose === 'change_email' ? context.currentEmail : context.existing;
   await enforceLegacyTelegramGuard(request, env, guardAccount);
   const userId = context.challenge.user_id || `acct_${crypto.randomUUID()}`;
   const statements = buildCompletionStatements(env, context, userId, digest, timestamp());
   await completeChallengeBatch(env, statements);
+  if (context.challenge.purpose === 'change_email') {
+    const preserveSessionAuth = !context.requiresPassword && callerSession !== null;
+    const method = preserveSessionAuth ? callerSession.auth_method || 'email' : 'email';
+    const approvedAt = preserveSessionAuth ? (callerSession.approved_at ?? undefined) : undefined;
+    return signIn(request, env, userId, method, {
+      approvedAt,
+      revokeOtherSessions: true,
+    });
+  }
   return signIn(request, env, userId);
 }
 

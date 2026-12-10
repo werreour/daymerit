@@ -426,13 +426,13 @@ export function changeEmailStatements(
   digest: string,
   salt: string,
   now: number,
-  verifyPassword: boolean,
+  preservePassword: boolean,
 ): D1PreparedStatement[] {
   const db = database(env);
   const active = activeChallengeGuard(db, challenge.hash, now);
   const userExists = userExistsGuard(db, userId);
   const owned = ownedAccountProofGuard(db, userId, challenge.email, digest, salt);
-  const update = verifyPassword
+  const update = preservePassword
     ? db
         .update(accountEmails)
         .set({ email: challenge.email, verified_at: now })

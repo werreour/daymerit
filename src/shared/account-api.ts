@@ -41,6 +41,7 @@ export const emailInspectResponseSchema = z.object({
   language: z.string(),
   salt: z.string(),
   settingPassword: z.boolean(),
+  requiresPassword: z.boolean().optional(),
   email: z.string().optional(),
 });
 

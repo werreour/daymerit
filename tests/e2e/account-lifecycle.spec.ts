@@ -84,10 +84,13 @@ test('GitHub source link is visible in headers across Sign-in, Calendar, /connec
   }
 });
 
-test('signed-in user can change email end-to-end with password proof', async ({
+test('signed-in user can change email in 1 click without password input and hides Telegram on completion screens', async ({
   page,
   request,
 }) => {
+  await page.route('**/api/auth/options', (route) =>
+    route.fulfill({ json: { email: true, telegram: true, whatsapp: false } }),
+  );
   const originalEmail = await signup(page, request);
   const nextEmail = `changed-${crypto.randomUUID()}@example.test`;
 
@@ -111,16 +114,21 @@ test('signed-in user can change email end-to-end with password proof', async ({
   await page.goto(changeUrl);
   await expect(page.locator('#auth-heading')).toHaveText('Confirm your new email');
   await expect(page.locator('#auth-target-email')).toContainText(nextEmail);
-  await expect(page.locator('#auth-password-label')).toHaveText('Current password');
+  await expect(page.locator('#auth-password')).toBeHidden();
+  await expect(page.locator('#auth-password-label')).toBeHidden();
+  await expect(page.locator('#auth-divider')).toBeHidden();
+  await expect(page.locator('#telegram-start')).toBeHidden();
+  await expect(page.locator('#telegram-login')).toBeHidden();
 
-  await page.locator('#auth-password').fill('browser-test-password-123');
-  await Promise.all([
+  const [completeResponse] = await Promise.all([
     page.waitForResponse(
       (response) =>
         response.url().endsWith('/api/auth/email/complete') && response.status() === 200,
     ),
     page.getByRole('button', { name: 'Confirm new email', exact: true }).click(),
   ]);
+  const completeBody = completeResponse.request().postDataJSON() as Record<string, unknown>;
+  expect(completeBody.clientHash).toBeUndefined();
 
   await expect(page.locator('#calendar-screen')).toBeVisible();
   await page.locator('#settings-trigger').click();

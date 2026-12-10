@@ -20,6 +20,8 @@ import { pruneExpiredRateLimits, reserveD1Limits } from '../src/server/models/ra
 import {
   buildPruneExpiredPendingSessionsQuery,
   buildPruneExpiredSessionsQuery,
+  createApprovedSession,
+  deleteAllSessionsForUser,
 } from '../src/server/models/sessions.js';
 import { pruneSettledDeliveries } from '../src/server/models/telegram-deliveries.js';
 import { deleteAccount, ensureUser } from '../src/server/models/users.js';
@@ -1000,6 +1002,37 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     for (const [idx, sqlText] of adoptionSql.entries()) {
       assertNoFullTableScan(sqlite, `approveEmptyAccountAdoption[${idx}]`, sqlText);
     }
+
+    const logoutAllSql = await captureCompiledSql(env, () =>
+      deleteAllSessionsForUser(env, 'plan-u1', 'plan-cookie-hash'),
+    );
+    assert.equal(logoutAllSql.length, 1);
+    assertNoFullTableScan(sqlite, 'deleteAllSessionsForUser', logoutAllSql[0]!);
+
+    const rotateRevokeSql = await captureCompiledSql(env, () =>
+      createApprovedSession(
+        env,
+        {
+          cookieHash: 'plan-rotated-cookie',
+          requestHash: 'plan-rotated-req',
+          now,
+          approvedAt: now - 300,
+          userId: 'plan-u1',
+          authMethod: 'telegram',
+        },
+        {
+          replaceCookieHash: 'plan-cookie-hash',
+          revokeOtherSessionsForUser: 'plan-u1',
+          cleanup: false,
+        },
+      ),
+    );
+    assert.equal(rotateRevokeSql.length, 2);
+    assertNoFullTableScan(
+      sqlite,
+      'createApprovedSession revokeOtherSessionsForUser',
+      rotateRevokeSql[1]!,
+    );
 
     const unlinkSql = await captureCompiledSql(env, () => deleteTelegramLink(env, 'plan-u1'));
     assert.equal(unlinkSql.length, 3);

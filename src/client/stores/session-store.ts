@@ -43,6 +43,7 @@ export interface AuthBootstrap {
   purpose: string;
   proofSalt: string;
   settingPassword: boolean;
+  requiresPassword: boolean;
   inspectError: string | null;
   telegramAvailable: boolean;
   language?: string | undefined;
@@ -143,6 +144,7 @@ async function loadSignedOutBootstrap(
   let purpose = 'register';
   let proofSalt = '';
   let settingPassword = true;
+  let requiresPassword = true;
   let inspectError: string | null = null;
   let language: string | undefined;
 
@@ -151,6 +153,7 @@ async function loadSignedOutBootstrap(
       const info = await api.inspectEmailChallenge({ token, signal });
       proofSalt = info.salt ?? '';
       settingPassword = info.settingPassword !== false;
+      requiresPassword = info.requiresPassword !== false;
       purpose = info.purpose ?? 'register';
       language = info.language;
       mode = 'complete';
@@ -180,6 +183,7 @@ async function loadSignedOutBootstrap(
     purpose,
     proofSalt,
     settingPassword,
+    requiresPassword,
     inspectError,
     telegramAvailable,
     language,

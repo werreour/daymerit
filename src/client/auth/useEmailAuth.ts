@@ -120,6 +120,7 @@ async function submitEmailAuth(
     password: string;
     proofSalt: string;
     settingPassword: boolean;
+    requiresPassword: boolean;
     pendingEmail: string;
     token: string | null;
     registering: boolean;
@@ -137,7 +138,7 @@ async function submitEmailAuth(
       return 'aborted' as const;
     }
     clientHash = await deriveClientHash(params.password, initialized.salt);
-  } else {
+  } else if (params.mode !== 'complete' || params.requiresPassword) {
     clientHash = await deriveSubmissionHash(params);
   }
   if (signal.aborted) {
@@ -163,6 +164,7 @@ function useEmailAuthCore(
   const [purpose, setPurpose] = useState('register');
   const [proofSalt, setProofSalt] = useState('');
   const [settingPassword, setSettingPassword] = useState(true);
+  const [requiresPassword, setRequiresPassword] = useState(true);
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -187,6 +189,8 @@ function useEmailAuthCore(
       setToken(null);
       setMode('login');
       setProofSalt('');
+      setSettingPassword(true);
+      setRequiresPassword(true);
       return;
     }
     if (!authBootstrap || appliedSessionKeyRef.current === authSessionKey) {
@@ -198,6 +202,7 @@ function useEmailAuthCore(
     setPurpose(authBootstrap.purpose);
     setProofSalt(authBootstrap.proofSalt);
     setSettingPassword(authBootstrap.settingPassword);
+    setRequiresPassword(authBootstrap.requiresPassword);
     setToken(authBootstrap.token);
     setEmail('');
     setPassword('');
@@ -220,6 +225,7 @@ function useEmailAuthCore(
     purpose,
     proofSalt,
     settingPassword,
+    requiresPassword,
     token,
     setToken,
     email,

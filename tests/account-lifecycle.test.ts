@@ -435,7 +435,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       );
       assert.equal(profileBefore.email, 'alice-old@example.test');
 
-      // Inspect returns purpose='change_email', settingPassword=false, and target email.
+      // Inspect returns purpose='change_email', settingPassword=false, requiresPassword=false, and target email.
       const inspectRes = await request('/api/auth/email/inspect', {
         method: 'POST',
         data: { token: activeToken },
@@ -445,16 +445,15 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       assert.equal(inspected.purpose, 'change_email');
       assert.equal(inspected.language, 'fr');
       assert.equal(inspected.settingPassword, false);
+      assert.equal(inspected.requiresPassword, false);
+      assert.equal(inspected.salt, '');
       assert.equal(inspected.email, 'alice-new@example.test');
 
-      // Completion requires recent session before password proof (no password oracle on missing or stale session).
-      const missingSessionWrongPass = await request('/api/auth/email/complete', {
-        method: 'POST',
-        data: { token: activeToken, password: 'wrong-password-123' },
-      });
-      assert.equal(missingSessionWrongPass.status, 401);
+      // Completion requires a recent session (rejects missing or stale sessions with 401).
+      const missingSession = await rawPost('/api/auth/email/complete', { token: activeToken });
+      assert.equal(missingSession.status, 401);
       assert.equal(
-        (await testJson(missingSessionWrongPass)).error,
+        (await testJson(missingSession)).error,
         'Sign in again before changing linked accounts.',
       );
 
@@ -462,51 +461,49 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       sqlite
         .prepare('UPDATE browser_sessions SET approved_at=? WHERE user_id=?')
         .run(staleTimestamp, alice.user.id);
-      const staleSessionWrongPass = await request('/api/auth/email/complete', {
-        method: 'POST',
-        cookie: alice.sessionCookie,
-        data: { token: activeToken, password: 'wrong-password-123' },
-      });
-      assert.equal(staleSessionWrongPass.status, 401);
+      const staleSession = await rawPost(
+        '/api/auth/email/complete',
+        { token: activeToken },
+        alice.sessionCookie,
+      );
+      assert.equal(staleSession.status, 401);
       assert.equal(
-        (await testJson(staleSessionWrongPass)).error,
+        (await testJson(staleSession)).error,
         'Sign in again before changing linked accounts.',
       );
       sqlite
         .prepare('UPDATE browser_sessions SET approved_at=? WHERE user_id=?')
         .run(Math.floor(Date.now() / 1000), alice.user.id);
 
-      const missingSessionRightPass = await request('/api/auth/email/complete', {
-        method: 'POST',
-        data: { token: activeToken, password },
-      });
-      assert.equal(missingSessionRightPass.status, 401);
-      assert.equal(
-        (await testJson(missingSessionRightPass)).error,
-        'Sign in again before changing linked accounts.',
+      const passwordRowBefore = sqlRow(
+        sqlite
+          .prepare(
+            'SELECT password_hash, salt, password_scheme FROM account_emails WHERE user_id=?',
+          )
+          .get(alice.user.id),
       );
 
-      const wrongPassWithRecentSession = await request('/api/auth/email/complete', {
+      // Complete change cleanly in 1 click without clientHash when recent session is present.
+      const secondAliceLogin = await request('/api/auth/login', {
         method: 'POST',
-        cookie: alice.sessionCookie,
-        data: { token: activeToken, password: 'wrong-password-123' },
+        data: { email: 'alice-old@example.test', password },
       });
-      assert.equal(wrongPassWithRecentSession.status, 401);
-      assert.equal(
-        (await testJson(wrongPassWithRecentSession)).error,
-        'Email or password is incorrect.',
-      );
-      const currentEmailLimitRow = sqlite
-        .prepare('SELECT count FROM request_limits WHERE key=?')
-        .get(await hash('auth-email:alice-old@example.test'));
-      assert.ok(Number(sqlRow(currentEmailLimitRow).count) >= 1);
+      assert.equal(secondAliceLogin.status, 200);
+      const otherAliceCookie = cookie(secondAliceLogin);
 
-      // Complete change cleanly.
-      const completed = await request('/api/auth/email/complete', {
-        method: 'POST',
-        cookie: alice.sessionCookie,
-        data: { token: activeToken, password },
-      });
+      const originalApprovedAt = Math.floor(Date.now() / 1000) - 600;
+      const callerCookieHash = await hash(alice.sessionCookie.slice('ritm_browser='.length));
+      sqlite
+        .prepare(
+          "UPDATE browser_sessions SET approved_at=?, auth_method='telegram' WHERE cookie_hash=?",
+        )
+        .run(originalApprovedAt, callerCookieHash);
+
+      const completed = await rawPost(
+        '/api/auth/email/complete',
+        { token: activeToken },
+        alice.sessionCookie,
+      );
       assert.equal(completed.status, 200);
       const completedBody = await testJson(completed);
       assert.equal(completedBody.status, 'approved');
@@ -514,25 +511,41 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       assert.equal(completedBody.user.emailVerified, true);
       const refreshedCookie = cookie(completed);
 
+      // Rotated session preserves original approved_at and auth_method (cannot extend step-up window)
+      // and revokes all other sessions for the account.
+      const rotatedCookieHash = await hash(refreshedCookie.slice('ritm_browser='.length));
+      const rotatedSessionRow = sqlRow(
+        sqlite
+          .prepare('SELECT approved_at, auth_method FROM browser_sessions WHERE cookie_hash=?')
+          .get(rotatedCookieHash),
+      );
+      assert.equal(Number(rotatedSessionRow.approved_at), originalApprovedAt);
+      assert.equal(rotatedSessionRow.auth_method, 'telegram');
+      assert.equal((await request('/api/events', { cookie: refreshedCookie })).status, 200);
+      assert.equal((await request('/api/events', { cookie: otherAliceCookie })).status, 401);
+      assert.equal((await request('/api/events', { cookie: alice.sessionCookie })).status, 401);
+
+      const currentEmailLimitRow = sqlite
+        .prepare('SELECT count FROM request_limits WHERE key=?')
+        .get(await hash('auth-email:alice-old@example.test'));
+      assert.ok(Number(sqlRow(currentEmailLimitRow).count) >= 1);
+
+      const passwordRowAfter = sqlRow(
+        sqlite
+          .prepare(
+            'SELECT password_hash, salt, password_scheme FROM account_emails WHERE user_id=?',
+          )
+          .get(alice.user.id),
+      );
+      assert.deepEqual(passwordRowAfter, passwordRowBefore);
+
       // Replaying active or stale token fails with 410.
       assert.equal(
-        (
-          await request('/api/auth/email/complete', {
-            method: 'POST',
-            cookie: refreshedCookie,
-            data: { token: activeToken, password },
-          })
-        ).status,
+        (await rawPost('/api/auth/email/complete', { token: activeToken }, refreshedCookie)).status,
         410,
       );
       assert.equal(
-        (
-          await request('/api/auth/email/complete', {
-            method: 'POST',
-            cookie: refreshedCookie,
-            data: { token: staleToken, password },
-          })
-        ).status,
+        (await rawPost('/api/auth/email/complete', { token: staleToken }, refreshedCookie)).status,
         410,
       );
 
@@ -565,10 +578,6 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       });
       assert.equal(raceChange.status, 202);
       const raceToken = tokenFrom(emails.at(-1)?.text ?? '');
-      const racePayload = await passwordRequest(env, '/api/auth/email/complete', {
-        token: raceToken,
-        password,
-      });
 
       const now = Math.floor(Date.now() / 1000);
       const restore = interceptNextBatch(env, () => {
@@ -582,7 +591,11 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       let racedResponse: Response;
       let intercepted = false;
       try {
-        racedResponse = await rawPost('/api/auth/email/complete', racePayload, refreshedCookie);
+        racedResponse = await rawPost(
+          '/api/auth/email/complete',
+          { token: raceToken },
+          refreshedCookie,
+        );
       } finally {
         intercepted = restore();
       }
@@ -592,6 +605,117 @@ describe('account lifecycle: remove email, change email, and delete account', ()
         sqlite.prepare('SELECT email FROM account_emails WHERE user_id=?').get(alice.user.id),
       ).email;
       assert.equal(currentAliceEmail, 'alice-new@example.test');
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('legacy-scrypt change_email still requires setting a new pbkdf2 password and other purposes keep requiresPassword=true', async () => {
+    const { sqlite, emails, resetRateLimits, request, rawPost, registerEmailAccount } =
+      createHarness();
+    try {
+      const legacy = await registerEmailAccount('legacy-old@example.test', 'initial-pass-123');
+      sqlite
+        .prepare("UPDATE account_emails SET password_scheme='legacy-scrypt' WHERE user_id=?")
+        .run(legacy.user.id);
+
+      resetRateLimits();
+      const started = await request('/api/account/email/change', {
+        method: 'POST',
+        cookie: legacy.sessionCookie,
+        data: { email: 'legacy-new@example.test', language: 'en' },
+      });
+      assert.equal(started.status, 202);
+      const changeToken = tokenFrom(emails.at(-1)?.text ?? '');
+
+      const inspectRes = await request('/api/auth/email/inspect', {
+        method: 'POST',
+        data: { token: changeToken },
+      });
+      assert.equal(inspectRes.status, 200);
+      const inspected = emailInspectResponseSchema.parse(await inspectRes.json());
+      assert.equal(inspected.purpose, 'change_email');
+      assert.equal(inspected.settingPassword, true);
+      assert.equal(inspected.requiresPassword, true);
+      assert.match(inspected.salt, /^[a-f0-9]{32}$/);
+      assert.equal(inspected.email, 'legacy-new@example.test');
+
+      // Omitting clientHash fails for legacy-scrypt accounts.
+      const withoutPassword = await rawPost(
+        '/api/auth/email/complete',
+        { token: changeToken },
+        legacy.sessionCookie,
+      );
+      assert.equal(withoutPassword.status, 400);
+
+      // Completing with a new pbkdf2 password migrates password_scheme and swaps email.
+      const upgradedPassword = 'upgraded-pbkdf2-password-123';
+      const completed = await request('/api/auth/email/complete', {
+        method: 'POST',
+        cookie: legacy.sessionCookie,
+        data: { token: changeToken, password: upgradedPassword },
+      });
+      assert.equal(completed.status, 200);
+      const completedBody = await testJson(completed);
+      assert.equal(completedBody.user.email, 'legacy-new@example.test');
+      assert.equal(
+        sqlRow(
+          sqlite
+            .prepare('SELECT password_scheme FROM account_emails WHERE user_id=?')
+            .get(legacy.user.id),
+        ).password_scheme,
+        'pbkdf2-hmac-v1',
+      );
+      assert.equal(
+        (
+          await request('/api/auth/login', {
+            method: 'POST',
+            data: { email: 'legacy-new@example.test', password: upgradedPassword },
+          })
+        ).status,
+        200,
+      );
+
+      // Registration and reset challenges keep requiresPassword=true.
+      resetRateLimits();
+      assert.equal(
+        (
+          await request('/api/auth/register', {
+            method: 'POST',
+            data: { email: 'fresh-reg@example.test', language: 'en' },
+          })
+        ).status,
+        202,
+      );
+      const regToken = tokenFrom(emails.at(-1)?.text ?? '');
+      const regInspect = emailInspectResponseSchema.parse(
+        await (
+          await request('/api/auth/email/inspect', { method: 'POST', data: { token: regToken } })
+        ).json(),
+      );
+      assert.equal(regInspect.purpose, 'register');
+      assert.equal(regInspect.settingPassword, true);
+      assert.equal(regInspect.requiresPassword, true);
+
+      resetRateLimits();
+      assert.equal(
+        (
+          await request('/api/auth/forgot-password', {
+            method: 'POST',
+            data: { email: 'legacy-new@example.test', language: 'en' },
+          })
+        ).status,
+        202,
+      );
+      const resetToken = tokenFrom(emails.at(-1)?.text ?? '');
+      const resetInspect = emailInspectResponseSchema.parse(
+        await (
+          await request('/api/auth/email/inspect', { method: 'POST', data: { token: resetToken } })
+        ).json(),
+      );
+      assert.equal(resetInspect.purpose, 'reset');
+      assert.equal(resetInspect.settingPassword, true);
+      assert.equal(resetInspect.requiresPassword, true);
     } finally {
       sqlite.close();
     }
