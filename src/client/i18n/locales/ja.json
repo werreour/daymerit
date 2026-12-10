@@ -270,7 +270,6 @@
   "New password": "新しいパスワード",
   "Delete account": "アカウントを削除",
   "Permanently delete your account, activities, scoring guide, and linked connections. Download Markdown files above first if you want a copy.": "アカウント、活動記録、スコアガイド、連携済みの接続を完全に削除します。控えが必要な場合は、先に上のMarkdownファイルをダウンロードしてください。",
-  "Delete your account": "アカウントを削除する",
   "Type {phrase} to confirm.": "確認のため「{phrase}」と入力してください。",
   "Delete account permanently": "アカウントを完全に削除",
   "Deleting…": "削除中…"

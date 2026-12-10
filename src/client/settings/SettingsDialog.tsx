@@ -127,16 +127,26 @@ function DeleteAccountSection({
   const requiredPhrase = accountDeleteConfirmationPhrase(language);
   const canSubmit = !deleting && isValidAccountDeleteConfirmation(confirmation);
   return (
-    <section id="delete-account-settings" class={cx(styles.settingsSection, styles.dangerSection)}>
-      <h3>{t('Delete account')}</h3>
-      <p class={styles.settingsNote}>
-        {t(
-          'Permanently delete your account, activities, scoring guide, and linked connections. Download Markdown files above first if you want a copy.',
-        )}
-      </p>
+    <section
+      id="delete-account-settings"
+      class={cx(styles.settingsSection, styles.dangerSection)}
+      aria-labelledby="delete-account-heading"
+    >
       <details ref={detailsRef} id="delete-account-details" class={styles.dangerDisclosure}>
-        <summary id="delete-account-toggle">{t('Delete your account')}</summary>
+        <summary id="delete-account-toggle">
+          <h3 id="delete-account-heading" class={styles.dangerTitle}>
+            {t('Delete account')}
+          </h3>
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-down" />
+          </svg>
+        </summary>
         <form id="delete-account-form" class={styles.deleteAccountForm} onSubmit={onSubmit}>
+          <p class={styles.dangerWarning}>
+            {t(
+              'Permanently delete your account, activities, scoring guide, and linked connections. Download Markdown files above first if you want a copy.',
+            )}
+          </p>
           <label htmlFor="delete-account-confirmation">
             <LocalizedText
               message="Type {phrase} to confirm."

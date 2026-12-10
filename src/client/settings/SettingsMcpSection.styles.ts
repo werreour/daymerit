@@ -1,8 +1,4 @@
 import { css } from '@linaria/core';
-import { cleanSummary } from '../styles/mixins/controls.js';
-import { icon } from '../ui/controls.styles.js';
-
-export const mcpSettingsSection = css``;
 
 export const settingsConnect = css`
   display: flex;
@@ -60,46 +56,4 @@ export const connectionInfo = css`
 
 export const loadMoreButton = css`
   width: 100%;
-`;
-
-export const settingsAddress = css`
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-
-  summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    ${cleanSummary}
-
-    .${icon} {
-      width: 14px;
-      height: 14px;
-      transform: rotate(-90deg);
-      transition: transform 160ms ease;
-    }
-  }
-
-  &[open] summary .${icon} {
-    transform: rotate(0);
-  }
-`;
-
-export const connectionUrl = css`
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-
-  input {
-    min-width: 0;
-    width: 100%;
-  }
-
-  button {
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
 `;

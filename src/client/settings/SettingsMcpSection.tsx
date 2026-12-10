@@ -1,10 +1,8 @@
-import { cx } from '@linaria/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { isValidTimeZone } from '../../shared/time-zone.js';
 import { type Profile } from '../api/account.js';
 import { deleteConnection, listConnections, type Connection } from '../api/connections.js';
 import { getLocale, t } from '../i18n/register.js';
-import { icon } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { settingsSection } from './SettingsDialog.styles.js';
 import * as styles from './SettingsMcpSection.styles.js';
@@ -249,71 +247,6 @@ function useConnectionsList(
   };
 }
 
-function ConnectionUrlDetails({ open, endpoint }: { open: boolean; endpoint: string }) {
-  const openLifetime = useAbortLifetime(open);
-  const [copied, setCopied] = useState(false);
-  const endpointRef = useRef<HTMLInputElement>(null);
-  const detailsRef = useRef<HTMLDetailsElement>(null);
-  const wasOpenRef = useRef(false);
-
-  useLayoutEffect(() => {
-    const wasOpen = wasOpenRef.current;
-    wasOpenRef.current = open;
-    if (open && !wasOpen) {
-      setCopied(false);
-      if (detailsRef.current) {
-        detailsRef.current.open = false;
-      }
-    }
-  }, [open]);
-
-  const copyEndpoint = async () => {
-    const signal = openLifetime.getSignal();
-    if (signal.aborted) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(endpoint);
-      if (!signal.aborted) {
-        setCopied(true);
-      }
-    } catch {
-      if (!signal.aborted) {
-        endpointRef.current?.select();
-      }
-    }
-  };
-
-  return (
-    <details ref={detailsRef} class={styles.settingsAddress}>
-      <summary>
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-down" />
-        </svg>
-        <span>{t('Connection URL')}</span>
-      </summary>
-      <div class={styles.connectionUrl}>
-        <input
-          ref={endpointRef}
-          id="mcp-endpoint"
-          readOnly
-          aria-label={t('Connection URL')}
-          value={endpoint}
-        />
-        <button
-          type="button"
-          id="copy-endpoint"
-          onClick={() => {
-            void copyEndpoint();
-          }}
-        >
-          {t(copied ? 'Copied' : 'Copy')}
-        </button>
-      </div>
-    </details>
-  );
-}
-
 export function SettingsMcpSection({
   profile,
   open,
@@ -322,14 +255,9 @@ export function SettingsMcpSection({
 }: SettingsMcpSectionProps) {
   const { connections, hasMore, loading, loadingMore, disconnectingIds, loadMore, disconnect } =
     useConnectionsList(open, profile, onError);
-  const endpoint = `${location.origin}/mcp`;
 
   return (
-    <section
-      id="mcp-settings"
-      class={cx(settingsSection, styles.mcpSettingsSection)}
-      hidden={!profile}
-    >
+    <section id="mcp-settings" class={settingsSection} hidden={!profile}>
       <h3>{t('AI connections')}</h3>
       <a
         id="connection-guide-link"
@@ -388,7 +316,6 @@ export function SettingsMcpSection({
           {t('Load more')}
         </button>
       )}
-      <ConnectionUrlDetails open={open} endpoint={endpoint} />
     </section>
   );
 }

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { cx } from '@linaria/core';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   DEFAULT_TARGET,
   periodTarget,
@@ -9,8 +10,9 @@ import { updateProfile, type Profile } from '../api/account.js';
 import { bounds } from '../calendar/model.js';
 import { getLocale, t } from '../i18n/register.js';
 import { navigationStore, type ProfileSetter } from '../stores/index.js';
+import { icon } from '../ui/controls.styles.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
-import { settingsNote, settingsSection } from './SettingsDialog.styles.js';
+import { settingsSection } from './SettingsDialog.styles.js';
 import * as styles from './TargetSettings.styles.js';
 
 const periods = ['day', 'week', 'month'] as const;
@@ -83,16 +85,21 @@ function useTargetDraft({ profile, open, onProfileChange, onError }: TargetProps
     }
   };
 
-  return { period, points, saving, parsed, setPoints, choosePeriod, save };
+  return { saved, period, points, saving, parsed, setPoints, choosePeriod, save };
 }
 
-export function TargetSettings(props: TargetProps) {
-  const { period, points, saving, parsed, setPoints, choosePeriod, save } = useTargetDraft(props);
-
+function TargetForm({
+  period,
+  points,
+  saving,
+  parsed,
+  setPoints,
+  choosePeriod,
+  save,
+}: Omit<ReturnType<typeof useTargetDraft>, 'saved'>) {
   return (
-    <section class={settingsSection} id="target-settings">
-      <h3>{t('Point target')}</h3>
-      <p class={settingsNote}>
+    <div class={styles.targetPanel}>
+      <p class={styles.targetNote}>
         {t('Choose one period. The others scale proportionally with the number of days.')}
       </p>
       <form
@@ -158,6 +165,43 @@ export function TargetSettings(props: TargetProps) {
           </dl>
         )}
       </form>
+    </div>
+  );
+}
+
+export function TargetSettings(props: TargetProps) {
+  const { saved, ...draft } = useTargetDraft(props);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = props.open;
+    if (props.open && !wasOpen && detailsRef.current) {
+      detailsRef.current.open = false;
+    }
+  }, [props.open]);
+
+  return (
+    <section
+      class={cx(settingsSection, styles.targetSection)}
+      id="target-settings"
+      aria-labelledby="target-heading"
+    >
+      <details ref={detailsRef} id="target-details" class={styles.targetDisclosure}>
+        <summary id="target-toggle">
+          <h3 id="target-heading" class={styles.targetTitle}>
+            {t('Point target')}
+          </h3>
+          <span id="target-summary" class={styles.targetSummary}>
+            {`${number(saved.points)} / ${t(periodLabels[saved.period])}`}
+          </span>
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-down" />
+          </svg>
+        </summary>
+        <TargetForm {...draft} />
+      </details>
     </section>
   );
 }

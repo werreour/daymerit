@@ -573,7 +573,10 @@ function assertNoFullTableScan(
 ): string[] {
   const plan = explain(sqlite, sqlText);
   const forbidden = plan.filter(
-    (line) => /^SCAN\s+/.test(line) && !allowedScans.some((allowed) => line.startsWith(allowed)),
+    (line) =>
+      /^SCAN\s+/.test(line) &&
+      line !== 'SCAN CONSTANT ROW' &&
+      !allowedScans.some((allowed) => line.startsWith(allowed)),
   );
   assert.equal(
     forbidden.length,

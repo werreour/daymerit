@@ -232,3 +232,57 @@ test('delete account requires confirmation phrase, purges account, and prevents 
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#connection-message')).toHaveText('Email or password is incorrect.');
 });
+
+test('email change and remove confirmation stay mutually exclusive and preserve focus', async ({
+  page,
+}) => {
+  await page.route('**/api/profile', (route) =>
+    route.fulfill({
+      json: {
+        id: 'acct-both',
+        language: 'en',
+        time_zone: 'UTC',
+        created_at: '2026-12-01',
+        email: 'both@example.test',
+        emailVerified: true,
+        telegram: { id: 'tg-900' },
+        whatsapp: { implemented: false, linked: false },
+      },
+    }),
+  );
+  await page.route('**/api/calendar**', (route) =>
+    route.fulfill({ json: { month: '2026-12', days: [], months: ['2026-12'], snapshot: 1 } }),
+  );
+  await page.route('**/api/events**', (route) =>
+    route.fulfill({ json: { events: [], snapshot: 1, nextCursor: null } }),
+  );
+  await page.route('**/api/rubric', (route) =>
+    route.fulfill({ json: { notes: '', rules: [], version: 1, updatedAt: '2026-12-08' } }),
+  );
+  await page.route('**/api/oauth/connections', (route) =>
+    route.fulfill({ json: { connections: [], nextCursor: null } }),
+  );
+
+  await page.goto('/?month=2026-12');
+  await page.locator('#settings-trigger').click();
+
+  // Opening Remove email collapses Change email and focuses Cancel.
+  await page.locator('#change-email-settings summary').click();
+  await expect(page.locator('#change-email-form')).toBeVisible();
+  await page.locator('#remove-account-email').click();
+  await expect(page.locator('#change-email-form')).toBeHidden();
+  await expect(page.locator('#remove-email-confirm-box')).toBeVisible();
+  await expect(page.locator('#cancel-remove-email')).toBeFocused();
+
+  // Opening Change email dismisses the Remove email confirmation box.
+  await page.locator('#change-email-settings summary').click();
+  await expect(page.locator('#remove-email-confirm-box')).toBeHidden();
+  await expect(page.locator('#change-email-form')).toBeVisible();
+
+  // Canceling Remove email restores focus to #remove-account-email.
+  await page.locator('#remove-account-email').click();
+  await expect(page.locator('#cancel-remove-email')).toBeFocused();
+  await page.locator('#cancel-remove-email').click();
+  await expect(page.locator('#remove-email-confirm-box')).toBeHidden();
+  await expect(page.locator('#remove-account-email')).toBeFocused();
+});

@@ -200,7 +200,7 @@ test('OAuth consent hides app details on error and styles primary Allow access d
   await expect(page.locator('#oauth-approve')).toHaveCSS('background-color', 'rgb(215, 237, 175)');
 });
 
-test('Settings error stays visible at top without scrolling, Connection URL has no duplicate label, and export error uses error contrast', async ({
+test('Settings error stays visible at top without scrolling, MCP section omits Connection URL, and export error uses error contrast', async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
@@ -240,10 +240,9 @@ test('Settings error stays visible at top without scrolling, Connection URL has 
   });
   expect(visibleInDialog).toBe(true);
 
-  // Expanding Connection URL has no duplicate visible label while preserving input accessible name.
-  await page.locator('#mcp-settings details summary').click();
-  await expect(page.locator('#mcp-settings label')).toHaveCount(0);
-  await expect(page.locator('#mcp-endpoint')).toHaveAttribute('aria-label', 'Connection URL');
+  // Connection URL lives on the dedicated /connect page rather than duplicating inside Settings.
+  await expect(page.locator('#mcp-endpoint')).toHaveCount(0);
+  await expect(page.locator('#connection-guide-link')).toBeVisible();
 
   // Export failure renders in error color.
   await page.route('**/api/events**', (route) =>

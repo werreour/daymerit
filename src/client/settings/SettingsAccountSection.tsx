@@ -12,9 +12,10 @@ import {
 import { resendEmailAuth } from '../api/auth.js';
 import { parseTelegramUrl } from '../auth/auth-helpers.js';
 import { getLanguage, t } from '../i18n/register.js';
+import { icon } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './SettingsAccountSection.styles.js';
-import { settingsNote, settingsSection } from './SettingsDialog.styles.js';
+import { settingsSection } from './SettingsDialog.styles.js';
 
 const LINK_INITIAL_POLL_DELAY = 1500;
 const LINK_POLL_DELAY = 2500;
@@ -389,18 +390,48 @@ function ChangeEmailDisclosure({
   detailsRef,
   input,
   busy,
+  disabled,
+  onOpen,
   onInput,
   onSubmit,
 }: {
   detailsRef: { current: HTMLDetailsElement | null };
   input: string;
   busy: boolean;
+  disabled: boolean;
+  onOpen: () => void;
   onInput: (value: string) => void;
   onSubmit: (event: SubmitEvent) => void;
 }) {
   return (
-    <details ref={detailsRef} id="change-email-settings" class={styles.settingsEmailLink}>
-      <summary>{t('Change email')}</summary>
+    <details
+      ref={detailsRef}
+      id="change-email-settings"
+      class={styles.settingsEmailLink}
+      onToggle={(event) => {
+        if (!event.currentTarget.open) {
+          return;
+        }
+        if (disabled) {
+          event.currentTarget.open = false;
+          return;
+        }
+        onOpen();
+      }}
+    >
+      <summary
+        aria-disabled={disabled ? 'true' : undefined}
+        onClick={(event) => {
+          if (disabled) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <span>{t('Change email')}</span>
+        <svg class={icon} aria-hidden="true">
+          <use href="#icon-down" />
+        </svg>
+      </summary>
       <form id="change-email-form" class={styles.addEmailForm} onSubmit={onSubmit}>
         <label htmlFor="change-account-email">{t('New email')}</label>
         <input
@@ -420,59 +451,44 @@ function ChangeEmailDisclosure({
   );
 }
 
-function RemoveEmailBlock({
-  canRemove,
-  confirming,
+function RemoveEmailConfirmBox({
   busy,
-  onRequestRemove,
-  onCancelRemove,
-  onConfirmRemove,
+  confirmButtonRef,
+  cancelButtonRef,
+  onCancel,
+  onConfirm,
 }: {
-  canRemove: boolean;
-  confirming: boolean;
   busy: boolean;
-  onRequestRemove: () => void;
-  onCancelRemove: () => void;
-  onConfirmRemove: () => void;
+  confirmButtonRef: { current: HTMLButtonElement | null };
+  cancelButtonRef: { current: HTMLButtonElement | null };
+  onCancel: () => void;
+  onConfirm: () => void;
 }) {
-  if (confirming && canRemove) {
-    return (
-      <div id="remove-email-confirm-box" class={styles.removeEmailConfirm}>
-        <p class={settingsNote}>{t('You can still sign in with Telegram.')}</p>
-        <div class={styles.removeEmailActions}>
-          <button
-            id="confirm-remove-email"
-            type="button"
-            class={styles.dangerActionButton}
-            disabled={busy}
-            onClick={onConfirmRemove}
-          >
-            {t(busy ? 'Removing…' : 'Remove email')}
-          </button>
-          <button id="cancel-remove-email" type="button" disabled={busy} onClick={onCancelRemove}>
-            {t('Cancel')}
-          </button>
-        </div>
-      </div>
-    );
-  }
   return (
-    <div class={styles.removeEmailRow}>
-      <button
-        id="remove-account-email"
-        type="button"
-        class={styles.removeEmailButton}
-        disabled={busy || !canRemove}
-        title={!canRemove ? t('Link Telegram before removing your email.') : undefined}
-        onClick={onRequestRemove}
-      >
-        {t('Remove email')}
-      </button>
-      {!canRemove && (
-        <p id="remove-email-guard-note" class={styles.removeEmailNote}>
-          {t('Link Telegram before removing your email.')}
-        </p>
-      )}
+    <div id="remove-email-confirm-box" class={styles.removeEmailConfirm}>
+      <p class={styles.removeConfirmText}>{t('You can still sign in with Telegram.')}</p>
+      <div class={styles.removeEmailActions}>
+        <button
+          ref={confirmButtonRef}
+          id="confirm-remove-email"
+          type="button"
+          class={styles.dangerActionButton}
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {t(busy ? 'Removing…' : 'Remove email')}
+        </button>
+        <button
+          ref={cancelButtonRef}
+          id="cancel-remove-email"
+          type="button"
+          class={styles.cancelActionButton}
+          disabled={busy}
+          onClick={onCancel}
+        >
+          {t('Cancel')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -499,7 +515,12 @@ function AddEmailDisclosure({
       class={styles.settingsEmailLink}
       hidden={hidden}
     >
-      <summary>{t('Add email (optional)')}</summary>
+      <summary>
+        <span>{t('Add email (optional)')}</span>
+        <svg class={icon} aria-hidden="true">
+          <use href="#icon-down" />
+        </svg>
+      </summary>
       <form id="add-email-form" class={styles.addEmailForm} hidden={hidden} onSubmit={onSubmit}>
         <label htmlFor="account-email">{t('Email')}</label>
         <input
@@ -516,6 +537,180 @@ function AddEmailDisclosure({
         </button>
       </form>
     </details>
+  );
+}
+
+function useRemoveEmailControls({
+  open,
+  hasEmail,
+  confirmingRemove,
+  canRemoveEmail,
+  changingEmail,
+  removingEmail,
+  setConfirmingRemove,
+  emailDetailsRef,
+  changeEmailDetailsRef,
+}: {
+  open: boolean;
+  hasEmail: boolean;
+  confirmingRemove: boolean;
+  canRemoveEmail: boolean;
+  changingEmail: boolean;
+  removingEmail: boolean;
+  setConfirmingRemove: (value: boolean) => void;
+  emailDetailsRef: { current: HTMLDetailsElement | null };
+  changeEmailDetailsRef: { current: HTMLDetailsElement | null };
+}) {
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmRemoveButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelRemoveButtonRef = useRef<HTMLButtonElement>(null);
+  const focusIntentRef = useRef<'open' | 'cancel' | null>(null);
+  const wasRemovingRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const wasRemoving = wasRemovingRef.current;
+    wasRemovingRef.current = removingEmail;
+    if (!open) {
+      focusIntentRef.current = null;
+      return;
+    }
+    if (wasRemoving && !removingEmail) {
+      if (!hasEmail) {
+        emailDetailsRef.current?.querySelector('summary')?.focus();
+      } else if (confirmingRemove) {
+        confirmRemoveButtonRef.current?.focus();
+      }
+      return;
+    }
+    if (focusIntentRef.current === 'open' && confirmingRemove && canRemoveEmail) {
+      focusIntentRef.current = null;
+      cancelRemoveButtonRef.current?.focus();
+      return;
+    }
+    if (focusIntentRef.current === 'cancel' && !confirmingRemove) {
+      focusIntentRef.current = null;
+      removeButtonRef.current?.focus();
+    }
+  }, [open, hasEmail, confirmingRemove, canRemoveEmail, removingEmail, emailDetailsRef]);
+
+  const handleOpenChangeEmail = () => {
+    if (!removingEmail) {
+      focusIntentRef.current = null;
+      setConfirmingRemove(false);
+    }
+  };
+  const handleRequestRemove = () => {
+    if (changingEmail) {
+      return;
+    }
+    if (changeEmailDetailsRef.current) {
+      changeEmailDetailsRef.current.open = false;
+    }
+    focusIntentRef.current = 'open';
+    setConfirmingRemove(true);
+  };
+  const handleCancelRemove = () => {
+    focusIntentRef.current = 'cancel';
+    setConfirmingRemove(false);
+  };
+
+  return {
+    removeButtonRef,
+    confirmRemoveButtonRef,
+    cancelRemoveButtonRef,
+    handleOpenChangeEmail,
+    handleRequestRemove,
+    handleCancelRemove,
+  };
+}
+
+function EmailActionsRow({
+  hasEmail,
+  isVerified,
+  email,
+  emailDetailsRef,
+  changeEmailDetailsRef,
+  removeButtonRef,
+  onOpenChangeEmail,
+  onRequestRemove,
+}: {
+  hasEmail: boolean;
+  isVerified: boolean;
+  email: ReturnType<typeof useEmailAccountActions>;
+  emailDetailsRef: { current: HTMLDetailsElement | null };
+  changeEmailDetailsRef: { current: HTMLDetailsElement | null };
+  removeButtonRef: { current: HTMLButtonElement | null };
+  onOpenChangeEmail: () => void;
+  onRequestRemove: () => void;
+}) {
+  return (
+    <div class={styles.emailActions}>
+      <button
+        id="verify-account-email"
+        type="button"
+        class={styles.emailActionPrimary}
+        hidden={!hasEmail || isVerified}
+        disabled={email.verifying}
+        onClick={() => void email.resendVerification()}
+      >
+        {t('Verify your email')}
+      </button>
+      {isVerified && (
+        <ChangeEmailDisclosure
+          detailsRef={changeEmailDetailsRef}
+          input={email.changeEmailInput}
+          busy={email.changingEmail}
+          disabled={email.removingEmail}
+          onOpen={onOpenChangeEmail}
+          onInput={email.setChangeEmailInput}
+          onSubmit={(event) => void email.submitChangeEmail(event)}
+        />
+      )}
+      {hasEmail && !email.confirmingRemove && (
+        <button
+          ref={removeButtonRef}
+          id="remove-account-email"
+          type="button"
+          class={styles.removeEmailButton}
+          disabled={email.removingEmail || email.changingEmail || !email.canRemoveEmail}
+          title={!email.canRemoveEmail ? t('Link Telegram before removing your email.') : undefined}
+          onClick={onRequestRemove}
+        >
+          {t('Remove email')}
+        </button>
+      )}
+      <AddEmailDisclosure
+        detailsRef={emailDetailsRef}
+        hidden={hasEmail}
+        input={email.emailInput}
+        busy={email.addingEmail}
+        onInput={email.setEmailInput}
+        onSubmit={(event) => void email.submitAddEmail(event)}
+      />
+    </div>
+  );
+}
+
+function EmailAccountHeader({
+  email,
+  hasEmail,
+  isVerified,
+}: {
+  email: string | null | undefined;
+  hasEmail: boolean;
+  isVerified: boolean;
+}) {
+  return (
+    <div class={styles.accountRowHeader}>
+      <span id="account-email-label" class={styles.accountFieldLabel}>
+        {t('Email')}
+      </span>
+      <p id="account-email-value" class={styles.accountEmailValue} hidden={!hasEmail}>
+        {email ?? ''}
+        {isVerified ? <span class={styles.verifiedMark}>{' ✓'}</span> : null}
+      </p>
+      {!hasEmail && <p class={styles.accountEmptyValue}>{t('No email linked')}</p>}
+    </div>
   );
 }
 
@@ -552,56 +747,54 @@ function EmailAccountBlock({
   );
   const hasEmail = Boolean(profile?.email);
   const isVerified = Boolean(profile?.email && profile.emailVerified);
-  const emailDisplay = profile?.email
-    ? `${profile.email}${profile.emailVerified ? ' ✓' : ''}`
-    : t('No email linked');
+  const removeControls = useRemoveEmailControls({
+    open,
+    hasEmail,
+    confirmingRemove: email.confirmingRemove,
+    canRemoveEmail: email.canRemoveEmail,
+    changingEmail: email.changingEmail,
+    removingEmail: email.removingEmail,
+    setConfirmingRemove: email.setConfirmingRemove,
+    emailDetailsRef,
+    changeEmailDetailsRef,
+  });
 
   return (
-    <>
-      <h3>{t('Your account')}</h3>
-      <p id="account-email-value" class={settingsNote} hidden={!hasEmail}>
-        {emailDisplay}
-      </p>
-      <button
-        id="verify-account-email"
-        type="button"
-        hidden={!hasEmail || Boolean(profile?.emailVerified)}
-        disabled={email.verifying}
-        onClick={() => void email.resendVerification()}
+    <div class={styles.accountRow} role="group" aria-labelledby="account-email-label">
+      <EmailAccountHeader email={profile?.email} hasEmail={hasEmail} isVerified={isVerified} />
+      <p
+        id="account-email-status"
+        class={styles.accountStatusBanner}
+        role="status"
+        hidden={!email.emailStatus}
       >
-        {t('Verify your email')}
-      </button>
-      <p id="account-email-status" class={settingsNote} role="status" hidden={!email.emailStatus}>
         {email.emailStatus ? t(email.emailStatus) : ''}
       </p>
-      {isVerified && (
-        <ChangeEmailDisclosure
-          detailsRef={changeEmailDetailsRef}
-          input={email.changeEmailInput}
-          busy={email.changingEmail}
-          onInput={email.setChangeEmailInput}
-          onSubmit={(event) => void email.submitChangeEmail(event)}
-        />
-      )}
-      {hasEmail && (
-        <RemoveEmailBlock
-          canRemove={email.canRemoveEmail}
-          confirming={email.confirmingRemove}
-          busy={email.removingEmail}
-          onRequestRemove={() => email.setConfirmingRemove(true)}
-          onCancelRemove={() => email.setConfirmingRemove(false)}
-          onConfirmRemove={() => void email.confirmRemoveEmail()}
-        />
-      )}
-      <AddEmailDisclosure
-        detailsRef={emailDetailsRef}
-        hidden={hasEmail}
-        input={email.emailInput}
-        busy={email.addingEmail}
-        onInput={email.setEmailInput}
-        onSubmit={(event) => void email.submitAddEmail(event)}
+      <EmailActionsRow
+        hasEmail={hasEmail}
+        isVerified={isVerified}
+        email={email}
+        emailDetailsRef={emailDetailsRef}
+        changeEmailDetailsRef={changeEmailDetailsRef}
+        removeButtonRef={removeControls.removeButtonRef}
+        onOpenChangeEmail={removeControls.handleOpenChangeEmail}
+        onRequestRemove={removeControls.handleRequestRemove}
       />
-    </>
+      {hasEmail && !email.canRemoveEmail && (
+        <p id="remove-email-guard-note" class={styles.removeEmailNote}>
+          {t('Link Telegram before removing your email.')}
+        </p>
+      )}
+      {hasEmail && email.confirmingRemove && email.canRemoveEmail && (
+        <RemoveEmailConfirmBox
+          busy={email.removingEmail}
+          confirmButtonRef={removeControls.confirmRemoveButtonRef}
+          cancelButtonRef={removeControls.cancelRemoveButtonRef}
+          onCancel={removeControls.handleCancelRemove}
+          onConfirm={() => void email.confirmRemoveEmail()}
+        />
+      )}
+    </div>
   );
 }
 
@@ -690,53 +883,65 @@ export function SettingsAccountSection({
     onError,
   });
 
+  const telegramConnected = Boolean(profile?.telegram);
+
   return (
-    <section
-      id="account-settings"
-      class={cx(settingsSection, styles.accountSettingsSection)}
-      hidden={!profile}
-    >
-      <EmailAccountBlock
-        profile={profile}
-        open={open}
-        openLifetime={openLifetime}
-        onProfileChange={onProfileChange}
-        onError={onError}
-      />
-      <h3>{t('Linked accounts')}</h3>
-      <div class={styles.linkedAccount}>
-        <span>
-          Telegram{' '}
-          <small id="telegram-account-state">
-            {t(profile?.telegram ? 'Connected' : 'Not connected')}
-          </small>
-        </span>
-        <button
-          type="button"
-          id="link-telegram"
-          disabled={telegramBusy || (Boolean(profile?.telegram) && !profile?.emailVerified)}
-          title={
-            profile?.telegram && !profile.emailVerified
-              ? t('Verify an email before disconnecting Telegram.')
-              : undefined
-          }
-          onClick={() => {
-            void handleTelegramLink();
-          }}
-        >
-          {t(profile?.telegram ? 'Disconnect linked account' : 'Connect')}
-        </button>
+    <section id="account-settings" class={settingsSection} hidden={!profile}>
+      <h3>{t('Your account')}</h3>
+      <div class={styles.accountCard}>
+        <EmailAccountBlock
+          profile={profile}
+          open={open}
+          openLifetime={openLifetime}
+          onProfileChange={onProfileChange}
+          onError={onError}
+        />
+        <div class={styles.accountRow} role="group" aria-labelledby="linked-accounts-label">
+          <span id="linked-accounts-label" class={styles.accountFieldLabel}>
+            {t('Linked accounts')}
+          </span>
+          <div class={styles.linkedAccount}>
+            <div class={styles.linkedAccountInfo}>
+              <span class={styles.linkedAccountName}>Telegram</span>
+              <small
+                id="telegram-account-state"
+                class={cx(
+                  styles.linkedAccountState,
+                  telegramConnected && styles.linkedAccountConnected,
+                )}
+              >
+                {t(telegramConnected ? 'Connected' : 'Not connected')}
+              </small>
+            </div>
+            <button
+              type="button"
+              id="link-telegram"
+              class={styles.linkedAccountButton}
+              disabled={telegramBusy || (telegramConnected && !profile?.emailVerified)}
+              title={
+                telegramConnected && !profile?.emailVerified
+                  ? t('Verify an email before disconnecting Telegram.')
+                  : undefined
+              }
+              onClick={() => {
+                void handleTelegramLink();
+              }}
+            >
+              {t(telegramConnected ? 'Disconnect linked account' : 'Connect')}
+            </button>
+          </div>
+          <a
+            id="telegram-link-open"
+            class={styles.telegramPendingLink}
+            {...(telegramLink.botUrl ? { href: telegramLink.botUrl } : {})}
+            target="_blank"
+            rel="noopener noreferrer"
+            hidden={!telegramLink.botUrl}
+          >
+            {t('Open Telegram')}
+          </a>
+        </div>
       </div>
-      <a
-        id="telegram-link-open"
-        class={styles.telegramPendingLink}
-        {...(telegramLink.botUrl ? { href: telegramLink.botUrl } : {})}
-        target="_blank"
-        rel="noopener noreferrer"
-        hidden={!telegramLink.botUrl}
-      >
-        {t('Open Telegram')}
-      </a>
     </section>
   );
 }

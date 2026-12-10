@@ -265,7 +265,8 @@ export class BotStore {
       sql`
         INSERT INTO bot_turns(id, chat_id, user_id, user_text)
         SELECT ${id}, ${chatId}, ${this.userId}, ${text}
-        WHERE EXISTS (SELECT 1 FROM users WHERE id = ${this.userId})
+        FROM users
+        WHERE id = ${this.userId}
         ON CONFLICT(id) DO NOTHING
       `,
     ).run();

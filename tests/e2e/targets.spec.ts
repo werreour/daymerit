@@ -12,6 +12,7 @@ test('Settings saves a monthly target and day/week/month totals stay proportiona
   await page.goto('/?month=2026-12');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const section = page.locator('#target-settings');
+  await page.locator('#target-toggle').click();
   await section.getByRole('radio', { name: 'Month', exact: true }).click();
   await expect(page.locator('#target-points')).toHaveValue('620');
   await page.locator('#target-points').fill('310');
@@ -63,7 +64,14 @@ test('target settings fit and translate in every language', async ({ page }, tes
     await expect(page).toHaveTitle(catalogs[language]['Daymerit — activity calendar']!);
     await page.locator('#settings-trigger').click();
     const section = page.locator('#target-settings');
-    await expect(section.getByRole('heading')).toHaveText(catalogs[language]['Point target']!);
+    await expect(section.getByRole('heading', { level: 3 })).toHaveText(
+      catalogs[language]['Point target']!,
+    );
+    await expect(page.locator('#target-summary')).toContainText(catalogs[language]['Day']!);
+    expect(
+      await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+    ).toBe(true);
+    await page.locator('#target-toggle').click();
     await expect(section.getByRole('radio')).toHaveCount(3);
     expect(
       await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
@@ -81,6 +89,7 @@ test('extreme target drafts stay editable and closing Settings does not lose a c
   await signup(page, request);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const section = page.locator('#target-settings');
+  await page.locator('#target-toggle').click();
   const input = page.locator('#target-points');
   await input.fill('100000');
   await section.getByRole('radio', { name: 'Week', exact: true }).click();
@@ -119,6 +128,9 @@ test('extreme target drafts stay editable and closing Settings does not lose a c
   release();
   expect((await completed).status()).toBe(200);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.locator('#target-details')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#target-summary')).toContainText('30');
+  await page.locator('#target-toggle').click();
   await expect(input).toHaveValue('30');
 });
 
@@ -126,6 +138,7 @@ test('a failed target save preserves the draft for retry', async ({ page, reques
   await signup(page, request);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const section = page.locator('#target-settings');
+  await page.locator('#target-toggle').click();
   await section.getByRole('radio', { name: 'Month', exact: true }).click();
   await page.locator('#target-points').fill('500');
   await page.route('**/api/profile', async (route) => {

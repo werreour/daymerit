@@ -1,5 +1,5 @@
 import { css } from '@linaria/core';
-import { cleanSummary } from '../styles/mixins/controls.js';
+import { cleanSummary, tapTransition } from '../styles/mixins/controls.js';
 import { icon, iconButton, sourceLink } from '../ui/controls.styles.js';
 
 export const settingsDialog = css`
@@ -191,7 +191,7 @@ export const exportStatus = css`
 
 export const settingsLegal = css`
   margin-top: 20px;
-  padding-top: 12px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 
   a {
@@ -225,32 +225,73 @@ export const settingsError = css`
 `;
 
 export const dangerSection = css`
+  margin-top: 20px;
   padding-top: 20px;
-  border-top: 1px solid #eed6d0;
-
-  > h3 {
-    color: #8f3926;
-  }
+  border-top: 1px solid var(--line);
 `;
 
 export const dangerDisclosure = css`
   summary {
     display: flex;
     align-items: center;
-    min-height: 44px;
-    cursor: pointer;
-    color: #a34632;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 16px;
+    border: 1px solid #eed6d0;
+    border-radius: 10px;
+    background: #fbf3f1;
+    color: #93453d;
     font-size: 14px;
     font-weight: 550;
-    text-decoration: underline;
-    text-underline-offset: 4px;
+    line-height: 1.2;
+    ${cleanSummary}
+    ${tapTransition}
+
+    @media (hover: hover) {
+      &:hover {
+        background: #f8eae6;
+        border-color: #e4c1b8;
+      }
+    }
+
+    .${icon} {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      transition: transform 160ms ease;
+    }
   }
+
+  &[open] summary {
+    background: #f8eae6;
+    border-color: #e0bbb1;
+
+    .${icon} {
+      transform: rotate(180deg);
+    }
+  }
+`;
+
+export const dangerTitle = css`
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+`;
+
+export const dangerWarning = css`
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
 `;
 
 export const deleteAccountForm = css`
   display: grid;
-  gap: 10px;
-  margin-top: 12px;
+  gap: 12px;
+  margin-top: 10px;
   padding: 14px;
   border: 1px solid #eed6d0;
   border-radius: 10px;
@@ -259,22 +300,37 @@ export const deleteAccountForm = css`
   label {
     margin: 0;
     color: var(--ink);
+    line-height: 1.5;
+  }
+
+  input {
+    border-color: #e5cec8;
+    min-height: 44px;
   }
 
   strong {
     font-weight: 650;
+    color: #8f3926;
     user-select: all;
   }
 `;
 
 export const dangerButton = css`
-  width: 100%;
-  min-height: 48px;
-  background: #a34632 !important;
-  color: #fff !important;
-  font-weight: 600;
+  && {
+    width: 100%;
+    min-height: 46px;
+    background: #a34632;
+    color: #fff;
+    font-weight: 600;
+  }
 
-  &:disabled {
+  @media (hover: hover) {
+    &&:hover:not(:disabled) {
+      background: #8f3926;
+    }
+  }
+
+  &&:disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
