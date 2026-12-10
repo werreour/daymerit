@@ -11,13 +11,16 @@ The cache policy lives in [src/sw/shared/cache-policy.ts](https://github.com/wer
 
 ### Precached Startup Shell (`STARTUP`)
 
-- Canonical HTML documents: `/index.html` (for `/`), `/connect.html` (for `/connect`), `/terms.html` (for `/terms`), and `/privacy.html` (for `/privacy`). During install, the worker fetches canonical clean URLs (`/`, `/connect`, `/terms`, `/privacy`) with `{ cache: 'no-store', credentials: 'omit' }` because Cloudflare Workers Assets canonicalizes `.html` URLs with redirects, and stores them under stable `*.html` cache keys.
-- Public scripts: `/app.js` and `/connect-page.js`.
-- Public icons and manifest (`PUBLIC_ASSETS` in [src/shared/assets.ts](https://github.com/werreour/daymerit/blob/main/src/shared/assets.ts)): `/favicon.ico`, `/favicon.svg`, `/favicon-16x16.png`, `/favicon-32x32.png`, `/favicon-48x48.png`, `/apple-touch-icon.png`, `/android-chrome-192x192.png`, `/android-chrome-512x512.png`, and `/site.webmanifest`.
+- Canonical HTML documents: `/index.html` (for `/`), `/connect.html` (for `/connect`), `/landing.html` (for `/landing`), `/terms.html` (for `/terms`), and `/privacy.html` (for `/privacy`). During install, the worker fetches canonical clean URLs (`/`, `/connect`, `/landing`, `/terms`, `/privacy`) with `{ cache: 'no-store', credentials: 'omit' }` because Cloudflare Workers Assets canonicalizes `.html` URLs with redirects, and stores them under stable `*.html` cache keys.
+- Public scripts: `/app.js`, `/connect-page.js`, and `/landing.js`.
+- Public icons, manifest, and landing screenshots (`PUBLIC_ASSETS` in [src/shared/assets.ts](https://github.com/werreour/daymerit/blob/main/src/shared/assets.ts) and `LANDING_IMAGES` in [src/shared/landing-media.ts](https://github.com/werreour/daymerit/blob/main/src/shared/landing-media.ts)): `/favicon.ico`, `/favicon.svg`, `/favicon-16x16.png`, `/favicon-32x32.png`, `/favicon-48x48.png`, `/apple-touch-icon.png`, `/android-chrome-192x192.png`, `/android-chrome-512x512.png`, `/site.webmanifest`, and the fingerprinted landing demo screenshots.
 
-### Lazily Cached Content-Addressed Asset
+### Lazily Cached Content-Addressed Assets
 
-- `/password-strength-<16-hex>.js`: Excluded from `STARTUP` so users who never choose a new password do not download zxcvbn dictionaries. When first requested without query parameters while the current shell cache is intact, the worker fetches it (`credentials: 'omit'`) and stores it in the active `daymerit-shell-<BUILD_ID>` cache.
+Excluded from `STARTUP` so users only download them on demand; when requested without query parameters while the current shell cache is intact, the worker fetches them (`credentials: 'omit'`) and stores them in the active `daymerit-shell-<BUILD_ID>` cache:
+
+- `/password-strength-<16-hex>.js`: zxcvbn password-strength dictionaries loaded only when choosing a new password.
+- `/landing-media/<name>-<16-hex>.(png|webp|mp4)` and `/connect-media/<name>-<16-hex>.(png|webp|mp4)`: content-addressed landing clips plus `/connect` walkthrough WebP covers and MP4 videos.
 
 ### Strictly Network-Only (Never Cached)
 

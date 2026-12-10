@@ -2,12 +2,16 @@ import './styles/theme/index.js';
 import { renderAssistantGuide } from './assistant/guide.js';
 import { assistantScreen } from './assistant/guide.styles.js';
 import { revealApp } from './boot.js';
-import { syncDocumentLanguage, t } from './i18n/register.js';
+import { subscribeLanguage, syncDocumentLanguage, t } from './i18n/register.js';
 import { setupAppInteractions } from './ui/interactions.js';
+
+function syncConnectTitle() {
+  document.title = `${t('Connect your assistant')} — Daymerit`;
+}
 
 setupAppInteractions();
 syncDocumentLanguage();
-document.title = `${t('Connect your assistant')} — Daymerit`;
+syncConnectTitle();
 function isSameOriginReferrer(): boolean {
   if (!document.referrer || location.origin === 'null') {
     return false;
@@ -45,6 +49,10 @@ function render() {
   });
 }
 window.addEventListener('popstate', render);
+subscribeLanguage(() => {
+  syncConnectTitle();
+  render();
+});
 render();
 
 void revealApp();

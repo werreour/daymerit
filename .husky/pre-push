@@ -1,1 +1,7 @@
+if [ "$#" -gt 0 ]; then
+  command -v git-lfs >/dev/null 2>&1 || { printf >&2 "\n%s\n\n" "This repository is configured for Git LFS but 'git-lfs' was not found on your path."; exit 2; }
+fi
 npm run check:push </dev/null
+if [ "$#" -gt 0 ]; then
+  git lfs pre-push "$@"
+fi

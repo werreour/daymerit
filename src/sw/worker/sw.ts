@@ -183,7 +183,7 @@ self.addEventListener('fetch', (event) => {
   const key = cacheKey(url, navigation);
   if (!key) {
     return;
-  } // API, OAuth, MCP, webhook, media, update files and unknown routes stay network-only.
+  } // API, OAuth, MCP, webhook, update files, and unknown routes stay network-only; fingerprinted landing/connect media are lazily cached as optional assets.
   event.respondWith(
     (async () => {
       const hit = await caches.match(key, { cacheName: name });
@@ -226,7 +226,7 @@ self.addEventListener('fetch', (event) => {
           },
         );
       }
-      // Optional content-addressed modules are downloaded once, when first used.
+      // Optional content-addressed modules and fingerprinted media are downloaded once, when first used.
       const response = await fetch(key, { cache: 'no-store', credentials: 'omit' });
       if (response.status === 200 && !response.redirected && shellReady) {
         const copy = response.clone();

@@ -10,13 +10,18 @@ import {
   type AssistantId,
 } from './agents.js';
 import { AssistantTabs } from './AssistantTabs.js';
+import { ConnectLanguagePicker } from './ConnectLanguagePicker.js';
 import { Disclosure } from './Disclosure.js';
 import * as styles from './guide.styles.js';
 import { GuideSteps } from './GuideSteps.js';
+import { WalkthroughPlayer } from './WalkthroughPlayer.js';
 
 export interface AssistantGuideOptions {
   selected?: string | undefined;
   onSelect?: ((id: string) => void) | undefined;
+  onSelectLanguage?: ((code: string) => void | Promise<void>) | undefined;
+  languageSaving?: boolean | undefined;
+  languageError?: string | null | undefined;
   onBack?: (() => void) | undefined;
   backLabel?: string | undefined;
 }
@@ -177,6 +182,13 @@ function AssistantCard({ id, agent }: { id: AssistantId; agent: AgentConfig }) {
       role="tabpanel"
       aria-labelledby={`assistant-tab-${id}`}
     >
+      {agent.video && (
+        <WalkthroughPlayer
+          assistantName={agent.name}
+          media={agent.video}
+          onSelectStep={setOpenStep}
+        />
+      )}
       <label class={styles.guideUrlLabel} htmlFor="guide-url">
         {t('Connection URL')}
       </label>
@@ -197,6 +209,24 @@ function AssistantCard({ id, agent }: { id: AssistantId; agent: AgentConfig }) {
           {t('Cloud assistants need the deployed HTTPS address. This is a local preview.')}
         </p>
       )}
+      <p class={styles.guidePrerequisite}>
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+        <span>{t(agent.prerequisite)}</span>
+      </p>
       <GuideSteps
         id={id}
         agent={agent}
@@ -228,6 +258,9 @@ function AssistantCard({ id, agent }: { id: AssistantId; agent: AgentConfig }) {
 export function AssistantGuide({
   selected,
   onSelect,
+  onSelectLanguage,
+  languageSaving = false,
+  languageError = null,
   onBack,
   backLabel = 'Back to Settings',
 }: AssistantGuideOptions) {
@@ -246,18 +279,26 @@ export function AssistantGuide({
           <span>← </span>
           {t(backLabel)}
         </button>
-        <span class={styles.assistantBrand}>
-          <img
-            class={brandMark}
-            src="/favicon.svg"
-            alt=""
-            width={23}
-            height={23}
-            aria-hidden="true"
-          />
-          Daymerit
-        </span>
+        <div class={styles.assistantHeaderRight}>
+          <span class={styles.assistantBrand}>
+            <img
+              class={brandMark}
+              src="/favicon.svg"
+              alt=""
+              width={23}
+              height={23}
+              aria-hidden="true"
+            />
+            Daymerit
+          </span>
+          <ConnectLanguagePicker onSelectLanguage={onSelectLanguage} saving={languageSaving} />
+        </div>
       </header>
+      {languageError && (
+        <p class={styles.guideError} role="alert">
+          {t(languageError)}
+        </p>
+      )}
       <h1 class={styles.assistantTitle} tabIndex={-1}>
         {t('Connect your assistant')}
       </h1>

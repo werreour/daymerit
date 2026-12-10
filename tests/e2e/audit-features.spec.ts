@@ -376,7 +376,7 @@ test('A21: Standalone /connect rejects lookalike-prefix referrers and guide tab 
   await expect(page).toHaveURL(/agent=grok/);
   const preservedState = await page.evaluate(() => history.state as Record<string, unknown> | null);
   expect(preservedState).toEqual({ ritm: true });
-  await page.locator('#assistant-screen header button').click();
+  await page.locator('#assistant-screen header > button').click();
   await expect(page.locator('#assistant-screen')).toBeHidden();
   await expect(page.locator('#settings-dialog')).toBeVisible();
 });
@@ -523,7 +523,7 @@ test('A27: Markdown strips data/aria attrs, AssistantTabs ignores Home/End no-op
   await expect(chatgptTab).toHaveAttribute('aria-selected', 'true');
 
   // Start async copy on ChatGPT, switch to Grok before it resolves, then resolve.
-  const topCopyButton = page.locator('#assistant-steps button').first();
+  const topCopyButton = page.locator('#guide-url + button');
   await topCopyButton.click();
   await page.getByRole('tab', { name: 'Grok', exact: true }).click();
   await page.evaluate(() => {

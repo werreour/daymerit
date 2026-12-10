@@ -20,7 +20,7 @@ export const assistantScreen = css`
 `;
 
 export const assistantShell = css`
-  width: min(520px, 100%);
+  width: min(620px, 100%);
   margin: 0 auto;
 `;
 
@@ -78,6 +78,26 @@ export const assistantBrand = css`
   display: inline-flex;
   align-items: center;
   gap: 8px;
+`;
+
+export const assistantHeaderRight = css`
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+
+  @media (max-width: 420px) {
+    gap: 8px;
+  }
+`;
+
+export const guideError = css`
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #fdf3f1;
+  color: #a34632;
+  font-size: 13px;
+  line-height: 1.45;
 `;
 
 export const assistantTitle = css`
@@ -179,6 +199,26 @@ export const guideLocalNote = css`
   padding: 10px 12px;
   background: #f4f6ef;
   border-radius: 8px;
+`;
+
+export const guidePrerequisite = css`
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #425246;
+  margin-top: 12px;
+  padding: 9px 12px;
+  background: #f6f9f2;
+  border: 1px solid #e2eadc;
+  border-radius: 10px;
+
+  svg {
+    flex: 0 0 15px;
+    margin-top: 2px;
+    color: #5c7c48;
+  }
 `;
 
 export const assistantMore = css`

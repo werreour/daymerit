@@ -70,7 +70,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
 
   test('maintains 10-locale catalog parity, key order, and placeholder integrity', () => {
     const enKeyOrder = Object.keys(catalogs.en);
-    assert.equal(enKeyOrder.length, 208);
+    assert.equal(enKeyOrder.length, 253);
     for (const key of NEW_CLIENT_KEYS) {
       assert.equal(Object.hasOwn(catalogs.en, key), true, `Missing new key in en.json: ${key}`);
     }

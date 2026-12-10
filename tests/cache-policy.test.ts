@@ -40,6 +40,27 @@ describe('service worker cache policy', () => {
       cacheKey(new URL('/landing-media/week-0123456789abcdef.mp4?email=private', origin), false),
       null,
     );
+    assert.equal(
+      cacheKey(new URL('/connect-media/chatgpt-0123456789abcdef.mp4', origin), false),
+      '/connect-media/chatgpt-0123456789abcdef.mp4',
+    );
+    assert.equal(
+      cacheKey(new URL('/connect-media/chatgpt-poster-0123456789abcdef.webp', origin), false),
+      '/connect-media/chatgpt-poster-0123456789abcdef.webp',
+    );
+    assert.equal(
+      cacheKey(new URL('/connect-media/chatgpt-poster-0123456789abcdef.png', origin), false),
+      '/connect-media/chatgpt-poster-0123456789abcdef.png',
+    );
+    assert.equal(
+      cacheKey(new URL('/connect-media/chatgpt-0123456789abcdef.mp4?email=private', origin), false),
+      null,
+    );
+    assert.equal(
+      STARTUP.some((path) => path.startsWith('/connect-media/')),
+      false,
+      'Connect walkthrough media is lazy, not a startup precache',
+    );
     for (const name of ['terms', 'privacy']) {
       assert.equal(cacheKey(new URL(`/${name}`, origin), true), `/${name}.html`);
       assert.equal(cacheKey(new URL(`/${name}.html`, origin), true), `/${name}.html`);

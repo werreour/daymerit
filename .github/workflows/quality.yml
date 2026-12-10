@@ -87,6 +87,7 @@ jobs:
         with:
           ref: ${{ needs.target.outputs.pull_request != '' && format('refs/pull/{0}/head', needs.target.outputs.pull_request) || needs.target.outputs.sha }}
           fetch-depth: 0
+          lfs: true
           persist-credentials: false
       - name: Verify the approved checkout
         env:

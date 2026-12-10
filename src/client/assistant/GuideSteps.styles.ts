@@ -141,6 +141,7 @@ export const guideMenu = css`
 export const guideFields = css`
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   gap: 8px 18px;
   margin: 0 0 12px;
 
@@ -176,4 +177,41 @@ export const guidePrompt = css`
   background: #f8faf5;
   border-radius: 0 8px 8px 0;
   color: var(--ink);
+`;
+
+export const guideCodeBlock = css`
+  margin: 12px 0;
+  border: 1px solid #dfe7d9;
+  border-radius: 10px;
+  background: #f8faf5;
+  overflow: hidden;
+
+  pre {
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--ink);
+  }
+`;
+
+export const guideCodeHeader = css`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid #e7eee1;
+  background: #f2f6ed;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+`;
+
+export const guideCodeCopy = css`
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
 `;

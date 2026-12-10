@@ -7,7 +7,10 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import landingCopy from '../../src/client/landing/locales/en.json' with { type: 'json' };
 import { DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
+import { connectMedia } from '../../src/shared/connect-media.js';
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+
+const LFS_POINTER_PREFIX = Buffer.from('version https://git-lfs.github.com/spec/v1');
 
 await prepareOutput();
 await bundleClient();
@@ -67,12 +70,14 @@ async function writePagesAndAssets() {
   const css = await readFile('dist/app.css', 'utf8');
   await rm('dist/app.css', { force: true });
   await rm('dist/connect-page.css', { force: true });
+  const connectPreloads = `<link rel="preload" as="image" type="image/webp" href="${connectMedia.chatgpt.poster}" />`;
   for (const name of ['index.html', 'connect.html']) {
     const html = await readFile(`src/client/${name}`, 'utf8');
     await writeFile(
       `dist/${name}`,
       html
         .replace('<!-- app-icons -->', FAVICON_LINKS)
+        .replace('<!-- connect-preloads -->', connectPreloads)
         .replace(
           /<link\s+rel="stylesheet"\s+href="\/?styles\.css"\s*\/?>/,
           `<style id="app-styles">${css}</style>`,
@@ -81,6 +86,7 @@ async function writePagesAndAssets() {
   }
 
   await writeLandingPage();
+  await copyFingerprintedMedia('connect-media');
   await copyFile('public/terms.html', 'dist/terms.html');
   await copyFile('public/privacy.html', 'dist/privacy.html');
   await copyFile('public/_headers', 'dist/_headers');
@@ -148,13 +154,29 @@ async function writeLandingPage() {
       .replace('__LANDING_DESCRIPTION__', escapeMarkup(landingCopy['Page description'])),
   );
   await rm('dist/landing.css', { force: true });
-  await mkdir('dist/landing-media', { recursive: true });
-  const media = await readdir('public/landing-media');
+  await copyFingerprintedMedia('landing-media');
+}
+
+async function copyFingerprintedMedia(folder: string) {
+  await mkdir(`dist/${folder}`, { recursive: true });
+  const media = await readdir(`public/${folder}`);
   for (const name of media) {
-    if (!/^[a-z-]+-[a-f0-9]{16}\.(png|webp|mp4)$/.test(name)) {
-      throw Error('Only fingerprinted, sanitized landing media belongs in public/landing-media.');
+    const match = /^[a-z-]+-([a-f0-9]{16})\.(png|webp|mp4)$/.exec(name);
+    if (!match?.[1]) {
+      throw Error(`Only fingerprinted, sanitized media belongs in public/${folder}.`);
     }
-    await copyFile(`public/landing-media/${name}`, `dist/landing-media/${name}`);
+    const source = `public/${folder}/${name}`;
+    const bytes = await readFile(source);
+    if (bytes.subarray(0, LFS_POINTER_PREFIX.length).equals(LFS_POINTER_PREFIX)) {
+      throw Error(
+        `${source} is a Git LFS pointer, not media bytes. Install Git LFS (git-lfs), run "git lfs install --skip-repo", and run "git lfs pull".`,
+      );
+    }
+    const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+    if (digest !== match[1]) {
+      throw Error(`${source} content hash mismatch: expected ${match[1]}, got ${digest}.`);
+    }
+    await writeFile(`dist/${folder}/${name}`, bytes);
   }
 }
 

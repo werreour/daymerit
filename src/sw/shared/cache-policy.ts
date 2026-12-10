@@ -32,7 +32,7 @@ export function isShellPage(pathname: string): boolean {
 }
 export const optionalAsset = (path: string) =>
   /^\/password-strength-[a-f0-9]{16}\.js$/.test(path) ||
-  /^\/landing-media\/[a-z-]+-[a-f0-9]{16}\.(png|webp|mp4)$/.test(path);
+  /^\/(?:landing|connect)-media\/[a-z-]+-[a-f0-9]{16}\.(png|webp|mp4)$/.test(path);
 export function cacheKey(url: URL, navigation: boolean): string | null {
   if (
     new URLSearchParams(url.hash.slice(1)).has('email') ||

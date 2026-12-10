@@ -12,6 +12,7 @@ Want to try the app first? [Run the isolated local demo](local-development.md) w
 ## Prerequisites
 
 - **Node.js 22.16 or newer** for building, testing, and deploying the application (`engines.node` in [package.json](https://github.com/werreour/daymerit/blob/main/package.json)).
+- **Git LFS** (`git-lfs`) so cloning fetches the `/connect` walkthrough videos under `public/connect-media/*.mp4` instead of LFS pointer files. Because Husky manages hooks via `core.hooksPath=.husky/_`, initialize Git LFS with `git lfs install --skip-repo` rather than plain `git lfs install` (which stops with `Hook already exists: pre-push`). If a checkout still contains pointer files, run `git lfs pull` to recover.
 - **Cloudflare account** with Workers, D1, and a **custom domain** on a Cloudflare DNS zone. Both `workers_dev` and `preview_urls` must remain disabled.
 - **Telegram bot token and username** from BotFather (for your own dedicated bot).
 - **xAI API key** for the Telegram scoring bot.
@@ -21,15 +22,19 @@ Even if you plan to use email sign-in only at runtime, the bundled deployment he
 
 ## 1. Install Dependencies
 
-Fork [the repository](https://github.com/werreour/daymerit) into your account, then clone your fork:
+Fork [the repository](https://github.com/werreour/daymerit) into your account, initialize Git LFS if you have not already, then clone your fork:
 
 ```bash
+git lfs install --skip-repo
 git clone https://github.com/YOUR-LOGIN/daymerit.git
 cd daymerit
+git lfs pull # only needed if cloned before Git LFS was installed
 npm ci
 npx playwright install chromium
 npx wrangler login
 ```
+
+When pushing commits that add or update LFS-tracked videos, let the Husky `pre-push` hook run; bypassing it with `HUSKY=0` or `git push --no-verify` also skips `git lfs pre-push` object uploads. Upstream CI (`lfs: true`) cannot fetch new LFS objects from fork PRs unless those objects are pushed to the upstream LFS store.
 
 ## 2. Create Your D1 Database
 

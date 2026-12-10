@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
-import { t } from '../i18n/register.js';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { getLanguage, t } from '../i18n/register.js';
 import { agents, assistantIds, type AssistantId } from './agents.js';
 import * as styles from './AssistantTabs.styles.js';
 
@@ -25,9 +25,65 @@ function nextTabId(currentKey: AssistantId, keyName: string): AssistantId | null
   return orderedIds[(orderedIds.indexOf(currentKey) + step) % count] ?? 'chatgpt';
 }
 
+function useTabIndicator(
+  listRef: { current: HTMLDivElement | null },
+  tabRefs: { current: Partial<Record<AssistantId, HTMLButtonElement | null>> },
+  selectedId: AssistantId,
+  language: string,
+) {
+  const [indicator, setIndicator] = useState<{ x: number; width: number } | null>(null);
+
+  const measureIndicator = useCallback(() => {
+    const activeTab = tabRefs.current[selectedId];
+    if (!activeTab) {
+      return;
+    }
+    const next = { x: activeTab.offsetLeft, width: activeTab.offsetWidth };
+    setIndicator((prev) => (prev && prev.x === next.x && prev.width === next.width ? prev : next));
+  }, [selectedId, tabRefs]);
+
+  useLayoutEffect(() => {
+    measureIndicator();
+  }, [language, measureIndicator, selectedId]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    let disposed = false;
+    let observer: ResizeObserver | undefined;
+    if (list && typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(() => {
+        measureIndicator();
+      });
+      observer.observe(list);
+      for (const id of orderedIds) {
+        const button = tabRefs.current[id];
+        if (button) {
+          observer.observe(button);
+        }
+      }
+    }
+    if ('fonts' in document) {
+      void document.fonts.ready.then(() => {
+        if (!disposed) {
+          measureIndicator();
+        }
+      });
+    }
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+    };
+  }, [language, listRef, measureIndicator, tabRefs]);
+
+  return indicator;
+}
+
 export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
+  const listRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Partial<Record<AssistantId, HTMLButtonElement | null>>>({});
   const pendingFocusRef = useRef<{ id: AssistantId; preventScroll: boolean } | null>(null);
+  const language = getLanguage();
+  const indicator = useTabIndicator(listRef, tabRefs, selectedId, language);
 
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current;
@@ -39,16 +95,23 @@ export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
     target?.focus(pending.preventScroll ? { preventScroll: true } : undefined);
   }, [selectedId]);
 
+  const indicatorStyle = indicator
+    ? { '--indicator-x': `${indicator.x}px`, '--indicator-width': `${indicator.width}px` }
+    : undefined;
+
   return (
     <div
+      ref={listRef}
       class={styles.assistantTabs}
       role="tablist"
       aria-label={t('Choose your assistant')}
-      style={{ '--tab-index': String(orderedIds.indexOf(selectedId)) }}
+      style={indicatorStyle}
     >
       <span class={styles.assistantTabIndicator} aria-hidden="true" />
       {orderedIds.map((key) => {
         const selected = key === selectedId;
+        const agent = agents[key];
+        const label = agent.translateName ? t(agent.name) : agent.name;
         return (
           <button
             key={key}
@@ -82,7 +145,7 @@ export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
               onSelect?.(next);
             }}
           >
-            {agents[key].name}
+            {label}
           </button>
         );
       })}

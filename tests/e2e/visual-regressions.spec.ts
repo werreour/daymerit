@@ -7,7 +7,7 @@ test('CJK assistant copy buttons stay single-line and Step 4 prompt has bottom s
 }) => {
   for (const lang of ['zh', 'ja']) {
     await page.goto(`/connect?lang=${lang}`);
-    const topCopy = page.locator('#assistant-steps button').first();
+    const topCopy = page.locator('#guide-url + button');
     await expect(topCopy).toBeVisible();
     const beforeBox = await topCopy.boundingBox();
     expect(beforeBox?.height).toBeLessThanOrEqual(48);

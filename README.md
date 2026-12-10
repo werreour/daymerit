@@ -21,7 +21,7 @@ Daymerit records activities and signed points, displays daily/weekly/monthly pro
 
 ## What you need
 
-- Node.js **22.16+** and npm for the application. The optional docs toolchain needs **Node 24.20+**.
+- Node.js **22.16+** and npm for the application, plus **Git LFS** (`git-lfs`) to fetch the walkthrough videos in `public/connect-media/`. Run `git lfs install --skip-repo` (Husky manages `.husky/pre-push` via `core.hooksPath=.husky/_`, so plain `git lfs install` fails with `Hook already exists: pre-push`). If you cloned before enabling Git LFS, run `git lfs pull` to replace pointer files with the real videos. The optional docs toolchain needs **Node 24.20+**.
 - Your own Cloudflare account and a domain using Cloudflare DNS. The supplied release checks require a custom domain.
 - A new Telegram bot from [BotFather](https://t.me/BotFather), plus an [xAI API key](https://console.x.ai/). The current deployment helper requires both, even if you only intend to use email/MCP.
 - A verified email sender through [Resend](https://resend.com/) or Cloudflare's email service. Resend is the straightforward path for automated verification/recovery mail.
@@ -136,7 +136,7 @@ npm run docs:check
 npm run docs:build           # Static output and internal-link validation
 ```
 
-Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, and documentation publishing.
+Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, Git LFS hook/fork-PR caveats (including why `HUSKY=0` or `--no-verify` skips LFS uploads), and documentation publishing.
 
 Stored activities stay English; new scoring guides follow the account's preferred language and existing guides preserve their current language. The app interface supports ten languages. WhatsApp, calendar merging, self-service account deletion, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
 

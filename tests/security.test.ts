@@ -22,7 +22,9 @@ describe('security headers, body limits, session binding, snapshot pagination, a
     assert.deepEqual(await burst.limit({ key: 'preview', delta: 2 }), { success: false });
     assert.deepEqual(await burst.limit({ key: 'preview', delta: 1 }), { success: true });
     assert.equal(readAssetHeaders()['X-Frame-Options'], 'DENY');
-    assert.match(readAssetHeaders()['Content-Security-Policy'] ?? '', /script-src 'self'/);
+    const csp = readAssetHeaders()['Content-Security-Policy'] ?? '';
+    assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /(?:^|;\s*)media-src 'self' blob:(?:;|$)/);
 
     await assert.rejects(
       readBody(

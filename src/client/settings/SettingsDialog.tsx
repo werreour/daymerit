@@ -1,9 +1,10 @@
 import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { SOURCE_URL } from '../../shared/config.js';
-import { updateProfile, type Profile } from '../api/account.js';
+import type { Profile } from '../api/account.js';
 import { errorMessage } from '../api/transport.js';
-import { getLanguage, languages, setLanguage, subscribeLanguage, t } from '../i18n/register.js';
+import { languages, t } from '../i18n/register.js';
+import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
 import { navigationStore, sessionStore, type ProfileSetter } from '../stores/index.js';
 import { icon, iconButton, inlineLink, legalLinks, sourceLink } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
@@ -220,69 +221,6 @@ function useAnimatedDialogClose(
   return { animateClose, cancelClose, closeHandleRef, closing };
 }
 
-function useLanguageSelection(
-  profile: Profile | null,
-  setProfile: ProfileSetter,
-  showError: (error: unknown) => void,
-  accountLifetime: AbortLifetime,
-) {
-  const [languageSaving, setLanguageSaving] = useState(false);
-  const languageTokenRef = useRef(0);
-  const languageVersionRef = useRef(0);
-
-  useLayoutEffect(
-    () =>
-      subscribeLanguage(() => {
-        languageVersionRef.current += 1;
-      }),
-    [],
-  );
-
-  const selectLanguage = async (code: string) => {
-    if (languageSaving) {
-      return;
-    }
-    const signal = accountLifetime.getSignal();
-    if (signal.aborted) {
-      return;
-    }
-    const token = ++languageTokenRef.current;
-    const previous = getLanguage();
-    const accountId = profile?.id ?? null;
-    setLanguageSaving(true);
-    setLanguage(code);
-    const expectedVersion = languageVersionRef.current;
-    try {
-      if (accountId !== null) {
-        await updateProfile({ language: code, expectedAccount: accountId, signal });
-        if (signal.aborted || token !== languageTokenRef.current) {
-          return;
-        }
-        setProfile((current) =>
-          current.id === accountId ? { ...current, language: code } : current,
-        );
-      }
-    } catch (error) {
-      if (
-        !signal.aborted &&
-        !isAbortError(error) &&
-        token === languageTokenRef.current &&
-        languageVersionRef.current === expectedVersion &&
-        getLanguage() === code
-      ) {
-        setLanguage(previous);
-        showError(error);
-      }
-    } finally {
-      if (!signal.aborted && token === languageTokenRef.current) {
-        setLanguageSaving(false);
-      }
-    }
-  };
-
-  return { languageSaving, selectLanguage };
-}
-
 function useDataExportAction(profile: Profile | null, openLifetime: AbortLifetime) {
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
@@ -462,12 +400,11 @@ function SettingsDialogContent({
     [accountLifetime],
   );
   const clearError = useCallback(() => setErrorKey(null), []);
-  const { languageSaving, selectLanguage } = useLanguageSelection(
-    profile,
+  const { languageSaving, selectLanguage } = useLanguagePersistence({
+    accountId: profile?.id ?? null,
     setProfile,
-    showError,
-    accountLifetime,
-  );
+    onError: showError,
+  });
   const { exporting, exportStatus, resetExport, handleDataExport } = useDataExportAction(
     profile,
     openLifetime,
