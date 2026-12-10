@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailInspectResponseSchema } from '../../shared/account-api.js';
 import {
   ApiError,
   fetchRawJson,
@@ -11,12 +12,7 @@ export const AUTH_TIMEOUT_MS = 20_000;
 const TELEGRAM_STATUS_TIMEOUT_MS = 10_000;
 export const AUTH_ERROR = 'Could not connect to the server.';
 
-export const emailInspectSchema = z.object({
-  salt: z.string().optional(),
-  settingPassword: z.boolean().optional(),
-  purpose: z.string().optional(),
-  language: z.string().optional(),
-});
+export const emailInspectSchema = emailInspectResponseSchema.partial();
 
 export const passwordInitSchema = z.object({
   salt: z.string(),
@@ -49,8 +45,24 @@ export function getAuthOptions(options: { signal?: AbortSignal | undefined } = {
   });
 }
 
-export function inspectEmailChallenge(params: { token: string; signal?: AbortSignal | undefined }) {
-  return requestJson('/api/auth/email/inspect', {
+let lastInspectedChallenge: { token: string; email: string } | null = null;
+
+export function getInspectedChallengeEmail(token: string | null): string | null {
+  if (!token || !lastInspectedChallenge || lastInspectedChallenge.token !== token) {
+    return null;
+  }
+  return lastInspectedChallenge.email;
+}
+
+export function clearInspectedChallengeEmail(): void {
+  lastInspectedChallenge = null;
+}
+
+export async function inspectEmailChallenge(params: {
+  token: string;
+  signal?: AbortSignal | undefined;
+}) {
+  const result = await requestJson('/api/auth/email/inspect', {
     method: 'POST',
     data: { token: params.token },
     schema: emailInspectSchema,
@@ -58,6 +70,8 @@ export function inspectEmailChallenge(params: { token: string; signal?: AbortSig
     fallbackError: AUTH_ERROR,
     signal: params.signal,
   });
+  lastInspectedChallenge = result.email ? { token: params.token, email: result.email } : null;
+  return result;
 }
 
 export function initEmailPassword(params: { email: string; signal?: AbortSignal | undefined }) {

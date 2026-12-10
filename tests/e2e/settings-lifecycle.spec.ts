@@ -493,10 +493,12 @@ test('same-account language save preserves concurrent profile updates and avoids
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test');
   await expect(page.locator('#telegram-account-state')).toHaveText('Nicht verbunden');
+  await page.locator('#settings-close').click();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
 
-  // Start language save to French, then refresh same account with updated emailVerified + telegram.
-  await page.locator('#settings-language summary').click();
-  await page.locator('#language-options button[lang="fr"]').click();
+  // Start language save to French from the top-bar language menu, then refresh same account with updated emailVerified + telegram.
+  await page.locator('#calendar-language').click();
+  await page.locator('#calendar-language-options button[lang="fr"]').click();
   await patchStarted.promise;
 
   current = makeProfile({
@@ -508,21 +510,25 @@ test('same-account language save preserves concurrent profile updates and avoids
   });
   await page.clock.runFor(2000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test ✓');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connecté');
 
   // When PATCH resolves, updated fields must stay intact instead of reverting to pre-await snapshot.
   patchMayFinish.resolve();
-  await expect(page.locator('#language-options button[lang="fr"]')).toBeEnabled();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test ✓');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connecté');
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await page.locator('#settings-close').click();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
 
   // Now start another language save (it) that will fail with 500, while refresh updates language to es.
   patchStarted = deferred();
   patchMayFinish = deferred();
   patchStatus = 500;
-  await page.locator('#language-options button[lang="it"]').click();
+  await page.locator('#calendar-language').click();
+  await expect(page.locator('#calendar-language-options button[lang="fr"]')).toBeEnabled();
+  await page.locator('#calendar-language-options button[lang="it"]').click();
   await patchStarted.promise;
 
   current = { ...current, language: 'es' };
@@ -532,9 +538,10 @@ test('same-account language save preserves concurrent profile updates and avoids
 
   // Late 500 for 'it' must NOT roll back 'es' to 'fr' or show a stale error.
   patchMayFinish.resolve();
-  await expect(page.locator('#language-options button[lang="it"]')).toBeEnabled();
+  await page.locator('#calendar-language').click();
+  await expect(page.locator('#calendar-language-options button[lang="it"]')).toBeEnabled();
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
-  await expect(page.locator('#settings-error')).toBeHidden();
+  await expect(page.locator('#calendar-language-error')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('ritm-language'))).toBe('es');
 });
 

@@ -49,6 +49,26 @@ export const authBrand = css`
   margin: 0;
 `;
 
+export const authHeaderActions = css`
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+`;
+
+export const authTargetEmail = css`
+  margin: -14px 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+
+  strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+`;
+
 export const languageGlobe = css`
   width: 17px;
   height: 17px;
@@ -68,7 +88,7 @@ export const loginLanguage = css`
   gap: 7px;
   min-width: 0;
   min-height: 44px;
-  max-width: 65%;
+  max-width: 100%;
   margin: 0;
   padding: 8px 10px;
   border: 1px solid #dfe6dc;

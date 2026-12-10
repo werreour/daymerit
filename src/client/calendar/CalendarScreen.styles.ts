@@ -1,5 +1,5 @@
 import { css } from '@linaria/core';
-import { icon, iconButton } from '../ui/controls.styles.js';
+import { icon, iconButton, wordmark } from '../ui/controls.styles.js';
 
 export const calendarScreen = css`
   @media (min-width: 761px) {
@@ -8,9 +8,11 @@ export const calendarScreen = css`
 `;
 
 export const topbar = css`
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   min-height: 65px;
   width: min(var(--widget-width), calc(100% - 64px));
   margin-inline: auto;
@@ -24,13 +26,44 @@ export const topbar = css`
 
   @media (max-width: 350px) {
     width: calc(100% - 46px);
+
+    .${wordmark} {
+      gap: 6px;
+      font-size: 19px;
+    }
   }
 `;
 
-/* Account controls stay outside the calendar silhouette. */
-export const settingsTrigger = css`
+/* Account and utility controls stay outside the calendar silhouette. */
+export const topbarActions = css`
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
   margin-left: auto;
-  margin-right: 4px;
+
+  @media (max-width: 760px) {
+    gap: 2px;
+  }
+
+  @media (max-width: 400px) {
+    gap: 0;
+
+    .${iconButton} {
+      width: 38px;
+    }
+  }
+
+  @media (max-width: 350px) {
+    .${iconButton} {
+      width: 34px;
+    }
+
+    .${icon} {
+      width: 19px;
+      height: 19px;
+    }
+  }
 `;
 
 /* Keep transient refresh failures separate from the sign-in screen and layout. */

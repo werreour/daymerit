@@ -79,7 +79,7 @@ const readRubricTool = defineBotTool(
 
 const updateRubricTool = defineBotTool(
   'update_rubric',
-  'Replace the scoring document only when the owner asks to establish or change scoring. Preserve the existing guide language; use the account preferred language for an empty guide. Preserve unrelated rules. Does not rescore existing events.',
+  'Replace the scoring document only when the owner asks to establish or change scoring. Preserve the existing guide language, or use the account preferred language for an empty guide, unless the owner explicitly instructs another language or a multilingual format. Preserve unrelated rules. Does not rescore existing events.',
   z.strictObject({
     version: z.int().positive(),
     document: guide,
@@ -100,7 +100,7 @@ const findEventsTool = defineBotTool(
 
 const addEventTool = defineBotTool(
   'add_event',
-  'Record an event using a current rubric rule. Backend computes points = selected unit value × quantity. For a fixed rule pass null for unitPoints and scoreReason. For a range rule choose integer unitPoints between points.min and points.max using its criteria and include an English scoreReason; ask if necessary details are missing. Translate the event title, context, description and score reason into English. Date and time use the owner’s configured account time zone (or the updated timeZone and currentLocalDateTime returned by set_timezone in this turn). If no time zone is configured yet, ask for the owner’s time zone or city and save it with set_timezone before resolving relative dates or current time. Ask for a scoring rule if none fits.',
+  'Record an event using a current rubric rule. Backend computes points = selected unit value × quantity. For a fixed rule pass null for unitPoints and scoreReason. For a range rule choose integer unitPoints between points.min and points.max using its criteria and include a scoreReason; ask if necessary details are missing. Write the event title, context, description and scoreReason in the existing language of the scoring guide and existing events, or in the account preferred language when starting fresh, unless the owner explicitly instructs another language or a multilingual format. Date and time use the owner’s configured account time zone (or the updated timeZone and currentLocalDateTime returned by set_timezone in this turn). If no time zone is configured yet, ask for the owner’s time zone or city and save it with set_timezone before resolving relative dates or current time. Ask for a scoring rule if none fits.',
   z.strictObject({
     title: eventFields.title,
     date: eventFields.date,
@@ -117,7 +117,7 @@ const addEventTool = defineBotTool(
 
 const editEventTool = defineBotTool(
   'edit_event',
-  'Edit a specific event only at the owner request. First find it. Points may be changed only if explicitly requested or recalculated using an applicable rubric rule. Store English text. Preserve fields not requested.',
+  'Edit a specific event only at the owner request. First find it. Points may be changed only if explicitly requested or recalculated using an applicable rubric rule. Preserve the event’s existing language unless the owner explicitly asks to change it or keep it multilingual. Preserve fields not requested.',
   z.strictObject({
     id: z.string().min(1),
     version: z.int().positive(),

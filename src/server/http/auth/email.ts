@@ -9,11 +9,13 @@ import { accountExists, findUser, languageCode, profileForUser } from '../../mod
 import {
   attachmentStatements,
   type Challenge,
+  changeEmailStatements,
   completeChallengeBatch,
   consumeChallengeStatement,
   consumeOwnedChallengeStatement,
   deliver,
   emailValue,
+  findAccountEmailByUserId,
   findActiveChallenge,
   findEmailAccount,
   hasLinkedTelegram,
@@ -31,6 +33,7 @@ import { json, readBody } from '../responses.js';
 interface ChallengeContext {
   challenge: Challenge;
   existing: EmailAccount | null;
+  currentEmail: EmailAccount | null;
   verifyPassword: boolean;
   salt: string;
 }
@@ -98,23 +101,39 @@ async function loadChallengeContext(
   ) {
     fail('This link is invalid or has expired.', 410);
   }
+  let currentEmail: EmailAccount | null = null;
+  if (challenge.purpose === 'change_email') {
+    currentEmail = challenge.user_id
+      ? await findAccountEmailByUserId(env, challenge.user_id)
+      : null;
+    if (!currentEmail || !currentEmail.verified_at || currentEmail.email === challenge.email) {
+      fail('This link is invalid or has expired.', 410);
+    }
+    if (existing) {
+      fail('This email is already linked. Sign in instead.', 409);
+    }
+  }
+  const passwordAccount = challenge.purpose === 'change_email' ? currentEmail : existing;
   const verifyPassword =
-    challenge.purpose === 'verify' && existing?.password_scheme === 'pbkdf2-hmac-v1';
-  const salt = verifyPassword && existing ? existing.salt : challenge.password_salt;
+    (challenge.purpose === 'verify' || challenge.purpose === 'change_email') &&
+    passwordAccount?.password_scheme === 'pbkdf2-hmac-v1';
+  const salt = verifyPassword && passwordAccount ? passwordAccount.salt : challenge.password_salt;
   if (!salt) {
     fail('This link is invalid or has expired. Request a new link.', 410);
   }
-  return { challenge, existing, verifyPassword, salt };
+  return { challenge, existing, currentEmail, verifyPassword, salt };
 }
 
 function verifyExistingPasswordProof(context: ChallengeContext, digest: string): void {
   if (!context.verifyPassword) {
     return;
   }
+  const account =
+    context.challenge.purpose === 'change_email' ? context.currentEmail : context.existing;
   const matches =
-    context.existing &&
-    context.existing.user_id === context.challenge.user_id &&
-    sameSecret(digest, context.existing.password_hash);
+    account &&
+    account.user_id === context.challenge.user_id &&
+    sameSecret(digest, account.password_hash);
   if (!matches) {
     fail('Email or password is incorrect.', 401);
   }
@@ -145,7 +164,7 @@ async function enforceAttachmentGuard(
   env: Env,
   challenge: Challenge,
 ): Promise<void> {
-  if (challenge.purpose !== 'attach') {
+  if (challenge.purpose !== 'attach' && challenge.purpose !== 'change_email') {
     return;
   }
   const session = await browserSession(request, env);
@@ -161,7 +180,7 @@ function buildCompletionStatements(
   digest: string,
   now: number,
 ): D1PreparedStatement[] {
-  const { challenge, existing, verifyPassword, salt } = context;
+  const { challenge, existing, currentEmail, verifyPassword, salt } = context;
   if (challenge.purpose === 'register') {
     return [
       ...registrationStatements(env, challenge, userId, digest, salt, now),
@@ -171,6 +190,24 @@ function buildCompletionStatements(
   if (challenge.purpose === 'attach') {
     return [
       ...attachmentStatements(env, challenge, userId, digest, salt, now),
+      consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now),
+    ];
+  }
+  if (challenge.purpose === 'change_email') {
+    if (!currentEmail || currentEmail.user_id !== userId || !currentEmail.verified_at) {
+      fail('This link is invalid or has expired.', 410);
+    }
+    return [
+      ...changeEmailStatements(
+        env,
+        challenge,
+        currentEmail,
+        userId,
+        digest,
+        salt,
+        now,
+        verifyPassword,
+      ),
       consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now),
     ];
   }
@@ -191,6 +228,7 @@ export async function inspectEmailChallenge(request: Request, env: Env): Promise
     language: challenge.language,
     salt,
     settingPassword: !verifyPassword,
+    ...(challenge.purpose === 'change_email' ? { email: challenge.email } : {}),
   });
 }
 
@@ -198,11 +236,16 @@ export async function completeEmailChallenge(request: Request, env: Env): Promis
   const input = await readBody(request);
   const context = await loadChallengeContext(env, input);
   await enforceAuthLoginLimits(request, env, context.challenge.email);
+  await enforceAttachmentGuard(request, env, context.challenge);
+  if (context.challenge.purpose === 'change_email' && context.currentEmail) {
+    await enforceAuthLoginLimits(request, env, context.currentEmail.email);
+  }
   const proof = clientProof(input.clientHash);
   const digest = await wrapClientHash(env, proof);
   verifyExistingPasswordProof(context, digest);
-  await enforceLegacyTelegramGuard(request, env, context.existing);
-  await enforceAttachmentGuard(request, env, context.challenge);
+  const guardAccount =
+    context.challenge.purpose === 'change_email' ? context.currentEmail : context.existing;
+  await enforceLegacyTelegramGuard(request, env, guardAccount);
   const userId = context.challenge.user_id || `acct_${crypto.randomUUID()}`;
   const statements = buildCompletionStatements(env, context, userId, digest, timestamp());
   await completeChallengeBatch(env, statements);

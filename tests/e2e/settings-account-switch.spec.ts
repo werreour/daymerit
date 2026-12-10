@@ -125,12 +125,9 @@ for (const saveStatus of [200, 500]) {
     );
 
     await page.goto('/?month=2026-12');
-    await page.locator('#settings-trigger').click();
-    await page.locator('#settings-language summary').click();
-    await page.locator('#language-options button[lang="fr"]').click();
+    await page.locator('#calendar-language').click();
+    await page.locator('#calendar-language-options button[lang="fr"]').click();
     await saveStarted;
-    await page.locator('#settings-close').click();
-    await expect(page.locator('#settings-dialog')).not.toBeVisible();
 
     active = 'b';
     await page.evaluate(() => {
@@ -141,20 +138,20 @@ for (const saveStatus of [200, 500]) {
     await page.getByRole('button', { name: 'Verify your email', exact: true }).click();
     await expect(page.locator('#calendar-screen')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await page.locator('#settings-trigger').click();
-    await expect(page.locator('#account-email-value')).toContainText('b@example.test');
-    await page.locator('#settings-language summary').click();
+    await page.locator('#calendar-language').click();
 
     // New account controls must already be enabled BEFORE the old response resolves.
-    await expect(page.locator('#language-options button[lang="fr"]')).toBeEnabled();
-    await expect(page.locator('#settings-error')).toBeHidden();
+    await expect(page.locator('#calendar-language-options button[lang="fr"]')).toBeEnabled();
+    await expect(page.locator('#calendar-language-error')).toBeHidden();
     expect(saveAborted).toBe(true);
 
     finishSave();
-    await expect(page.locator('#language-options button[lang="fr"]')).toBeEnabled();
-    await expect(page.locator('#settings-error')).toBeHidden();
+    await expect(page.locator('#calendar-language-options button[lang="fr"]')).toBeEnabled();
+    await expect(page.locator('#calendar-language-error')).toBeHidden();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.locator('#account-email-value')).toContainText('b@example.test');
     expect(await page.evaluate(() => localStorage.getItem('ritm-language'))).toBe('en');
+    await page.locator('#settings-trigger').click();
+    await expect(page.locator('#account-email-value')).toContainText('b@example.test');
+    await expect(page.locator('#settings-error')).toBeHidden();
   });
 }

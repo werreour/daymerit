@@ -11,30 +11,30 @@ Daymerit combines Cloudflare's native edge rate-limit bindings (`RL_BURST_20M`, 
 
 ### Route-Level Policies
 
-| Policy             | Scope    | Native Burst (per 60s)  | D1 Sustained Limit        | Applied Routes                                                                                                                                 |
-| ------------------ | -------- | ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browserPreAuth`   | IP       | `120` (`RL_BURST_120M`) | —                         | `POST /api/auth/logout`, all authenticated `/api/*`                                                                                            |
-| `browserWrite`     | User     | `120` (`RL_BURST_120M`) | `120 / 60s`               | `PATCH /api/profile`, `DELETE /api/oauth/connections/:id`, `DELETE /api/account/telegram`, `PUT /api/rubric`, `POST/PATCH/DELETE /api/events*` |
-| `mcpPreAuth`       | IP       | `120` (`RL_BURST_120M`) | —                         | `/mcp` (before token lookup)                                                                                                                   |
-| `mcpUser`          | MCP User | `120` (`RL_BURST_120M`) | `120 / 60s`               | `POST /mcp` (after token lookup)                                                                                                               |
-| `oauthRegister`    | IP       | `20` (`RL_BURST_20M`)   | `20 / 3600s`              | `POST /oauth/register`                                                                                                                         |
-| `oauthAuthorize`   | IP       | `60` (`RL_BURST_60M`)   | —                         | `GET /oauth/authorize`                                                                                                                         |
-| `oauthToken`       | IP       | `60` (`RL_BURST_60M`)   | `60 / 60s`                | `POST /oauth/token`, `POST /oauth/revoke`                                                                                                      |
-| `oauthConsent`     | User     | `20` (`RL_BURST_20M`)   | `20 / 60s`                | `POST /api/oauth/consent`                                                                                                                      |
-| `emailToken`       | IP       | `60` (`RL_BURST_60M`)   | `60 / 60s`                | `POST /api/auth/email/inspect`, `POST /api/auth/email/complete`                                                                                |
-| `passwordInit`     | IP       | `60` (`RL_BURST_60M`)   | `60 / 900s`               | `POST /api/auth/password-init`                                                                                                                 |
-| `authLoginBurst`   | IP       | `60` (`RL_BURST_60M`)   | Plus handler limits below | `POST /api/auth/login`                                                                                                                         |
-| `mailSendBurst`    | IP       | `20` (`RL_BURST_20M`)   | Plus handler limits below | `POST /api/auth/register`, `/resend`, `/forgot-password`                                                                                       |
-| `emailAttachBurst` | IP       | `20` (`RL_BURST_20M`)   | Plus handler limits below | `POST /api/account/email`                                                                                                                      |
-| `telegramLogin`    | IP       | `20` (`RL_BURST_20M`)   | `20 / 900s`               | `POST /api/auth/request`                                                                                                                       |
-| `authStatusPoll`   | IP       | `120` (`RL_BURST_120M`) | —                         | `GET /api/auth/status`                                                                                                                         |
-| `telegramLink`     | User     | `20` (`RL_BURST_20M`)   | `5 / 600s`                | `POST /api/account/telegram`                                                                                                                   |
+| Policy             | Scope    | Native Burst (per 60s)  | D1 Sustained Limit        | Applied Routes                                                                                                                                                                                     |
+| ------------------ | -------- | ----------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browserPreAuth`   | IP       | `120` (`RL_BURST_120M`) | —                         | `POST /api/auth/logout`, all authenticated `/api/*`                                                                                                                                                |
+| `browserWrite`     | User     | `120` (`RL_BURST_120M`) | `120 / 60s`               | `PATCH /api/profile`, `DELETE /api/oauth/connections/:id`, `DELETE /api/account/email`, `DELETE /api/account/telegram`, `DELETE /api/account`, `PUT /api/rubric`, `POST/PATCH/DELETE /api/events*` |
+| `mcpPreAuth`       | IP       | `120` (`RL_BURST_120M`) | —                         | `/mcp` (before token lookup)                                                                                                                                                                       |
+| `mcpUser`          | MCP User | `120` (`RL_BURST_120M`) | `120 / 60s`               | `POST /mcp` (after token lookup)                                                                                                                                                                   |
+| `oauthRegister`    | IP       | `20` (`RL_BURST_20M`)   | `20 / 3600s`              | `POST /oauth/register`                                                                                                                                                                             |
+| `oauthAuthorize`   | IP       | `60` (`RL_BURST_60M`)   | —                         | `GET /oauth/authorize`                                                                                                                                                                             |
+| `oauthToken`       | IP       | `60` (`RL_BURST_60M`)   | `60 / 60s`                | `POST /oauth/token`, `POST /oauth/revoke`                                                                                                                                                          |
+| `oauthConsent`     | User     | `20` (`RL_BURST_20M`)   | `20 / 60s`                | `POST /api/oauth/consent`                                                                                                                                                                          |
+| `emailToken`       | IP       | `60` (`RL_BURST_60M`)   | `60 / 60s`                | `POST /api/auth/email/inspect`, `POST /api/auth/email/complete`                                                                                                                                    |
+| `passwordInit`     | IP       | `60` (`RL_BURST_60M`)   | `60 / 900s`               | `POST /api/auth/password-init`                                                                                                                                                                     |
+| `authLoginBurst`   | IP       | `60` (`RL_BURST_60M`)   | Plus handler limits below | `POST /api/auth/login`                                                                                                                                                                             |
+| `mailSendBurst`    | IP       | `20` (`RL_BURST_20M`)   | Plus handler limits below | `POST /api/auth/register`, `/resend`, `/forgot-password`                                                                                                                                           |
+| `emailAttachBurst` | IP       | `20` (`RL_BURST_20M`)   | Plus handler limits below | `POST /api/account/email`, `POST /api/account/email/change`                                                                                                                                        |
+| `telegramLogin`    | IP       | `20` (`RL_BURST_20M`)   | `20 / 900s`               | `POST /api/auth/request`                                                                                                                                                                           |
+| `authStatusPoll`   | IP       | `120` (`RL_BURST_120M`) | —                         | `GET /api/auth/status`                                                                                                                                                                             |
+| `telegramLink`     | User     | `20` (`RL_BURST_20M`)   | `5 / 600s`                | `POST /api/account/telegram`                                                                                                                                                                       |
 
 ### Additional D1 Handler Limits
 
 - **Email login & challenge completion (`enforceAuthLoginLimits`)**: `40 / 900s` (15 min) per IP **and** `10 / 900s` per email address.
 - **Account email sends (`enforceMailSendLimits`)**: `20 / 3600s` (1 hr) per IP, `1 / 60s` per email, **and** `5 / 3600s` per email.
-- **Email attachment (`enforceEmailAttachLimits`)**: All `enforceMailSendLimits` buckets **plus** `5 / 3600s` per user.
+- **Email attachment & change (`enforceEmailAttachLimits`)**: All `enforceMailSendLimits` buckets **plus** `5 / 3600s` per user.
 - **Telegram webhook (`BOT_POLICIES`)**: `12 / 60s` per sender for scoring messages; `30 / 60s` per sender for `/start` and auth callbacks.
 
 ## Payload, Schema, and Pagination Limits
@@ -60,18 +60,18 @@ Daymerit combines Cloudflare's native edge rate-limit bindings (`RL_BURST_20M`, 
 
 ## Lifetimes and Retention Windows
 
-| Artifact                                    | Duration                        | Source                                   |
-| ------------------------------------------- | ------------------------------- | ---------------------------------------- |
-| Approved browser session (`ritm_browser`)   | `30 days` (`2,592,000s`)        | `SESSION_SECONDS`                        |
-| Pending Telegram login / link challenge     | `10 minutes` (`600s`)           | `PENDING_SECONDS`                        |
-| Recent-session window (linking/unlinking)   | `15 minutes` (`900s`)           | `RECENT_AUTH_SECONDS`                    |
-| Email `register` / `verify` / `attach` link | `24 hours` (`86,400s`)          | `VERIFY_CHALLENGE_SECONDS`               |
-| Email `reset` link                          | `30 minutes` (`1,800s`)         | `RESET_CHALLENGE_SECONDS`                |
-| OAuth authorization code                    | `5 minutes` (`300s`)            | `AUTH_CODE_SECONDS`                      |
-| OAuth access token (`rat_*`)                | `1 hour` (`3,600s`)             | `ACCESS_TOKEN_SECONDS`                   |
-| OAuth refresh token (`rrt_*`)               | `30 days` (`2,592,000s`)        | `REFRESH_TOKEN_SECONDS`                  |
-| Telegram delivery lease                     | `180 seconds`, max `3` attempts | `LEASE_SECONDS`, `MAX_DELIVERY_ATTEMPTS` |
-| Settled Telegram delivery receipt retention | `30 days` (`2,592,000s`)        | `RECEIPT_RETENTION_SECONDS`              |
+| Artifact                                                     | Duration                        | Source                                   |
+| ------------------------------------------------------------ | ------------------------------- | ---------------------------------------- |
+| Approved browser session (`ritm_browser`)                    | `30 days` (`2,592,000s`)        | `SESSION_SECONDS`                        |
+| Pending Telegram login / link challenge                      | `10 minutes` (`600s`)           | `PENDING_SECONDS`                        |
+| Recent-session window (linking/email/deletion)               | `15 minutes` (`900s`)           | `RECENT_AUTH_SECONDS`                    |
+| Email `register` / `verify` / `attach` / `change_email` link | `24 hours` (`86,400s`)          | `VERIFY_CHALLENGE_SECONDS`               |
+| Email `reset` link                                           | `30 minutes` (`1,800s`)         | `RESET_CHALLENGE_SECONDS`                |
+| OAuth authorization code                                     | `5 minutes` (`300s`)            | `AUTH_CODE_SECONDS`                      |
+| OAuth access token (`rat_*`)                                 | `1 hour` (`3,600s`)             | `ACCESS_TOKEN_SECONDS`                   |
+| OAuth refresh token (`rrt_*`)                                | `30 days` (`2,592,000s`)        | `REFRESH_TOKEN_SECONDS`                  |
+| Telegram delivery lease                                      | `180 seconds`, max `3` attempts | `LEASE_SECONDS`, `MAX_DELIVERY_ATTEMPTS` |
+| Settled Telegram delivery receipt retention                  | `30 days` (`2,592,000s`)        | `RECEIPT_RETENTION_SECONDS`              |
 
 ## Telegram Bot and xAI Execution Budgets
 

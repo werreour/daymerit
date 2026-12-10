@@ -64,9 +64,9 @@ However, the bundled `npm run preflight` and `npm run deploy` helpers intentiona
 
 Because `npm run check:config` invokes `checkWorkerConfig(DEFAULT_PUBLIC_URL)` without loading `.env.production`, updating `.env.production` alone is not enough for a fork:
 
-1. Update `DEFAULT_PUBLIC_URL` (and `SOURCE_URL`) in [src/shared/config.ts](https://github.com/werreour/daymerit/blob/main/src/shared/config.ts) to match your custom domain in `wrangler.jsonc`.
+1. Update `DEFAULT_PUBLIC_URL` and `SOURCE_URL` in [src/shared/config.ts](https://github.com/werreour/daymerit/blob/main/src/shared/config.ts) to match your custom domain in `wrangler.jsonc` and your repository URL (`SOURCE_URL` populates the universal GitHub header links across Sign-in, Calendar, `/connect`, and `/landing`).
 2. Update `EMAIL_FROM` in `.env.production` (and optionally the fallback in [src/server/use-cases/auth/mail.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/mail.ts) and [scripts/release/deploy.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/deploy.ts)).
-3. Update operator contact and notice text in `public/terms.html`, `public/privacy.html`, `src/client/settings/SettingsDialog.tsx`, `src/client/settings/data-export.ts`, and `src/client/i18n/locales/*.json`, then adjust any matching assertions in `tests/`.
+3. Update operator contact, notice text, and the static inline GitHub header links in `public/terms.html` and `public/privacy.html`, plus `src/client/settings/SettingsDialog.tsx`, `src/client/settings/data-export.ts`, and `src/client/i18n/locales/*.json`, then adjust any matching assertions in `tests/`.
 
 ## Fork configuration checklist
 

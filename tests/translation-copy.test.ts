@@ -49,6 +49,19 @@ const NEW_CLIENT_KEYS = [
   'Load more',
   'Read and write',
   'Read only',
+  'Link Telegram before removing your email.',
+  'Verify an email before changing it.',
+  'Enter a different email address.',
+  'Sign in again before deleting your account.',
+  'Type the confirmation phrase to delete your account.',
+  'Change email',
+  'Check your new inbox',
+  'Remove email',
+  'Confirm your new email',
+  'New email: {email}',
+  'Delete account',
+  'Type {phrase} to confirm.',
+  'Delete account permanently',
 ] as const;
 
 const KNOWN_HTTP_ERRORS = [
@@ -70,7 +83,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
 
   test('maintains 10-locale catalog parity, key order, and placeholder integrity', () => {
     const enKeyOrder = Object.keys(catalogs.en);
-    assert.equal(enKeyOrder.length, 253);
+    assert.equal(enKeyOrder.length, 275);
     for (const key of NEW_CLIENT_KEYS) {
       assert.equal(Object.hasOwn(catalogs.en, key), true, `Missing new key in en.json: ${key}`);
     }

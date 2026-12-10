@@ -6,6 +6,7 @@ import { BotStore, BOT_TEXT_SEARCH_CANDIDATE_LIMIT } from '../src/server/models/
 import {
   approveEmptyAccountAdoption,
   canAdoptEmptyAccount,
+  deleteAccountEmail,
   deleteTelegramLink,
 } from '../src/server/models/linking.js';
 import {
@@ -21,7 +22,7 @@ import {
   buildPruneExpiredSessionsQuery,
 } from '../src/server/models/sessions.js';
 import { pruneSettledDeliveries } from '../src/server/models/telegram-deliveries.js';
-import { ensureUser } from '../src/server/models/users.js';
+import { deleteAccount, ensureUser } from '../src/server/models/users.js';
 import {
   buildPruneExpiredChallengesQuery,
   recoveryStatements,
@@ -708,6 +709,21 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     );
     assert.ok(!textSearchPlan.some((line) => line.includes('TEMP B-TREE')));
 
+    const createTurnSql = await captureCompiledSql(env, () =>
+      botStore.createOrReadTurn('plan-turn-1', 'chat-1', 'Plan turn check'),
+    );
+    assert.equal(createTurnSql.length, 2);
+    const createTurnPlan = assertNoFullTableScan(
+      sqlite,
+      'BotStore.createOrReadTurn insert',
+      createTurnSql[0]!,
+    );
+    assert.ok(
+      createTurnPlan.some((line) => line.includes('sqlite_autoindex_users_1 (id=?)')),
+      `BotStore.createOrReadTurn must probe users PK: ${createTurnPlan.join(' | ')}`,
+    );
+    assertNoFullTableScan(sqlite, 'BotStore.createOrReadTurn read', createTurnSql[1]!);
+
     const readThreadsSql = await captureCompiledSql(env, () => botStore.readThreads('chat-1'));
     assertNoFullTableScan(sqlite, 'BotStore.readThreads', readThreadsSql[0]!);
     const readRepliesSql = await captureCompiledSql(env, () =>
@@ -959,9 +975,23 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     }
 
     const unlinkSql = await captureCompiledSql(env, () => deleteTelegramLink(env, 'plan-u1'));
-    assert.equal(unlinkSql.length, 2);
+    assert.equal(unlinkSql.length, 3);
     for (const [idx, sqlText] of unlinkSql.entries()) {
       assertNoFullTableScan(sqlite, `deleteTelegramLink[${idx}]`, sqlText);
+    }
+
+    const removeEmailSql = await captureCompiledSql(env, () =>
+      deleteAccountEmail(env, 'plan-u1', 'plan-cookie-hash'),
+    );
+    assert.equal(removeEmailSql.length, 5);
+    for (const [idx, sqlText] of removeEmailSql.entries()) {
+      assertNoFullTableScan(sqlite, `deleteAccountEmail[${idx}]`, sqlText);
+    }
+
+    const deleteAccountSql = await captureCompiledSql(env, () => deleteAccount(env, 'plan-u1'));
+    assert.equal(deleteAccountSql.length, 18);
+    for (const [idx, sqlText] of deleteAccountSql.entries()) {
+      assertNoFullTableScan(sqlite, `deleteAccount[${idx}]`, sqlText);
     }
 
     // Multi-key materialized-CTE rate limit reservation (only scanning tiny VALUES CTEs is expected).
@@ -998,6 +1028,10 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     assert.equal(indexNames.has('oauth_grants_user_revoked_created_id'), true);
     assert.equal(indexNames.has('bot_threads_user_chat_order'), true);
     assert.equal(indexNames.has('telegram_deliveries_settled_expiry'), true);
+    assert.equal(indexNames.has('email_challenges_email'), true);
+    assert.equal(indexNames.has('email_challenges_user'), true);
+    assert.equal(indexNames.has('oauth_tokens_grant'), true);
+    assert.equal(indexNames.has('bot_operations_user'), true);
     for (const dropped of [
       'events_date_time',
       'events_user_date',
@@ -1007,7 +1041,6 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
       'bot_turns_chat',
       'bot_turns_chat_order',
       'bot_turns_thread',
-      'oauth_tokens_grant',
       'email_challenges_identity',
       'telegram_deliveries_updated',
       'oauth_grants_user',

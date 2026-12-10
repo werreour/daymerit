@@ -6,8 +6,7 @@ import {
   eventCursorSchema,
   isoDateSchema,
 } from '../../shared/calendar-api.js';
-import { eventFields, guide } from '../../shared/schemas.js';
-import { assertEnglishText, eventInput, parse, type EventInput } from '../../shared/schemas.js';
+import { eventFields, eventInput, guide, parse, type EventInput } from '../../shared/schemas.js';
 import { fail } from '../../shared/errors.js';
 
 export const activityFields = [
@@ -20,12 +19,7 @@ export const activityFields = [
 ] as const;
 
 export function validateActivity(value: unknown): EventInput {
-  const activity = parse(eventInput, value);
-  assertEnglishText(
-    `${activity.title} ${activity.context} ${activity.description}`,
-    'Translate the title, context and description into English before saving.',
-  );
-  return activity;
+  return parse(eventInput, value);
 }
 
 export function activityId(value: unknown): string {

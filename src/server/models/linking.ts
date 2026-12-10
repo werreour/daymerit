@@ -133,17 +133,24 @@ export async function hasVerifiedEmail(env: Env, userId: string): Promise<boolea
   return Boolean(row);
 }
 
-export async function deleteTelegramLink(env: Env, userId: string): Promise<void> {
+export async function deleteTelegramLink(env: Env, userId: string): Promise<boolean> {
   const db = database(env);
+  const verifiedEmailGuard = exists(
+    db
+      .select({ one: sql`1` })
+      .from(accountEmails)
+      .where(and(eq(accountEmails.user_id, userId), isNotNull(accountEmails.verified_at))),
+  );
   const linkedTelegramIds = db
     .select({ provider_id: linkedAccounts.provider_id })
     .from(linkedAccounts)
     .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
-  await db.batch([
+  const [, , verifiedRows] = await db.batch([
     db
       .delete(browserSessions)
       .where(
         and(
+          verifiedEmailGuard,
           eq(browserSessions.auth_method, 'telegram'),
           or(
             eq(browserSessions.user_id, userId),
@@ -157,8 +164,76 @@ export async function deleteTelegramLink(env: Env, userId: string): Promise<void
       ),
     db
       .delete(linkedAccounts)
-      .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId))),
+      .where(
+        and(
+          verifiedEmailGuard,
+          eq(linkedAccounts.provider, 'telegram'),
+          eq(linkedAccounts.user_id, userId),
+        ),
+      ),
+    db
+      .select({ user_id: accountEmails.user_id })
+      .from(accountEmails)
+      .where(and(eq(accountEmails.user_id, userId), isNotNull(accountEmails.verified_at)))
+      .limit(1),
   ]);
+  return verifiedRows.length > 0;
+}
+
+export async function deleteAccountEmail(
+  env: Env,
+  userId: string,
+  currentSessionCookieHash: string,
+): Promise<boolean> {
+  const db = database(env);
+  const linkedTelegramGuard = exists(
+    db
+      .select({ one: sql`1` })
+      .from(linkedAccounts)
+      .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId))),
+  );
+  const userEmails = db
+    .select({ email: accountEmails.email })
+    .from(accountEmails)
+    .where(eq(accountEmails.user_id, userId));
+  const [, , , , telegramRows] = await db.batch([
+    db
+      .delete(emailChallenges)
+      .where(
+        and(
+          linkedTelegramGuard,
+          or(eq(emailChallenges.user_id, userId), inArray(emailChallenges.email, userEmails)),
+        ),
+      ),
+    db.delete(accountEmails).where(and(linkedTelegramGuard, eq(accountEmails.user_id, userId))),
+    db
+      .delete(browserSessions)
+      .where(
+        and(
+          linkedTelegramGuard,
+          eq(browserSessions.user_id, userId),
+          eq(browserSessions.auth_method, 'email'),
+          ne(browserSessions.cookie_hash, currentSessionCookieHash),
+        ),
+      ),
+    db
+      .update(browserSessions)
+      .set({ auth_method: 'telegram' })
+      .where(
+        and(
+          linkedTelegramGuard,
+          eq(browserSessions.cookie_hash, currentSessionCookieHash),
+          eq(browserSessions.user_id, userId),
+          eq(browserSessions.auth_method, 'email'),
+        ),
+      ),
+    db
+      .select({ provider_id: linkedAccounts.provider_id })
+      .from(linkedAccounts)
+      .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)))
+      .limit(1),
+  ]);
+  return telegramRows.length > 0;
 }
 
 export async function findTelegramIdForUser(env: Env, userId: string): Promise<string | null> {

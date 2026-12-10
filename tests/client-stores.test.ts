@@ -1473,4 +1473,241 @@ describe('client API transport and Preact signal stores', () => {
     assert.equal(b7Store.detailError.value, null);
     assert.equal(b7Store.resolvedEvents.value.get('evt-transient')?.id, 'evt-transient');
   });
+
+  // 7. CalendarStore window cache: instant day/week revisits, covering-window slicing, abort on cache restore, and snapshot/account invalidation.
+  test('CalendarStore caches settled event windows per snapshot and account without leaking stale data', async () => {
+    const requestedRanges: string[] = [];
+    const slowDayGate = deferred<void>();
+    let slowDaySignal: AbortSignal | undefined;
+    let activeSnapshot = 3;
+    let weekHasMore = false;
+    const weekCursor = encodeEventCursor({ date: '2026-12-03', time: '09:30', id: 'wk-2' });
+
+    const api: CalendarApiDeps = {
+      async getCalendarOverview({ month }) {
+        return {
+          changed: true,
+          data: {
+            month,
+            days: [
+              { date: '2026-12-02', points: 3, count: 1 },
+              { date: '2026-12-03', points: 4, count: 1 },
+              { date: '2026-12-09', points: 5, count: 1 },
+            ],
+            months: ['2026-12'],
+            snapshot: activeSnapshot,
+          },
+          etag: `"cal-${activeSnapshot}"`,
+        };
+      },
+      async getEventsPage({ from, to, signal }) {
+        const key = `${from}..${to}`;
+        requestedRanges.push(key);
+        if (key === '2026-12-09..2026-12-09') {
+          slowDaySignal = signal;
+          await slowDayGate.promise;
+          return {
+            changed: true,
+            data: {
+              events: [makeEvent('slow-day9', '2026-12-09')],
+              nextCursor: null,
+              snapshot: activeSnapshot,
+            },
+            etag: `"d9-${activeSnapshot}"`,
+          };
+        }
+        if (key === '2026-11-30..2026-12-06') {
+          return {
+            changed: true,
+            data: {
+              events: [makeEvent('wk-1', '2026-12-02'), makeEvent('wk-2', '2026-12-03')],
+              nextCursor: weekHasMore ? weekCursor : null,
+              snapshot: activeSnapshot,
+            },
+            etag: `"wk-${activeSnapshot}"`,
+          };
+        }
+        return {
+          changed: true,
+          data: {
+            events: [makeEvent(`evt-${from}-${activeSnapshot}`, from ?? '2026-12-02')],
+            nextCursor: null,
+            snapshot: activeSnapshot,
+          },
+          etag: `"ev-${from}-${activeSnapshot}"`,
+        };
+      },
+      async getEventById() {
+        return null;
+      },
+    };
+
+    const store = createCalendarStore(api);
+    store.applySessionLoad({
+      accountId: 'user-a',
+      switchedAccount: false,
+      overviewMonth: '2026-12',
+      overviewResult: {
+        changed: true,
+        data: {
+          month: '2026-12',
+          days: [
+            { date: '2026-12-02', points: 3, count: 1 },
+            { date: '2026-12-03', points: 4, count: 1 },
+            { date: '2026-12-09', points: 5, count: 1 },
+          ],
+          months: ['2026-12'],
+          snapshot: 3,
+        },
+        etag: '"cal-3"',
+      },
+      redirectMonth: null,
+      eventWindow: null,
+      eventWindowResult: null,
+      resolvedEvent: null,
+      missingEventId: null,
+    });
+
+    // Load complete week window (nextCursor: null) -> contained days slice instantly without fetching.
+    store.syncRoute({
+      view: 'week',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      monthAnchor: new Date('2026-12-01T00:00:00Z'),
+      screen: 'period',
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(requestedRanges, ['2026-11-30..2026-12-06']);
+
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      screen: 'journal',
+    });
+    assert.equal(store.eventsLoading.value, false);
+    assert.deepEqual(
+      store.events.value.map((e) => e.id),
+      ['wk-1'],
+    );
+    assert.deepEqual(requestedRanges, ['2026-11-30..2026-12-06']);
+
+    // Switch to uncached slow day 9 -> starts fetch; switching back to cached day 2 aborts day 9 immediately.
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-09T00:00:00Z'),
+      screen: 'journal',
+    });
+    assert.equal(store.eventsLoading.value, true);
+    assert.equal(store.events.value.length, 0);
+    assert.equal(slowDaySignal?.aborted, false);
+
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      screen: 'journal',
+    });
+    assert.equal(slowDaySignal?.aborted, true);
+    assert.equal(store.eventsLoading.value, false);
+    assert.deepEqual(
+      store.events.value.map((e) => e.id),
+      ['wk-1'],
+    );
+
+    slowDayGate.resolve();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(
+      store.events.value.map((e) => e.id),
+      ['wk-1'],
+    );
+
+    // Incomplete covering week (nextCursor !== null) is NOT sliced for a single day.
+    activeSnapshot = 4;
+    weekHasMore = true;
+    store.applySessionLoad({
+      accountId: 'user-a',
+      switchedAccount: false,
+      overviewMonth: '2026-12',
+      overviewResult: {
+        changed: true,
+        data: {
+          month: '2026-12',
+          days: [{ date: '2026-12-02', points: 3, count: 1 }],
+          months: ['2026-12'],
+          snapshot: 4,
+        },
+        etag: '"cal-4"',
+      },
+      redirectMonth: null,
+      eventWindow: null,
+      eventWindowResult: null,
+      resolvedEvent: null,
+      missingEventId: null,
+    });
+    requestedRanges.length = 0;
+    store.syncRoute({
+      view: 'week',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      monthAnchor: new Date('2026-12-01T00:00:00Z'),
+      screen: 'period',
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      screen: 'journal',
+    });
+    assert.equal(store.eventsLoading.value, true);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(requestedRanges, ['2026-11-30..2026-12-06', '2026-12-02..2026-12-02']);
+
+    // Revisiting day 2 after it was fetched is an exact cache hit (no new fetch, no loading).
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-03T00:00:00Z'),
+      screen: 'journal',
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const countBeforeRevisit = requestedRanges.length;
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      screen: 'journal',
+    });
+    assert.equal(store.eventsLoading.value, false);
+    assert.equal(requestedRanges.length, countBeforeRevisit);
+    assert.deepEqual(
+      store.events.value.map((e) => e.id),
+      ['evt-2026-12-02-4'],
+    );
+
+    // Account switch clears cached windows so user-b never sees user-a's cached events.
+    activeSnapshot = 4;
+    store.applySessionLoad({
+      accountId: 'user-b',
+      switchedAccount: true,
+      overviewMonth: '2026-12',
+      overviewResult: {
+        changed: true,
+        data: {
+          month: '2026-12',
+          days: [{ date: '2026-12-02', points: 9, count: 1 }],
+          months: ['2026-12'],
+          snapshot: 4,
+        },
+        etag: '"cal-b-4"',
+      },
+      redirectMonth: null,
+      eventWindow: null,
+      eventWindowResult: null,
+      resolvedEvent: null,
+      missingEventId: null,
+    });
+    const countBeforeSwitchFetch = requestedRanges.length;
+    store.syncRoute({
+      view: 'month',
+      anchor: new Date('2026-12-02T00:00:00Z'),
+      screen: 'journal',
+    });
+    assert.equal(store.eventsLoading.value, true);
+    assert.equal(requestedRanges.length, countBeforeSwitchFetch + 1);
+  });
 });

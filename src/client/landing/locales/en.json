@@ -52,11 +52,12 @@
   "Play demo": "Play this 5-second clip",
   "Replay demo": "Replay this clip",
   "Open clip": "Open the clip",
-  "Control note": "Activities are stored in English. Scoring guides can use your language. Daymerit is an experiment and is not end-to-end encrypted.",
+  "Control note": "Scoring guides and activities stay in your chosen language. Daymerit is an experiment and is not end-to-end encrypted.",
   "Page navigation": "Page sections",
   "Footer navigation": "More about Daymerit",
   "GitHub": "GitHub",
   "Language": "Language",
   "Demo language note": "Screenshots and clips show the English interface.",
-  "Language: {language}": "Language: {language}"
+  "Language: {language}": "Language: {language}",
+  "Source code": "Source code"
 }

@@ -3,7 +3,7 @@ title: Email Delivery
 description: Configuring Resend on a dedicated sending subdomain, removing the optional EMAIL binding, and testing locally with EMAIL_PREVIEW.
 ---
 
-Daymerit sends transactional emails only for account verification, attaching an email address to an existing account, and password recovery ([src/server/use-cases/auth/email-challenges.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-challenges.ts)). Every link uses a URL fragment (`<origin>/#email=<token>`) so the secret token is never sent in HTTP request paths, query strings, or server access logs.
+Daymerit sends transactional emails only for account verification, attaching an email address to an existing account, changing a verified email address, and password recovery ([src/server/use-cases/auth/email-challenges.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-challenges.ts)). Every link uses a URL fragment (`<origin>/#email=<token>`) so the secret token is never sent in HTTP request paths, query strings, or server access logs.
 
 ## Transport Selection Order
 
@@ -59,11 +59,11 @@ After `npm run deploy`, register or trigger a password reset to an address you c
 
 ## Email Copy, Localization, and Lifetimes
 
-- Verification, registration, and email-attachment challenges expire after **24 hours** (`86400` seconds).
+- Verification, registration, email-attachment, and email-change (`change_email`) challenges expire after **24 hours** (`86400` seconds).
 - Password-reset challenges expire after **30 minutes** (`1800` seconds).
 - Email subject, intro, and footer are translated into all ten supported UI languages in [src/server/use-cases/auth/email-copy.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-copy.ts).
-- Registration, resend, and forgot-password endpoints return `202 { "status": "check_email" }` for accepted requests after rate-limit checks so callers cannot enumerate existing accounts.
-- Outbound mail sends are rate-limited in D1 before account lookup: 20/hour per IP, 1/minute per email address, and 5/hour per email address (plus 5/hour per user for email attachment).
+- Registration, resend, forgot-password, email-attachment, and email-change endpoints return `202 { "status": "check_email" }` for accepted requests after rate-limit checks so callers cannot enumerate existing accounts.
+- Outbound mail sends are rate-limited in D1 before account lookup: 20/hour per IP, 1/minute per email address, and 5/hour per email address (plus 5/hour per user for email attachment and email change).
 
 ## Local Development with `EMAIL_PREVIEW`
 
@@ -80,4 +80,4 @@ When `EMAIL_PREVIEW === 'true'` and the request hostname is `localhost` or `127.
 curl -s http://127.0.0.1:8766/api/auth/email-preview
 ```
 
-Copy the `/#email=...` link from `text` into your browser to complete registration, attachment, or password reset locally without sending real mail.
+Copy the `/#email=...` link from `text` into your browser to complete registration, attachment, email change, or password reset locally without sending real mail.

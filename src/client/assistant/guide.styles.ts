@@ -26,9 +26,10 @@ export const assistantShell = css`
 
 export const assistantHeader = css`
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   margin-bottom: 32px;
 
   @media (max-width: 420px) {

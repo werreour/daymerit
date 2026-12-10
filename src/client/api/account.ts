@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  deleteAccountResponseSchema,
+  type DeleteAccountResponse,
+} from '../../shared/account-api.js';
 import { timeZoneSchema } from '../../shared/time-zone.js';
 import { requestJson } from './transport.js';
 import { pointTargetSchema, type PointTarget } from '../../shared/targets.js';
@@ -67,6 +71,51 @@ export function attachAccountEmail(params: {
   return requestJson('/api/account/email', {
     method: 'POST',
     data: { email: params.email, language: params.language },
+    expectedAccount: params.expectedAccount,
+    signal: params.signal,
+  });
+}
+
+export function requestEmailChange(params: {
+  email: string;
+  language?: string | undefined;
+  expectedAccount?: string | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<unknown> {
+  return requestJson('/api/account/email/change', {
+    method: 'POST',
+    data: {
+      email: params.email,
+      ...(params.language !== undefined ? { language: params.language } : {}),
+    },
+    expectedAccount: params.expectedAccount,
+    signal: params.signal,
+  });
+}
+
+export function removeAccountEmail(
+  params: {
+    expectedAccount?: string | undefined;
+    signal?: AbortSignal | undefined;
+  } = {},
+): Promise<Profile> {
+  return requestJson('/api/account/email', {
+    method: 'DELETE',
+    schema: profileSchema,
+    expectedAccount: params.expectedAccount,
+    signal: params.signal,
+  });
+}
+
+export function deleteAccount(params: {
+  confirmation: string;
+  expectedAccount?: string | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<DeleteAccountResponse> {
+  return requestJson('/api/account', {
+    method: 'DELETE',
+    data: { confirmation: params.confirmation },
+    schema: deleteAccountResponseSchema,
     expectedAccount: params.expectedAccount,
     signal: params.signal,
   });

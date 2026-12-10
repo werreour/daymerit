@@ -11,7 +11,7 @@ describe('bot store', () => {
     sqlite.close();
   });
 
-  test('handles backend negative scoring, idempotent tool receipts, English validation, stale rubric checks, and rubric restore', async () => {
+  test('handles backend negative scoring, idempotent tool receipts, multilingual event storage, stale rubric checks, and rubric restore', async () => {
     const { bot } = await createTestBotService(config, '123');
     const id = `store-test-${crypto.randomUUID()}`;
     const turn = await bot.openTurn({
@@ -54,7 +54,15 @@ describe('bot store', () => {
       const added = await call('create', 'add_event', args);
       assert.equal(added.event.points, -6);
       assert.deepEqual(await call('create', 'add_event', args), added);
-      await assert.rejects(call('foreign', 'add_event', { ...args, title: 'Русский заголовок' }), {
+      const localized = await call('localized', 'add_event', {
+        ...args,
+        title: 'Русский заголовок',
+        context: 'Контекст',
+        description: 'Описание',
+      });
+      assert.equal(localized.event.title, 'Русский заголовок');
+      assert.equal(localized.event.points, -6);
+      await assert.rejects(call('empty-title', 'add_event', { ...args, title: '   ' }), {
         status: 400,
       });
       await assert.rejects(

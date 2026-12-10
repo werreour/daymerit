@@ -52,11 +52,12 @@
   "Play demo": "Lire cette vidéo de 5 secondes",
   "Replay demo": "Revoir cette vidéo",
   "Open clip": "Ouvrir la vidéo",
-  "Control note": "Les activités sont stockées en anglais. Les barèmes peuvent être rédigés dans votre langue. Daymerit est un projet expérimental et n’est pas chiffré de bout en bout.",
+  "Control note": "Les barèmes et les activités restent dans la langue de votre choix. Daymerit est un projet expérimental et n’est pas chiffré de bout en bout.",
   "Page navigation": "Sections de la page",
   "Footer navigation": "En savoir plus sur Daymerit",
   "GitHub": "GitHub",
   "Language": "Langue",
   "Demo language note": "Les captures d’écran et les vidéos montrent l’interface en anglais.",
-  "Language: {language}": "Langue : {language}"
+  "Language: {language}": "Langue : {language}",
+  "Source code": "Code source"
 }

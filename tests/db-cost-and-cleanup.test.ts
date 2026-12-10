@@ -939,10 +939,13 @@ function testMigration0016PreservesData(): void {
     assert.equal(indexes.has('oauth_grants_user_revoked_created_id'), true);
     assert.equal(indexes.has('bot_threads_user_chat_order'), true);
     assert.equal(indexes.has('telegram_deliveries_settled_expiry'), true);
+    assert.equal(indexes.has('email_challenges_email'), true);
+    assert.equal(indexes.has('email_challenges_user'), true);
+    assert.equal(indexes.has('oauth_tokens_grant'), true);
+    assert.equal(indexes.has('bot_operations_user'), true);
     assert.equal(indexes.has('oauth_grants_user'), false);
     assert.equal(indexes.has('oauth_grants_user_revoked_created'), false);
     assert.equal(indexes.has('bot_threads_user_chat'), false);
-    assert.equal(indexes.has('oauth_tokens_grant'), false);
     assert.equal(indexes.has('email_challenges_identity'), false);
     assert.equal(indexes.has('telegram_deliveries_updated'), false);
   } finally {

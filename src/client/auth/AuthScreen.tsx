@@ -1,9 +1,10 @@
 import { cx } from '@linaria/core';
 import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { SOURCE_URL } from '../../shared/config.js';
 import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
 import { sessionStore, type AuthMode } from '../stores/index.js';
-import { brandMark, icon, legalLinks, wordmark } from '../ui/controls.styles.js';
-import { headingCopyKey, submitCopyKey } from './auth-helpers.js';
+import { brandMark, icon, iconButton, legalLinks, wordmark } from '../ui/controls.styles.js';
+import { headingCopyKey, passwordLabelCopyKey, submitCopyKey } from './auth-helpers.js';
 import * as styles from './AuthScreen.styles.js';
 import {
   useEmailAuth,
@@ -34,23 +35,38 @@ function AuthHeader({
         />
         Daymerit
       </a>
-      <button
-        type="button"
-        class={styles.loginLanguage}
-        id="login-language"
-        aria-label={t('Language: {language}', { language: activeName })}
-        aria-haspopup="dialog"
-        onClick={onOpenSettings}
-      >
-        <svg class={cx(icon, styles.languageGlobe)} viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z" />
-        </svg>
-        <span id="login-language-value">{activeName}</span>
-        <svg class={cx(icon, styles.languageChevron)} aria-hidden="true">
-          <use href="#icon-down" />
-        </svg>
-      </button>
+      <div class={styles.authHeaderActions}>
+        <a
+          id="auth-source-link"
+          class={iconButton}
+          href={SOURCE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t('Source code')}
+          title={t('Source code')}
+        >
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-github" />
+          </svg>
+        </a>
+        <button
+          type="button"
+          class={styles.loginLanguage}
+          id="login-language"
+          aria-label={t('Language: {language}', { language: activeName })}
+          aria-haspopup="dialog"
+          onClick={onOpenSettings}
+        >
+          <svg class={cx(icon, styles.languageGlobe)} viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z" />
+          </svg>
+          <span id="login-language-value">{activeName}</span>
+          <svg class={cx(icon, styles.languageChevron)} aria-hidden="true">
+            <use href="#icon-down" />
+          </svg>
+        </button>
+      </div>
     </div>
   );
 }
@@ -61,6 +77,7 @@ interface EmailFormProps {
   purpose: string;
   registering: boolean;
   needsPassword: boolean;
+  passwordLabel: string;
   emailHidden: boolean;
   choosing: boolean;
   email: string;
@@ -142,7 +159,7 @@ function EmailAuthForm(props: EmailFormProps) {
         onInput={(event) => props.onEmailInput(event.currentTarget.value)}
       />
       <label id="auth-password-label" htmlFor="auth-password" hidden={!props.needsPassword}>
-        {t('Password')}
+        {props.passwordLabel}
       </label>
       <input
         id="auth-password"
@@ -403,12 +420,24 @@ function AuthCardContent() {
     <div class={styles.authCard}>
       <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
       <h1 id="auth-heading">{t(headingCopyKey(form.mode, form.purpose))}</h1>
+      {signedOut &&
+        form.mode === 'complete' &&
+        form.purpose === 'change_email' &&
+        form.targetEmail && (
+          <p id="auth-target-email" class={styles.authTargetEmail}>
+            <LocalizedText
+              message="New email: {email}"
+              slots={{ email: <strong>{form.targetEmail}</strong> }}
+            />
+          </p>
+        )}
       <EmailAuthForm
         showForm={signedOut && form.mode !== 'waiting'}
         mode={form.mode}
         purpose={form.purpose}
         registering={form.registering}
         needsPassword={form.mode === 'login' || form.mode === 'complete'}
+        passwordLabel={t(passwordLabelCopyKey(form.mode, form.purpose, form.settingPassword))}
         emailHidden={form.mode === 'complete'}
         choosing={choosing}
         email={form.email}

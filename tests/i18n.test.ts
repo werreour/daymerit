@@ -102,16 +102,16 @@ const SNAPSHOT_DIGESTS: Readonly<{
   email: Readonly<Record<LanguageCode, string>>;
 }> = {
   ui: {
-    en: 'a6995d62b824d669f1db4135ef556615190eb50c8d58960ad7a4b6c4a72a473b',
-    zh: '1b38cc1ada88cc811d8c2aa412d7a9865469119efe9c3fa358c5707b1ca1d3a4',
-    es: '5e6e42972cf462ddab7d2d460196b9425171c1cf1de716f0e0d3c8cc0e0fee5f',
-    fr: '7d4976f62768b9ae12474ffe236a3605f0a91b2bdbd68a2fe12f0c070c53afa5',
-    pt: '77e3ca312a781a640705e77ed04bf2018c2978f13a10e021c4224ea1664a85ec',
-    ru: '82ee577dcbbb875a84e252d30fe5d818c524d883a99a4a3ff42521b8da602159',
-    de: '82822d5144afa594190e76398451dc2cd04408ba0a0365305c7f6fdd16dc0f51',
-    ja: 'af730d2d3b70f29cb25323b66a0ae682dbc240c9f3f0ecd938a828fa3d58e86c',
-    it: '46060f553ad291b4684b8c7317814104a2625f255c6de278a24501f054ac93e6',
-    uk: 'af07817e27c35a800aefd6f2174f25307d92bb4f9b3dfae75a04806963c92a80',
+    en: 'f2897ae2125cd38de0dd33ecb7ab56dc7cd85096438931cce7e98fe6bbeef3f8',
+    zh: 'f1167fdd1e7773afc67aac8a66a6977b1c80e00410c0ece96b292db91b01f2be',
+    es: 'df79a65b779a8b36f50ba68965e0c145cc63186e3c602e3daf9b50fc5b228d7b',
+    fr: '1b1d15d0e97da0935e5c8463ed550de055381c24acbdca02d053a950f1d2bd6b',
+    pt: 'babe0b541a4395cf9a3c6b965df13c65173cbfceea553cb892eedfaf72940f08',
+    ru: '8b18fdf8243fc882d0cb897a865f136036d78ceaa9b0e199ba94272d69198a56',
+    de: 'fba51ea2edf923f5a89bb050a8f8e9236b7635367d9373a0008b0f60ee1fad52',
+    ja: '09a367cacf2d7b6ca16f654768828c05f5338f026cbd64983b4ed528d3ad5051',
+    it: 'ce9969880117d85e17b0951ab7c45d81c9f3b6a04af7ba896ee6e86208374873',
+    uk: '25969ee9271ea8ecbe8f325a07c5e86b840cd2a806e7dea11fd6d2aba8a7835b',
   },
   bot: {
     en: '36ac76c460c2a5c01a8928b1d032fbbc0b13613ab62f1f7cd2f7096c15fbded6',
@@ -255,7 +255,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     const clientForSnapshot = await createClientI18n();
     const enKeyOrder = Object.keys(catalogs.en);
     const enKeys = [...enKeyOrder].sort();
-    assert.equal(enKeys.length, 253);
+    assert.equal(enKeys.length, 275);
     assert.equal(Object.keys(catalogs).length, 10);
 
     for (const code of EXPECTED_ORDER) {
@@ -853,6 +853,26 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       {
         raw: 'Linking was declined in Telegram.',
         expectedKey: 'Linking was declined in Telegram.',
+      },
+      {
+        raw: 'Link Telegram before removing your email.',
+        expectedKey: 'Link Telegram before removing your email.',
+      },
+      {
+        raw: 'Verify an email before changing it.',
+        expectedKey: 'Verify an email before changing it.',
+      },
+      {
+        raw: 'Enter a different email address.',
+        expectedKey: 'Enter a different email address.',
+      },
+      {
+        raw: 'Sign in again before deleting your account.',
+        expectedKey: 'Sign in again before deleting your account.',
+      },
+      {
+        raw: 'Type the confirmation phrase to delete your account.',
+        expectedKey: 'Type the confirmation phrase to delete your account.',
       },
     ];
 

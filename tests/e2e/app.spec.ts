@@ -8,7 +8,9 @@ test('email-first signup, Settings source link, logout and password recovery', a
 }) => {
   const email = await signup(page, request);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', SOURCE_URL);
+  await expect(
+    page.locator('#settings-dialog').getByRole('link', { name: 'Source code' }),
+  ).toHaveAttribute('href', SOURCE_URL);
   await expect(page.getByRole('link', { name: 'About Daymerit', exact: true })).toHaveAttribute(
     'href',
     '/landing',

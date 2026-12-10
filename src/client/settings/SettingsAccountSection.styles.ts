@@ -38,6 +38,63 @@ export const addEmailForm = css`
   }
 `;
 
+export const removeEmailRow = css`
+  display: grid;
+  gap: 6px;
+`;
+
+export const removeEmailButton = css`
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  justify-self: start;
+  background: transparent !important;
+  color: #a34632 !important;
+  padding: 8px 0 !important;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+
+  &:disabled {
+    color: var(--muted) !important;
+    text-decoration: none;
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+`;
+
+export const removeEmailNote = css`
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+`;
+
+export const removeEmailConfirm = css`
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #eed6d0;
+  border-radius: 10px;
+  background: #fdf8f7;
+`;
+
+export const removeEmailActions = css`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+`;
+
+export const dangerActionButton = css`
+  background: #a34632 !important;
+  color: #fff !important;
+  font-weight: 600;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+`;
+
 export const linkedAccount = css`
   display: flex;
   align-items: center;

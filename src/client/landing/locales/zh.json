@@ -52,11 +52,12 @@
   "Play demo": "播放这段5秒视频",
   "Replay demo": "重播这段视频",
   "Open clip": "打开视频",
-  "Control note": "活动记录以英文存储，评分指南可使用您的语言。Daymerit是一个实验项目，未采用端到端加密。",
+  "Control note": "评分指南和活动记录均使用您选择的语言保存。Daymerit是一个实验项目，未采用端到端加密。",
   "Page navigation": "页面分区",
   "Footer navigation": "更多关于Daymerit的信息",
   "GitHub": "GitHub",
   "Language": "语言",
   "Demo language note": "截图和视频均展示英文界面。",
-  "Language: {language}": "语言：{language}"
+  "Language: {language}": "语言：{language}",
+  "Source code": "源代码"
 }

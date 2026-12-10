@@ -48,6 +48,20 @@ describe('additive SQLite migrations and backup/restore', () => {
     for (const name of migrations.filter((name) => name >= '0010' && name < '0018')) {
       original.exec(readFileSync(`migrations/${name}`, 'utf8'));
     }
+    original
+      .prepare(
+        'INSERT INTO email_challenges(hash,purpose,email,user_id,language,expires_at,created_at,password_salt) VALUES(?,?,?,?,?,?,?,?)',
+      )
+      .run(
+        'pre-0020-challenge',
+        'verify',
+        'synthetic@example.test',
+        'legacy-email',
+        'en',
+        9999999999,
+        1,
+        '00112233445566778899aabbccddeeff',
+      );
     assert.equal(
       original.prepare('SELECT auth_method FROM browser_sessions').get()?.auth_method,
       'email',
@@ -122,6 +136,63 @@ describe('additive SQLite migrations and backup/restore', () => {
       .map((row) => row.name);
     assert.equal(eventTriggers.length, 9);
     original.prepare('DELETE FROM events WHERE user_id = ? AND id = ?').run('other-user', 'kept');
+
+    // Migration 0020 rebuilds email_challenges to allow 'change_email' while preserving rows and indexes.
+    assert.equal(
+      original
+        .prepare('SELECT purpose FROM email_challenges WHERE hash = ?')
+        .get('pre-0020-challenge')?.purpose,
+      'verify',
+    );
+    original
+      .prepare(
+        'INSERT INTO email_challenges(hash,purpose,email,user_id,language,expires_at,created_at,password_salt) VALUES(?,?,?,?,?,?,?,?)',
+      )
+      .run(
+        'post-0020-change-email',
+        'change_email',
+        'new@example.test',
+        'legacy-email',
+        'en',
+        9999999999,
+        2,
+        '00112233445566778899aabbccddeeff',
+      );
+    assert.throws(() =>
+      original
+        .prepare(
+          'INSERT INTO email_challenges(hash,purpose,email,user_id,language,expires_at,created_at,password_salt) VALUES(?,?,?,?,?,?,?,?)',
+        )
+        .run(
+          'invalid-purpose-challenge',
+          'unknown_purpose',
+          'bad@example.test',
+          'legacy-email',
+          'en',
+          9999999999,
+          2,
+          '00112233445566778899aabbccddeeff',
+        ),
+    );
+    const challengeIndexes = original
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'email_challenges' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .all()
+      .map((row) => row.name);
+    assert.deepEqual(challengeIndexes, [
+      'email_challenges_email',
+      'email_challenges_expiry',
+      'email_challenges_user',
+      'email_challenges_user_active',
+    ]);
+    const extra0020Indexes = original
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('oauth_tokens_grant', 'bot_operations_user') ORDER BY name",
+      )
+      .all()
+      .map((row) => row.name);
+    assert.deepEqual(extra0020Indexes, ['bot_operations_user', 'oauth_tokens_grant']);
 
     const directory = mkdtempSync(join(tmpdir(), 'daymerit-backup-'));
     tempDirs.push(directory);

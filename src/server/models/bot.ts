@@ -209,18 +209,20 @@ export class BotStore {
   }
 
   async createOrReadTurn(id: string, chatId: string, text: string): Promise<TurnRow> {
-    await this.orm
-      .insert(botTurns)
-      .values({ id, chat_id: chatId, user_id: this.userId, user_text: text })
-      .onConflictDoNothing({ target: botTurns.id })
-      .run();
+    await prepareSql(
+      this.env,
+      sql`
+        INSERT INTO bot_turns(id, chat_id, user_id, user_text)
+        SELECT ${id}, ${chatId}, ${this.userId}, ${text}
+        WHERE EXISTS (SELECT 1 FROM users WHERE id = ${this.userId})
+        ON CONFLICT(id) DO NOTHING
+      `,
+    ).run();
     const turn = await this.orm.select().from(botTurns).where(eq(botTurns.id, id)).get();
-    if (
-      !turn ||
-      turn.user_id !== this.userId ||
-      turn.chat_id !== chatId ||
-      turn.user_text !== text
-    ) {
+    if (!turn) {
+      fail('Account is not available.', 403);
+    }
+    if (turn.user_id !== this.userId || turn.chat_id !== chatId || turn.user_text !== text) {
       fail('Message conflict.', 409);
     }
     return turn;

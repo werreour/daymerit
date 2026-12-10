@@ -223,3 +223,59 @@ export const signOutButton = css`
 export const settingsError = css`
   color: #a34632;
 `;
+
+export const dangerSection = css`
+  padding-top: 20px;
+  border-top: 1px solid #eed6d0;
+
+  > h3 {
+    color: #8f3926;
+  }
+`;
+
+export const dangerDisclosure = css`
+  summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    color: #a34632;
+    font-size: 14px;
+    font-weight: 550;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+`;
+
+export const deleteAccountForm = css`
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #eed6d0;
+  border-radius: 10px;
+  background: #fdf8f7;
+
+  label {
+    margin: 0;
+    color: var(--ink);
+  }
+
+  strong {
+    font-weight: 650;
+    user-select: all;
+  }
+`;
+
+export const dangerButton = css`
+  width: 100%;
+  min-height: 48px;
+  background: #a34632 !important;
+  color: #fff !important;
+  font-weight: 600;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+`;

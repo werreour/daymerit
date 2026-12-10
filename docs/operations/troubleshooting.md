@@ -44,10 +44,10 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 - **Cause**: Expected behavior. Both `npm run dev` and `npm run dev:test` force `EMAIL_PREVIEW=true` on `127.0.0.1` so local runs never send external mail.
 - **Fix**: Read captured verification/reset links at `http://127.0.0.1:8766/api/auth/email-preview` (or port `8767` for `dev:test`).
 
-### `Sign in again before changing linked accounts.` (`401`)
+### `Sign in again before changing linked accounts.` or `Sign in again before deleting your account.` (`401`)
 
-- **Cause**: Account-linking operations (`POST /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, and completing an `attach` link) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
-- **Fix**: Sign out and sign back in, then retry the link or unlink action.
+- **Cause**: Sensitive account operations (`POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
+- **Fix**: Sign out and sign back in, then retry the account action.
 
 ### `This Telegram account already has a calendar.` (`409`)
 

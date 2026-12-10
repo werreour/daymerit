@@ -52,11 +52,12 @@
   "Play demo": "この5秒動画を再生",
   "Replay demo": "この動画をもう一度再生",
   "Open clip": "動画を開く",
-  "Control note": "活動は英語で保存されます。スコアガイドにはお使いの言語を使えます。Daymeritは実験的な試みであり、エンドツーエンド暗号化はされていません。",
+  "Control note": "スコアガイドと活動は選択した言語で保存されます。Daymeritは実験的な試みであり、エンドツーエンド暗号化はされていません。",
   "Page navigation": "ページ内のセクション",
   "Footer navigation": "Daymeritに関する詳細",
   "GitHub": "GitHub",
   "Language": "言語",
   "Demo language note": "スクリーンショットと動画は英語の画面を表示しています。",
-  "Language: {language}": "言語：{language}"
+  "Language: {language}": "言語：{language}",
+  "Source code": "ソースコード"
 }

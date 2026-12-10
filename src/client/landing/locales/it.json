@@ -52,11 +52,12 @@
   "Play demo": "Riproduci questa clip di 5 secondi",
   "Replay demo": "Riproduci di nuovo questa clip",
   "Open clip": "Apri la clip",
-  "Control note": "Le attività vengono salvate in inglese. Le guide ai punti possono usare la tua lingua. Daymerit è un esperimento e non è crittografato end-to-end.",
+  "Control note": "Le guide ai punti e le attività restano nella lingua che scegli. Daymerit è un esperimento e non è crittografato end-to-end.",
   "Page navigation": "Sezioni della pagina",
   "Footer navigation": "Altre informazioni su Daymerit",
   "GitHub": "GitHub",
   "Language": "Lingua",
   "Demo language note": "Gli screenshot e le clip mostrano l’interfaccia in inglese.",
-  "Language: {language}": "Lingua: {language}"
+  "Language: {language}": "Lingua: {language}",
+  "Source code": "Codice sorgente"
 }

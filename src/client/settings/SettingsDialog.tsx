@@ -1,9 +1,13 @@
 import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import {
+  accountDeleteConfirmationPhrase,
+  isValidAccountDeleteConfirmation,
+} from '../../shared/account-api.js';
 import { SOURCE_URL } from '../../shared/config.js';
-import type { Profile } from '../api/account.js';
+import { deleteAccount, type Profile } from '../api/account.js';
 import { errorMessage } from '../api/transport.js';
-import { languages, t } from '../i18n/register.js';
+import { languages, LocalizedText, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
 import { navigationStore, sessionStore, type ProfileSetter } from '../stores/index.js';
 import { icon, iconButton, inlineLink, legalLinks, sourceLink } from '../ui/controls.styles.js';
@@ -101,6 +105,64 @@ function DataSection({
           "Before closing Daymerit or deleting an account for inactivity, we will give at least one month's notice so you can download your data.",
         )}
       </p>
+    </section>
+  );
+}
+
+function DeleteAccountSection({
+  language,
+  detailsRef,
+  confirmation,
+  deleting,
+  onInput,
+  onSubmit,
+}: {
+  language: string;
+  detailsRef: { current: HTMLDetailsElement | null };
+  confirmation: string;
+  deleting: boolean;
+  onInput: (value: string) => void;
+  onSubmit: (event: SubmitEvent) => void;
+}) {
+  const requiredPhrase = accountDeleteConfirmationPhrase(language);
+  const canSubmit = !deleting && isValidAccountDeleteConfirmation(confirmation);
+  return (
+    <section id="delete-account-settings" class={cx(styles.settingsSection, styles.dangerSection)}>
+      <h3>{t('Delete account')}</h3>
+      <p class={styles.settingsNote}>
+        {t(
+          'Permanently delete your account, activities, scoring guide, and linked connections. Download Markdown files above first if you want a copy.',
+        )}
+      </p>
+      <details ref={detailsRef} id="delete-account-details" class={styles.dangerDisclosure}>
+        <summary id="delete-account-toggle">{t('Delete your account')}</summary>
+        <form id="delete-account-form" class={styles.deleteAccountForm} onSubmit={onSubmit}>
+          <label htmlFor="delete-account-confirmation">
+            <LocalizedText
+              message="Type {phrase} to confirm."
+              slots={{ phrase: <strong id="delete-account-phrase">{requiredPhrase}</strong> }}
+            />
+          </label>
+          <input
+            id="delete-account-confirmation"
+            type="text"
+            autoComplete="off"
+            spellcheck={false}
+            maxLength={200}
+            placeholder={requiredPhrase}
+            value={confirmation}
+            onInput={(event) => onInput(event.currentTarget.value)}
+          />
+          <button
+            id="delete-account-submit"
+            type="submit"
+            class={styles.dangerButton}
+            disabled={!canSubmit}
+          >
+            {t(deleting ? 'Deleting…' : 'Delete account permanently')}
+          </button>
+        </form>
+      </details>
     </section>
   );
 }
@@ -310,12 +372,59 @@ function useSignOutAction(
   };
 }
 
+function useDeleteAccountAction(
+  profile: Profile | null,
+  signOut: () => Promise<void>,
+  showError: (error: unknown) => void,
+  accountLifetime: AbortLifetime,
+) {
+  const [confirmation, setConfirmation] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  const resetDelete = useCallback(() => {
+    setConfirmation('');
+    setDeleting(false);
+  }, []);
+
+  const handleDeleteAccount = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (deleting || !profile || !isValidAccountDeleteConfirmation(confirmation)) {
+      return;
+    }
+    const signal = accountLifetime.getSignal();
+    if (signal.aborted) {
+      return;
+    }
+    const accountId = profile.id;
+    setDeleting(true);
+    try {
+      await deleteAccount({ confirmation, expectedAccount: accountId, signal });
+      if (signal.aborted) {
+        return;
+      }
+      await signOut().catch(() => sessionStore.refresh());
+    } catch (error) {
+      if (!signal.aborted && !isAbortError(error)) {
+        showError(error);
+      }
+    } finally {
+      if (!signal.aborted) {
+        setDeleting(false);
+      }
+    }
+  };
+
+  return { confirmation, setConfirmation, deleting, resetDelete, handleDeleteAccount };
+}
+
 function useSettingsContentReset(
   open: boolean,
   hasProfile: boolean,
   languageDetailsRef: { current: HTMLDetailsElement | null },
+  deleteDetailsRef: { current: HTMLDetailsElement | null },
   clearError: () => void,
   resetExport: () => void,
+  resetDelete: () => void,
 ) {
   const wasOpenRef = useRef(false);
   useLayoutEffect(() => {
@@ -324,11 +433,23 @@ function useSettingsContentReset(
     if (open && !wasOpen) {
       clearError();
       resetExport();
+      resetDelete();
       if (languageDetailsRef.current) {
         languageDetailsRef.current.open = !hasProfile;
       }
+      if (deleteDetailsRef.current) {
+        deleteDetailsRef.current.open = false;
+      }
     }
-  }, [open, hasProfile, languageDetailsRef, clearError, resetExport]);
+  }, [
+    open,
+    hasProfile,
+    languageDetailsRef,
+    deleteDetailsRef,
+    clearError,
+    resetExport,
+    resetDelete,
+  ]);
 }
 
 interface SettingsDialogContentProps {
@@ -375,17 +496,10 @@ function SettingsHeading({
   );
 }
 
-function SettingsDialogContent({
-  profile,
-  language,
-  open,
-  signingOut,
-  setProfile,
-  signOut,
-  onClose,
-  onOpenConnectGuide,
-}: SettingsDialogContentProps) {
+function useSettingsDialogState(props: SettingsDialogContentProps) {
+  const { profile, open, setProfile, signOut } = props;
   const languageDetailsRef = useRef<HTMLDetailsElement>(null);
+  const deleteDetailsRef = useRef<HTMLDetailsElement>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const accountLifetime = useAbortLifetime(true);
   const openLifetime = useAbortLifetime(open);
@@ -400,28 +514,63 @@ function SettingsDialogContent({
     [accountLifetime],
   );
   const clearError = useCallback(() => setErrorKey(null), []);
-  const { languageSaving, selectLanguage } = useLanguagePersistence({
+  const languageState = useLanguagePersistence({
     accountId: profile?.id ?? null,
     setProfile,
     onError: showError,
   });
-  const { exporting, exportStatus, resetExport, handleDataExport } = useDataExportAction(
-    profile,
-    openLifetime,
-  );
+  const exportState = useDataExportAction(profile, openLifetime);
+  const deleteState = useDeleteAccountAction(profile, signOut, showError, accountLifetime);
   const handleSignOut = useSignOutAction(signOut, showError, accountLifetime);
 
-  useSettingsContentReset(open, Boolean(profile), languageDetailsRef, clearError, resetExport);
+  useSettingsContentReset(
+    open,
+    Boolean(profile),
+    languageDetailsRef,
+    deleteDetailsRef,
+    clearError,
+    exportState.resetExport,
+    deleteState.resetDelete,
+  );
+
+  return {
+    languageDetailsRef,
+    deleteDetailsRef,
+    errorKey,
+    accountLifetime,
+    showError,
+    languageState,
+    exportState,
+    deleteState,
+    handleSignOut,
+  };
+}
+
+function SettingsDialogContent(props: SettingsDialogContentProps) {
+  const { profile, language, open, signingOut, setProfile, onClose, onOpenConnectGuide } = props;
+  const {
+    languageDetailsRef,
+    deleteDetailsRef,
+    errorKey,
+    accountLifetime,
+    showError,
+    languageState,
+    exportState,
+    deleteState,
+    handleSignOut,
+  } = useSettingsDialogState(props);
 
   return (
     <>
       <SettingsHeading errorText={errorKey} onClose={() => void onClose()} />
-      <LanguageSection
-        language={language}
-        saving={languageSaving}
-        detailsRef={languageDetailsRef}
-        onSelect={(code) => void selectLanguage(code)}
-      />
+      {!profile && (
+        <LanguageSection
+          language={language}
+          saving={languageState.languageSaving}
+          detailsRef={languageDetailsRef}
+          onSelect={(code) => void languageState.selectLanguage(code)}
+        />
+      )}
       {profile && (
         <TargetSettings
           profile={profile}
@@ -450,10 +599,20 @@ function SettingsDialogContent({
       />
       <DataSection
         hidden={!profile}
-        exporting={exporting}
-        exportStatus={exportStatus}
-        onExport={() => void handleDataExport()}
+        exporting={exportState.exporting}
+        exportStatus={exportState.exportStatus}
+        onExport={() => void exportState.handleDataExport()}
       />
+      {profile && (
+        <DeleteAccountSection
+          language={language}
+          detailsRef={deleteDetailsRef}
+          confirmation={deleteState.confirmation}
+          deleting={deleteState.deleting}
+          onInput={deleteState.setConfirmation}
+          onSubmit={(event) => void deleteState.handleDeleteAccount(event)}
+        />
+      )}
       <nav class={cx(legalLinks, styles.settingsLegal, 'settings-legal')} aria-label="Daymerit">
         <a href="/landing">{t('About Daymerit')}</a>
         <a href="/terms">{t('Terms of use')}</a>

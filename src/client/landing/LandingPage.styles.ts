@@ -47,7 +47,10 @@ export const header = css`
   }
   @media (max-width: 680px) {
     min-height: 86px;
-    gap: 12px;
+    gap: 10px;
+  }
+  @media (max-width: 360px) {
+    gap: 8px;
   }
 `;
 export const desktopLink = css`
@@ -537,7 +540,27 @@ export const headerControls = css`
   align-items: center;
   gap: 20px;
   @media (max-width: 680px) {
-    gap: 12px;
+    gap: 10px;
+  }
+  @media (max-width: 360px) {
+    gap: 6px;
+  }
+`;
+export const headerSourceLink = css`
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  color: var(--muted);
+  &:hover {
+    background: var(--soft);
+    color: var(--ink);
+  }
+  @media (max-width: 360px) {
+    width: 38px;
+    height: 38px;
   }
 `;
 export const sectionNavigation = css`

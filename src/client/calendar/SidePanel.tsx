@@ -3,7 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact
 import { t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore, type RouteState } from '../stores/index.js';
 import { icon, iconButton } from '../ui/controls.styles.js';
-import { bounds, iso, panelKind, weekStart, type Route, type Screen } from './model.js';
+import {
+  bounds,
+  eventWindowForRoute,
+  iso,
+  panelKind,
+  weekStart,
+  type Route,
+  type Screen,
+} from './model.js';
 import {
   EventDetailPanel,
   JournalPanel,
@@ -45,6 +53,26 @@ function findEventLink(page: HTMLElement, eventId: string): HTMLElement | null {
   return null;
 }
 
+function isRangeKnownEmpty(
+  from: string,
+  to: string,
+  overviewMonth: string | null,
+  totals: ReadonlyMap<string, number>,
+): boolean {
+  if (!overviewMonth || from.slice(0, 7) !== overviewMonth || to.slice(0, 7) !== overviewMonth) {
+    return false;
+  }
+  if (from === to) {
+    return !totals.has(from);
+  }
+  for (const date of totals.keys()) {
+    if (date >= from && date <= to) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function PanelBody({
   route,
   kind,
@@ -54,20 +82,30 @@ function PanelBody({
   kind: Screen;
   scrollRootRef: RefObject<HTMLElement | null>;
 }) {
-  const events = calendarStore.events.value;
-  const eventsLoading = calendarStore.eventsLoading.value;
-  const eventsLoadingMore = calendarStore.eventsLoadingMore.value;
-  const eventsHasMore = calendarStore.eventsHasMore.value;
-  const eventsError = calendarStore.eventsError.value;
+  const eventWindow = calendarStore.eventWindow.value;
+  const overviewMonth = calendarStore.overviewMonth.value;
   const detailError = calendarStore.detailError.value;
   const totals = calendarStore.totals.value;
   const scoringGuide = sessionStore.scoringGuide.value;
   const [start, end] = bounds(route);
+  const targetWindow = eventWindowForRoute(route);
+  const windowKey = targetWindow?.key ?? null;
+  const windowMatches = targetWindow !== null && eventWindow.key === targetWindow.key;
+  const events = windowMatches ? eventWindow.events : [];
+  const eventsLoading = targetWindow !== null && (eventWindow.loading || !windowMatches);
+  const eventsLoadingMore = windowMatches && eventWindow.loadingMore;
+  const eventsHasMore = windowMatches && eventWindow.nextCursor !== null;
+  const eventsError = windowMatches ? eventWindow.error : null;
+  const knownEmpty =
+    targetWindow !== null &&
+    isRangeKnownEmpty(targetWindow.from, targetWindow.to, overviewMonth, totals);
   const handleLoadMore = useCallback(() => {
     void calendarStore.loadMoreEvents();
   }, []);
   const pagination = useMemo<EventPagination>(
     () => ({
+      windowKey,
+      knownEmpty,
       loading: eventsLoading,
       loadingMore: eventsLoadingMore,
       hasMore: eventsHasMore,
@@ -76,7 +114,16 @@ function PanelBody({
       onLoadMore: handleLoadMore,
       onRetry: calendarStore.retryEvents,
     }),
-    [eventsLoading, eventsLoadingMore, eventsHasMore, eventsError, scrollRootRef, handleLoadMore],
+    [
+      windowKey,
+      knownEmpty,
+      eventsLoading,
+      eventsLoadingMore,
+      eventsHasMore,
+      eventsError,
+      scrollRootRef,
+      handleLoadMore,
+    ],
   );
   switch (kind) {
     case 'rubric':
@@ -122,6 +169,7 @@ function useSidePanelEffects(
   },
 ) {
   const lastSeqRef = useRef(0);
+  const animationRef = useRef<Animation | null>(null);
 
   useLayoutEffect(() => {
     if (!visible || navState.seq === lastSeqRef.current) {
@@ -132,6 +180,8 @@ function useSidePanelEffects(
     const previousKind = previous ? panelKind(previous) : 'calendar';
 
     if (!panelOpen) {
+      animationRef.current?.cancel();
+      animationRef.current = null;
       if (restoreFocus && previous && previousKind !== 'calendar') {
         restoreClosedPanelFocus(previous, previousKind);
       }
@@ -148,7 +198,11 @@ function useSidePanelEffects(
       previousKind !== 'calendar' &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
-      page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      animationRef.current?.cancel();
+      animationRef.current = page.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 160,
+        easing: 'ease-out',
+      });
     }
     if (!restoreFocus || !page) {
       return;

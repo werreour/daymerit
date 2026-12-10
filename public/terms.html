@@ -60,6 +60,21 @@
         align-items: center;
         gap: 8px;
       }
+      .header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .source-icon {
+        width: 42px;
+        height: 42px;
+        justify-content: center;
+        border-radius: 9px;
+      }
+      .source-icon:hover {
+        background: #eef3e9;
+        color: #1d2722;
+      }
       header .brand {
         color: #1d2722;
         font-size: 24px;
@@ -166,7 +181,10 @@
         header .brand {
           font-size: 22px;
         }
-        header > a:last-child {
+        .header-actions {
+          gap: 6px;
+        }
+        .back-link {
           font-size: 12px;
         }
         nav {
@@ -188,7 +206,31 @@
       <header>
         <a class="brand" href="/" aria-label="Daymerit home"
           ><img src="/favicon.svg" width="30" height="30" alt="" aria-hidden="true" />Daymerit</a
-        ><a href="/"><span aria-hidden="true">←</span> Back to Daymerit</a>
+        >
+        <div class="header-actions">
+          <a
+            class="source-icon"
+            href="https://github.com/werreour/daymerit"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Source code"
+            title="Source code"
+            ><svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M9 19c-4 1-4-2-6-2m12 4v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3s-1-.3-3.4 1.3a11.8 11.8 0 0 0-6.2 0C6.3 2.7 5.3 3 5.3 3a4.3 4.3 0 0 0-.1 3A4.7 4.7 0 0 0 4 9.3c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8.7 18V21"
+              /></svg></a
+          ><a class="back-link" href="/"><span aria-hidden="true">←</span> Back to Daymerit</a>
+        </div>
       </header>
       <nav aria-label="Legal pages">
         <a href="/terms" aria-current="page">Terms of use</a><a href="/privacy">Privacy</a>
@@ -271,9 +313,10 @@
           <p>
             In Settings → Your data, you can download your activity records, scoring guide and basic
             account details as Markdown files in a ZIP archive. The download does not include bot
-            conversation history or security records. For a fuller data-access request, account
-            deletion or other privacy requests, write to
-            <a href="mailto:help@daymerit.io">help@daymerit.io</a>. We may ask you to verify
+            conversation history or security records. You can delete your account yourself in
+            Settings → Delete account (permanent, removing account data from active storage), or
+            write to <a href="mailto:help@daymerit.io">help@daymerit.io</a> for a fuller data-access
+            request, assisted account deletion or other privacy requests. We may ask you to verify
             ownership before acting.
           </p>
         </section>

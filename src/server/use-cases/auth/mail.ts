@@ -4,7 +4,7 @@ import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
 import { saveLocalEmailPreview } from '../../models/email-preview.js';
-import { emailCopy } from './email-copy.js';
+import { emailCopy, type EmailCopyKind } from './email-copy.js';
 
 type AccountMessage = Parameters<NonNullable<Env['EMAIL']>['send']>[0];
 
@@ -21,9 +21,9 @@ export async function sendAccountEmail(
   to: string,
   language: string,
   link: string,
-  reset: boolean,
+  kind: boolean | EmailCopyKind,
 ): Promise<void> {
-  const copy = emailCopy(language, reset);
+  const copy = emailCopy(language, kind);
   const text = `${copy.intro}\n\n${link}\n\n${copy.footer}`;
   if (localMail(request, env)) {
     await saveLocalEmailPreview(env, {

@@ -1,4 +1,22 @@
-import { and, asc, eq, exists, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import {
+  EMAIL_CHALLENGE_PURPOSES,
+  type EmailChallengePurpose,
+} from '../../../shared/account-api.js';
 import { publicOrigin } from '../../../shared/config.js';
 import { fail, HttpError } from '../../../shared/errors.js';
 import { text } from '../../../shared/schemas.js';
@@ -29,7 +47,7 @@ const PRUNE_BATCH_SIZE = 100;
 
 export interface Challenge {
   hash: string;
-  purpose: 'register' | 'verify' | 'attach' | 'reset';
+  purpose: EmailChallengePurpose;
   email: string;
   user_id: string | null;
   language: string;
@@ -91,8 +109,10 @@ function ownedAccountProofGuard(
   );
 }
 
+const challengePurposes: ReadonlySet<string> = new Set(EMAIL_CHALLENGE_PURPOSES);
+
 function isChallengePurpose(value: string): value is Challenge['purpose'] {
-  return value === 'register' || value === 'verify' || value === 'attach' || value === 'reset';
+  return challengePurposes.has(value);
 }
 
 export function emailValue(value: unknown): string {
@@ -144,8 +164,10 @@ export async function deliver(
     ? new URL(request.url).origin
     : publicOrigin(env.PUBLIC_URL);
   const link = `${origin}/#email=${token}`;
+  const emailKind =
+    purpose === 'reset' ? 'reset' : purpose === 'change_email' ? 'change_email' : 'verify';
   try {
-    await sendAccountEmail(request, env, email, language, link, purpose === 'reset');
+    await sendAccountEmail(request, env, email, language, link, emailKind);
   } catch (error) {
     await db.delete(emailChallenges).where(eq(emailChallenges.hash, digest)).run();
     throw error;
@@ -185,6 +207,18 @@ export async function findEmailAccount(env: Env, email: string): Promise<EmailAc
     .select()
     .from(accountEmails)
     .where(eq(accountEmails.email, email))
+    .get();
+  return row ?? null;
+}
+
+export async function findAccountEmailByUserId(
+  env: Env,
+  userId: string,
+): Promise<EmailAccount | null> {
+  const row = await database(env)
+    .select()
+    .from(accountEmails)
+    .where(eq(accountEmails.user_id, userId))
     .get();
   return row ?? null;
 }
@@ -365,6 +399,76 @@ export function recoveryStatements(
           and(eq(oauthCodes.user_id, userId), eq(oauthCodes.used, 0), userExists, owned, active),
         ),
     ),
+    prepareSql(
+      env,
+      db
+        .update(emailChallenges)
+        .set({ used_at: now })
+        .where(
+          and(
+            eq(emailChallenges.user_id, userId),
+            ne(emailChallenges.hash, challenge.hash),
+            isNull(emailChallenges.used_at),
+            userExists,
+            owned,
+            active,
+          ),
+        ),
+    ),
+  ];
+}
+
+export function changeEmailStatements(
+  env: Env,
+  challenge: Challenge,
+  currentEmail: EmailAccount,
+  userId: string,
+  digest: string,
+  salt: string,
+  now: number,
+  verifyPassword: boolean,
+): D1PreparedStatement[] {
+  const db = database(env);
+  const active = activeChallengeGuard(db, challenge.hash, now);
+  const userExists = userExistsGuard(db, userId);
+  const owned = ownedAccountProofGuard(db, userId, challenge.email, digest, salt);
+  const update = verifyPassword
+    ? db
+        .update(accountEmails)
+        .set({ email: challenge.email, verified_at: now })
+        .where(
+          and(
+            eq(accountEmails.user_id, userId),
+            eq(accountEmails.email, currentEmail.email),
+            isNotNull(accountEmails.verified_at),
+            eq(accountEmails.password_scheme, 'pbkdf2-hmac-v1'),
+            eq(accountEmails.password_hash, digest),
+            eq(accountEmails.salt, salt),
+            userExists,
+            active,
+          ),
+        )
+    : db
+        .update(accountEmails)
+        .set({
+          email: challenge.email,
+          password_hash: digest,
+          salt,
+          verified_at: now,
+          password_scheme: 'pbkdf2-hmac-v1',
+        })
+        .where(
+          and(
+            eq(accountEmails.user_id, userId),
+            eq(accountEmails.email, currentEmail.email),
+            isNotNull(accountEmails.verified_at),
+            eq(accountEmails.password_scheme, 'legacy-scrypt'),
+            userExists,
+            active,
+          ),
+        );
+  return [
+    prepareSql(env, update),
     prepareSql(
       env,
       db

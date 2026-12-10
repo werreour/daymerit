@@ -1,7 +1,8 @@
 import { render, type RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { SOURCE_URL } from '../../shared/config.js';
 import { getLanguage, t } from '../i18n/register.js';
-import { brandMark, inlineLink } from '../ui/controls.styles.js';
+import { brandMark, icon, iconButton, inlineLink } from '../ui/controls.styles.js';
 import {
   agents,
   assistantIds,
@@ -291,6 +292,19 @@ export function AssistantGuide({
             />
             Daymerit
           </span>
+          <a
+            id="connect-source-link"
+            class={iconButton}
+            href={SOURCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('Source code')}
+            title={t('Source code')}
+          >
+            <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 19c-4 1-4-2-6-2m12 4v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3s-1-.3-3.4 1.3a11.8 11.8 0 0 0-6.2 0C6.3 2.7 5.3 3 5.3 3a4.3 4.3 0 0 0-.1 3A4.7 4.7 0 0 0 4 9.3c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8.7 18V21" />
+            </svg>
+          </a>
           <ConnectLanguagePicker onSelectLanguage={onSelectLanguage} saving={languageSaving} />
         </div>
       </header>

@@ -1,9 +1,19 @@
-import { and, eq, isNull, notExists, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { database, prepareSql } from './orm/client.js';
 import { emptyGuide as initialGuide } from './orm/initial-guide.js';
 import {
   accountEmails,
+  botThreads,
+  botTurns,
+  browserSessions,
+  emailChallenges,
+  events,
   linkedAccounts,
+  oauthCodes,
+  oauthGrants,
+  oauthTokens,
+  userDailySummaries,
+  userMonthlySummaries,
   userRevisions,
   userRubrics,
   users,
@@ -265,4 +275,61 @@ export async function updateUserPreferences(
   changes: { language?: string; time_zone?: string },
 ): Promise<void> {
   await database(env).update(users).set(changes).where(eq(users.id, userId)).run();
+}
+
+export async function deleteAccount(env: Env, userId: string): Promise<void> {
+  const db = database(env);
+  const userGrantIds = db
+    .select({ id: oauthGrants.id })
+    .from(oauthGrants)
+    .where(eq(oauthGrants.user_id, userId));
+  const userEmails = db
+    .select({ email: accountEmails.email })
+    .from(accountEmails)
+    .where(eq(accountEmails.user_id, userId));
+  const linkedTelegramIds = db
+    .select({ provider_id: linkedAccounts.provider_id })
+    .from(linkedAccounts)
+    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
+  const sessionFilter = or(
+    eq(browserSessions.user_id, userId),
+    eq(browserSessions.target_user_id, userId),
+    and(
+      isNull(browserSessions.user_id),
+      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
+    ),
+    and(isNull(browserSessions.user_id), eq(browserSessions.telegram_user_id, userId)),
+  )!;
+  // Delete events before user_revisions/summaries so event delete triggers do not recreate rows.
+  await env.DB.batch([
+    prepareSql(env, db.delete(events).where(eq(events.user_id, userId))),
+    prepareSql(env, db.delete(userDailySummaries).where(eq(userDailySummaries.user_id, userId))),
+    prepareSql(
+      env,
+      db.delete(userMonthlySummaries).where(eq(userMonthlySummaries.user_id, userId)),
+    ),
+    prepareSql(env, db.delete(userRubrics).where(eq(userRubrics.user_id, userId))),
+    prepareSql(env, db.delete(userRevisions).where(eq(userRevisions.user_id, userId))),
+    prepareSql(env, db.delete(userTargets).where(eq(userTargets.user_id, userId))),
+    prepareSql(env, db.delete(oauthTokens).where(inArray(oauthTokens.grant_id, userGrantIds))),
+    prepareSql(env, db.delete(oauthGrants).where(eq(oauthGrants.user_id, userId))),
+    prepareSql(env, db.delete(oauthCodes).where(eq(oauthCodes.user_id, userId))),
+    prepareSql(env, sql`DELETE FROM mcp_tokens WHERE user_id = ${userId}`),
+    prepareSql(
+      env,
+      db
+        .delete(emailChallenges)
+        .where(or(eq(emailChallenges.user_id, userId), inArray(emailChallenges.email, userEmails))),
+    ),
+    prepareSql(env, db.delete(browserSessions).where(sessionFilter)),
+    prepareSql(env, db.delete(accountEmails).where(eq(accountEmails.user_id, userId))),
+    prepareSql(env, db.delete(linkedAccounts).where(eq(linkedAccounts.user_id, userId))),
+    prepareSql(
+      env,
+      sql`DELETE FROM bot_operations WHERE json_extract(arguments, '$.userId') = ${userId}`,
+    ),
+    prepareSql(env, db.delete(botTurns).where(eq(botTurns.user_id, userId))),
+    prepareSql(env, db.delete(botThreads).where(eq(botThreads.user_id, userId))),
+    prepareSql(env, db.delete(users).where(eq(users.id, userId))),
+  ]);
 }

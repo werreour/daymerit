@@ -52,11 +52,12 @@
   "Play demo": "Відтворити це 5-секундне відео",
   "Replay demo": "Відтворити це відео ще раз",
   "Open clip": "Відкрити відео",
-  "Control note": "Події зберігаються англійською мовою. Довідник балів може бути вашою мовою. Daymerit — це експеримент без наскрізного шифрування.",
+  "Control note": "Довідник балів і події зберігаються обраною вами мовою. Daymerit — це експеримент без наскрізного шифрування.",
   "Page navigation": "Розділи сторінки",
   "Footer navigation": "Більше про Daymerit",
   "GitHub": "GitHub",
   "Language": "Мова",
   "Demo language note": "На скриншотах і відео — англомовний інтерфейс.",
-  "Language: {language}": "Мова: {language}"
+  "Language: {language}": "Мова: {language}",
+  "Source code": "Сирцевий код"
 }

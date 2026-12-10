@@ -30,6 +30,23 @@ function Arrow() {
     </svg>
   );
 }
+function GitHubMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.65"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 19c-4 1-4-2-6-2m12 4v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3s-1-.3-3.4 1.3a11.8 11.8 0 0 0-6.2 0C6.3 2.7 5.3 3 5.3 3a4.3 4.3 0 0 0-.1 3A4.7 4.7 0 0 0 4 9.3c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8.7 18V21" />
+    </svg>
+  );
+}
 function Header() {
   return (
     <header class={styles.header} id="top">
@@ -43,6 +60,17 @@ function Header() {
             {text('Why use it')}
           </a>
         </nav>
+        <a
+          id="landing-source-link"
+          class={styles.headerSourceLink}
+          href={SOURCE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={text('Source code')}
+          title={text('Source code')}
+        >
+          <GitHubMark />
+        </a>
         <LanguagePicker />
         <a class={styles.headerAction} href="/">
           {text('Open app')}

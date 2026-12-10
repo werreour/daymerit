@@ -14,7 +14,7 @@ export const rule = z.strictObject({
     .min(1)
     .max(2000)
     .describe(
-      'Markdown scoring criteria in the existing guide language, or the user preferred language for a new guide. Preserve formatting when editing.',
+      'Markdown scoring criteria in the existing guide language, or the user preferred language for a new guide, unless the user explicitly asks for another language or multilingual format. Preserve formatting when editing.',
     ),
   points: z.union([
     z.int().min(-999).max(999),
@@ -29,7 +29,7 @@ const baseGuide = z
       .string()
       .max(20000)
       .describe(
-        'Markdown general scoring instructions, shown above all rules. Keep the existing guide language and preserve unrelated instructions.',
+        'Markdown general scoring instructions, shown above all rules. Keep the existing guide language, or use the user preferred language for a new guide, unless the user explicitly asks for another language or multilingual format, and preserve unrelated instructions.',
       ),
     rules: z.array(rule).max(200),
   })
@@ -54,12 +54,6 @@ export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   }
   return result.data;
 }
-export function assertEnglishText(value: string, message: string): void {
-  if (/[\p{Script=Cyrillic}\p{Script=Han}\p{Script=Arabic}]/u.test(value)) {
-    fail(message);
-  }
-}
-
 export function text(value: unknown, maximum: number, label = 'Text'): string {
   if (typeof value !== 'string' || value.length > maximum) {
     fail(`${label} is invalid.`);

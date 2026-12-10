@@ -69,7 +69,7 @@ Update these before running checks:
 
 - `DEFAULT_PUBLIC_URL` in `src/shared/config.ts` to your HTTPS origin. The offline configuration check compares the Wrangler route against this default.
 - `SOURCE_URL` in that file to your repository.
-- Support/operator references in `public/terms.html`, `public/privacy.html`, the Settings/export UI, and translated support copy, as appropriate for your installation.
+- Support/operator references and inline GitHub header links in `public/terms.html`, `public/privacy.html`, the Settings/export UI, and translated support copy, as appropriate for your installation.
 - Tests that intentionally assert those public URLs and support details when changing them.
 
 Do not change internal cookie or database identifiers on an existing installation merely to rebrand it. See the [complete configuration checklist](docs/self-hosting/configuration.md).
@@ -112,7 +112,7 @@ npm run deploy
 
 The helper validates the Telegram bot, prepares the webhook secret, reruns quality/build/preflight/publication checks, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
 
-It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill).
+It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill). Migration `0020` rebuilds `email_challenges` in place to allow `change_email` challenges (preserving existing rows and indexes) and adds the `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` indexes.
 
 ## 6. Verify your installation
 
@@ -138,7 +138,7 @@ npm run docs:build           # Static output and internal-link validation
 
 Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, Git LFS hook/fork-PR caveats (including why `HUSKY=0` or `--no-verify` skips LFS uploads), and documentation publishing.
 
-Stored activities stay English; new scoring guides follow the account's preferred language and existing guides preserve their current language. The app interface supports ten languages. WhatsApp, calendar merging, self-service account deletion, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
+Scoring guides and new activities follow the account's preferred language when starting fresh or continue in their existing language, unless you explicitly instruct another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The app interface supports ten languages, and signed-in users can change or remove their email (when Telegram is linked) or permanently delete their account from Settings. WhatsApp, calendar merging, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
 
 ## Fork configuration checklist
 

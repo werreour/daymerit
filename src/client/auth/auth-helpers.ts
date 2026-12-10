@@ -32,6 +32,9 @@ export function headingCopyKey(mode: AuthMode, purpose: string): string {
       if (purpose === 'verify') {
         return 'Verify your email';
       }
+      if (purpose === 'change_email') {
+        return 'Confirm your new email';
+      }
       return 'Choose your password';
     case 'login':
       return 'Welcome back';
@@ -45,11 +48,28 @@ export function submitCopyKey(mode: AuthMode, purpose: string): string {
     case 'forgot':
       return 'Send reset email';
     case 'complete':
-      return purpose === 'verify' ? 'Verify your email' : 'Save password';
+      if (purpose === 'verify') {
+        return 'Verify your email';
+      }
+      if (purpose === 'change_email') {
+        return 'Confirm new email';
+      }
+      return 'Save password';
     case 'login':
     case 'waiting':
       return 'Sign in';
   }
+}
+
+export function passwordLabelCopyKey(
+  mode: AuthMode,
+  purpose: string,
+  settingPassword: boolean,
+): string {
+  if (mode === 'complete' && purpose === 'change_email') {
+    return settingPassword ? 'New password' : 'Current password';
+  }
+  return 'Password';
 }
 
 export function authEndpoint(mode: AuthMode): EmailAuthEndpoint {

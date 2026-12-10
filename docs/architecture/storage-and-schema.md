@@ -1,9 +1,9 @@
 ---
 title: Storage and Schema
-description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0019.
+description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0020.
 ---
 
-Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0019_point_targets.sql`), mirrored in Drizzle table definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0020_email_change_challenge.sql`), mirrored in Drizzle table definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
 
 ## Core Tables
 
@@ -15,19 +15,19 @@ Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database 
 | `account_emails`      | `user_id` (`email` unique)                              | Email login credentials: peppered `password_hash`, `salt`, `verified_at`, `password_scheme` (`'pbkdf2-hmac-v1'` or `'legacy-scrypt'`).                                          |
 | `linked_accounts`     | `(provider, provider_id)` + `UNIQUE(user_id, provider)` | Maps `'telegram'` IDs to `users.id`.                                                                                                                                            |
 | `browser_sessions`    | `cookie_hash` (`request_hash` unique)                   | Pending, approved, or denied browser login and Telegram link sessions with `purpose` (`'login'` / `'link'`), `auth_method`, `pending_until`, `expires_at`, and client metadata. |
-| `email_challenges`    | `hash`                                                  | Single-use hashed verification/attach/reset tokens with `purpose`, `expires_at`, `used_at`, and `password_salt`.                                                                |
+| `email_challenges`    | `hash`                                                  | Single-use hashed verification/attach/reset/`change_email` tokens with `purpose`, `expires_at`, `used_at`, and `password_salt`.                                                 |
 | `local_email_preview` | `id`                                                    | Development-only outbox table (capped at 20 rows when `EMAIL_PREVIEW=true` on localhost).                                                                                       |
 
 ### Calendar Data and Materialized Rollups
 
-| Table                    | Primary Key                          | Purpose                                                                                                                                                                                                                                    |
-| ------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `events`                 | `(user_id, id)`                      | User activities: `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `title`, signed `points` (`CHECK (points BETWEEN -999 AND 999)`), `context`, `description`, optimistic `version`, timestamps.                                                    |
-| `user_rubrics`           | `user_id`                            | Scoring guide JSON (`document`), optimistic `version`, `updated_at`. New guides start blank (`notes: ""`, `rules: []`) and follow the account's preferred language when populated; existing guides preserve their current language.        |
-| `user_targets`           | `user_id` (`ON DELETE CASCADE`)      | Optional explicit point target (`period` in `'day'` \| `'week'` \| `'month'`, `points` `REAL` `0.01..100000`). Added in `migrations/0019_point_targets.sql` with no backfill; absent rows default to `20/day` (`usesDefaultTarget: true`). |
-| `user_revisions`         | `user_id`                            | Monotonic per-user event revision counter (`version`) used for snapshot consistency and `ETag` tags.                                                                                                                                       |
-| `user_daily_summaries`   | `(user_id, date)` (`WITHOUT ROWID`)  | Materialized daily `points` sum and `count > 0` maintained by SQLite triggers.                                                                                                                                                             |
-| `user_monthly_summaries` | `(user_id, month)` (`WITHOUT ROWID`) | Materialized monthly `points` sum and `count > 0` (`month` = `YYYY-MM`) powering month overview and month picker.                                                                                                                          |
+| Table                    | Primary Key                          | Purpose                                                                                                                                                                                                                                                                    |
+| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events`                 | `(user_id, id)`                      | User activities: `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `title`, signed `points` (`CHECK (points BETWEEN -999 AND 999)`), `context`, `description`, optimistic `version`, timestamps.                                                                                    |
+| `user_rubrics`           | `user_id`                            | Scoring guide JSON (`document`), optimistic `version`, `updated_at`. New guides start blank (`notes: ""`, `rules: []`) and follow the account's preferred language when populated; existing guides preserve their current language unless explicitly instructed otherwise. |
+| `user_targets`           | `user_id` (`ON DELETE CASCADE`)      | Optional explicit point target (`period` in `'day'` \| `'week'` \| `'month'`, `points` `REAL` `0.01..100000`). Added in `migrations/0019_point_targets.sql` with no backfill; absent rows default to `20/day` (`usesDefaultTarget: true`).                                 |
+| `user_revisions`         | `user_id`                            | Monotonic per-user event revision counter (`version`) used for snapshot consistency and `ETag` tags.                                                                                                                                                                       |
+| `user_daily_summaries`   | `(user_id, date)` (`WITHOUT ROWID`)  | Materialized daily `points` sum and `count > 0` maintained by SQLite triggers.                                                                                                                                                                                             |
+| `user_monthly_summaries` | `(user_id, month)` (`WITHOUT ROWID`) | Materialized monthly `points` sum and `count > 0` (`month` = `YYYY-MM`) powering month overview and month picker.                                                                                                                                                          |
 
 ### OAuth, Rate Limits, and Telegram Bot
 
@@ -78,4 +78,12 @@ Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique c
 
 ## Migration `0019` (`user_targets`, Additive)
 
-Migration `migrations/0019_point_targets.sql` is strictly additive: it creates `user_targets` with `ON DELETE CASCADE` to `users(id)` and `CHECK` constraints on `period` and `points`, with **no backfill**. Existing accounts without a `user_targets` row read the default `20/day` (`usesDefaultTarget: true`) until an explicit target is saved. Presence of a `user_targets` row also marks an account non-empty and prevents empty-account adoption during Telegram linking.
+Migration [0019_point_targets.sql](https://github.com/werreour/daymerit/blob/main/migrations/0019_point_targets.sql) is strictly additive: it creates `user_targets` with `ON DELETE CASCADE` to `users(id)` and `CHECK` constraints on `period` and `points`, with **no backfill**. Existing accounts without a `user_targets` row read the default `20/day` (`usesDefaultTarget: true`) until an explicit target is saved. Presence of a `user_targets` row also marks an account non-empty and prevents empty-account adoption during Telegram linking.
+
+## Migration `0020` (`email_challenges`, In-Place Rebuild and Lifecycle Indexes)
+
+Migration [0020_email_change_challenge.sql](https://github.com/werreour/daymerit/blob/main/migrations/0020_email_change_challenge.sql) rebuilds `email_challenges` in place to expand `CHECK(purpose IN ('register','verify','attach','reset','change_email'))` for verified email changes. It copies all existing rows verbatim without changing columns or defaults, preserves `email_challenges_expiry` and `email_challenges_user_active`, and adds four indexes so email removal and account deletion stay bounded without full-table scans: `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` (expression index on `json_extract(arguments, '$.userId')`).
+
+## Atomic Account Purge (`deleteAccount`)
+
+Self-service account deletion (`deleteAccount()` in [src/server/models/users.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts)) executes a single `env.DB.batch` removing all rows owned by the account across all 18 tenant-scoped tables: `events` first (before `user_daily_summaries`, `user_monthly_summaries`, and `user_revisions` so event-delete triggers cannot recreate rollup or revision rows), followed by `user_rubrics`, `user_targets`, `oauth_tokens`, `oauth_grants`, `oauth_codes`, `mcp_tokens`, `email_challenges`, `browser_sessions`, `account_emails`, `linked_accounts`, `bot_operations` (matched via `json_extract(arguments, '$.userId')`), `bot_turns`, `bot_threads`, and `users`.

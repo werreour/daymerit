@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { deriveClientHash } from '../../shared/password-kdf.js';
-import { initEmailPassword, resendEmailAuth, submitEmailFlow } from '../api/auth.js';
+import {
+  clearInspectedChallengeEmail,
+  getInspectedChallengeEmail,
+  initEmailPassword,
+  resendEmailAuth,
+  submitEmailFlow,
+} from '../api/auth.js';
 import { errorMessage } from '../api/transport.js';
 import { getLanguage, t } from '../i18n/register.js';
 import type { AuthBootstrap, AuthMode } from '../stores/session-store.js';
@@ -161,6 +167,7 @@ function useEmailAuthCore(
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pendingEmail, setPendingEmail] = useState('');
+  const [targetEmail, setTargetEmail] = useState('');
   const [pendingReset, setPendingReset] = useState(false);
   const [agreementChecked, setAgreementChecked] = useState(false);
   const [feedback, setFeedback] = useState<AuthFeedback | null>(null);
@@ -173,6 +180,7 @@ function useEmailAuthCore(
       setEmail('');
       setPassword('');
       setPendingEmail('');
+      setTargetEmail('');
       setPendingReset(false);
       setAgreementChecked(false);
       setFeedback(null);
@@ -194,6 +202,11 @@ function useEmailAuthCore(
     setEmail('');
     setPassword('');
     setPendingEmail('');
+    setTargetEmail(
+      authBootstrap.mode === 'complete'
+        ? (getInspectedChallengeEmail(authBootstrap.token) ?? '')
+        : '',
+    );
     setPendingReset(false);
     setAgreementChecked(false);
     setFeedback(
@@ -215,6 +228,8 @@ function useEmailAuthCore(
     setPassword,
     pendingEmail,
     setPendingEmail,
+    targetEmail,
+    setTargetEmail,
     pendingReset,
     setPendingReset,
     agreementChecked,
@@ -310,6 +325,7 @@ async function runEmailSubmit(
     state.setPassword('');
     if (outcome === 'approved') {
       clearEmailHash();
+      clearInspectedChallengeEmail();
       onApproved();
       return;
     }
@@ -389,7 +405,7 @@ export function useEmailAuth(
   useEffect(() => () => cancelRequests(), [cancelRequests]);
 
   const state = useEmailAuthCore(signedOut, authSessionKey, authBootstrap, cancelRequests);
-  const { setMode, setToken, setFeedback } = state;
+  const { setMode, setToken, setTargetEmail, setFeedback } = state;
   const registering =
     state.mode === 'register' || (state.mode === 'complete' && state.purpose === 'register');
 
@@ -398,13 +414,15 @@ export function useEmailAuth(
       cancelRequests();
       if (nextMode !== 'complete') {
         clearEmailHash();
+        clearInspectedChallengeEmail();
         onClearEmailToken();
         setToken(null);
+        setTargetEmail('');
       }
       setMode(nextMode);
       setFeedback(null);
     },
-    [cancelRequests, onClearEmailToken, setFeedback, setMode, setToken],
+    [cancelRequests, onClearEmailToken, setFeedback, setMode, setTargetEmail, setToken],
   );
 
   const runner: EmailRequestRunner = { requestRef, setSubmitting, setResending };

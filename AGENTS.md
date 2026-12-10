@@ -15,7 +15,7 @@ These instructions apply throughout this repository. Read the relevant [architec
 
 - Keep strict TypeScript, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Validate external input with Zod; do not cast away uncertainty.
 - Use braces for every branch, template strings, named awaited results before conditions, short cohesive functions, and shallow nesting. ESLint enforces the concrete limits.
-- Keep source identifiers, comments, and internal messages English. Preserve the ten UI translations; Terms and Privacy stay English. Stored activities stay English; empty scoring guides follow the account's preferred language while existing guides preserve their current language.
+- Keep source identifiers, comments, and internal messages English. Preserve the ten UI translations; Terms and Privacy stay English. Scoring guides and new events follow the account's preferred language when starting fresh or continue in their existing language, unless the user explicitly instructs another language or a multilingual format; event edits preserve the event's existing language unless asked to change it.
 - Prefer existing framework/library capabilities over custom parsers and infrastructure. Keep the resolved layer boundaries and runtime-cycle checks passing.
 - Bind the account in trusted server code before calling models/tools. MCP and bot tools describe **what**, never **whose** data to access. Never accept model-selected account IDs.
 - Events are identified by `(user_id, id)`. Scope every read, mutation, cursor, revision, receipt, and export to the authenticated account.

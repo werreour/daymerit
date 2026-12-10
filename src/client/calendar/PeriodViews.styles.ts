@@ -189,3 +189,20 @@ export const panelError = css`
 export const retryAction = css`
   margin-top: 12px;
 `;
+
+export const panelReveal = css`
+  animation: period-panel-reveal 160ms ease-out;
+
+  @keyframes period-panel-reveal {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+`;

@@ -94,13 +94,13 @@ export const DEFAULT_PUBLIC_URL = 'https://calendar.example.com';
 export const SOURCE_URL = 'https://github.com/your-org/your-fork';
 ```
 
-Changing `DEFAULT_PUBLIC_URL` is mandatory: `npm run check:config` (part of `npm run quality`) validates that `wrangler.jsonc` declares a `custom_domain: true` route matching the hostname of `DEFAULT_PUBLIC_URL` ([scripts/release/worker-config.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/worker-config.ts)).
+Changing `DEFAULT_PUBLIC_URL` is mandatory: `npm run check:config` (part of `npm run quality`) validates that `wrangler.jsonc` declares a `custom_domain: true` route matching the hostname of `DEFAULT_PUBLIC_URL` ([scripts/release/worker-config.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/worker-config.ts)). `SOURCE_URL` drives the GitHub source links in the web app headers (Sign-in, Calendar, `/connect`, and `/landing`); also update the static inline GitHub header links in [public/terms.html](https://github.com/werreour/daymerit/blob/main/public/terms.html) and [public/privacy.html](https://github.com/werreour/daymerit/blob/main/public/privacy.html).
 
 ### Update Operator and Support References
 
 If you operate a public or shared instance under your own domain, replace upstream operator contact details (`help@daymerit.io`) and notice copy in:
 
-- [public/terms.html](https://github.com/werreour/daymerit/blob/main/public/terms.html) and [public/privacy.html](https://github.com/werreour/daymerit/blob/main/public/privacy.html)
+- [public/terms.html](https://github.com/werreour/daymerit/blob/main/public/terms.html) and [public/privacy.html](https://github.com/werreour/daymerit/blob/main/public/privacy.html) (operator contact details, notices, and inline GitHub header links)
 - [src/client/settings/SettingsDialog.tsx](https://github.com/werreour/daymerit/blob/main/src/client/settings/SettingsDialog.tsx) and [src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)
 - The export-limit error string in all ten locale files under [src/client/i18n/locales/](https://github.com/werreour/daymerit/tree/main/src/client/i18n/locales)
 - Affected test assertions when you change notices or defaults, such as [tests/e2e/legal.spec.ts](https://github.com/werreour/daymerit/blob/main/tests/e2e/legal.spec.ts) and [tests/mail.test.ts](https://github.com/werreour/daymerit/blob/main/tests/mail.test.ts)

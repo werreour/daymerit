@@ -1,10 +1,12 @@
 import { cx } from '@linaria/core';
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { SOURCE_URL } from '../../shared/config.js';
 import { t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore } from '../stores/index.js';
 import { actionButton, brandMark, icon, iconButton, wordmark } from '../ui/controls.styles.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import * as styles from './CalendarScreen.styles.js';
+import { LanguageMenu } from './LanguageMenu.js';
 import { bounds, iso, monthYearParts, panelKind, today, type Route } from './model.js';
 import { MonthGrid } from './MonthGrid.js';
 import { useCalendarShape } from './shape.js';
@@ -26,29 +28,45 @@ function CalendarTopbar({ route, onOpenSettings }: { route: Route; onOpenSetting
         />
         Daymerit
       </RouteLink>
-      <button
-        type="button"
-        class={cx(iconButton, styles.settingsTrigger)}
-        id="settings-trigger"
-        aria-label={t('Settings')}
-        title={t('Settings')}
-        onClick={onOpenSettings}
-      >
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-settings" />
-        </svg>
-      </button>
-      <RouteLink
-        id="rubric-link"
-        className={iconButton}
-        route={{ ...route, screen: 'rubric' }}
-        ariaLabel={t('Scoring guide')}
-        title={t('Scoring guide')}
-      >
-        <svg class={icon} aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M5 4h13v16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 0v12h13M8 8h6M8 11h4" />
-        </svg>
-      </RouteLink>
+      <div class={styles.topbarActions}>
+        <a
+          id="calendar-source-link"
+          class={iconButton}
+          href={SOURCE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t('Source code')}
+          title={t('Source code')}
+        >
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-github" />
+          </svg>
+        </a>
+        <LanguageMenu />
+        <button
+          type="button"
+          class={iconButton}
+          id="settings-trigger"
+          aria-label={t('Settings')}
+          title={t('Settings')}
+          onClick={onOpenSettings}
+        >
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-settings" />
+          </svg>
+        </button>
+        <RouteLink
+          id="rubric-link"
+          className={iconButton}
+          route={{ ...route, screen: 'rubric' }}
+          ariaLabel={t('Scoring guide')}
+          title={t('Scoring guide')}
+        >
+          <svg class={icon} aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M5 4h13v16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 0v12h13M8 8h6M8 11h4" />
+          </svg>
+        </RouteLink>
+      </div>
     </header>
   );
 }

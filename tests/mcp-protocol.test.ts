@@ -125,4 +125,90 @@ describe('MCP protocol validation and hardening', () => {
     assert.equal(streamError.error.message, 'Could not parse request body.');
     assert.equal(streamError.error.code, -32000);
   });
+
+  test('advertises existing-or-preferred language policy and saves non-English events via MCP', async () => {
+    const initialized = await call({
+      jsonrpc: '2.0',
+      id: 910,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'Language policy test', version: '1.0.0' },
+      },
+    });
+    assert.equal(initialized.status, 200);
+    const initBody = z
+      .object({ result: z.object({ instructions: z.string() }) })
+      .parse(await initialized.json());
+    assert.match(initBody.result.instructions, /existing language of the guide and events/i);
+    assert.match(initBody.result.instructions, /preferred language from get_preferences/i);
+    assert.match(initBody.result.instructions, /multilingual/i);
+    assert.doesNotMatch(initBody.result.instructions, /Events stay English/i);
+
+    const listed = await call({ jsonrpc: '2.0', id: 911, method: 'tools/list' });
+    assert.equal(listed.status, 200);
+    const listedBody = z
+      .object({
+        result: z.object({
+          tools: z.array(z.object({ name: z.string(), description: z.string() })),
+        }),
+      })
+      .parse(await listed.json());
+    const descriptions = new Map(
+      listedBody.result.tools.map((tool) => [tool.name, tool.description]),
+    );
+
+    for (const name of [
+      'get_preferences',
+      'get_scoring_guide',
+      'update_scoring_guide',
+      'create_event',
+    ]) {
+      const description = descriptions.get(name) ?? '';
+      assert.match(description, /preferred language/i, `${name} mentions preferred language`);
+      assert.match(description, /multilingual/i, `${name} mentions multilingual override`);
+      assert.doesNotMatch(description, /English/i, `${name} does not mandate English`);
+    }
+    const createDescription = descriptions.get('create_event') ?? '';
+    assert.match(createDescription, /existing language of the scoring guide and existing events/i);
+
+    const updateEventDescription = descriptions.get('update_event') ?? '';
+    assert.match(updateEventDescription, /existing language/i);
+    assert.match(updateEventDescription, /multilingual/i);
+    assert.doesNotMatch(updateEventDescription, /English/i);
+
+    const created = await call({
+      jsonrpc: '2.0',
+      id: 912,
+      method: 'tools/call',
+      params: {
+        name: 'create_event',
+        arguments: {
+          id: 'mcp-ru-event',
+          date: '2026-12-09',
+          time: '11:30',
+          title: 'Утренняя пробежка',
+          points: 5,
+          context: 'Парк',
+          description: 'Пять километров',
+        },
+      },
+    });
+    assert.equal(created.status, 200);
+    const createdBody = z
+      .object({
+        result: z.object({
+          isError: z.boolean().optional(),
+          structuredContent: z.object({
+            event: z.object({ title: z.string(), context: z.string(), description: z.string() }),
+          }),
+        }),
+      })
+      .parse(await created.json());
+    assert.equal(createdBody.result.isError, undefined);
+    assert.equal(createdBody.result.structuredContent.event.title, 'Утренняя пробежка');
+    assert.equal(createdBody.result.structuredContent.event.context, 'Парк');
+    assert.equal(createdBody.result.structuredContent.event.description, 'Пять километров');
+  });
 });

@@ -123,6 +123,14 @@ class RequestLane<K> {
   }
 }
 
+const MAX_CACHED_EVENT_WINDOWS = 32;
+
+interface CachedEventWindow {
+  window: EventWindowState;
+  etag: string | null;
+  seenCursors: ReadonlySet<string>;
+}
+
 const defaultApi: CalendarApiDeps = { getCalendarOverview, getEventsPage, getEventById };
 const defaultBridge: CalendarSessionBridge = {
   reloadSession: () => {},
@@ -161,6 +169,7 @@ export class CalendarStore {
   private overviewTag: string | null = null;
   private eventsTag: string | null = null;
   private readonly seenCursors = new Set<string>();
+  private readonly cachedWindows = new Map<string, CachedEventWindow>();
   private activeRoute: Route | null = null;
 
   constructor(api: CalendarApiDeps = defaultApi) {
@@ -202,7 +211,72 @@ export class CalendarStore {
     this.overviewTag = null;
     this.eventsTag = null;
     this.seenCursors.clear();
+    this.cachedWindows.clear();
   };
+
+  private cacheEventWindow(win: EventWindowState, etag: string | null) {
+    if (!win.key || win.snapshot === null || win.loading || win.loadingMore || win.error !== null) {
+      return;
+    }
+    this.cachedWindows.delete(win.key);
+    this.cachedWindows.set(win.key, {
+      window: win,
+      etag,
+      seenCursors: new Set(this.seenCursors),
+    });
+    while (this.cachedWindows.size > MAX_CACHED_EVENT_WINDOWS) {
+      const oldest = this.cachedWindows.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.cachedWindows.delete(oldest);
+    }
+  }
+
+  private findCachedWindow(target: EventWindow, snapshot: number): CachedEventWindow | null {
+    const exact = this.cachedWindows.get(target.key);
+    if (exact && exact.window.snapshot === snapshot) {
+      this.cachedWindows.delete(target.key);
+      this.cachedWindows.set(target.key, exact);
+      return exact;
+    }
+    for (const entry of this.cachedWindows.values()) {
+      const win = entry.window;
+      if (
+        win.snapshot === snapshot &&
+        win.nextCursor === null &&
+        win.from <= target.from &&
+        win.to >= target.to
+      ) {
+        return {
+          window: {
+            key: target.key,
+            from: target.from,
+            to: target.to,
+            events: win.events.filter((item) => item.date >= target.from && item.date <= target.to),
+            nextCursor: null,
+            snapshot,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          },
+          etag: null,
+          seenCursors: new Set(),
+        };
+      }
+    }
+    return null;
+  }
+
+  private restoreCachedWindow(cached: CachedEventWindow) {
+    this.eventsLane.abort();
+    this.eventsTag = cached.etag;
+    this.seenCursors.clear();
+    for (const cursor of cached.seenCursors) {
+      this.seenCursors.add(cursor);
+    }
+    this.eventWindow.value = cached.window;
+  }
 
   reset = () => {
     this.scopeGeneration += 1;
@@ -239,6 +313,7 @@ export class CalendarStore {
       this.availableMonths.value = data.months;
       this.overviewSnapshot.value = data.snapshot;
       if (snapshotChanged) {
+        this.cachedWindows.clear();
         if (this.resolvedEvents.peek().size > 0) {
           this.resolvedEvents.value = new Map();
         }
@@ -277,6 +352,9 @@ export class CalendarStore {
       nextSnapshot !== null &&
       prevSnapshot !== nextSnapshot;
     const resetCachedItems = commit.switchedAccount || snapshotChanged;
+    if (resetCachedItems) {
+      this.cachedWindows.clear();
+    }
 
     if (commit.overviewResult.changed) {
       this.overviewTag = commit.overviewResult.etag;
@@ -310,7 +388,7 @@ export class CalendarStore {
     if (commit.eventWindow && commit.eventWindowResult?.changed) {
       this.eventsTag = commit.eventWindowResult.etag;
       this.seenCursors.clear();
-      this.eventWindow.value = {
+      const nextWindow: EventWindowState = {
         key: commit.eventWindow.key,
         from: commit.eventWindow.from,
         to: commit.eventWindow.to,
@@ -321,6 +399,8 @@ export class CalendarStore {
         loadingMore: false,
         error: null,
       };
+      this.eventWindow.value = nextWindow;
+      this.cacheEventWindow(nextWindow, commit.eventWindowResult.etag);
     } else if (
       commit.switchedAccount ||
       commit.redirectMonth ||
@@ -436,7 +516,7 @@ export class CalendarStore {
         }
         this.eventsTag = result.etag;
         this.seenCursors.clear();
-        this.eventWindow.value = {
+        const nextWindow: EventWindowState = {
           key: win.key,
           from: win.from,
           to: win.to,
@@ -447,6 +527,8 @@ export class CalendarStore {
           loadingMore: false,
           error: null,
         };
+        this.eventWindow.value = nextWindow;
+        this.cacheEventWindow(nextWindow, result.etag);
         return;
       }
     } catch (error) {
@@ -526,13 +608,15 @@ export class CalendarStore {
       const currentWin = this.eventWindow.peek();
       const existing = new Set(currentWin.events.map((item) => item.id));
       const appended = result.data.events.filter((item) => !existing.has(item.id));
-      this.eventWindow.value = {
+      const nextWindow: EventWindowState = {
         ...currentWin,
         events: [...currentWin.events, ...appended],
         nextCursor: next,
         loadingMore: false,
         error: null,
       };
+      this.eventWindow.value = nextWindow;
+      this.cacheEventWindow(nextWindow, this.eventsTag);
     } catch (error) {
       if (!isCurrent()) {
         return;
@@ -595,6 +679,29 @@ export class CalendarStore {
     }
   }
 
+  private syncEventWindow(route: Route, targetMonth: string, accountId: string) {
+    const targetWindow = eventWindowForRoute(route);
+    if (!targetWindow) {
+      this.abortEvents();
+      return;
+    }
+    const currentWin = this.eventWindow.peek();
+    const currentSnap = this.overviewSnapshot.peek();
+    const snapshotStale =
+      currentSnap !== null && currentWin.snapshot !== null && currentWin.snapshot !== currentSnap;
+    if (currentWin.key === targetWindow.key && !snapshotStale) {
+      return;
+    }
+    const cached = currentSnap !== null ? this.findCachedWindow(targetWindow, currentSnap) : null;
+    if (cached) {
+      this.restoreCachedWindow(cached);
+      return;
+    }
+    if (this.eventsLane.pending !== targetWindow.key) {
+      void this.loadFirstEventsPage(targetWindow, targetMonth, accountId);
+    }
+  }
+
   syncRoute = (route: Route, accountId: string | null = this.accountId) => {
     this.activeRoute = route;
     if (!accountId || this.accountId !== accountId || this.bridge.isSessionBusy?.()) {
@@ -607,21 +714,7 @@ export class CalendarStore {
       void this.loadMonth(targetMonth, accountId);
     }
 
-    const targetWindow = eventWindowForRoute(route);
-    const currentWin = this.eventWindow.peek();
-    if (!targetWindow) {
-      this.abortEvents();
-    } else {
-      const currentSnap = this.overviewSnapshot.peek();
-      const snapshotStale =
-        currentSnap !== null && currentWin.snapshot !== null && currentWin.snapshot !== currentSnap;
-      if (
-        (currentWin.key !== targetWindow.key || snapshotStale) &&
-        this.eventsLane.pending !== targetWindow.key
-      ) {
-        void this.loadFirstEventsPage(targetWindow, targetMonth, accountId);
-      }
-    }
+    this.syncEventWindow(route, targetMonth, accountId);
 
     const missingId = route.screen === 'event' && !route.event ? (route.eventId ?? null) : null;
     const currentDetailError = this.detailError.peek();

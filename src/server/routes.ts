@@ -12,7 +12,10 @@ import {
   completeEmailChallenge,
 } from './http/auth/email.js';
 import {
+  deleteCurrentAccount,
+  removeEmail,
   startEmailAttachment,
+  startEmailChange,
   startTelegramLink,
   readTelegramLinkStatus,
   disconnectTelegram,
@@ -162,6 +165,12 @@ app.delete('/api/oauth/connections/:id', ...accountCookie, rateLimitPolicy('brow
 app.post('/api/account/email', ...accountCookie, rateLimitPolicy('emailAttachBurst'), (c) =>
   startEmailAttachment(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
+app.delete('/api/account/email', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
+  removeEmail(c.env, c.get('user'), c.get('session')),
+);
+app.post('/api/account/email/change', ...accountCookie, rateLimitPolicy('emailAttachBurst'), (c) =>
+  startEmailChange(c.req.raw, c.env, c.get('user'), c.get('session')),
+);
 app.post('/api/account/telegram', ...accountCookie, rateLimitPolicy('telegramLink'), (c) =>
   startTelegramLink(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
@@ -170,6 +179,9 @@ app.get('/api/account/telegram/status', ...accountCookie, (c) =>
 );
 app.delete('/api/account/telegram', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   disconnectTelegram(c.env, c.get('user'), c.get('session')),
+);
+app.delete('/api/account', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
+  deleteCurrentAccount(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
 app.get('/api/calendar', ...accountCookie, (c) =>
   readCalendarOverview(c.req.raw, c.get('calendar')),

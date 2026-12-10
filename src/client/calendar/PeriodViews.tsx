@@ -1,6 +1,6 @@
 import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Activity } from '../api/calendar.js';
 import { t } from '../i18n/register.js';
 import { actionButton } from '../ui/controls.styles.js';
@@ -25,7 +25,11 @@ import { dayAriaLabel } from './MonthGrid.js';
 import * as styles from './PeriodViews.styles.js';
 import { panelEyebrow, panelNote, panelTitle } from './SidePanel.styles.js';
 
+const LOADING_INDICATOR_DELAY_MS = 200;
+
 export interface EventPagination {
+  windowKey: string | null;
+  knownEmpty: boolean;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -33,6 +37,33 @@ export interface EventPagination {
   scrollRootRef: RefObject<HTMLElement | null>;
   onLoadMore: () => void;
   onRetry: () => void;
+}
+
+function useDelayedLoading(active: boolean, resetKey: string | null): boolean {
+  const [shownKey, setShownKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setShownKey(null);
+    if (!active || resetKey === null) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setShownKey(resetKey);
+    }, LOADING_INDICATOR_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [active, resetKey]);
+
+  return active && resetKey !== null && shownKey === resetKey;
+}
+
+function useAsyncReveal(windowKey: string | null, loading: boolean): boolean {
+  const loadedFromAsyncRef = useRef<string | null>(null);
+  if (loading && windowKey !== null) {
+    loadedFromAsyncRef.current = windowKey;
+  } else if (windowKey !== null && loadedFromAsyncRef.current !== windowKey) {
+    loadedFromAsyncRef.current = null;
+  }
+  return !loading && windowKey !== null && loadedFromAsyncRef.current === windowKey;
 }
 
 interface EventGroup {
@@ -55,7 +86,8 @@ function groupByDate(list: Activity[]): EventGroup[] {
 
 function EventLoadSentinel({ pagination }: { pagination: EventPagination }) {
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const { hasMore, loadingMore, error, scrollRootRef, onLoadMore, onRetry } = pagination;
+  const { windowKey, hasMore, loadingMore, error, scrollRootRef, onLoadMore, onRetry } = pagination;
+  const showLoadingMore = useDelayedLoading(loadingMore, windowKey);
 
   useEffect(() => {
     const node = sentinelRef.current;
@@ -79,8 +111,8 @@ function EventLoadSentinel({ pagination }: { pagination: EventPagination }) {
   }
   return (
     <div ref={sentinelRef} data-events-sentinel="">
-      {loadingMore && (
-        <p class={panelNote} role="status">
+      {showLoadingMore && (
+        <p class={cx(panelNote, styles.panelReveal)} role="status">
           {t('Loading your calendar…')}
         </p>
       )}
@@ -105,17 +137,26 @@ function EventGroups({
   list: Activity[];
   pagination: EventPagination;
 }) {
+  const showLoading = useDelayedLoading(
+    pagination.loading && !pagination.knownEmpty,
+    pagination.windowKey,
+  );
+  const revealAsync = useAsyncReveal(pagination.windowKey, pagination.loading);
+
   if (!list.length) {
     if (pagination.loading) {
-      return (
-        <p class={panelNote} role="status">
+      if (pagination.knownEmpty) {
+        return <p class={panelNote}>{t('No entries yet.')}</p>;
+      }
+      return showLoading ? (
+        <p class={cx(panelNote, styles.panelReveal)} role="status">
           {t('Loading your calendar…')}
         </p>
-      );
+      ) : null;
     }
     if (pagination.error) {
       return (
-        <div class={styles.panelError} role="alert">
+        <div class={cx(styles.panelError, revealAsync && styles.panelReveal)} role="alert">
           <p>{t(pagination.error)}</p>
           <button
             type="button"
@@ -127,11 +168,18 @@ function EventGroups({
         </div>
       );
     }
-    return <p class={panelNote}>{t('No entries yet.')}</p>;
+    return (
+      <p class={cx(panelNote, revealAsync && !pagination.knownEmpty && styles.panelReveal)}>
+        {t('No entries yet.')}
+      </p>
+    );
   }
   const showDateHeading = panelKind(route) !== 'journal';
   return (
-    <>
+    <div
+      key={pagination.windowKey ?? 'events'}
+      class={revealAsync ? styles.panelReveal : undefined}
+    >
       {groupByDate(list).map((group) => (
         <div key={group.date} style={{ display: 'contents' }}>
           {showDateHeading && <h4 class={styles.eventDate}>{shortDate(new Date(group.date))}</h4>}
@@ -157,7 +205,7 @@ function EventGroups({
         </div>
       ))}
       <EventLoadSentinel pagination={pagination} />
-    </>
+    </div>
   );
 }
 
@@ -191,6 +239,10 @@ export function EventDetailPanel({
   onRetry?: (() => void) | undefined;
 }) {
   const { event } = route;
+  const showLoading = useDelayedLoading(
+    !event && !error && Boolean(route.eventId),
+    route.eventId ?? null,
+  );
   if (!event) {
     if (error && onRetry) {
       return (
@@ -202,8 +254,8 @@ export function EventDetailPanel({
         </div>
       );
     }
-    return route.eventId ? (
-      <p class={panelNote} role="status">
+    return showLoading ? (
+      <p class={cx(panelNote, styles.panelReveal)} role="status">
         {t('Loading your calendar…')}
       </p>
     ) : null;
