@@ -7,6 +7,7 @@ import { t } from '../i18n/register.js';
 import { settingsDialog, settingsError, settingsNote } from '../settings/SettingsDialog.styles.js';
 import { sessionStore, type OAuthRequest } from '../stores/index.js';
 import { dialogActions } from '../ui/controls.styles.js';
+import { ModalSheet } from '../ui/ModalSheet.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
 import * as styles from './OAuthConsentDialog.styles.js';
 
@@ -162,44 +163,34 @@ function OAuthConsentDetails({
 
 export function OAuthConsentDialog() {
   const oauthRequest = sessionStore.oauthRequest.value;
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const { info, input, errorKey, submitting, submitDecision } = useOAuthConsent(
     oauthRequest,
     sessionStore.closeOAuth,
   );
 
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) {
-      return;
-    }
-    if (oauthRequest && !dialog.open) {
-      dialog.showModal();
-    } else if (!oauthRequest && dialog.open) {
-      dialog.close();
-    }
-  }, [oauthRequest]);
-
   const accountLabel = oauthRequest ? oauthRequest.profile.email || t('Telegram account') : '';
 
+  const handleEscape = useCallback(() => {
+    if (submitting) {
+      return;
+    }
+    if (!input || errorKey) {
+      sessionStore.closeOAuth();
+      return;
+    }
+    void submitDecision('deny');
+  }, [submitting, input, errorKey, submitDecision]);
+
   return (
-    <dialog
-      ref={dialogRef}
+    <ModalSheet
       id="oauth-dialog"
-      class={settingsDialog}
-      aria-labelledby="oauth-title"
-      onCancel={(event) => {
-        if (submitting) {
-          event.preventDefault();
-          return;
-        }
-        if (!input || errorKey) {
-          return;
-        }
-        event.preventDefault();
-        void submitDecision('deny');
-      }}
-      onClose={sessionStore.closeOAuth}
+      open={Boolean(oauthRequest)}
+      layer="top"
+      dismissible={false}
+      swipeEnabled={false}
+      className={settingsDialog}
+      ariaLabelledBy="oauth-title"
+      onEscape={handleEscape}
     >
       <h2 id="oauth-title" class={styles.oauthTitle}>
         {t('Connect to Daymerit')}
@@ -240,6 +231,6 @@ export function OAuthConsentDialog() {
           {t('Allow access')}
         </button>
       </div>
-    </dialog>
+    </ModalSheet>
   );
 }

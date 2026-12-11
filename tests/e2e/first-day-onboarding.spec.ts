@@ -1,13 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { signup } from './support/email-auth.js';
 
-test('empty first-day account shows onboarding highlights, connects a channel, and persists dismissal per account', async ({
+test('empty first-day account auto-opens spotlight on first load, steps through highlights, connects a channel, and persists dismissal', async ({
   page,
   request,
-}) => {
-  await signup(page, request);
+}, testInfo) => {
+  await signup(page, request, { dismissTour: false });
   await expect(page.locator('#first-day-guide')).toBeVisible();
   await expect(page.locator('#first-day-title')).toHaveText('Nothing logged yet');
+  // Spotlight tour auto-opens on first page load at Step 1 (Month & week review).
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Month & week review');
 
   // Default highlight spotlights Month and a week bookmark on the calendar without shifting week bookmark geometry.
   await expect(page.locator('#first-day-highlight-review')).toHaveAttribute('aria-pressed', 'true');
@@ -34,11 +37,10 @@ test('empty first-day account shows onboarding highlights, connects a channel, a
   expect(highlightedBox?.rect.width ?? 999).toBeLessThan(80);
   expect(highlightedBox?.rect.height ?? 999).toBeLessThan(80);
 
-  // Switch spotlight to Scoring guide and Connections, verifying each target receives highlight state
-  // and that the week bookmark stays in the exact same position without layout shift.
-  await page.locator('#first-day-highlight-rubric').click();
+  // Step through Spotlight Tour with Next (Scoring guide -> Connections -> Done) and keep week geometry stable.
+  await page.locator('#first-day-spotlight-next').click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Scoring guide');
   await expect(page.locator('#first-day-highlight-rubric')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#first-day-preview-rubric')).toBeVisible();
   const unhighlightedRect = await page
     .locator(`#dates .week-bookmark[data-week="${highlightedBox?.week ?? ''}"]`)
     .boundingBox();
@@ -48,18 +50,40 @@ test('empty first-day account shows onboarding highlights, connects a channel, a
     Math.abs((unhighlightedRect?.width ?? 0) - (highlightedBox?.rect.width ?? 0)),
   ).toBeLessThan(2);
 
-  await page.locator('#first-day-highlight-connections').click();
+  await page.locator('#first-day-spotlight-next').click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Connections');
   await expect(page.locator('#first-day-highlight-connections')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(page.locator('#first-day-preview-connections')).toBeVisible();
+  await page.locator('#first-day-spotlight-next').click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+
+  // Reloading does not auto-open the spotlight tour a second time for the same account.
+  await page.reload();
+  await expect(page.locator('#first-day-guide')).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+
+  // Clicking a day cell opens SidePanel, and desktop provides a First day return button back to onboarding.
+  await page.locator('#dates [data-date]').first().click();
+  await expect(page.locator('#side-panel')).toBeVisible();
+  await expect(page.locator('#first-day-guide')).toBeHidden();
+  if (testInfo.project.name === 'desktop') {
+    await expect(page.locator('#first-day-return')).toBeVisible();
+    await page.locator('#first-day-return').click();
+  } else {
+    await page.locator('#panel-close').click();
+  }
+  await expect(page.locator('#first-day-guide')).toBeVisible();
 
   // Switch back to Month & week review and verify preview link opens Month panel cleanly without overlap.
   await page.locator('#first-day-highlight-review').click();
-  await page.locator('#first-day-preview-month').click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
+  await page.locator('#first-day-spotlight-card a', { hasText: 'Month' }).click();
   await expect(page.locator('#side-panel')).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
   await expect(page.locator('#first-day-guide')).toBeHidden();
+  await expect(page).toHaveURL(/\/month\/\d{4}-\d{2}\/review/);
   await page.goBack();
   await expect(page.locator('#first-day-guide')).toBeVisible();
 

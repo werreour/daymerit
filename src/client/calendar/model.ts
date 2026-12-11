@@ -1,16 +1,17 @@
 import { isValidTimeZone } from '../../shared/time-zone.js';
+import {
+  cachedDateFormatter,
+  cachedWeekdayNames,
+  monthLongFormatter,
+  monthYearFormatter,
+  shortDayFormatter,
+  type DateFormatOptions,
+} from '../i18n/formatters.js';
 import { getLanguage, getLocale, t } from '../i18n/register.js';
 import type { Activity } from '../api/calendar.js';
 export const oneDay = 86_400_000;
 
-export const weekdayNames = () =>
-  getLanguage() === 'pt'
-    ? ['seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.', 'dom.']
-    : Array.from({ length: 7 }, (_, i) =>
-        new Intl.DateTimeFormat(getLocale(), { weekday: 'short', timeZone: 'UTC' }).format(
-          new Date(Date.UTC(2026, 0, 5 + i)),
-        ),
-      );
+export const weekdayNames = () => cachedWeekdayNames(getLanguage(), getLocale());
 export const scoreLabels = {
   day: 'Points for the day',
   week: 'Points for the week',
@@ -42,8 +43,8 @@ export function todayInTimeZone(tz: string, now = new Date()): Date {
 export const iso = (date: Date) => date.toISOString().slice(0, 10);
 export const shift = (date: Date, days: number) => new Date(+date + days * oneDay);
 export const weekStart = (date: Date) => shift(date, -((date.getUTCDay() + 6) % 7));
-export const format = (date: Date, options: Intl.DateTimeFormatOptions) =>
-  date.toLocaleDateString(getLocale(), { ...options, timeZone: 'UTC' });
+export const format = (date: Date, options: DateFormatOptions) =>
+  cachedDateFormatter(getLocale(), options).format(date);
 export const capitalize = (value: string) => (value[0] || '').toUpperCase() + value.slice(1);
 interface MonthYearPart {
   type: 'month' | 'year';
@@ -51,11 +52,7 @@ interface MonthYearPart {
 }
 
 export function monthYearParts(date: Date): MonthYearPart[] {
-  const formatted = new Intl.DateTimeFormat(getLocale(), {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).formatToParts(date);
+  const formatted = monthYearFormatter(getLocale()).formatToParts(date);
   const parts: MonthYearPart[] = [];
   let prefix = '';
   for (const part of formatted) {
@@ -81,7 +78,7 @@ export function monthYearParts(date: Date): MonthYearPart[] {
 }
 export const signed = (points: number) =>
   points > 0 ? `+${points}` : String(points).replace('-', '−');
-export const shortDate = (date: Date) => format(date, { day: 'numeric', month: 'long' });
+export const shortDate = (date: Date) => shortDayFormatter(getLocale()).format(date);
 export function calendarDate(year: number, month: number, day: number) {
   const date = new Date(0);
   date.setUTCFullYear(year, month, day);
@@ -103,16 +100,12 @@ export function bounds({ view, anchor }: Pick<Route, 'view' | 'anchor'>): [Date,
 
 export function rangeTitle(view: View, start: Date, end: Date) {
   if (view === 'month') {
-    return capitalize(format(start, { month: 'long' }));
+    return capitalize(monthLongFormatter(getLocale()).format(start));
   }
   if (view === 'day') {
     return shortDate(start);
   }
-  return new Intl.DateTimeFormat(getLocale(), {
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).formatRange(start, end);
+  return shortDayFormatter(getLocale()).formatRange(start, end);
 }
 
 export function panelKind(route: Route | undefined) {
@@ -149,6 +142,7 @@ export function eventWindowForRoute(route: Route): EventWindow | null {
 
 export type View = 'day' | 'week' | 'month';
 export type Screen = 'calendar' | 'journal' | 'stats' | 'period' | 'rubric' | 'event' | 'connect';
+export type ModalScreen = 'settings' | 'connections';
 export type ConnectChannel = 'messengers' | 'siri' | 'mcp';
 export type SiriPlatform = 'ios' | 'mac';
 export interface Route {
@@ -156,6 +150,7 @@ export interface Route {
   anchor: Date;
   monthAnchor?: Date | undefined;
   screen: Screen;
+  modal?: ModalScreen | undefined;
   event?: Activity | undefined;
   eventId?: string | undefined;
   channel?: ConnectChannel | undefined;

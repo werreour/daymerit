@@ -1,36 +1,32 @@
 import { css } from '@linaria/core';
-import { iconButton } from '../ui/controls.styles.js';
+import { tapTransition } from '../styles/mixins/controls.js';
+import { icon } from '../ui/controls.styles.js';
 
-export const sidePanel = css`
-  background: white;
-  position: fixed;
-  inset: 0 auto 0 0;
-  width: 100%;
-  z-index: 1;
+export const sidePanelDialog = css`
+  height: auto;
+  max-height: 88dvh;
+  padding: 0 22px max(24px, env(safe-area-inset-bottom));
   overflow: auto;
   overscroll-behavior: contain;
-  transform: translateX(100%);
-  visibility: hidden;
-  transition:
-    transform 230ms ease,
-    visibility 0s linear 230ms;
-  padding: max(14px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border: 0;
 
-  body.panel-open & {
-    transform: translateX(0);
-    visibility: visible;
-    transition-delay: 0s;
+  @media (max-width: 420px) {
+    padding: 0 20px max(24px, env(safe-area-inset-bottom));
   }
+`;
+
+export const sidePanel = css`
+  display: none;
 
   @media (min-width: 761px) {
+    background: white;
     grid-area: rail;
     align-self: start;
     margin-top: 99px;
-    position: static;
-    transform: none;
-    transition: none;
-    display: none;
     padding: 12px 20px 24px 28px;
+    overflow: auto;
+    overscroll-behavior: contain;
     scrollbar-gutter: stable;
     border: 0;
     border-radius: 0;
@@ -41,19 +37,20 @@ export const sidePanel = css`
       display: block;
     }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 `;
 
-export const panelTop = css`
-  width: min(460px, 100%);
-  margin-inline: auto;
-  margin-bottom: 12px;
+export const panelMobileHeader = css`
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -22px;
+  padding: 12px 22px 12px;
+  background: white;
+  border-bottom: 1px solid #eef1eb;
 
-  .${iconButton} {
-    margin-left: -9px;
+  @media (max-width: 420px) {
+    margin: 0 -20px;
+    padding: 12px 20px 12px;
   }
 
   @media (min-width: 761px) {
@@ -61,9 +58,110 @@ export const panelTop = css`
   }
 `;
 
-export const panelContent = css`
+export const panelBackRow = css`
+  margin: -2px 0 4px;
+`;
+
+export const panelBackButton = css`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -6px;
+  padding: 6px 8px 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.2;
+  cursor: pointer;
+  ${tapTransition}
+
+  .${icon} {
+    width: 16px;
+    height: 16px;
+  }
+`;
+
+export const panelTop = css`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+`;
+
+export const panelHeaderTitle = css`
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  overflow-wrap: break-word;
+`;
+
+export const panelClose = css`
+  && {
+    align-self: flex-start;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    margin-right: -10px;
+    font-size: 28px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--muted);
+  }
+`;
+
+export const panelMobileBody = css`
   width: min(460px, 100%);
   margin-inline: auto;
+  padding-top: 20px;
+`;
+
+export const firstDayReturn = css`
+  display: none;
+
+  @media (min-width: 761px) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 6px 12px 6px 8px;
+    border: 1px solid #d7e2d1;
+    border-radius: 999px;
+    background: #f5f9f0;
+    color: #2f521e;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    ${tapTransition}
+
+    .${icon} {
+      width: 15px;
+      height: 15px;
+    }
+
+    &:hover {
+      background: #eaf3df;
+      border-color: #b8cca9;
+    }
+  }
+`;
+
+export const panelContent = css`
+  width: 100%;
+
+  @media (min-width: 761px) {
+    width: min(460px, 100%);
+    margin-inline: auto;
+  }
 `;
 
 export const panelEyebrow = css`
@@ -88,4 +186,14 @@ export const panelTitle = css`
 export const panelNote = css`
   color: var(--muted);
   margin-top: 15px;
+
+  @media (max-width: 760px) {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 1.5;
+
+    &:first-child {
+      margin-top: 0;
+    }
+  }
 `;

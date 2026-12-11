@@ -7,14 +7,15 @@ import { RouteLink } from '../ui/RouteLink.js';
 import * as styles from './FirstDayGuide.styles.js';
 import type { ConnectChannel, Route } from './model.js';
 
-type OnboardingHighlight = 'review' | 'rubric' | 'connections';
+export type OnboardingHighlight = 'review' | 'rubric' | 'connections';
 
 const DISMISSED_STORAGE_KEY = 'ritm-first-day-dismissed';
-const MAX_DISMISSED_ACCOUNTS = 20;
+const TOUR_SEEN_STORAGE_KEY = 'ritm-first-day-tour-seen';
+const MAX_STORED_ACCOUNTS = 20;
 
-function readDismissedAccounts(): string[] {
+function readStoredAccounts(key: string): string[] {
   try {
-    const raw = window.localStorage.getItem(DISMISSED_STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) {
       return [];
     }
@@ -28,48 +29,94 @@ function readDismissedAccounts(): string[] {
   }
 }
 
-function isFirstDayDismissed(accountId: string | undefined): boolean {
-  if (!accountId) {
-    return false;
-  }
-  return readDismissedAccounts().includes(accountId);
-}
-
-function dismissFirstDayAccount(accountId: string): void {
+function recordStoredAccount(key: string, accountId: string): void {
   try {
-    const existing = readDismissedAccounts().filter((id) => id !== accountId);
+    const existing = readStoredAccounts(key).filter((id) => id !== accountId);
     existing.push(accountId);
-    const trimmed = existing.slice(-MAX_DISMISSED_ACCOUNTS);
-    window.localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(trimmed));
+    const trimmed = existing.slice(-MAX_STORED_ACCOUNTS);
+    window.localStorage.setItem(key, JSON.stringify(trimmed));
   } catch {
     // Storage may be unavailable in restricted contexts.
   }
 }
 
-export function useFirstDayState(accountId: string | undefined) {
+export function isFirstDayDismissed(accountId: string | undefined): boolean {
+  if (!accountId) {
+    return false;
+  }
+  return readStoredAccounts(DISMISSED_STORAGE_KEY).includes(accountId);
+}
+
+function isFirstDayTourSeen(accountId: string | undefined): boolean {
+  if (!accountId) {
+    return false;
+  }
+  return readStoredAccounts(TOUR_SEEN_STORAGE_KEY).includes(accountId);
+}
+
+export function useFirstDayState(accountId: string | undefined, readyForAutoTour: boolean) {
   const storedDismissed = useMemo(() => isFirstDayDismissed(accountId), [accountId]);
+  const storedTourSeen = useMemo(() => isFirstDayTourSeen(accountId), [accountId]);
   const [dismissedAccount, setDismissedAccount] = useState<string | null>(null);
+  const [tourSeenAccount, setTourSeenAccount] = useState<string | null>(null);
   const [activeHighlight, setActiveHighlight] = useState<OnboardingHighlight>('review');
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
+
+  const dismissed = Boolean(accountId && (storedDismissed || dismissedAccount === accountId));
+  const tourSeen = Boolean(accountId && (storedTourSeen || tourSeenAccount === accountId));
 
   useLayoutEffect(() => {
     setActiveHighlight('review');
+    setSpotlightOpen(false);
   }, [accountId]);
+
+  useLayoutEffect(() => {
+    if (!accountId || !readyForAutoTour || dismissed || tourSeen) {
+      return undefined;
+    }
+    const rafId = requestAnimationFrame(() => {
+      recordStoredAccount(TOUR_SEEN_STORAGE_KEY, accountId);
+      setTourSeenAccount(accountId);
+      setActiveHighlight('review');
+      setSpotlightOpen(true);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [accountId, readyForAutoTour, dismissed, tourSeen]);
+
+  const openSpotlight = (highlight: OnboardingHighlight) => {
+    if (accountId) {
+      recordStoredAccount(TOUR_SEEN_STORAGE_KEY, accountId);
+      setTourSeenAccount(accountId);
+    }
+    setActiveHighlight(highlight);
+    setSpotlightOpen(true);
+  };
+
+  const closeSpotlight = () => {
+    setSpotlightOpen(false);
+  };
 
   const dismiss = () => {
     if (!accountId) {
       return;
     }
-    dismissFirstDayAccount(accountId);
+    recordStoredAccount(DISMISSED_STORAGE_KEY, accountId);
+    recordStoredAccount(TOUR_SEEN_STORAGE_KEY, accountId);
     setDismissedAccount(accountId);
+    setTourSeenAccount(accountId);
+    setSpotlightOpen(false);
     const fallbackFocus =
       document.getElementById('connections-trigger') ?? document.getElementById('pick-month');
     fallbackFocus?.focus({ preventScroll: true });
   };
 
   return {
-    dismissed: Boolean(accountId && (storedDismissed || dismissedAccount === accountId)),
+    dismissed,
     activeHighlight,
+    spotlightOpen,
     setActiveHighlight,
+    openSpotlight,
+    closeSpotlight,
     dismiss,
   };
 }
@@ -102,7 +149,11 @@ const CONNECTOR_OPTIONS: readonly ConnectorOption[] = [
   },
 ];
 
-const HIGHLIGHT_OPTIONS: readonly { id: OnboardingHighlight; label: string; body: string }[] = [
+export const HIGHLIGHT_OPTIONS: readonly {
+  id: OnboardingHighlight;
+  label: string;
+  body: string;
+}[] = [
   {
     id: 'review',
     label: 'Month & week review',

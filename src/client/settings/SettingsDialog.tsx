@@ -9,14 +9,21 @@ import { deleteAccount, type Profile } from '../api/account.js';
 import { errorMessage } from '../api/transport.js';
 import { languages, LocalizedText, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
-import { sessionStore, type ProfileSetter } from '../stores/index.js';
-import { icon, iconButton, inlineLink, legalLinks, sourceLink } from '../ui/controls.styles.js';
+import { navigationStore, sessionStore, type ProfileSetter } from '../stores/index.js';
+import {
+  icon,
+  iconButton,
+  inlineLink,
+  legalLinks,
+  sheetHandle,
+  sourceLink,
+} from '../ui/controls.styles.js';
+import { ModalSheet } from '../ui/ModalSheet.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import { downloadMarkdownExport } from './data-export.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
 import { TargetSettings } from './TargetSettings.js';
-import { useAnimatedDialogClose, useDialogModalSync } from './useDialogModal.js';
 
 function LanguageSection({
   language,
@@ -380,7 +387,7 @@ interface SettingsDialogContentProps {
   signingOut: boolean;
   setProfile: ProfileSetter;
   signOut: () => Promise<void>;
-  onClose: () => Promise<void>;
+  onClose: () => void;
   onOpenConnections: () => void;
 }
 
@@ -392,7 +399,8 @@ function SettingsHeading({
   onClose: () => void;
 }) {
   return (
-    <div class={styles.settingsHeading}>
+    <div class={styles.settingsHeading} data-sheet-handle="">
+      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
       <div class={styles.settingsHeadingRow}>
         <h2 id="settings-title">{t('Settings')}</h2>
         <button
@@ -483,7 +491,7 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
 
   return (
     <>
-      <SettingsHeading errorText={errorKey} onClose={() => void onClose()} />
+      <SettingsHeading errorText={errorKey} onClose={onClose} />
       {!profile && (
         <LanguageSection
           language={language}
@@ -502,13 +510,11 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
       )}
       {profile && (
         <ConnectionsLinkSection
-          onOpenConnections={() =>
-            void onClose().then(() => {
-              if (accountLifetime.isActive()) {
-                onOpenConnections();
-              }
-            })
-          }
+          onOpenConnections={() => {
+            if (accountLifetime.isActive()) {
+              onOpenConnections();
+            }
+          }}
         />
       )}
       <SettingsAccountSection
@@ -550,44 +556,42 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
 export function SettingsDialog() {
   const profile = sessionStore.profile.value;
   const language = sessionStore.language.value;
-  const settingsOpen = sessionStore.settingsOpen.value;
+  const oauthRequest = sessionStore.oauthRequest.value;
+  const urlOpen = navigationStore.activeModal.value === 'settings';
+  const settingsOpen = (urlOpen || sessionStore.settingsOpen.value) && !oauthRequest;
   const signingOut = sessionStore.signingOut.value;
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const markClosed = useCallback(() => sessionStore.setSettingsOpen(false), []);
-  const { animateClose, cancelClose, closeHandleRef, closing } = useAnimatedDialogClose(
-    dialogRef,
-    markClosed,
-  );
   const accountKey = profile?.id ?? 'signed-out';
 
-  useDialogModalSync(dialogRef, closeHandleRef, cancelClose, settingsOpen, accountKey);
+  const handleClose = useCallback(() => {
+    navigationStore.closeModal('settings');
+  }, []);
+
+  const handleOpenConnections = useCallback(() => {
+    navigationStore.openModal('connections');
+  }, []);
 
   return (
-    <dialog
-      ref={dialogRef}
+    <ModalSheet
       id="settings-dialog"
-      class={styles.settingsDialog}
-      aria-labelledby="settings-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        void animateClose();
-      }}
-      onClose={() => {
-        cancelClose();
-        markClosed();
-      }}
+      open={settingsOpen}
+      immediate={Boolean(oauthRequest)}
+      useCloseWatcher={!urlOpen}
+      className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
+      ariaLabelledBy="settings-title"
+      resetKey={accountKey}
+      onDismiss={handleClose}
     >
       <SettingsDialogContent
         key={accountKey}
         profile={profile}
         language={language}
-        open={settingsOpen && !closing}
+        open={settingsOpen}
         signingOut={signingOut}
         setProfile={sessionStore.setProfile}
         signOut={sessionStore.signOut}
-        onClose={animateClose}
-        onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
+        onClose={handleClose}
+        onOpenConnections={handleOpenConnections}
       />
-    </dialog>
+    </ModalSheet>
   );
 }

@@ -1,5 +1,6 @@
 import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { Router } from 'wouter-preact';
 import { errorMessage } from './api/transport.js';
 import { AssistantGuide } from './assistant/guide.js';
 import { assistantScreen } from './assistant/guide.styles.js';
@@ -12,7 +13,8 @@ import { CalendarScreen } from './calendar/CalendarScreen.js';
 import type { ConnectChannel } from './calendar/model.js';
 import { MonthPickerDialog } from './calendar/MonthPickerDialog.js';
 import { SidePanel } from './calendar/SidePanel.js';
-import { syncDocumentLanguage } from './i18n/register.js';
+import { warmFormatters } from './i18n/formatters.js';
+import { getLanguage, getLocale, syncDocumentLanguage } from './i18n/register.js';
 import { useLanguagePersistence } from './i18n/useLanguagePersistence.js';
 import { ConnectionsDialog } from './settings/ConnectionsDialog.js';
 import { SettingsDialog } from './settings/SettingsDialog.js';
@@ -24,6 +26,7 @@ import { isAbortError } from './ui/useAbortLifetime.js';
 function useAppLifecycle() {
   const isGuide = navigationStore.isGuide.value;
   const panelOpen = navigationStore.panelOpen.value;
+  const compact = sessionStore.compact.value;
   const bootSettled = sessionStore.bootSettled.value;
 
   useLayoutEffect(() => {
@@ -35,14 +38,25 @@ function useAppLifecycle() {
 
   useLayoutEffect(() => {
     document.body.classList.toggle('assistant-active', isGuide);
-    document.body.classList.toggle('panel-open', panelOpen);
-  }, [isGuide, panelOpen]);
+    document.body.classList.toggle('panel-open', panelOpen && !compact);
+  }, [isGuide, panelOpen, compact]);
 
   useLayoutEffect(() => {
     if (bootSettled) {
       void revealApp();
+      const warm = () => warmFormatters(getLanguage(), getLocale());
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(warm, { timeout: 1000 });
+      } else {
+        setTimeout(warm, 150);
+      }
     }
   }, [bootSettled]);
+}
+
+function AppLifecycle() {
+  useAppLifecycle();
+  return null;
 }
 
 function syncMcpConnectionState(id: string, hasAny: boolean) {
@@ -140,8 +154,7 @@ function ConnectChannelView({
   );
 }
 
-function AssistantScreen() {
-  const isGuide = navigationStore.isGuide.value;
+function AssistantScreenContent() {
   const navState = navigationStore.navState.value;
   const guideReturnMode = navigationStore.guideReturnMode.value;
   const profile = sessionStore.profile.value;
@@ -149,7 +162,6 @@ function AssistantScreen() {
   const channel = navState.route.channel ?? 'mcp';
   const backLabel = guideReturnMode === 'calendar' ? 'Back to calendar' : 'Back to Connections';
   const sectionRef = useRef<HTMLElement>(null);
-  const wasGuideRef = useRef(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const clearPageError = useCallback(() => setPageError(null), []);
   const showPageError = useCallback((error: unknown) => {
@@ -166,45 +178,44 @@ function AssistantScreen() {
 
   useLayoutEffect(() => {
     setPageError(null);
-  }, [accountId, isGuide, channel]);
+  }, [accountId, channel]);
 
   useLayoutEffect(() => {
-    const wasGuide = wasGuideRef.current;
-    wasGuideRef.current = isGuide;
-    if (isGuide && !wasGuide && navState.restoreFocus) {
+    if (navState.restoreFocus) {
       sectionRef.current?.querySelector('h1')?.focus({ preventScroll: true });
     }
-  }, [isGuide, navState.restoreFocus]);
+  }, [navState.restoreFocus]);
 
   return (
-    <section
-      ref={sectionRef}
-      id="assistant-screen"
-      class={cx(assistantScreen, 'assistant-screen')}
-      hidden={!isGuide}
-    >
-      {isGuide && (
-        <ConnectChannelView
-          channel={channel}
-          navState={navState}
-          profile={profile}
-          accountId={accountId}
-          backLabel={backLabel}
-          pageError={pageError}
-          languageSaving={languageSaving}
-          onSelectLanguage={selectLanguage}
-          onError={showPageError}
-          onClearError={clearPageError}
-        />
-      )}
+    <section ref={sectionRef} id="assistant-screen" class={cx(assistantScreen, 'assistant-screen')}>
+      <ConnectChannelView
+        channel={channel}
+        navState={navState}
+        profile={profile}
+        accountId={accountId}
+        backLabel={backLabel}
+        pageError={pageError}
+        languageSaving={languageSaving}
+        onSelectLanguage={selectLanguage}
+        onError={showPageError}
+        onClearError={clearPageError}
+      />
     </section>
   );
 }
 
+function AssistantScreen() {
+  const isGuide = navigationStore.isGuide.value;
+  if (!isGuide) {
+    return <section id="assistant-screen" class={cx(assistantScreen, 'assistant-screen')} hidden />;
+  }
+  return <AssistantScreenContent />;
+}
+
 export function AppShell() {
-  useAppLifecycle();
   return (
-    <>
+    <Router>
+      <AppLifecycle />
       <IconLibrary />
       <CalendarScreen />
       <AssistantScreen />
@@ -214,6 +225,6 @@ export function AppShell() {
       <ConnectionsDialog />
       <SettingsDialog />
       <OAuthConsentDialog />
-    </>
+    </Router>
   );
 }

@@ -1,12 +1,13 @@
 import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
+import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Activity } from '../api/calendar.js';
-import { t } from '../i18n/register.js';
+import { decimalFormatter, integerFormatter } from '../i18n/formatters.js';
+import { getLanguage, getLocale, t } from '../i18n/register.js';
 import { actionButton } from '../ui/controls.styles.js';
 import { DEFAULT_TARGET, dailyTarget, periodTarget } from '../../shared/targets.js';
 import { sessionStore } from '../stores/index.js';
-import { getLocale } from '../i18n/register.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import {
   capitalize,
@@ -183,7 +184,7 @@ function EventGroups({
       {groupByDate(list).map((group) => (
         <div key={group.date} style={{ display: 'contents' }}>
           {showDateHeading && <h4 class={styles.eventDate}>{shortDate(new Date(group.date))}</h4>}
-          <ul class={styles.eventList}>
+          <ul class={cx(styles.eventList, !showDateHeading && styles.eventListNoTopBorder)}>
             {group.items.map((event) => (
               <li key={event.id}>
                 <RouteLink
@@ -213,17 +214,23 @@ export function JournalPanel({
   route,
   events,
   pagination,
+  hideHeading = false,
 }: {
   route: Route;
   events: Activity[];
   pagination: EventPagination;
+  hideHeading?: boolean | undefined;
 }) {
   const date = iso(route.anchor);
   const filtered = events.filter((event) => event.date === date);
   return (
     <>
-      <p class={panelEyebrow}>{shortDate(route.anchor)}</p>
-      <h2 class={panelTitle}>{t('Activity log')}</h2>
+      {!hideHeading && (
+        <>
+          <p class={panelEyebrow}>{shortDate(route.anchor)}</p>
+          <h2 class={panelTitle}>{t('Activity log')}</h2>
+        </>
+      )}
       <EventGroups route={route} list={filtered} pagination={pagination} />
     </>
   );
@@ -233,10 +240,12 @@ export function EventDetailPanel({
   route,
   error,
   onRetry,
+  hideHeading = false,
 }: {
   route: Route;
   error?: string | null | undefined;
   onRetry?: (() => void) | undefined;
+  hideHeading?: boolean | undefined;
 }) {
   const { event } = route;
   const showLoading = useDelayedLoading(
@@ -267,8 +276,14 @@ export function EventDetailPanel({
 
   return (
     <>
-      <p class={panelEyebrow}>{`${shortDate(route.anchor)} · ${event.time}`}</p>
-      <h2 class={panelTitle}>{event.title}</h2>
+      {!hideHeading ? (
+        <>
+          <p class={panelEyebrow}>{`${shortDate(route.anchor)} · ${event.time}`}</p>
+          <h2 class={panelTitle}>{event.title}</h2>
+        </>
+      ) : (
+        <p class={styles.detailMeta}>{`${shortDate(route.anchor)} · ${event.time}`}</p>
+      )}
       <span
         class={cx(
           styles.eventPoints,
@@ -291,58 +306,74 @@ export function EventDetailPanel({
   );
 }
 
-export function StatsPanel({
-  route,
+export const StatsPanel = memo(function StatsPanel({
+  view,
+  startIso,
+  endIso,
+  language,
   totals,
-  start,
-  end,
   title = 'Statistics',
+  hideHeading = false,
 }: {
-  route: Route;
+  view: Route['view'];
+  startIso: string;
+  endIso: string;
+  language: string;
   totals: ReadonlyMap<string, number>;
-  start: Date;
-  end: Date;
   title?: string;
+  hideHeading?: boolean | undefined;
 }) {
-  const lower = iso(start);
-  const upper = iso(end);
+  void language;
+  const start = new Date(`${startIso}T00:00:00Z`);
+  const end = new Date(`${endIso}T00:00:00Z`);
   let total = 0;
   for (const [date, points] of totals) {
-    if (date >= lower && date <= upper) {
+    if (date >= startIso && date <= endIso) {
       total += points;
     }
   }
+  const locale = getLocale();
   const target = periodTarget(sessionStore.profile.value?.target ?? DEFAULT_TARGET, start, end);
-  const targetLabel = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(
-    target,
-  );
+  const targetLabel = decimalFormatter(locale).format(target);
   const eyebrow =
-    route.view === 'month'
+    view === 'month'
       ? capitalize(format(start, { month: 'long', year: 'numeric' }))
-      : rangeTitle(route.view, start, end);
+      : rangeTitle(view, start, end);
 
   return (
     <>
-      <p class={panelEyebrow}>{eyebrow}</p>
-      <h2 class={panelTitle}>{t(title)}</h2>
+      {!hideHeading && (
+        <>
+          <p class={panelEyebrow}>{eyebrow}</p>
+          <h2 class={panelTitle}>{t(title)}</h2>
+        </>
+      )}
       <p class={styles.score}>
-        {new Intl.NumberFormat(getLocale()).format(total).replace('-', '−')}
+        {integerFormatter(locale).format(total).replace('-', '−')}
         <span>{` / ${targetLabel}`}</span>
       </p>
-      <p class={panelNote}>{t(scoreLabels[route.view])}</p>
+      <p class={panelNote}>{t(scoreLabels[view])}</p>
     </>
   );
-}
+});
 
-function WeekChart({
-  route,
-  start,
+const WeekChart = memo(function WeekChart({
+  view,
+  monthAnchorIso,
+  startIso,
+  language,
   totals,
 }: {
-  route: Route;
-  start: Date;
+  view: Route['view'];
+  monthAnchorIso: string | undefined;
+  startIso: string;
+  language: string;
   totals: ReadonlyMap<string, number>;
 }) {
+  void language;
+  const start = new Date(`${startIso}T00:00:00Z`);
+  const monthAnchor = monthAnchorIso ? new Date(`${monthAnchorIso}T00:00:00Z`) : undefined;
+  const locale = getLocale();
   const weekdays = weekdayNames();
   const dates = weekdays.map((_, offset) => shift(start, offset));
   const values = dates.map((date) => totals.get(iso(date)));
@@ -368,10 +399,13 @@ function WeekChart({
       >
         {dates.map((date, offset) => {
           const value = values[offset];
+          const dayRoute: Route = monthAnchor
+            ? { view, anchor: date, monthAnchor, screen: 'journal' }
+            : { view, anchor: date, screen: 'journal' };
           return (
             <RouteLink
               key={iso(date)}
-              route={{ ...route, anchor: date, screen: 'journal' }}
+              route={dayRoute}
               className={styles.chartDay}
               ariaLabel={dayAriaLabel(date, value)}
             >
@@ -397,19 +431,17 @@ function WeekChart({
       </div>
       <figcaption class={styles.chartCaption}>
         {t('Target · {points} / {period}', {
-          points: new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(
-            target.points,
-          ),
-          period: /^(de|ja|zh)\b/.test(getLocale())
+          points: decimalFormatter(locale).format(target.points),
+          period: /^(de|ja|zh)\b/.test(locale)
             ? t({ day: 'Day', week: 'Week', month: 'Month' }[target.period])
             : t({ day: 'Day', week: 'Week', month: 'Month' }[target.period]).toLocaleLowerCase(
-                getLocale(),
+                locale,
               ),
         })}
       </figcaption>
     </figure>
   );
-}
+});
 
 export function PeriodPanel({
   route,
@@ -418,6 +450,7 @@ export function PeriodPanel({
   start,
   end,
   pagination,
+  hideHeading = false,
 }: {
   route: Route;
   events: Activity[];
@@ -425,20 +458,33 @@ export function PeriodPanel({
   start: Date;
   end: Date;
   pagination: EventPagination;
+  hideHeading?: boolean | undefined;
 }) {
+  const language = getLanguage();
   const lower = iso(start);
   const upper = iso(end);
+  const monthAnchorIso = route.monthAnchor ? iso(route.monthAnchor) : undefined;
   const filtered = events.filter(({ date }) => date >= lower && date <= upper);
   return (
     <>
       <StatsPanel
-        route={route}
+        view={route.view}
+        startIso={lower}
+        endIso={upper}
+        language={language}
         totals={totals}
-        start={start}
-        end={end}
         title={{ day: 'Day', week: 'Week', month: 'Month' }[route.view]}
+        hideHeading={hideHeading}
       />
-      {route.view === 'week' && <WeekChart route={route} start={start} totals={totals} />}
+      {route.view === 'week' && (
+        <WeekChart
+          view={route.view}
+          monthAnchorIso={monthAnchorIso}
+          startIso={lower}
+          language={language}
+          totals={totals}
+        />
+      )}
       <h3 class={styles.periodEventsTitle}>{t('Activities')}</h3>
       <EventGroups route={route} list={filtered} pagination={pagination} />
     </>

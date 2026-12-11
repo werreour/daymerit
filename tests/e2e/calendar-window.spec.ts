@@ -269,7 +269,7 @@ test('event detail deep links resolve by /api/events/:id without fetching all hi
   // Navigating to a missing event ID falls back cleanly to the calendar view.
   await page.goto('/?month=2026-10&screen=event&event=missing-id');
   await expect(page.locator('#calendar-widget')).toBeVisible();
-  await expect(page.locator('#panel-content')).toBeEmpty();
+  await expect(page.locator('#panel-content')).toBeHidden();
 });
 
 test('rapid month navigation and account switches abort stale month reads without leaking data', async ({
@@ -447,9 +447,9 @@ test('rapid month navigation and panel switches abort stale month and event-page
   });
   await page2Started.promise;
 
-  const backVisible = await page.locator('#back').isVisible();
-  if (backVisible) {
-    await page.locator('#back').click();
+  const closeVisible = await page.locator('#panel-close').isVisible();
+  if (closeVisible) {
+    await page.locator('#panel-close').click();
   }
   await page.locator('[data-date="2026-12-06"]').click();
   await expect(page.locator('.event-row')).toHaveCount(1);

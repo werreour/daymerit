@@ -20,6 +20,10 @@ export const globals = css`
       min-height: 100svh;
     }
 
+    html[data-modal-open='true'] {
+      overflow: hidden;
+    }
+
     #app {
       display: contents;
     }
@@ -65,7 +69,10 @@ export const globals = css`
       outline-offset: 3px;
     }
 
-    :focus:not(:focus-visible) {
+    :focus:not(:focus-visible),
+    html[data-input='touch'] :where(button, a, summary, [role='option'], [role='radio']):focus,
+    html[data-input='touch']
+      :where(button, a, summary, [role='option'], [role='radio']):focus-visible {
       outline: none;
     }
 
@@ -73,7 +80,7 @@ export const globals = css`
       display: none !important;
     }
 
-    dialog {
+    :where([role='dialog'][data-sheet-open]) {
       width: min(340px, calc(100% - 38px));
       padding: 22px;
       color: inherit;
@@ -83,16 +90,27 @@ export const globals = css`
       box-shadow: var(--card-shadow);
     }
 
-    dialog::backdrop {
-      background: #16251929;
-      animation: backdrop-appear 180ms ease-out;
+    @media (max-width: 760px) {
+      [data-sheet-handle] {
+        touch-action: none;
+        user-select: none;
+      }
+
+      :where([role='dialog'][data-sheet-open]) {
+        width: 100%;
+        max-width: 100%;
+        max-height: 88dvh;
+        border-radius: 22px 22px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+        overscroll-behavior: contain;
+        padding-bottom: max(24px, env(safe-area-inset-bottom));
+        box-shadow: 0 -10px 32px rgba(22, 37, 25, 0.14);
+      }
     }
 
-    dialog[open] {
-      animation: dialog-appear 180ms ease-out;
-    }
-
-    dialog h2 {
+    :where([role='dialog'][data-sheet-open]) h2 {
       font-size: 22px;
       letter-spacing: -0.03em;
     }
@@ -138,12 +156,6 @@ export const globals = css`
       }
     }
 
-    @media (max-width: 760px) {
-      body.panel-open {
-        overflow: hidden;
-      }
-    }
-
     body.guide-body {
       overflow: auto;
     }
@@ -171,7 +183,8 @@ export const globals = css`
     @media (prefers-reduced-motion: reduce) {
       *,
       *::before,
-      *::after {
+      *::after,
+      dialog::backdrop {
         animation: none !important;
         transition: none !important;
         scroll-behavior: auto !important;

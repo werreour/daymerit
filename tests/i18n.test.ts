@@ -102,16 +102,16 @@ const SNAPSHOT_DIGESTS: Readonly<{
   email: Readonly<Record<LanguageCode, string>>;
 }> = {
   ui: {
-    en: 'e24c3fd48e6505dfa2f523c8dd22c61e4ddbd7ea8894949f99ee38f48804673a',
-    zh: 'd647474d7975d2cde7af870ed13befd6f00d9f8adb24da4d27c3619ba9d3c7fe',
-    es: '8a8dce3070787cadcb6f02a1ef2b7f4f50dff42d9d2a9c2021f3b36212a9bb9a',
-    fr: 'f6526531e0944da00904830fb910cc71e95b349c89ebc809e77d9664d6946f64',
-    pt: '1d3db5a28196ede95f1586622f78a247dd3121337dcdd70928182fcbd5341b38',
-    ru: '62ccc4e1d534379762ca45b3bcb84c5ee39fb6b89b19de32c90d6b87e27edda5',
-    de: '6cc8870ccf20a5396365ed7a53c6eadee5db09baaf248c70937aac1aa225c626',
-    ja: '30b1eb7af3b8c1ecfe57281e27a7195860fa0bb45a4862b438c5ad1869e4b84e',
-    it: 'ac85efd0bb37ad0cf922721cf46a46d93b3f2b53c72b85bf5b4a9e83e9f98920',
-    uk: 'ca4eb52d49bb1c18050dde0541d7c25828bd15a5fbdf738a1d5df40c604a15a7',
+    en: '9b8da991c38b8e20820dfdcec3780216c36856c81d678420d7da4b9ac412b260',
+    zh: 'f38253d44e8a4b5c04b0b22765011eb71919bfd9d8083d904dbd07d8cd2d98ff',
+    es: '0641736b2b41b2fe2585ae8f2aaa794a64b5e89220a8a450a1d90fe52005b7de',
+    fr: '9527b81af05aee3df8b642eafcd6859c5dd6d8191e015b4e1ec1cb6b195d8384',
+    pt: '9e34a6d95d0444e5c1efccc65027e428a94ccf1aabb5006525c7ed119399dd49',
+    ru: '70afc53f1d6e8da521f467bcbc18954930f2b6a5e789d00c0609c4763522a350',
+    de: 'd478767385c19fecf18c8a86148ba80fbf1a8235e2e7e67cfdfbfa3133867a11',
+    ja: '79d35d6dde64e1f5e906160c5fbf864adbb84d848f1b39f735826c97e6d36b16',
+    it: '146f09fbe9cb25f3a14fb23eda23502d28731a9207f36c3d1dee3b30216fcd17',
+    uk: '84b724a1ef3088793f5ea795267dde38febee7082aaaac701541d18c22f14e59',
   },
   bot: {
     en: '36ac76c460c2a5c01a8928b1d032fbbc0b13613ab62f1f7cd2f7096c15fbded6',
@@ -255,7 +255,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     const clientForSnapshot = await createClientI18n();
     const enKeyOrder = Object.keys(catalogs.en);
     const enKeys = [...enKeyOrder].sort();
-    assert.equal(enKeys.length, 324);
+    assert.equal(enKeys.length, 326);
     assert.equal(Object.keys(catalogs).length, 10);
 
     for (const code of EXPECTED_ORDER) {

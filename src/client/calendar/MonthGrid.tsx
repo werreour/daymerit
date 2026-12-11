@@ -1,5 +1,7 @@
 import { cx } from '@linaria/core';
-import { t } from '../i18n/register.js';
+import { memo } from 'preact/compat';
+import { useMemo } from 'preact/hooks';
+import { getLanguage, t } from '../i18n/register.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import { spotlightTarget } from './FirstDayGuide.styles.js';
 import * as styles from './MonthGrid.styles.js';
@@ -7,15 +9,17 @@ import {
   calendarDate,
   iso,
   oneDay,
+  pointSummary,
   rangeTitle,
   shift,
   shortDate,
-  pointSummary,
   signed,
   weekStart,
   weekdayNames,
   type Route,
+  type View,
 } from './model.js';
+import { formatRouteHref } from './route-url.js';
 
 export function dayAriaLabel(date: Date, total: number | undefined): string {
   const dateLabel = shortDate(date);
@@ -45,6 +49,20 @@ export function monthWeeks(start: Date, end: Date): Date[] {
   return weeks;
 }
 
+interface DaySlot {
+  key: string;
+  dayNum: number;
+  dateLabel: string;
+}
+
+interface WeekRowModel {
+  monday: Date;
+  mondayIso: string;
+  weekNum: number;
+  label: string;
+  days: (DaySlot | null)[];
+}
+
 export interface MonthGridProps {
   route: Route;
   monthStart: Date;
@@ -54,28 +72,50 @@ export interface MonthGridProps {
   spotlightWeekIso?: string | null | undefined;
 }
 
-function DateCell({
-  date,
-  route,
-  todayIso,
+const DateCell = memo(function DateCell({
+  dateKey,
+  dayNum,
+  dateLabel,
+  view,
+  monthAnchorIso,
+  language,
+  selected,
+  isToday,
   total,
 }: {
-  date: Date;
-  route: Route;
-  todayIso: string;
+  dateKey: string;
+  dayNum: number;
+  dateLabel: string;
+  view: View;
+  monthAnchorIso: string | undefined;
+  language: string;
+  selected: boolean;
+  isToday: boolean;
   total: number | undefined;
 }) {
-  const key = iso(date);
-  const selected = key === iso(route.anchor);
+  const { cellRoute, href } = useMemo(() => {
+    const anchor = new Date(`${dateKey}T00:00:00Z`);
+    const route: Route = monthAnchorIso
+      ? { view, anchor, monthAnchor: new Date(`${monthAnchorIso}T00:00:00Z`), screen: 'journal' }
+      : { view, anchor, screen: 'journal' };
+    return { cellRoute: route, href: formatRouteHref(route) };
+  }, [view, dateKey, monthAnchorIso]);
+  const ariaLabel = useMemo(() => {
+    void language;
+    return total === undefined
+      ? t('{date}, no entries', { date: dateLabel })
+      : t('{date}, {summary}', { date: dateLabel, summary: pointSummary(total) });
+  }, [language, dateLabel, total]);
   return (
     <RouteLink
-      route={{ ...route, anchor: date, screen: 'journal' }}
+      route={cellRoute}
+      href={href}
       className={cx(styles.dateCell, selected && styles.dateSelected)}
-      dataDate={key}
-      ariaLabel={dayAriaLabel(date, total)}
-      ariaCurrent={key === todayIso ? 'date' : undefined}
+      dataDate={dateKey}
+      ariaLabel={ariaLabel}
+      ariaCurrent={isToday ? 'date' : undefined}
     >
-      <span class={styles.dateNum}>{date.getUTCDate()}</span>
+      <span class={styles.dateNum}>{dayNum}</span>
       {total !== undefined && (
         <span class={cx(styles.datePoints, total < 0 && styles.datePointsNegative, 'date-points')}>
           {signed(total)}
@@ -83,6 +123,73 @@ function DateCell({
       )}
     </RouteLink>
   );
+});
+
+const WeekBookmark = memo(function WeekBookmark({
+  mondayIso,
+  weekNum,
+  label,
+  anchorIso,
+  monthStartIso,
+  active,
+  spotlight,
+}: {
+  mondayIso: string;
+  weekNum: number;
+  label: string;
+  anchorIso: string;
+  monthStartIso: string;
+  active: boolean;
+  spotlight: boolean;
+}) {
+  const { weekRoute, href } = useMemo(() => {
+    const route: Route = {
+      view: 'week',
+      anchor: new Date(`${anchorIso}T00:00:00Z`),
+      monthAnchor: new Date(`${monthStartIso}T00:00:00Z`),
+      screen: 'period',
+    };
+    return { weekRoute: route, href: formatRouteHref(route) };
+  }, [anchorIso, monthStartIso]);
+  return (
+    <RouteLink
+      route={weekRoute}
+      href={href}
+      className={cx(styles.weekBookmark, 'week-bookmark', spotlight && spotlightTarget)}
+      dataWeek={mondayIso}
+      ariaLabel={label}
+      title={label}
+      ariaCurrent={active ? 'true' : undefined}
+    >
+      {weekNum}
+    </RouteLink>
+  );
+});
+
+function buildMonthModel(
+  monthStartIso: string,
+  monthEndIso: string,
+): { weekdays: readonly string[]; weeks: WeekRowModel[] } {
+  const monthStart = new Date(`${monthStartIso}T00:00:00Z`);
+  const monthEnd = new Date(`${monthEndIso}T00:00:00Z`);
+  const weekdays = weekdayNames();
+  const weeks = monthWeeks(monthStart, monthEnd).map((monday) => {
+    const mondayIso = iso(monday);
+    const label = t('Week {range}', { range: rangeTitle('week', monday, shift(monday, 6)) });
+    const days: (DaySlot | null)[] = Array.from({ length: 7 }, (_, offset) => {
+      const date = shift(monday, offset);
+      if (date < monthStart || date > monthEnd) {
+        return null;
+      }
+      return {
+        key: iso(date),
+        dayNum: date.getUTCDate(),
+        dateLabel: shortDate(date),
+      };
+    });
+    return { monday, mondayIso, weekNum: weekNumber(monday), label, days };
+  });
+  return { weekdays, weeks };
 }
 
 export function MonthGrid({
@@ -93,8 +200,15 @@ export function MonthGrid({
   totals,
   spotlightWeekIso = null,
 }: MonthGridProps) {
-  const weekdays = weekdayNames();
-  const weeks = monthWeeks(monthStart, monthEnd);
+  const language = getLanguage();
+  const monthStartIso = iso(monthStart);
+  const monthEndIso = iso(monthEnd);
+  const { weekdays, weeks } = useMemo(() => {
+    void language;
+    return buildMonthModel(monthStartIso, monthEndIso);
+  }, [monthStartIso, monthEndIso, language]);
+  const selectedIso = iso(route.anchor);
+  const monthAnchorIso = route.monthAnchor ? iso(route.monthAnchor) : undefined;
   const activeWeek = route.view === 'week' ? +weekStart(route.anchor) : null;
 
   return (
@@ -106,39 +220,36 @@ export function MonthGrid({
           </span>
         ))}
       </div>
-      {weeks.map((monday) => {
-        const mondayIso = iso(monday);
-        const anchor = weekAnchor(monday, monthStart, route.anchor);
-        const label = t('Week {range}', { range: rangeTitle('week', monday, shift(monday, 6)) });
+      {weeks.map((week) => {
+        const anchorIso = iso(weekAnchor(week.monday, monthStart, route.anchor));
         return (
-          <div key={mondayIso} class={styles.weekRow}>
-            <RouteLink
-              route={{ ...route, view: 'week', anchor, monthAnchor: monthStart, screen: 'period' }}
-              className={cx(
-                styles.weekBookmark,
-                'week-bookmark',
-                spotlightWeekIso === mondayIso && spotlightTarget,
-              )}
-              dataWeek={mondayIso}
-              ariaLabel={label}
-              title={label}
-              ariaCurrent={activeWeek === +monday ? 'true' : undefined}
-            >
-              {weekNumber(monday)}
-            </RouteLink>
+          <div key={week.mondayIso} class={styles.weekRow}>
+            <WeekBookmark
+              mondayIso={week.mondayIso}
+              weekNum={week.weekNum}
+              label={week.label}
+              anchorIso={anchorIso}
+              monthStartIso={monthStartIso}
+              active={activeWeek === +week.monday}
+              spotlight={spotlightWeekIso === week.mondayIso}
+            />
             <div class={styles.dateGrid}>
-              {Array.from({ length: 7 }, (_, offset) => {
-                const date = shift(monday, offset);
-                if (date < monthStart || date > monthEnd) {
+              {week.days.map((day, offset) => {
+                if (!day) {
                   return <span key={offset} />;
                 }
                 return (
                   <DateCell
-                    key={iso(date)}
-                    date={date}
-                    route={route}
-                    todayIso={todayIso}
-                    total={totals.get(iso(date))}
+                    key={day.key}
+                    dateKey={day.key}
+                    dayNum={day.dayNum}
+                    dateLabel={day.dateLabel}
+                    view={route.view}
+                    monthAnchorIso={monthAnchorIso}
+                    language={language}
+                    selected={day.key === selectedIso}
+                    isToday={day.key === todayIso}
+                    total={totals.get(day.key)}
                   />
                 );
               })}

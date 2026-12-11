@@ -1,4 +1,5 @@
 import { Hono, type MiddlewareHandler } from 'hono';
+import { isAppShellRoute } from '../shared/app-routes.js';
 import { fail, HttpError } from '../shared/errors.js';
 import type { AppContext } from './core/context.js';
 import type { Env } from './core/types.js';
@@ -230,7 +231,15 @@ app.delete('/api/events/:id', ...accountCookie, rateLimitPolicy('browserWrite'),
 app.all('/api/*', ...accountCookie, () => fail('Route not found.', 404));
 app.all('/oauth/*', () => fail('Route not found.', 404));
 app.all('/.well-known/*', () => fail('Route not found.', 404));
-app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+app.all('*', (c) => {
+  const method = c.req.method;
+  const rawPathname = new URL(c.req.url).pathname;
+  if ((method === 'GET' || method === 'HEAD') && isAppShellRoute(rawPathname)) {
+    const shellUrl = new URL('/', c.req.url);
+    return c.env.ASSETS.fetch(new Request(shellUrl, c.req.raw));
+  }
+  return c.env.ASSETS.fetch(c.req.raw);
+});
 
 function postOnly(
   path: string,

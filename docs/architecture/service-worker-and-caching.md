@@ -11,7 +11,7 @@ The cache policy lives in [src/sw/shared/cache-policy.ts](https://github.com/wer
 
 ### Precached Startup Shell (`STARTUP`)
 
-- Canonical HTML documents: `/index.html` (for `/`), `/connect.html` (for `/connect`), `/landing.html` (for `/landing`), `/terms.html` (for `/terms`), and `/privacy.html` (for `/privacy`). During install, the worker fetches canonical clean URLs (`/`, `/connect`, `/landing`, `/terms`, `/privacy`) with `{ cache: 'no-store', credentials: 'omit' }` because Cloudflare Workers Assets canonicalizes `.html` URLs with redirects, and stores them under stable `*.html` cache keys.
+- Canonical HTML documents: `/index.html` (shared by `/` and every recognized SPA route via `isAppShellRoute()` in [src/shared/app-routes.ts](https://github.com/werreour/daymerit/blob/main/src/shared/app-routes.ts)), `/connect.html` (for `/connect`), `/landing.html` (for `/landing`), `/terms.html` (for `/terms`), and `/privacy.html` (for `/privacy`). During install, the worker fetches canonical clean URLs (`/`, `/connect`, `/landing`, `/terms`, `/privacy`) with `{ cache: 'no-store', credentials: 'omit' }` because Cloudflare Workers Assets canonicalizes `.html` URLs with redirects, and stores them under stable `*.html` cache keys. Because nested SPA paths such as `/day/2026-12-10` render this single `/index.html`, [src/client/index.html](https://github.com/werreour/daymerit/blob/main/src/client/index.html) references `/app.js` (and `/styles.css` in source, before the production build inlines CSS into `<style id="app-styles">`) with root-absolute paths.
 - Public scripts: `/app.js`, `/connect-page.js`, and `/landing.js`.
 - Public icons, manifest, and landing screenshots (`PUBLIC_ASSETS` in [src/shared/assets.ts](https://github.com/werreour/daymerit/blob/main/src/shared/assets.ts) and `LANDING_IMAGES` in [src/shared/landing-media.ts](https://github.com/werreour/daymerit/blob/main/src/shared/landing-media.ts)): `/favicon.ico`, `/favicon.svg`, `/favicon-16x16.png`, `/favicon-32x32.png`, `/favicon-48x48.png`, `/apple-touch-icon.png`, `/android-chrome-192x192.png`, `/android-chrome-512x512.png`, `/site.webmanifest`, and the fingerprinted landing demo screenshots.
 
@@ -34,7 +34,7 @@ Every request where `cacheKey(url, navigation)` returns `null` bypasses the serv
 
 ## Canonical Shell Keys and Private Navigation Parameters
 
-For ordinary calendar routes such as `/?month=2026-12` or `/?view=day&date=2026-12-05&screen=period`, `cacheKey()` strips the query string and resolves to the single immutable `/index.html` cache entry—query strings and fragments are **never** stored as cache keys.
+For every recognized SPA route (such as `/month/2026-12`, `/day/2026-12-05`, `/settings`, `/connections/siri/mac`, or legacy query URLs like `/?month=2026-12` and `/?view=day&date=2026-12-05&screen=period`), `cacheKey()` strips the path parameters and query string and resolves to the single immutable `/index.html` cache entry—per-route paths, query strings, and fragments are **never** stored as separate cache keys. Unrecognized or invalid paths return `null`, bypass Cache Storage, and fall through to the network (normally `404`). Separate public pages (`/connect`, `/landing`, `/terms`, `/privacy`) continue mapping to their own canonical HTML shell entries.
 
 For private navigation parameters:
 

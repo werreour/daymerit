@@ -110,14 +110,14 @@ export const intro = css`
 export const dismissButton = css`
   && {
     flex: none;
-    width: 36px;
-    height: 36px;
-    margin: -4px -6px 0 0;
+    width: 42px;
+    height: 42px;
+    margin: -6px -8px 0 0;
     border: 0;
     border-radius: 999px;
     background: transparent;
     color: var(--muted);
-    font-size: 20px;
+    font-size: 26px;
     line-height: 1;
     display: grid;
     place-items: center;

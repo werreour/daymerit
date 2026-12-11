@@ -321,6 +321,8 @@
   "2. Explore key views": "2. 了解主要功能",
   "Month & week review": "月度与每周回顾",
   "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.": "打开日历上高亮的“月”或任意周标签，查看总分、图表和目标进度。",
-  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "你的个人规则保存在上方高亮的“评分指南”图标中，助手会在你记录时读取并更新。",
-  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "随时从上方高亮的“连接”图标管理Telegram、Apple快捷指令与Siri以及AI助手。"
+  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "点击高亮的“评分指南”图标，查看你的评分规则。助手会在你记录活动时参考并更新这些规则。",
+  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "随时从上方高亮的“连接”图标管理Telegram、Apple快捷指令与Siri以及AI助手。",
+  "Next": "下一步",
+  "Done": "完成"
 }

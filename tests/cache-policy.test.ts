@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { cacheKey, localDestination, STARTUP } from '../src/sw/shared/cache-policy.js';
+import { formatRouteHref } from '../src/client/calendar/route-url.js';
+import { calendarDate } from '../src/client/calendar/model.js';
+import { matchAppPath } from '../src/shared/app-routes.js';
 
 const origin = 'https://daymerit.test';
 
@@ -85,6 +88,51 @@ describe('service worker cache policy', () => {
       false,
       'Dictionaries are lazy, not startup downloads',
     );
+  });
+
+  test('maps all SPA path routes to the single cached /index.html shell and rejects unknown paths', () => {
+    for (const spaPath of [
+      '/',
+      '/month/2026-12',
+      '/month/2026-12/review',
+      '/day/2026-12-10',
+      '/week/2026-12-07',
+      '/week/2026-12-07/day/2026-12-10',
+      '/day/2026-12-10/event/ev-123',
+      '/event/ev-123',
+      '/rubric',
+      '/settings',
+      '/connections',
+      '/connections/messengers',
+      '/connections/siri',
+      '/connections/siri/mac',
+      '/connections/mcp',
+      '/connections/mcp/grok',
+    ]) {
+      assert.equal(cacheKey(new URL(spaPath, origin), true), '/index.html', spaPath);
+      assert.equal(cacheKey(new URL(`${spaPath}?email=secret`, origin), true), null, spaPath);
+      assert.equal(cacheKey(new URL(spaPath, origin), false), null, spaPath);
+    }
+    for (const invalid of ['/day/not-a-date', '/month/2026-99', '/connections/unknown', '/foo']) {
+      assert.equal(cacheKey(new URL(invalid, origin), true), null, invalid);
+    }
+    assert.equal(
+      STARTUP.filter((entry) => entry.endsWith('.html')).length,
+      5,
+      'Startup precache keeps only the 5 canonical HTML shells, never per-route HTML',
+    );
+
+    const longColonId = `a${':'.repeat(86)}`;
+    const encodedHref = formatRouteHref({
+      view: 'month',
+      anchor: calendarDate(2026, 11, 10),
+      screen: 'event',
+      eventId: longColonId,
+    });
+    const matched = matchAppPath(new URL(encodedHref, origin).pathname);
+    assert.equal(matched?.kind, 'event');
+    assert.equal(matched?.eventId, longColonId);
+    assert.equal(cacheKey(new URL(encodedHref, origin), true), '/index.html');
   });
 
   test('localDestination blocks external or dot-segment redirects while preserving safe hashes', () => {

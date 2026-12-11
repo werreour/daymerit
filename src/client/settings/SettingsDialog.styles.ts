@@ -14,13 +14,11 @@ export const settingsDialog = css`
   scrollbar-gutter: stable;
   scroll-padding-bottom: 24px;
 
-  &.closing {
-    animation: dialog-disappear 160ms ease-in both;
-    pointer-events: none;
-  }
-
-  &.closing::backdrop {
-    animation: backdrop-disappear 160ms ease-in both;
+  @media (max-width: 760px) {
+    width: 100%;
+    max-width: 100%;
+    max-height: 88dvh;
+    padding: 22px 22px max(24px, env(safe-area-inset-bottom));
   }
 
   :where(h3) {
@@ -59,21 +57,33 @@ export const settingsDialog = css`
   }
 
   @media (max-width: 420px) {
-    padding: 20px;
+    padding: 20px 20px max(24px, env(safe-area-inset-bottom));
+  }
+`;
+
+export const stickyHeaderDialog = css`
+  && {
+    padding-top: 0;
   }
 `;
 
 export const settingsHeading = css`
   position: sticky;
-  top: -28px;
-  padding: 12px 0;
-  margin-top: -12px;
+  top: 0;
+  margin: 0 -28px;
+  padding: 20px 28px 14px;
   background: white;
-  z-index: 1;
+  z-index: 2;
   border-bottom: 1px solid #eef1eb;
 
+  @media (max-width: 760px) {
+    margin: 0 -22px;
+    padding: 12px 22px 12px;
+  }
+
   @media (max-width: 420px) {
-    top: -20px;
+    margin: 0 -20px;
+    padding: 12px 20px 12px;
   }
 `;
 
@@ -99,7 +109,15 @@ export const settingsErrorBanner = css`
 `;
 
 export const settingsClose = css`
-  margin-right: -12px;
+  && {
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
+    font-size: 28px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--muted);
+  }
 `;
 
 export const settingsSection = css`

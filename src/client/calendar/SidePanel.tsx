@@ -1,13 +1,20 @@
 import type { RefObject } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
-import { t } from '../i18n/register.js';
+import { getLanguage, t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore, type RouteState } from '../stores/index.js';
-import { icon, iconButton } from '../ui/controls.styles.js';
+import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
+import { isTouchInputMode } from '../ui/interactions.js';
+import { ModalSheet } from '../ui/ModalSheet.js';
+import { isFirstDayDismissed } from './FirstDayGuide.js';
 import {
   bounds,
+  capitalize,
   eventWindowForRoute,
+  format,
   iso,
   panelKind,
+  rangeTitle,
+  shortDate,
   weekStart,
   type Route,
   type Screen,
@@ -73,21 +80,14 @@ function isRangeKnownEmpty(
   return true;
 }
 
-function PanelBody({
-  route,
-  kind,
-  scrollRootRef,
-}: {
-  route: Route;
-  kind: Screen;
-  scrollRootRef: RefObject<HTMLElement | null>;
-}) {
+function routeDestinationKey(route: Route): string {
+  return `${panelKind(route)}|${route.view}|${iso(route.anchor)}|${route.eventId ?? route.event?.id ?? ''}`;
+}
+
+function usePanelPagination(route: Route, scrollRootRef: RefObject<HTMLElement | null>) {
   const eventWindow = calendarStore.eventWindow.value;
   const overviewMonth = calendarStore.overviewMonth.value;
-  const detailError = calendarStore.detailError.value;
   const totals = calendarStore.totals.value;
-  const scoringGuide = sessionStore.scoringGuide.value;
-  const [start, end] = bounds(route);
   const targetWindow = eventWindowForRoute(route);
   const windowKey = targetWindow?.key ?? null;
   const windowMatches = targetWindow !== null && eventWindow.key === targetWindow.key;
@@ -125,21 +125,57 @@ function PanelBody({
       handleLoadMore,
     ],
   );
+  return { events, pagination, totals };
+}
+
+function PanelBody({
+  route,
+  kind,
+  scrollRootRef,
+  hideHeading = false,
+}: {
+  route: Route;
+  kind: Screen;
+  scrollRootRef: RefObject<HTMLElement | null>;
+  hideHeading?: boolean | undefined;
+}) {
+  const detailError = calendarStore.detailError.value;
+  const scoringGuide = sessionStore.scoringGuide.value;
+  const language = getLanguage();
+  const [start, end] = bounds(route);
+  const { events, pagination, totals } = usePanelPagination(route, scrollRootRef);
   switch (kind) {
     case 'rubric':
-      return <RubricPanel scoringGuide={scoringGuide} />;
+      return <RubricPanel scoringGuide={scoringGuide} hideHeading={hideHeading} />;
     case 'journal':
-      return <JournalPanel route={route} events={events} pagination={pagination} />;
+      return (
+        <JournalPanel
+          route={route}
+          events={events}
+          pagination={pagination}
+          hideHeading={hideHeading}
+        />
+      );
     case 'event':
       return (
         <EventDetailPanel
           route={route}
           error={detailError && detailError.eventId === route.eventId ? detailError.message : null}
           onRetry={calendarStore.retryDetail}
+          hideHeading={hideHeading}
         />
       );
     case 'stats':
-      return <StatsPanel route={route} totals={totals} start={start} end={end} />;
+      return (
+        <StatsPanel
+          view={route.view}
+          startIso={iso(start)}
+          endIso={iso(end)}
+          language={language}
+          totals={totals}
+          hideHeading={hideHeading}
+        />
+      );
     case 'period':
       return (
         <PeriodPanel
@@ -149,6 +185,7 @@ function PanelBody({
           start={start}
           end={end}
           pagination={pagination}
+          hideHeading={hideHeading}
         />
       );
     case 'calendar':
@@ -169,6 +206,7 @@ function useSidePanelEffects(
   },
 ) {
   const lastSeqRef = useRef(0);
+  const lastDestinationRef = useRef('');
   const animationRef = useRef<Animation | null>(null);
 
   useLayoutEffect(() => {
@@ -180,15 +218,22 @@ function useSidePanelEffects(
     const previousKind = previous ? panelKind(previous) : 'calendar';
 
     if (!panelOpen) {
+      lastDestinationRef.current = '';
       animationRef.current?.cancel();
       animationRef.current = null;
-      if (restoreFocus && previous && previousKind !== 'calendar') {
+      if (restoreFocus && !isTouchInputMode() && previous && previousKind !== 'calendar') {
         restoreClosedPanelFocus(previous, previousKind);
       }
       return;
     }
 
-    if (refs.panelRef.current) {
+    const nextDestination = routeDestinationKey(navState.route);
+    const destinationChanged = nextDestination !== lastDestinationRef.current;
+    lastDestinationRef.current = nextDestination;
+    if (compact && previousKind === 'calendar' && isTouchInputMode()) {
+      return;
+    }
+    if (refs.panelRef.current && destinationChanged && (!compact || previousKind !== 'calendar')) {
       refs.panelRef.current.scrollTop = 0;
     }
     const page = refs.pageRef.current;
@@ -204,7 +249,7 @@ function useSidePanelEffects(
         easing: 'ease-out',
       });
     }
-    if (!restoreFocus || !page) {
+    if (!restoreFocus || !page || isTouchInputMode()) {
       return;
     }
     const oldEventLink = previous?.event ? findEventLink(page, previous.event.id) : null;
@@ -217,28 +262,13 @@ function useSidePanelEffects(
   }, [visible, panelOpen, navState, compact, refs.panelRef, refs.pageRef, refs.backRef]);
 }
 
-export function SidePanel() {
-  const phase = sessionStore.phase.value;
-  const compact = sessionStore.compact.value;
+function usePanelEscape(panelOpen: boolean) {
   const monthPickerOpen = sessionStore.monthPickerOpen.value;
-  const settingsOpen = sessionStore.settingsOpen.value;
-  const connectionsOpen = sessionStore.connectionsOpen.value;
+  const settingsOpen =
+    sessionStore.settingsOpen.value || navigationStore.activeModal.value === 'settings';
+  const connectionsOpen =
+    sessionStore.connectionsOpen.value || navigationStore.activeModal.value === 'connections';
   const oauthRequest = sessionStore.oauthRequest.value;
-  const navState = navigationStore.navState.value;
-  const isGuide = navigationStore.isGuide.value;
-  const panelOpen = navigationStore.panelOpen.value;
-  const panelRef = useRef<HTMLElement>(null);
-  const pageRef = useRef<HTMLDivElement>(null);
-  const backRef = useRef<HTMLButtonElement>(null);
-
-  const visible = phase === 'authenticated' && !isGuide;
-  const kind = panelKind(navState.route);
-
-  useLayoutEffect(() => {
-    if (panelRef.current) {
-      panelRef.current.inert = !panelOpen;
-    }
-  }, [panelOpen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -256,8 +286,195 @@ export function SidePanel() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [monthPickerOpen, settingsOpen, connectionsOpen, oauthRequest, panelOpen]);
+}
 
-  useSidePanelEffects(visible, panelOpen, navState, compact, { panelRef, pageRef, backRef });
+function panelMobileTitle(route: Route, kind: Screen): string {
+  const [start, end] = bounds(route);
+  switch (kind) {
+    case 'rubric':
+      return t('Scoring guide');
+    case 'journal':
+      return shortDate(route.anchor);
+    case 'event':
+      return route.event ? route.event.title : '';
+    case 'stats':
+    case 'period':
+      return route.view === 'month'
+        ? capitalize(format(start, { month: 'long', year: 'numeric' }))
+        : rangeTitle(route.view, start, end);
+    case 'calendar':
+    case 'connect':
+      return '';
+  }
+}
+
+function PanelMobileBar({
+  backRef,
+  showBack,
+  title,
+  onBack,
+  onClose,
+}: {
+  backRef: { current: HTMLButtonElement | null };
+  showBack: boolean;
+  title: string;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div class={styles.panelMobileHeader} data-sheet-handle="">
+      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
+      {showBack && (
+        <div class={styles.panelBackRow} data-sheet-handle="">
+          <button
+            ref={backRef}
+            type="button"
+            id="back"
+            class={styles.panelBackButton}
+            onClick={onBack}
+          >
+            <svg class={icon} aria-hidden="true">
+              <use href="#icon-prev" />
+            </svg>
+            <span>{t('Back')}</span>
+          </button>
+        </div>
+      )}
+      <div class={styles.panelTop} data-sheet-handle="">
+        {title && <h2 class={styles.panelHeaderTitle}>{title}</h2>}
+        <button
+          type="button"
+          id="panel-close"
+          class={`${iconButton} ${styles.panelClose}`}
+          aria-label={t('Close')}
+          title={t('Close')}
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FirstDayReturnButton({ visible, onClick }: { visible: boolean; onClick: () => void }) {
+  if (!visible) {
+    return null;
+  }
+  return (
+    <button type="button" id="first-day-return" class={styles.firstDayReturn} onClick={onClick}>
+      <svg class={icon} aria-hidden="true">
+        <use href="#icon-prev" />
+      </svg>
+      <span>{t('First day')}</span>
+    </button>
+  );
+}
+
+function isDirectCalendarPanel(route: Route): boolean {
+  return route.screen !== 'event' && !(route.screen === 'journal' && route.view === 'week');
+}
+
+interface MobileSidePanelProps {
+  visible: boolean;
+  panelOpen: boolean;
+  navState: RouteState;
+  kind: Screen;
+  accountKey: string;
+  closeToCalendar: () => void;
+}
+
+function MobileSidePanel({
+  visible,
+  panelOpen,
+  navState,
+  kind,
+  accountKey,
+  closeToCalendar,
+}: MobileSidePanelProps) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const snapshotRef = useRef<{ route: Route; kind: Screen }>({ route: navState.route, kind });
+  const prevAccountRef = useRef(accountKey);
+  if (prevAccountRef.current !== accountKey) {
+    prevAccountRef.current = accountKey;
+    snapshotRef.current = { route: navState.route, kind };
+  } else if (panelOpen) {
+    snapshotRef.current = { route: navState.route, kind };
+  }
+
+  const open = visible && panelOpen;
+  useSidePanelEffects(visible, panelOpen, navState, true, {
+    panelRef: sheetRef,
+    pageRef,
+    backRef,
+  });
+
+  const rendered = panelOpen ? { route: navState.route, kind } : snapshotRef.current;
+  const mobileTitle = panelMobileTitle(rendered.route, rendered.kind);
+  const showBack = !isDirectCalendarPanel(rendered.route);
+
+  return (
+    <ModalSheet
+      id="side-panel"
+      open={open}
+      immediate={!visible || !navState.animate}
+      className={styles.sidePanelDialog}
+      ariaLabel={t('Calendar details')}
+      resetKey={accountKey}
+      sheetRef={sheetRef}
+      onDismiss={closeToCalendar}
+      onEscape={navigationStore.goBack}
+    >
+      <div id="panel-content" class={styles.panelContent}>
+        <PanelMobileBar
+          backRef={backRef}
+          showBack={showBack}
+          title={mobileTitle}
+          onBack={navigationStore.goBack}
+          onClose={closeToCalendar}
+        />
+        {visible && (
+          <div ref={pageRef} class={styles.panelMobileBody}>
+            <PanelBody
+              route={rendered.route}
+              kind={rendered.kind}
+              scrollRootRef={sheetRef}
+              hideHeading
+            />
+          </div>
+        )}
+      </div>
+    </ModalSheet>
+  );
+}
+
+function DesktopSidePanel({
+  visible,
+  panelOpen,
+  navState,
+  kind,
+  showFirstDayReturn,
+}: {
+  visible: boolean;
+  panelOpen: boolean;
+  navState: RouteState;
+  kind: Screen;
+  showFirstDayReturn: boolean;
+}) {
+  const panelRef = useRef<HTMLElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (panelRef.current) {
+      panelRef.current.inert = !panelOpen;
+    }
+  }, [panelOpen]);
+
+  usePanelEscape(panelOpen);
+  useSidePanelEffects(visible, panelOpen, navState, false, { panelRef, pageRef, backRef });
 
   return (
     <section
@@ -267,22 +484,8 @@ export function SidePanel() {
       aria-label={t('Calendar details')}
       hidden={!visible}
     >
-      <div class={styles.panelTop}>
-        <button
-          ref={backRef}
-          type="button"
-          id="back"
-          class={iconButton}
-          aria-label={t('Back')}
-          title={t('Back')}
-          onClick={navigationStore.goBack}
-        >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-prev" />
-          </svg>
-        </button>
-      </div>
       <div id="panel-content" class={styles.panelContent}>
+        <FirstDayReturnButton visible={showFirstDayReturn} onClick={navigationStore.goBack} />
         {panelOpen && (
           <div ref={pageRef}>
             <PanelBody route={navState.route} kind={kind} scrollRootRef={panelRef} />
@@ -290,5 +493,66 @@ export function SidePanel() {
         )}
       </div>
     </section>
+  );
+}
+
+export function SidePanel() {
+  const phase = sessionStore.phase.value;
+  const profile = sessionStore.profile.value;
+  const compact = sessionStore.compact.value;
+  const oauthRequest = sessionStore.oauthRequest.value;
+  const availableMonths = calendarStore.availableMonths.value;
+  const overviewMonth = calendarStore.overviewMonth.value;
+  const navState = navigationStore.navState.value;
+  const isGuide = navigationStore.isGuide.value;
+  const panelOpen = navigationStore.panelOpen.value;
+
+  const visible = phase === 'authenticated' && !isGuide;
+  const kind = panelKind(navState.route);
+  const showFirstDayReturn =
+    panelOpen &&
+    overviewMonth !== null &&
+    availableMonths.length === 0 &&
+    !isFirstDayDismissed(profile?.id);
+
+  const routeRef = useRef(navState.route);
+  routeRef.current = navState.route;
+  const closeToCalendar = useCallback(() => {
+    const current = routeRef.current;
+    if (isDirectCalendarPanel(current)) {
+      navigationStore.goBack();
+      return;
+    }
+    navigationStore.navigate(
+      {
+        view: 'month',
+        anchor: current.monthAnchor ?? current.anchor,
+        screen: 'calendar',
+      },
+      { replace: true },
+    );
+  }, []);
+
+  if (compact) {
+    return (
+      <MobileSidePanel
+        visible={visible && !oauthRequest}
+        panelOpen={panelOpen}
+        navState={navState}
+        kind={kind}
+        accountKey={profile?.id ?? 'signed-out'}
+        closeToCalendar={closeToCalendar}
+      />
+    );
+  }
+
+  return (
+    <DesktopSidePanel
+      visible={visible}
+      panelOpen={panelOpen}
+      navState={navState}
+      kind={kind}
+      showFirstDayReturn={showFirstDayReturn}
+    />
   );
 }

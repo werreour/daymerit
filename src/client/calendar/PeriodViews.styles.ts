@@ -10,6 +10,12 @@ export const eventList = css`
   list-style: none;
   padding: 0;
   margin-top: 8px;
+
+  @media (max-width: 760px) {
+    &:first-child {
+      margin-top: 0;
+    }
+  }
 `;
 
 export const eventRow = css`
@@ -24,6 +30,16 @@ export const eventRow = css`
   &:hover .${eventTitle} {
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+`;
+
+export const eventListNoTopBorder = css`
+  @media (max-width: 760px) {
+    margin-top: -10px;
+
+    > li:first-child .${eventRow} {
+      border-top: 0;
+    }
   }
 `;
 
@@ -43,12 +59,23 @@ export const eventPointsNegative = css`
   color: var(--negative);
 `;
 
+export const detailMeta = css`
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+`;
+
 export const detailPoints = css`
   display: inline-block;
   margin-top: 15px;
   padding: 3px 9px;
   border-radius: 8px;
   background: #eaf5d8;
+
+  @media (max-width: 760px) {
+    margin-top: 0;
+  }
 `;
 
 export const detailPointsNegative = css`
@@ -59,13 +86,19 @@ export const eventField = css`
   margin-top: 23px;
 
   h3 {
+    margin: 0;
     font-size: 16px;
   }
 
   p {
     margin-top: 6px;
+    line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 760px) {
+    margin-top: 20px;
   }
 `;
 
@@ -83,6 +116,16 @@ export const score = css`
     font-weight: 530;
   }
 
+  @media (max-width: 760px) {
+    margin-top: 0;
+    font-size: 40px;
+    letter-spacing: -0.04em;
+
+    span {
+      font-size: 0.65em;
+    }
+  }
+
   @media (min-width: 761px) {
     font-size: 43px;
   }
@@ -91,6 +134,10 @@ export const score = css`
 export const periodEventsTitle = css`
   margin-top: 28px;
   font-size: 17px;
+
+  @media (max-width: 760px) {
+    margin-top: 24px;
+  }
 `;
 
 export const eventDate = css`
@@ -98,10 +145,18 @@ export const eventDate = css`
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
+
+  @media (max-width: 760px) {
+    margin-top: 16px;
+  }
 `;
 
 export const weekFigure = css`
   margin: 26px 0 0;
+
+  @media (max-width: 760px) {
+    margin-top: 20px;
+  }
 `;
 
 export const weekChart = css`
@@ -124,6 +179,10 @@ export const chartPlot = css`
   display: block;
   position: relative;
   height: 128px;
+
+  @media (max-width: 760px) {
+    height: 104px;
+  }
 
   &::before {
     content: '';

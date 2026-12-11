@@ -156,7 +156,7 @@ export class CalendarStore {
   readonly eventsLoadingMore = computed(() => this.eventWindow.value.loadingMore);
   readonly eventsError = computed(() => this.eventWindow.value.error);
   readonly eventsById = computed(() =>
-    buildEventsIndex(this.eventWindow.value.events, this.resolvedEvents.value),
+    buildEventsIndex(this.events.value, this.resolvedEvents.value),
   );
 
   private readonly api: CalendarApiDeps;

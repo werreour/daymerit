@@ -22,13 +22,13 @@ test('Apple Shortcuts & Siri page creates, regenerates, and revokes a token', as
   await expect(page.locator('#connections-dialog')).toBeVisible();
   await page.locator('#connect-channel-siri').click();
   await expect(page.locator('#assistant-screen')).toBeVisible();
-  await expect(page).toHaveURL(/channel=siri/);
+  await expect(page).toHaveURL(/\/connections\/siri\/ios/);
 
   // Platform tabs switch cleanly between iPhone & iPad and Mac.
   await expect(page.locator('#siri-tab-ios')).toHaveAttribute('aria-selected', 'true');
   await page.locator('#siri-tab-mac').click();
   await expect(page.locator('#siri-tab-mac')).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(/platform=mac/);
+  await expect(page).toHaveURL(/\/connections\/siri\/mac/);
 
   const section = page.locator('#shortcut-settings');
   await expect(section).toBeVisible();

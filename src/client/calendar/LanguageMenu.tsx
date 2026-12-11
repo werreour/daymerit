@@ -178,9 +178,8 @@ function LanguageTriggerButton({
 }
 
 export function LanguageMenu() {
-  const profile = sessionStore.profile.value;
+  const accountId = sessionStore.accountId.value;
   const language = sessionStore.language.value;
-  const accountId = profile?.id ?? null;
 
   const [open, setOpen] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);

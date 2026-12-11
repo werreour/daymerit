@@ -10,7 +10,7 @@ for (const [language, locale, catalog, yearWithUnit] of [
 ] as const) {
   test(`${language} uses native month/year order and a complete linked consent sentence`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     const expectedDate = new Intl.DateTimeFormat(locale, {
       year: 'numeric',
       month: 'long',
@@ -21,7 +21,11 @@ for (const [language, locale, catalog, yearWithUnit] of [
     await expect(page.locator('#pick-month')).toHaveText(expectedDate, { ignoreCase: true });
     await expect(page.locator('#range-year')).toHaveText(yearWithUnit);
     await page.goto(`/?month=2026-12&screen=period&lang=${language}`);
-    await expect(page.locator('#panel-content p').first()).toHaveText(expectedDate, {
+    const periodDate =
+      testInfo.project.name === 'desktop'
+        ? page.locator('#panel-content p').first()
+        : page.locator('#side-panel h2').first();
+    await expect(periodDate).toHaveText(expectedDate, {
       ignoreCase: true,
     });
 

@@ -1,14 +1,15 @@
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { flushSync } from 'preact/compat';
+import { navigate as wouterNavigate } from 'wouter-preact/use-browser-location';
 import {
   calendarDate,
   panelKind,
   type ConnectChannel,
+  type ModalScreen,
   type Route,
   type Screen,
 } from '../calendar/model.js';
 import { formatRouteHref, parseRoute } from '../calendar/route-url.js';
-import { createRouter } from '../router.js';
 import type { CalendarStore } from './calendar-store.js';
 import type { SessionStore } from './session-store.js';
 
@@ -23,6 +24,8 @@ export interface RouteState {
 export interface NavigationRouter {
   go: (route: Route, options?: { replace?: boolean }) => void;
   back: (fallback: Route) => void;
+  currentUrl?: () => URL;
+  reset?: () => void;
   destroy: () => void;
 }
 
@@ -48,10 +51,297 @@ interface ActiveTransition {
 
 const MIN_CALENDAR_MONTH = 1 * 12;
 const MAX_CALENDAR_MONTH = 9999 * 12 + 11;
+const BACK_PENDING_MS = 350;
+
+function isMobileSheetTransition(route: Route): boolean {
+  if (typeof matchMedia !== 'function') {
+    return false;
+  }
+  if (!matchMedia('(max-width: 760px)').matches) {
+    return false;
+  }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return false;
+  }
+  return route.screen !== 'connect';
+}
+
+interface DeferredPush {
+  url: string;
+  href: string;
+  replace: boolean;
+}
+
+const URL_SYNC_DELAY_MS = 380;
+const BACK_SYNC_DELAY_MS = 280;
+
+function applyDeferredOps(ops: readonly DeferredPush[]) {
+  for (const op of ops) {
+    const nextState: unknown = op.replace ? history.state : { ritm: true };
+    wouterNavigate(op.url, { replace: op.replace, state: nextState });
+  }
+}
+
+function currentLocationUrl(): string {
+  return `${location.pathname}${location.search}${location.hash}` || '/';
+}
+
+function hasRitmHistoryState(): boolean {
+  const state: unknown = history.state;
+  return Boolean(state) && typeof state === 'object' && 'ritm' in (state as object);
+}
+
+class DeferredHistorySync {
+  // Chrome Android captures a GPU Predictive-Back screenshot on pushState/back (~210 ms stall).
+  // Queue mobile history mutations until after sheet transitions finish while preserving FIFO order.
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly pendingOps: DeferredPush[] = [];
+  private pendingBacks = 0;
+  private awaitingPopstates = 0;
+  private readonly onPageHide = () => {
+    this.clearTimer();
+    if (this.pendingBacks > 0) {
+      this.pendingBacks = 0;
+      this.pendingOps.length = 0;
+      const currentState: unknown = history.state;
+      wouterNavigate(this.getLogicalUrl(), { replace: true, state: currentState });
+      return;
+    }
+    applyDeferredOps(this.pendingOps.splice(0));
+  };
+
+  constructor(
+    private readonly getLogicalUrl: () => string,
+    private readonly onReconcile: () => void,
+  ) {
+    window.addEventListener('pagehide', this.onPageHide);
+  }
+
+  private clearTimer() {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private dispatchBacks(): boolean {
+    if (this.pendingBacks <= 0) {
+      return false;
+    }
+    const steps = this.pendingBacks;
+    this.pendingBacks = 0;
+    this.awaitingPopstates += 1;
+    history.go(-steps);
+    return true;
+  }
+
+  private readonly flushAll = () => {
+    this.clearTimer();
+    if (this.awaitingPopstates > 0 || this.dispatchBacks()) {
+      return;
+    }
+    applyDeferredOps(this.pendingOps.splice(0));
+  };
+
+  private schedule(delayMs: number) {
+    this.clearTimer();
+    this.timer = setTimeout(this.flushAll, delayMs);
+  }
+
+  destroy() {
+    this.reset();
+    window.removeEventListener('pagehide', this.onPageHide);
+  }
+
+  reset() {
+    this.clearTimer();
+    this.pendingOps.length = 0;
+    this.pendingBacks = 0;
+    this.awaitingPopstates = 0;
+  }
+
+  currentHref(): string {
+    return this.pendingOps.at(-1)?.href ?? location.href;
+  }
+
+  enqueuePush(url: string, href: string, replace: boolean) {
+    if (!replace && this.pendingBacks > 0 && this.pendingOps.length === 0) {
+      this.pendingBacks -= 1;
+      this.pendingOps.push({ url, href, replace: true });
+      this.schedule(URL_SYNC_DELAY_MS);
+      return;
+    }
+    this.pendingOps.push({ url, href, replace });
+    this.schedule(URL_SYNC_DELAY_MS);
+  }
+
+  tryCancelLastPush(): boolean {
+    const last = this.pendingOps.at(-1);
+    if (!last || last.replace) {
+      return false;
+    }
+    this.pendingOps.pop();
+    if (this.pendingOps.length === 0 && this.pendingBacks === 0) {
+      this.clearTimer();
+    }
+    return true;
+  }
+
+  enqueueBack() {
+    if (this.pendingOps.length > 0 && this.awaitingPopstates === 0 && this.pendingBacks === 0) {
+      applyDeferredOps(this.pendingOps.splice(0));
+    }
+    this.pendingBacks += 1;
+    this.schedule(BACK_SYNC_DELAY_MS);
+  }
+
+  flushImmediate() {
+    this.clearTimer();
+    if (this.pendingBacks > 0) {
+      this.pendingBacks = 0;
+      this.pendingOps.length = 0;
+      return;
+    }
+    applyDeferredOps(this.pendingOps.splice(0));
+  }
+
+  handlePopstate() {
+    if (this.awaitingPopstates > 0) {
+      this.awaitingPopstates -= 1;
+      if (this.awaitingPopstates === 0 && !this.dispatchBacks() && this.pendingOps.length > 0) {
+        applyDeferredOps(this.pendingOps.splice(0));
+      }
+      return;
+    }
+    if (this.pendingBacks === 0) {
+      this.clearTimer();
+      this.pendingOps.length = 0;
+    }
+    this.onReconcile();
+  }
+}
+
+class WouterHistoryRouter implements NavigationRouter {
+  private renderedHref = location.href;
+  private renderedUrl = currentLocationUrl();
+  // Store only URL strings (never Route objects with event payloads) so account switches cannot leak data.
+  private readonly urlStack: string[] = [this.renderedHref];
+  private readonly sync: DeferredHistorySync;
+  private readonly onPopstate = () => this.sync.handlePopstate();
+
+  constructor(
+    private readonly parse: (url: URL) => Route,
+    private readonly format: (route: Route) => string,
+    private readonly onRoute: (route: Route) => void,
+  ) {
+    this.sync = new DeferredHistorySync(
+      () => this.renderedUrl,
+      () => {
+        const actual = this.parse(new URL(location.href));
+        const actualHref = new URL(this.format(actual), location.href).href;
+        if (actualHref === this.renderedHref) {
+          return;
+        }
+        this.urlStack.splice(0, this.urlStack.length, actualHref);
+        this.emitRoute(actual);
+      },
+    );
+    window.addEventListener('popstate', this.onPopstate);
+  }
+
+  private emitRoute(route: Route) {
+    this.renderedUrl = this.format(route);
+    this.renderedHref = new URL(this.renderedUrl, location.href).href;
+    this.onRoute(route);
+  }
+
+  destroy() {
+    this.sync.destroy();
+    window.removeEventListener('popstate', this.onPopstate);
+  }
+
+  currentUrl(): URL {
+    return new URL(this.renderedHref);
+  }
+
+  reset() {
+    this.sync.reset();
+    this.renderedHref = location.href;
+    this.renderedUrl = currentLocationUrl();
+    this.urlStack.splice(0, this.urlStack.length, this.renderedHref);
+  }
+
+  go(route: Route, { replace = false } = {}) {
+    const url = this.format(route);
+    const nextHref = new URL(url, location.href).href;
+    if (nextHref === this.renderedHref && nextHref === this.sync.currentHref()) {
+      return;
+    }
+    if (replace && this.urlStack.length > 0) {
+      this.urlStack[this.urlStack.length - 1] = nextHref;
+    } else {
+      this.urlStack.push(nextHref);
+    }
+    if (!isMobileSheetTransition(route) || (route.screen === 'calendar' && !route.modal)) {
+      this.sync.flushImmediate();
+      const nextState: unknown = replace ? history.state : { ritm: true };
+      wouterNavigate(url, { replace, state: nextState });
+      this.emitRoute(this.parse(new URL(location.href)));
+      return;
+    }
+    this.emitRoute(route);
+    this.sync.enqueuePush(url, nextHref, replace);
+  }
+
+  back(fallback: Route) {
+    const hasPrevious = this.urlStack.length > 1;
+    if (hasPrevious) {
+      this.urlStack.pop();
+    }
+    const previousHref = hasPrevious ? this.urlStack.at(-1) : undefined;
+    const target = previousHref ? this.parse(new URL(previousHref, location.href)) : fallback;
+    if (!hasPrevious) {
+      this.urlStack.splice(
+        0,
+        this.urlStack.length,
+        new URL(this.format(fallback), location.href).href,
+      );
+    }
+    if (this.sync.tryCancelLastPush()) {
+      this.emitRoute(target);
+      return;
+    }
+    const hasRitmState = hasPrevious && hasRitmHistoryState();
+    if (!isMobileSheetTransition(target)) {
+      this.sync.flushImmediate();
+      if (hasRitmState) {
+        history.back();
+      } else {
+        this.go(fallback, { replace: true });
+      }
+      return;
+    }
+    this.emitRoute(target);
+    if (hasRitmState) {
+      this.sync.enqueueBack();
+    } else {
+      const url = this.format(target);
+      this.sync.enqueuePush(url, new URL(url, location.href).href, true);
+    }
+  }
+}
+
+export function createWouterRouter(
+  parse: (url: URL) => Route,
+  format: (route: Route) => string,
+  onRoute: (route: Route) => void,
+): NavigationRouter {
+  return new WouterHistoryRouter(parse, format, onRoute);
+}
 
 const defaultEnv: NavigationEnvironment = {
   getUrl: () => new URL(location.href),
-  createRouter: (parse, format, onRoute) => createRouter(parse, format, onRoute),
+  createRouter: createWouterRouter,
   startViewTransition: (callback) => document.startViewTransition(callback),
   prefersReducedMotion: () =>
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -79,16 +369,25 @@ function canViewTransition(
   return typeof env.startViewTransition === 'function';
 }
 
+function calendarBaseRoute(current: Route): Route {
+  return {
+    view: 'month',
+    anchor: current.monthAnchor ?? current.anchor,
+    screen: 'calendar',
+  };
+}
+
 function fallbackRoute(current: Route): Route {
+  if (current.modal) {
+    return calendarBaseRoute(current);
+  }
   let fallback: Screen = 'calendar';
   if (current.screen === 'event') {
     fallback = 'journal';
   } else if (current.screen === 'journal' && current.view === 'week') {
     fallback = 'period';
   }
-  return fallback === 'calendar'
-    ? { view: 'month', anchor: current.monthAnchor ?? current.anchor, screen: fallback }
-    : { ...current, screen: fallback };
+  return fallback === 'calendar' ? calendarBaseRoute(current) : { ...current, screen: fallback };
 }
 
 export class NavigationStore {
@@ -104,6 +403,9 @@ export class NavigationStore {
       !this.isGuide.value &&
       panelKind(this.navState.value.route) !== 'calendar',
   );
+  readonly activeModal = computed<ModalScreen | null>(() =>
+    this.session.isAuthenticated.value ? (this.navState.value.route.modal ?? null) : null,
+  );
 
   private readonly session: SessionStore;
   private readonly calendar: CalendarStore;
@@ -115,6 +417,8 @@ export class NavigationStore {
   readonly guideReturnMode = signal<'connections' | 'calendar'>('connections');
   private syncedVersion = 0;
   private authAccountId: string | null = null;
+  private backPending = false;
+  private backTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     session: SessionStore,
@@ -138,6 +442,26 @@ export class NavigationStore {
     this.activeTransition = null;
   }
 
+  private clearBackPending() {
+    this.backPending = false;
+    if (this.backTimer !== null) {
+      clearTimeout(this.backTimer);
+      this.backTimer = null;
+    }
+  }
+
+  private triggerBack(fallback: Route) {
+    if (!this.router || this.backPending) {
+      return;
+    }
+    this.backPending = true;
+    this.backTimer = setTimeout(() => {
+      this.backPending = false;
+      this.backTimer = null;
+    }, BACK_PENDING_MS);
+    this.router.back(fallback);
+  }
+
   private syncAuthScope() {
     const accountId = this.session.isAuthenticated.value ? this.session.accountId.value : null;
     if (accountId === this.authAccountId) {
@@ -147,19 +471,24 @@ export class NavigationStore {
     this.guideReturnRoute = undefined;
     this.guideReturnConnections = false;
     this.guideReturnMode.value = 'connections';
+    this.router?.reset?.();
+    this.clearBackPending();
     this.cancelTransition();
   }
 
   private flushReopenConnections() {
     if (this.guideReturnConnections && this.session.isAuthenticated.peek()) {
       this.guideReturnConnections = false;
-      this.session.setConnectionsOpen(true);
+      if (this.navState.peek().route.modal !== 'connections') {
+        this.session.setConnectionsOpen(true);
+      }
     } else {
       this.guideReturnConnections = false;
     }
   }
 
   private commitRoute(nextRoute: Route, options: { animate: boolean; restoreFocus: boolean }) {
+    this.clearBackPending();
     const previousRoute = this.navState.peek().route;
     const fromGuide = previousRoute.screen === 'connect';
     const toGuide = nextRoute.screen === 'connect';
@@ -217,11 +546,41 @@ export class NavigationStore {
   }
 
   navigate = (nextRoute: Route, options?: { replace?: boolean }) => {
+    this.clearBackPending();
     this.router?.go(nextRoute, options);
   };
 
   goBack = () => {
-    this.router?.back(fallbackRoute(this.navState.peek().route));
+    this.triggerBack(fallbackRoute(this.navState.peek().route));
+  };
+
+  openModal = (modal: ModalScreen, options?: { replace?: boolean }) => {
+    if (!this.session.isAuthenticated.peek()) {
+      if (modal === 'settings') {
+        this.session.setSettingsOpen(true);
+      }
+      return;
+    }
+    this.clearBackPending();
+    const current = this.navState.peek().route;
+    if (modal === 'settings') {
+      this.session.setSettingsOpen(false);
+    } else {
+      this.session.setConnectionsOpen(false);
+    }
+    this.router?.go({ ...calendarBaseRoute(current), modal }, options);
+  };
+
+  closeModal = (modal: ModalScreen) => {
+    if (modal === 'settings') {
+      this.session.setSettingsOpen(false);
+    } else {
+      this.session.setConnectionsOpen(false);
+    }
+    const current = this.navState.peek().route;
+    if (current.modal === modal) {
+      this.triggerBack(calendarBaseRoute(current));
+    }
   };
 
   changeMonth = (step: number) => {
@@ -247,9 +606,12 @@ export class NavigationStore {
       return;
     }
     const returnTo = options?.returnTo ?? 'connections';
-    this.guideReturnRoute = current;
+    this.guideReturnRoute =
+      returnTo === 'connections'
+        ? { ...calendarBaseRoute(current), modal: 'connections' }
+        : calendarBaseRoute(current);
     this.guideReturnMode.value = returnTo;
-    this.guideReturnConnections = returnTo === 'connections';
+    this.guideReturnConnections = returnTo === 'connections' && current.modal !== 'connections';
     const base = {
       view: current.view,
       anchor: current.anchor,
@@ -267,15 +629,17 @@ export class NavigationStore {
 
   leaveConnectGuide = () => {
     const current = this.navState.peek().route;
-    const fallback: Route = this.guideReturnRoute || {
-      view: 'month',
-      anchor: current.monthAnchor || current.anchor,
-      screen: 'calendar',
-    };
-    this.guideReturnConnections = this.guideReturnMode.peek() === 'connections';
+    const wantsConnections = this.guideReturnMode.peek() === 'connections';
+    const fallback: Route =
+      this.guideReturnRoute ??
+      (wantsConnections
+        ? { ...calendarBaseRoute(current), modal: 'connections' }
+        : calendarBaseRoute(current));
+    this.guideReturnConnections = wantsConnections;
     if (this.guideReturnRoute) {
-      this.router?.back(fallback);
+      this.triggerBack(fallback);
     } else {
+      this.clearBackPending();
       this.router?.go(fallback, { replace: true });
     }
   };
@@ -303,9 +667,13 @@ export class NavigationStore {
       }
       this.syncedVersion = version;
       this.commitRoute(
-        parseRoute(this.env.getUrl(), this.calendar.eventsById.peek(), {
-          missingEventIds: this.calendar.missingEventIds.peek(),
-        }),
+        parseRoute(
+          this.router?.currentUrl?.() ?? this.env.getUrl(),
+          this.calendar.eventsById.peek(),
+          {
+            missingEventIds: this.calendar.missingEventIds.peek(),
+          },
+        ),
         { animate: false, restoreFocus: false },
       );
     });
@@ -329,6 +697,7 @@ export class NavigationStore {
       disposeSnapshot();
       disposeWindowSync();
       instance.destroy();
+      this.clearBackPending();
       this.cancelTransition();
       if (this.router === instance) {
         this.router = null;

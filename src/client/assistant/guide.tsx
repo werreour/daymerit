@@ -84,7 +84,10 @@ function useTabSwitchTransition(
     }
 
     const fromIndex = assistantIds.indexOf(previousId);
-    const fromHeight = lastHeightRef.current;
+    const liveHeight = animationsRef.current.length
+      ? (card?.getBoundingClientRect().height ?? 0)
+      : 0;
+    const fromHeight = liveHeight > 0 ? liveHeight : lastHeightRef.current;
     cancelAnimations(animationsRef);
 
     const toHeight = card?.getBoundingClientRect().height ?? 0;

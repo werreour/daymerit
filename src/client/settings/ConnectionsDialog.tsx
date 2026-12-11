@@ -1,17 +1,18 @@
 import { cx } from '@linaria/core';
-import { useCallback, useRef } from 'preact/hooks';
+import { useCallback } from 'preact/hooks';
 import type { Profile } from '../api/account.js';
 import type { ConnectChannel } from '../calendar/model.js';
 import { t } from '../i18n/register.js';
 import { navigationStore, sessionStore } from '../stores/index.js';
-import { icon, iconButton } from '../ui/controls.styles.js';
+import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
+import { ModalSheet } from '../ui/ModalSheet.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './SettingsDialog.styles.js';
-import { useAnimatedDialogClose, useDialogModalSync } from './useDialogModal.js';
 
 function ConnectionsHeading({ onClose }: { onClose: () => void }) {
   return (
-    <div class={styles.settingsHeading}>
+    <div class={styles.settingsHeading} data-sheet-handle="">
+      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
       <div class={styles.settingsHeadingRow}>
         <h2 id="connections-title">{t('Connections')}</h2>
         <button
@@ -43,23 +44,15 @@ function ConnectionsDialogContent({
   onOpenChannel,
 }: {
   profile: Profile | null;
-  onClose: () => Promise<void>;
+  onClose: () => void;
   onOpenChannel: (channel: ConnectChannel) => void;
 }) {
   const accountLifetime = useAbortLifetime(Boolean(profile));
-  const openingRef = useRef(false);
 
   const openChannel = (channel: ConnectChannel) => {
-    if (openingRef.current) {
-      return;
+    if (accountLifetime.isActive()) {
+      onOpenChannel(channel);
     }
-    openingRef.current = true;
-    void onClose().then(() => {
-      openingRef.current = false;
-      if (accountLifetime.isActive()) {
-        onOpenChannel(channel);
-      }
-    });
   };
 
   const telegramConnected = Boolean(profile?.telegram);
@@ -92,7 +85,7 @@ function ConnectionsDialogContent({
 
   return (
     <>
-      <ConnectionsHeading onClose={() => void onClose()} />
+      <ConnectionsHeading onClose={onClose} />
       <div class={styles.connectionsHubList}>
         {channels.map((channel) => (
           <button
@@ -128,38 +121,38 @@ function ConnectionsDialogContent({
 
 export function ConnectionsDialog() {
   const profile = sessionStore.profile.value;
-  const connectionsOpen = sessionStore.connectionsOpen.value && Boolean(profile);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const markClosed = useCallback(() => sessionStore.setConnectionsOpen(false), []);
-  const { animateClose, cancelClose, closeHandleRef } = useAnimatedDialogClose(
-    dialogRef,
-    markClosed,
-  );
+  const oauthRequest = sessionStore.oauthRequest.value;
+  const isGuide = navigationStore.isGuide.value;
+  const urlOpen = navigationStore.activeModal.value === 'connections';
+  const connectionsOpen =
+    (urlOpen || sessionStore.connectionsOpen.value) && Boolean(profile) && !oauthRequest;
   const accountKey = profile?.id ?? 'signed-out';
 
-  useDialogModalSync(dialogRef, closeHandleRef, cancelClose, connectionsOpen, accountKey);
+  const handleClose = useCallback(() => {
+    navigationStore.closeModal('connections');
+  }, []);
+
+  const handleOpenChannel = useCallback((channel: ConnectChannel) => {
+    sessionStore.setConnectionsOpen(false);
+    navigationStore.openConnectGuide(channel, { returnTo: 'connections' });
+  }, []);
 
   return (
-    <dialog
-      ref={dialogRef}
+    <ModalSheet
       id="connections-dialog"
-      class={styles.settingsDialog}
-      aria-labelledby="connections-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        void animateClose();
-      }}
-      onClose={() => {
-        cancelClose();
-        markClosed();
-      }}
+      open={connectionsOpen}
+      immediate={Boolean(oauthRequest) || !profile || isGuide}
+      className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
+      ariaLabelledBy="connections-title"
+      resetKey={accountKey}
+      onDismiss={handleClose}
     >
       <ConnectionsDialogContent
         key={accountKey}
         profile={profile}
-        onClose={animateClose}
-        onOpenChannel={navigationStore.openConnectGuide}
+        onClose={handleClose}
+        onOpenChannel={handleOpenChannel}
       />
-    </dialog>
+    </ModalSheet>
   );
 }

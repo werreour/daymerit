@@ -227,6 +227,9 @@ test('A11: Month picker allows touch pointerdown without immediate choose, recon
   let months: string[] = [];
   let snapshot = 1;
 
+  await page.addInitScript(() => {
+    localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify(['user-1']));
+  });
   await page.route('**/api/profile', (route) => route.fulfill({ json: makeProfile('user-1') }));
   await page.route('**/api/rubric', (route) =>
     route.fulfill({ json: { notes: '', rules: [], version: 1, updatedAt: '2026-12-08' } }),
@@ -265,10 +268,8 @@ test('A11: Month picker allows touch pointerdown without immediate choose, recon
   await expect(page.locator('#month-options')).toBeVisible();
   await expect(page.locator('#month-value')).toHaveText('December 2026');
 
-  // Native dialog cancel closes the listbox first without closing the dialog.
-  await page.locator('#month-picker').evaluate((dialog) => {
-    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
-  });
+  // Pressing Escape closes the listbox first without closing the month picker sheet.
+  await page.keyboard.press('Escape');
   await expect(page.locator('#month-options')).toBeHidden();
   await expect(page.locator('#month-picker')).toBeVisible();
 
@@ -311,15 +312,19 @@ test('A20: SidePanel, MonthPickerDialog, and AssistantGuide react to background 
   });
 
   await page.goto('/?month=2026-12&screen=rubric');
-  await expect(page.locator('#panel-content h2')).toHaveText('How points work');
+  await expect(page.locator('#panel-content h2')).toHaveText(
+    isMobile ? 'Scoring guide' : 'How points work',
+  );
 
   // Background language switch to German with 304 calendar & rubric updates SidePanel immediately.
   language = 'de';
   await triggerPassiveRefresh(page, 2500);
-  await expect(page.locator('#panel-content h2')).toHaveText('So funktionieren Punkte');
+  await expect(page.locator('#panel-content h2')).toHaveText(
+    isMobile ? 'Punkteregeln' : 'So funktionieren Punkte',
+  );
 
   if (isMobile) {
-    await page.locator('#back').click();
+    await page.locator('#panel-close').click();
   }
 
   // Open MonthPickerDialog and switch to French with 304 responses.
@@ -373,7 +378,7 @@ test('A21: Standalone /connect rejects lookalike-prefix referrers and guide tab 
   await page.locator('#connect-channel-mcp').click();
   await expect(page.locator('#assistant-screen')).toBeVisible();
   await page.getByRole('tab', { name: 'Grok', exact: true }).click();
-  await expect(page).toHaveURL(/agent=grok/);
+  await expect(page).toHaveURL(/\/connections\/mcp\/grok/);
   const preservedState = await page.evaluate(() => history.state as Record<string, unknown> | null);
   expect(preservedState).toEqual({ ritm: true });
   await page.locator('#assistant-screen header > button').click();

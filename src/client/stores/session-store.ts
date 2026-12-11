@@ -28,7 +28,7 @@ import {
   visibleMonthForRoute,
   type EventWindow,
 } from '../calendar/model.js';
-import { formatRouteHref, hasExplicitRoute, parseRoute } from '../calendar/route-url.js';
+import { hasExplicitRoute, parseRoute } from '../calendar/route-url.js';
 import { getLanguage, setLanguage } from '../i18n/register.js';
 import type { CalendarStore } from './calendar-store.js';
 
@@ -644,12 +644,8 @@ export class SessionStore {
       dayChanged;
 
     if (!wasAuthenticated && result.redirectMonth) {
-      const anchor = new Date(`${result.redirectMonth}-01T00:00:00Z`);
       const currentUrl = this.env.getUrl();
-      const target = new URL(
-        formatRouteHref({ view: 'month', anchor, screen: 'calendar' }),
-        currentUrl,
-      );
+      const target = new URL(`/month/${result.redirectMonth}`, currentUrl);
       const rawLang = currentUrl.searchParams.get('lang');
       if (rawLang && isSupportedLanguage(rawLang)) {
         target.searchParams.set('lang', rawLang);

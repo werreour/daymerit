@@ -8,6 +8,7 @@ import { RouteLink } from '../ui/RouteLink.js';
 import * as styles from './CalendarScreen.styles.js';
 import { FirstDayGuide, useFirstDayState } from './FirstDayGuide.js';
 import { spotlightTarget } from './FirstDayGuide.styles.js';
+import { FirstDaySpotlight } from './FirstDaySpotlight.js';
 import { LanguageMenu } from './LanguageMenu.js';
 import { bounds, iso, monthYearParts, panelKind, shift, today, type Route } from './model.js';
 import { MonthGrid, monthWeeks, weekAnchor } from './MonthGrid.js';
@@ -265,38 +266,98 @@ function findSpotlightMonday(monthStart: Date, monthEnd: Date, currentDay: strin
   );
 }
 
+function FirstDaySection({
+  profile,
+  firstDay,
+  spotlightWeekIso,
+  monthRoute,
+  weekRoute,
+  rubricRoute,
+}: {
+  profile: NonNullable<typeof sessionStore.profile.value>;
+  firstDay: ReturnType<typeof useFirstDayState>;
+  spotlightWeekIso: string | null;
+  monthRoute: Route;
+  weekRoute: Route;
+  rubricRoute: Route;
+}) {
+  return (
+    <>
+      <FirstDayGuide
+        profile={profile}
+        activeHighlight={firstDay.activeHighlight}
+        monthRoute={monthRoute}
+        weekRoute={weekRoute}
+        rubricRoute={rubricRoute}
+        onSelectHighlight={firstDay.openSpotlight}
+        onOpenConnections={() => navigationStore.openModal('connections')}
+        onOpenChannel={(channel) =>
+          navigationStore.openConnectGuide(channel, { returnTo: 'calendar' })
+        }
+        onDismiss={firstDay.dismiss}
+      />
+      <FirstDaySpotlight
+        open={firstDay.spotlightOpen}
+        activeHighlight={firstDay.activeHighlight}
+        spotlightWeekIso={spotlightWeekIso}
+        monthRoute={monthRoute}
+        weekRoute={weekRoute}
+        rubricRoute={rubricRoute}
+        onSelectHighlight={firstDay.setActiveHighlight}
+        onOpenConnections={() => navigationStore.openModal('connections')}
+        onClose={firstDay.closeSpotlight}
+      />
+    </>
+  );
+}
+
+function useCalendarOnboarding(visible: boolean, panelOpen: boolean) {
+  const bootSettled = sessionStore.bootSettled.value;
+  const profile = sessionStore.profile.value;
+  const overviewMonth = calendarStore.overviewMonth.value;
+  const availableMonths = calendarStore.availableMonths.value;
+  const anyModalOpen =
+    navigationStore.activeModal.value !== null ||
+    sessionStore.settingsOpen.value ||
+    sessionStore.connectionsOpen.value ||
+    sessionStore.monthPickerOpen.value ||
+    Boolean(sessionStore.oauthRequest.value);
+  const emptyCalendar =
+    visible &&
+    profile !== null &&
+    !panelOpen &&
+    overviewMonth !== null &&
+    availableMonths.length === 0;
+  const firstDay = useFirstDayState(profile?.id, emptyCalendar && bootSettled && !anyModalOpen);
+  const onboardingProfile = emptyCalendar && !firstDay.dismissed ? profile : null;
+
+  useLayoutEffect(() => {
+    if ((!onboardingProfile || anyModalOpen) && firstDay.spotlightOpen) {
+      firstDay.closeSpotlight();
+    }
+  }, [onboardingProfile, anyModalOpen, firstDay]);
+
+  return { onboardingProfile, firstDay };
+}
+
 export function CalendarScreen() {
   const language = sessionStore.language.value;
   const phase = sessionStore.phase.value;
-  const profile = sessionStore.profile.value;
   const syncError = sessionStore.syncError.value;
   const currentDay = sessionStore.currentDay.value;
-  const compact = sessionStore.compact.value;
   const totals = calendarStore.totals.value;
-  const overviewMonth = calendarStore.overviewMonth.value;
-  const availableMonths = calendarStore.availableMonths.value;
   const route = navigationStore.route.value;
   const isGuide = navigationStore.isGuide.value;
   const panelOpen = navigationStore.panelOpen.value;
 
-  const screenRef = useRef<HTMLDivElement>(null);
-  const firstDay = useFirstDayState(profile?.id);
   const visible = phase === 'authenticated' && !isGuide;
+  const { onboardingProfile, firstDay } = useCalendarOnboarding(visible, panelOpen);
   const month: Pick<Route, 'view' | 'anchor'> = {
     view: 'month',
     anchor: route.monthAnchor ?? route.anchor,
   };
   const [monthStart, monthEnd] = bounds(month);
   const isMonthPeriod = panelKind(route) === 'period' && route.view === 'month';
-  const onboardingProfile =
-    visible &&
-    profile !== null &&
-    !panelOpen &&
-    overviewMonth !== null &&
-    availableMonths.length === 0 &&
-    !firstDay.dismissed
-      ? profile
-      : null;
   const effectiveHighlight = onboardingProfile ? firstDay.activeHighlight : null;
   const targetMonday = findSpotlightMonday(monthStart, monthEnd, currentDay);
   const spotlightWeekIso = effectiveHighlight === 'review' ? iso(targetMonday) : null;
@@ -309,20 +370,14 @@ export function CalendarScreen() {
   };
   const rubricRoute: Route = { ...route, screen: 'rubric' };
 
-  useLayoutEffect(() => {
-    if (screenRef.current) {
-      screenRef.current.inert = panelOpen && compact;
-    }
-  }, [panelOpen, compact]);
-
   return (
-    <div ref={screenRef} id="calendar-screen" class={styles.calendarScreen} hidden={!visible}>
+    <div id="calendar-screen" class={styles.calendarScreen} hidden={!visible}>
       <CalendarTopbar
         route={route}
         highlightConnections={effectiveHighlight === 'connections'}
         highlightRubric={effectiveHighlight === 'rubric'}
-        onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
-        onOpenSettings={() => sessionStore.setSettingsOpen(true)}
+        onOpenConnections={() => navigationStore.openModal('connections')}
+        onOpenSettings={() => navigationStore.openModal('settings')}
       />
       <CalendarSyncBanner syncError={syncError} />
       <CalendarCard
@@ -339,18 +394,13 @@ export function CalendarScreen() {
         language={language}
       />
       {onboardingProfile && (
-        <FirstDayGuide
+        <FirstDaySection
           profile={onboardingProfile}
-          activeHighlight={firstDay.activeHighlight}
+          firstDay={firstDay}
+          spotlightWeekIso={spotlightWeekIso}
           monthRoute={monthReviewRoute}
           weekRoute={weekReviewRoute}
           rubricRoute={rubricRoute}
-          onSelectHighlight={firstDay.setActiveHighlight}
-          onOpenChannel={(channel) =>
-            navigationStore.openConnectGuide(channel, { returnTo: 'calendar' })
-          }
-          onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
-          onDismiss={firstDay.dismiss}
         />
       )}
     </div>

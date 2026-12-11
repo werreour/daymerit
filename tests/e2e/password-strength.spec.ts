@@ -69,6 +69,8 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
   expect(completions).toBe(1);
+  await page.locator('#first-day-spotlight-close').click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor();

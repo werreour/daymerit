@@ -23,7 +23,7 @@ Browser / Assistant / Apple Shortcuts / Telegram
        └─ /webhook           -> X-Telegram-Bot-Api-Secret-Token + D1 lease         -> D1 + xAI + Telegram API
 ```
 
-Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`). If a non-asset request falls through in `routes.ts`, the final catch-all delegates to `c.env.ASSETS.fetch(c.req.raw)`.
+Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`). If a request falls through in `routes.ts`, recognized SPA paths (`isAppShellRoute()` in [src/shared/app-routes.ts](https://github.com/werreour/daymerit/blob/main/src/shared/app-routes.ts)) on `GET`/`HEAD` rewrite to `/` through `c.env.ASSETS.fetch(...)` so deep links serve the single public app shell; all other paths delegate the original request to `c.env.ASSETS.fetch(c.req.raw)` (returning normal static assets or `404`).
 
 ## Repository Layers and Static Enforcement
 

@@ -78,6 +78,9 @@ for (const saveStatus of [200, 500]) {
         },
       });
     });
+    await page.addInitScript(() => {
+      localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify(['account-a', 'account-b']));
+    });
     await page.route('**/api/calendar**', async (route) => {
       const rejected = await rejectMismatchedAccount(route, accounts[active].id);
       if (rejected) {

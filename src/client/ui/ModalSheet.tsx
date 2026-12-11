@@ -1,0 +1,393 @@
+import { cx } from '@linaria/core';
+import type { ComponentChildren, RefObject } from 'preact';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { blurTouchControl, isTouchInputMode } from './interactions.js';
+import {
+  hasOtherOpenModalSheet,
+  isTopModalSheet,
+  modalStackVersion,
+  registerModalSheet,
+  unregisterModalSheet,
+  updateModalSheetEscape,
+} from './modal-stack.js';
+import * as styles from './ModalSheet.styles.js';
+import { useSheetSwipeDismiss } from './useSheetSwipeDismiss.js';
+
+const REDUCED_MOTION_MEDIA = '(prefers-reduced-motion: reduce)';
+const CLOSE_FALLBACK_MS = 320;
+
+function prefersReducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia(REDUCED_MOTION_MEDIA).matches;
+}
+
+function clearSheetInlineStyle(sheet: HTMLElement | null) {
+  if (!sheet) {
+    return;
+  }
+  sheet.style.transform = '';
+  sheet.style.transition = '';
+  sheet.style.willChange = '';
+}
+
+function focusSheetInitial(sheet: HTMLElement | null) {
+  if (!sheet || isTouchInputMode()) {
+    return;
+  }
+  const preferred = sheet.querySelector<HTMLElement>('[autofocus]');
+  (preferred ?? sheet).focus({ preventScroll: true });
+}
+
+function restorePreviousFocus(previous: HTMLElement | null, sheet: HTMLElement | null) {
+  const active = document.activeElement;
+  if (active && active !== document.body && (!sheet || !sheet.contains(active))) {
+    return;
+  }
+  if (isTouchInputMode()) {
+    blurTouchControl(active);
+    return;
+  }
+  if (previous && previous.isConnected) {
+    previous.focus({ preventScroll: true });
+  }
+}
+
+function waitForCloseTransition(sheet: HTMLDivElement | null, onDone: () => void): () => void {
+  let done = false;
+  const finish = () => {
+    if (done) {
+      return;
+    }
+    done = true;
+    clearTimeout(timer);
+    sheet?.removeEventListener('transitionend', onEnd);
+    onDone();
+  };
+  const onEnd = (event: TransitionEvent) => {
+    if (event.target === sheet && event.propertyName === 'transform') {
+      finish();
+    }
+  };
+  sheet?.addEventListener('transitionend', onEnd);
+  const timer = setTimeout(finish, CLOSE_FALLBACK_MS);
+  return () => {
+    done = true;
+    clearTimeout(timer);
+    sheet?.removeEventListener('transitionend', onEnd);
+  };
+}
+
+export interface ModalSheetProps {
+  id: string;
+  open: boolean;
+  immediate?: boolean | undefined;
+  layer?: 'default' | 'top' | undefined;
+  dismissible?: boolean | undefined;
+  swipeEnabled?: boolean | undefined;
+  useCloseWatcher?: boolean | undefined;
+  className?: string | undefined;
+  ariaLabel?: string | undefined;
+  ariaLabelledBy?: string | undefined;
+  resetKey?: string | undefined;
+  sheetRef?: RefObject<HTMLDivElement | null> | undefined;
+  onDismiss?: (() => void) | undefined;
+  onEscape?: (() => void) | undefined;
+  onAfterClose?: (() => void) | undefined;
+  children: ComponentChildren;
+}
+
+interface MountedModalSheetProps extends ModalSheetProps {
+  skipEnterAnimation: boolean;
+  onExited: () => void;
+}
+
+function useMountedSheetCallbacks(
+  dismissible: boolean,
+  onDismiss: (() => void) | undefined,
+  onEscape: (() => void) | undefined,
+  onExited: () => void,
+) {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const onEscapeRef = useRef(() => {});
+  onEscapeRef.current = () => {
+    if (onEscape) {
+      onEscape();
+    } else if (dismissible) {
+      onDismissRef.current?.();
+    }
+  };
+  const onExitedRef = useRef(onExited);
+  onExitedRef.current = onExited;
+  const handleSwipeDismiss = useCallback(() => {
+    if (dismissible) {
+      onDismissRef.current?.();
+    }
+  }, [dismissible]);
+  return { onDismissRef, onEscapeRef, onExitedRef, handleSwipeDismiss };
+}
+
+function useMountedSheetFocus(
+  open: boolean,
+  isTop: boolean,
+  resolvedRef: RefObject<HTMLDivElement | null>,
+) {
+  const focusedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) {
+      focusedRef.current = false;
+      return;
+    }
+    if (isTop && !focusedRef.current) {
+      focusedRef.current = true;
+      focusSheetInitial(resolvedRef.current);
+    }
+  }, [open, isTop, resolvedRef]);
+}
+
+interface MountedSheetEffectsParams {
+  id: string;
+  open: boolean;
+  immediate: boolean;
+  layer: 'default' | 'top';
+  resolvedRef: RefObject<HTMLDivElement | null>;
+  onEscapeRef: { current: () => void };
+  onExitedRef: { current: () => void };
+  setShown: (next: boolean) => void;
+  setBackdropInstant: (next: boolean) => void;
+}
+
+function useMountedSheetEffects({
+  id,
+  open,
+  immediate,
+  layer,
+  resolvedRef,
+  onEscapeRef,
+  onExitedRef,
+  setShown,
+  setBackdropInstant,
+}: MountedSheetEffectsParams) {
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const immediateRef = useRef(immediate);
+  immediateRef.current = immediate;
+
+  useEffect(() => {
+    updateModalSheetEscape(id, () => onEscapeRef.current());
+  });
+
+  useLayoutEffect(() => {
+    const sheet = resolvedRef.current;
+    if (open) {
+      if (!previousFocusRef.current) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      const { inheritedBackdrop } = registerModalSheet({
+        id,
+        layer,
+        onEscape: () => onEscapeRef.current(),
+      });
+      setBackdropInstant(inheritedBackdrop);
+      clearSheetInlineStyle(sheet);
+      if (immediateRef.current || prefersReducedMotion()) {
+        setShown(true);
+        return undefined;
+      }
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setShown(true);
+        });
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+
+    const prev = previousFocusRef.current;
+    previousFocusRef.current = null;
+    unregisterModalSheet(id);
+    setBackdropInstant(false);
+    restorePreviousFocus(prev, sheet);
+
+    const finalize = () => {
+      clearSheetInlineStyle(sheet);
+      onExitedRef.current();
+    };
+
+    if (immediateRef.current || prefersReducedMotion()) {
+      finalize();
+      return undefined;
+    }
+
+    // Preserve any live swipe drag offset as the starting point of the close transition.
+    void sheet?.getBoundingClientRect();
+    clearSheetInlineStyle(sheet);
+    setShown(false);
+    return waitForCloseTransition(sheet, finalize);
+  }, [id, open, layer, resolvedRef, onEscapeRef, onExitedRef, setShown, setBackdropInstant]);
+
+  useLayoutEffect(() => () => unregisterModalSheet(id), [id]);
+}
+
+interface CloseWatcherLike {
+  onclose: (() => void) | null;
+  destroy: () => void;
+}
+
+function createPlatformCloseWatcher(onClose: () => void): (() => void) | undefined {
+  const globalWindow = globalThis as unknown as {
+    CloseWatcher?: new () => CloseWatcherLike;
+  };
+  if (typeof globalWindow.CloseWatcher !== 'function') {
+    return undefined;
+  }
+  try {
+    const watcher = new globalWindow.CloseWatcher();
+    watcher.onclose = onClose;
+    return () => watcher.destroy();
+  } catch {
+    return undefined;
+  }
+}
+
+function usePlatformCloseWatcher(enabled: boolean, onEscapeRef: { current: () => void }) {
+  useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+    return createPlatformCloseWatcher(() => onEscapeRef.current());
+  }, [enabled, onEscapeRef]);
+}
+
+function MountedModalSheet({
+  id,
+  open,
+  immediate = false,
+  layer = 'default',
+  dismissible = true,
+  swipeEnabled = true,
+  useCloseWatcher = false,
+  skipEnterAnimation,
+  className,
+  ariaLabel,
+  ariaLabelledBy,
+  sheetRef,
+  onDismiss,
+  onEscape,
+  onExited,
+  children,
+}: MountedModalSheetProps) {
+  void modalStackVersion.value;
+  const fallbackRef = useRef<HTMLDivElement>(null);
+  const resolvedRef = sheetRef ?? fallbackRef;
+  const backdropDownRef = useRef(false);
+
+  const [shown, setShown] = useState(skipEnterAnimation || immediate || prefersReducedMotion());
+  const [backdropInstant, setBackdropInstant] = useState(false);
+
+  const { onDismissRef, onEscapeRef, onExitedRef, handleSwipeDismiss } = useMountedSheetCallbacks(
+    dismissible,
+    onDismiss,
+    onEscape,
+    onExited,
+  );
+
+  useMountedSheetEffects({
+    id,
+    open,
+    immediate,
+    layer,
+    resolvedRef,
+    onEscapeRef,
+    onExitedRef,
+    setShown,
+    setBackdropInstant,
+  });
+
+  useSheetSwipeDismiss(resolvedRef, open && dismissible && swipeEnabled, handleSwipeDismiss);
+  usePlatformCloseWatcher(open && dismissible && useCloseWatcher, onEscapeRef);
+
+  const isTop = isTopModalSheet(id);
+  const backdropOwner = open ? isTop : !hasOtherOpenModalSheet(id);
+  useMountedSheetFocus(open, isTop, resolvedRef);
+
+  return (
+    <div
+      class={cx(styles.modalRoot, layer === 'top' && styles.modalRootTop)}
+      data-modal-root="true"
+      data-shown={shown ? 'true' : 'false'}
+      data-sheet-closing={open ? 'false' : 'true'}
+      data-backdrop-owner={backdropOwner ? 'true' : 'false'}
+      data-backdrop-instant={backdropInstant ? 'true' : 'false'}
+      inert={!open || !isTop}
+    >
+      <div
+        class={styles.modalBackdrop}
+        aria-hidden="true"
+        onPointerDown={() => {
+          backdropDownRef.current = dismissible;
+        }}
+        onClick={() => {
+          const started = backdropDownRef.current;
+          backdropDownRef.current = false;
+          if (started && dismissible && open) {
+            onDismissRef.current?.();
+          }
+        }}
+      />
+      <div
+        ref={resolvedRef}
+        id={id}
+        role="dialog"
+        aria-modal="true"
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        tabIndex={-1}
+        class={cx(styles.modalSurface, className, !open && 'closing')}
+        data-sheet-open={open ? 'true' : 'false'}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ModalSheet(props: ModalSheetProps) {
+  const [mounted, setMounted] = useState(props.open);
+  const initialOpenRef = useRef(props.open);
+  const prevResetKeyRef = useRef(props.resetKey);
+
+  if (!props.open) {
+    initialOpenRef.current = false;
+  }
+  if (props.open && !mounted) {
+    setMounted(true);
+  }
+  if (prevResetKeyRef.current !== props.resetKey) {
+    prevResetKeyRef.current = props.resetKey;
+    if (!props.open && mounted) {
+      setMounted(false);
+    }
+  }
+
+  const onAfterCloseRef = useRef(props.onAfterClose);
+  onAfterCloseRef.current = props.onAfterClose;
+  const handleExited = useCallback(() => {
+    setMounted(false);
+    onAfterCloseRef.current?.();
+  }, []);
+
+  if (!mounted) {
+    return null;
+  }
+
+  return (
+    <MountedModalSheet
+      {...props}
+      skipEnterAnimation={initialOpenRef.current}
+      onExited={handleExited}
+    />
+  );
+}

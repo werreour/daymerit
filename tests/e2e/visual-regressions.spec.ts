@@ -133,9 +133,9 @@ test('calendar error retry buttons use Daymerit touch-44 styling', async ({ page
   );
 
   // Sync toast retry button (#retry-sync when month overview fails).
-  const backVisible = await page.locator('#back').isVisible();
-  if (backVisible) {
-    await page.locator('#back').click();
+  const closeVisible = await page.locator('#panel-close').isVisible();
+  if (closeVisible) {
+    await page.locator('#panel-close').click();
   }
   await page.route('**/api/calendar**', (route) =>
     route.fulfill({ status: 500, json: { error: 'Could not load activities.' } }),

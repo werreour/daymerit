@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { t } from '../i18n/register.js';
+import { cx } from '@linaria/core';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { getLanguage, t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore } from '../stores/index.js';
-import { dialogActions, icon } from '../ui/controls.styles.js';
+import { dialogActions, icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
+import { ModalSheet } from '../ui/ModalSheet.js';
 import { capitalize, format, iso } from './model.js';
 import * as styles from './MonthPickerDialog.styles.js';
 
@@ -218,7 +220,6 @@ function defaultPickerMonth(availableMonths: string[], anchorMonth: string): str
 }
 
 function useMonthPickerState(
-  dialogRef: { current: HTMLDialogElement | null },
   availableMonths: string[],
   anchorMonth: string,
   monthPickerOpen: boolean,
@@ -229,37 +230,29 @@ function useMonthPickerState(
   const [highlighted, setHighlighted] = useState(0);
 
   useLayoutEffect(() => {
-    const dialog = dialogRef.current;
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = monthPickerOpen;
-    if (!dialog) {
+    if (!monthPickerOpen) {
       return;
     }
-    if (monthPickerOpen) {
-      if (!wasOpen) {
-        setSelectedValue(defaultPickerMonth(availableMonths, anchorMonth));
-        setListOpen(false);
-        setHighlighted(0);
-      } else {
-        setSelectedValue((current) =>
-          availableMonths.includes(current)
-            ? current
-            : defaultPickerMonth(availableMonths, anchorMonth),
-        );
-        if (!availableMonths.length) {
-          setListOpen(false);
-          setHighlighted(0);
-        } else {
-          setHighlighted((current) => Math.max(0, Math.min(current, availableMonths.length - 1)));
-        }
-      }
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      dialog.close();
+    if (!wasOpen) {
+      setSelectedValue(defaultPickerMonth(availableMonths, anchorMonth));
+      setListOpen(false);
+      setHighlighted(0);
+      return;
     }
-  }, [dialogRef, monthPickerOpen, anchorMonth, availableMonths]);
+    setSelectedValue((current) =>
+      availableMonths.includes(current)
+        ? current
+        : defaultPickerMonth(availableMonths, anchorMonth),
+    );
+    if (!availableMonths.length) {
+      setListOpen(false);
+      setHighlighted(0);
+    } else {
+      setHighlighted((current) => Math.max(0, Math.min(current, availableMonths.length - 1)));
+    }
+  }, [monthPickerOpen, anchorMonth, availableMonths]);
 
   const activeValue = availableMonths.includes(selectedValue)
     ? selectedValue
@@ -279,42 +272,140 @@ function useMonthPickerState(
   };
 }
 
-export function MonthPickerDialog() {
-  const availableMonths = calendarStore.availableMonths.value;
-  const route = navigationStore.route.value;
-  const monthPickerOpen = sessionStore.monthPickerOpen.value;
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const options = buildMonthOptions(availableMonths);
+function navigateToPickedMonth(selectedValue: string, onClose: () => void) {
+  onClose();
+  navigationStore.navigate({
+    view: 'month',
+    anchor: new Date(`${selectedValue}-01T00:00:00Z`),
+    screen: 'calendar',
+  });
+}
+
+function MonthPickerForm({
+  options,
+  selectedValue,
+  listOpen,
+  highlighted,
+  onSubmit,
+  onClose,
+  onOpenList,
+  onCloseList,
+  onHighlight,
+  onChoose,
+}: {
+  options: MonthOption[];
+  selectedValue: string;
+  listOpen: boolean;
+  highlighted: number;
+  onSubmit: (event: SubmitEvent) => void;
+  onClose: () => void;
+  onOpenList: () => void;
+  onCloseList: () => void;
+  onHighlight: (updater: (prev: number) => number) => void;
+  onChoose: (index: number) => void;
+}) {
+  return (
+    <form method="dialog" id="month-form" onSubmit={onSubmit}>
+      <div class={styles.monthPickerHeading} data-sheet-handle="">
+        <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
+        <div class={styles.monthPickerHeadingRow}>
+          <h2 id="month-picker-title" data-sheet-handle="">
+            {t('Choose a month')}
+          </h2>
+          <button
+            type="button"
+            id="month-picker-close"
+            class={cx(iconButton, styles.monthPickerClose)}
+            aria-label={t('Close')}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      <div class={styles.monthFields}>
+        <MonthSelectField
+          options={options}
+          selectedValue={selectedValue}
+          listOpen={listOpen}
+          highlighted={highlighted}
+          onOpenList={onOpenList}
+          onCloseList={onCloseList}
+          onHighlight={onHighlight}
+          onChoose={onChoose}
+        />
+      </div>
+      <div class={dialogActions}>
+        <button type="submit" value="cancel" formNoValidate>
+          {t('Cancel')}
+        </button>
+        <button type="submit" value="apply" disabled={!options.length}>
+          {t('Open')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function selectedOptionIndex(options: MonthOption[], selectedValue: string): number {
+  return Math.max(
+    0,
+    options.findIndex(({ value }) => value === selectedValue),
+  );
+}
+
+function useMonthPickerOptions(active: boolean) {
+  const availableMonths = active
+    ? calendarStore.availableMonths.value
+    : calendarStore.availableMonths.peek();
+  const route = active ? navigationStore.route.value : navigationStore.route.peek();
+  const language = getLanguage();
+  const options = useMemo(() => {
+    void language;
+    return active ? buildMonthOptions(availableMonths) : [];
+  }, [active, availableMonths, language]);
   const anchorMonth = iso(route.monthAnchor ?? route.anchor).slice(0, 7);
+  return { availableMonths, options, anchorMonth };
+}
+
+export function MonthPickerDialog() {
+  const oauthRequest = sessionStore.oauthRequest.value;
+  const monthPickerOpen = sessionStore.monthPickerOpen.value && !oauthRequest;
+  const { availableMonths, options, anchorMonth } = useMonthPickerOptions(monthPickerOpen);
+  const accountId = sessionStore.accountId.value;
+  const picker = useMonthPickerState(availableMonths, anchorMonth, monthPickerOpen);
   const { selectedValue, setSelectedValue, listOpen, setListOpen, highlighted, setHighlighted } =
-    useMonthPickerState(dialogRef, availableMonths, anchorMonth, monthPickerOpen);
+    picker;
+
+  const handleClose = useCallback(() => {
+    setListOpen(false);
+    sessionStore.setMonthPickerOpen(false);
+  }, [setListOpen]);
+
+  const handleEscape = useCallback(() => {
+    if (listOpen) {
+      setListOpen(false);
+      return;
+    }
+    handleClose();
+  }, [listOpen, setListOpen, handleClose]);
 
   const handleSubmit = (event: SubmitEvent) => {
-    if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'cancel') {
-      return;
-    }
     event.preventDefault();
-    if (!selectedValue) {
+    if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'cancel') {
+      handleClose();
       return;
     }
-    sessionStore.setMonthPickerOpen(false);
-    navigationStore.navigate({
-      view: 'month',
-      anchor: new Date(`${selectedValue}-01T00:00:00Z`),
-      screen: 'calendar',
-    });
+    if (selectedValue) {
+      navigateToPickedMonth(selectedValue, handleClose);
+    }
   };
 
   const openList = () => {
     if (!options.length) {
       return;
     }
-    setHighlighted(
-      Math.max(
-        0,
-        options.findIndex(({ value }) => value === selectedValue),
-      ),
-    );
+    setHighlighted(selectedOptionIndex(options, selectedValue));
     setListOpen(true);
   };
 
@@ -327,45 +418,30 @@ export function MonthPickerDialog() {
   };
 
   return (
-    <dialog
-      ref={dialogRef}
+    <ModalSheet
       id="month-picker"
-      class={styles.monthPickerDialog}
-      aria-labelledby="month-picker-title"
-      onCancel={(event) => {
-        if (listOpen) {
-          event.preventDefault();
-          setListOpen(false);
-        }
-      }}
-      onClose={() => {
-        setListOpen(false);
-        sessionStore.setMonthPickerOpen(false);
-      }}
+      open={monthPickerOpen}
+      immediate={Boolean(oauthRequest)}
+      swipeEnabled={!listOpen}
+      useCloseWatcher
+      className={styles.monthPickerDialog}
+      ariaLabelledBy="month-picker-title"
+      resetKey={accountId ?? 'signed-out'}
+      onDismiss={handleClose}
+      onEscape={handleEscape}
     >
-      <form method="dialog" id="month-form" onSubmit={handleSubmit}>
-        <h2 id="month-picker-title">{t('Choose a month')}</h2>
-        <div class={styles.monthFields}>
-          <MonthSelectField
-            options={options}
-            selectedValue={selectedValue}
-            listOpen={listOpen}
-            highlighted={highlighted}
-            onOpenList={openList}
-            onCloseList={() => setListOpen(false)}
-            onHighlight={setHighlighted}
-            onChoose={chooseOption}
-          />
-        </div>
-        <div class={dialogActions}>
-          <button type="submit" value="cancel" formNoValidate>
-            {t('Cancel')}
-          </button>
-          <button type="submit" value="apply" disabled={!options.length}>
-            {t('Open')}
-          </button>
-        </div>
-      </form>
-    </dialog>
+      <MonthPickerForm
+        options={options}
+        selectedValue={selectedValue}
+        listOpen={listOpen}
+        highlighted={highlighted}
+        onSubmit={handleSubmit}
+        onClose={handleClose}
+        onOpenList={openList}
+        onCloseList={() => setListOpen(false)}
+        onHighlight={setHighlighted}
+        onChoose={chooseOption}
+      />
+    </ModalSheet>
   );
 }

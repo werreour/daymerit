@@ -419,6 +419,9 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
     releaseLogout = resolve;
   });
 
+  await page.addInitScript((id: string) => {
+    localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify([id]));
+  }, accountAProfile.id);
   await page.route('**/api/calendar**', async (route) => {
     if (signedOut) {
       await route.fulfill({ status: 401, json: { error: 'Unauthorized' } });
@@ -843,6 +846,9 @@ test('sign-out disables button, ignores concurrent refreshes, and recovers after
     }
   });
 
+  await page.addInitScript((id: string) => {
+    localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify([id]));
+  }, accountAProfile.id);
   await page.route('**/api/calendar**', async (route) => {
     if (signedOut) {
       await route.fulfill({ status: 401, json: { error: 'Unauthorized' } });

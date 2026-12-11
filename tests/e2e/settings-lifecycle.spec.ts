@@ -71,6 +71,19 @@ async function mockBaseRoutes(
     onPatchProfile?: (route: Route) => Promise<void>;
   } = {},
 ) {
+  await page.addInitScript(
+    (ids: string[]) => {
+      localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify(ids));
+    },
+    [
+      getProfile().id,
+      'account-a',
+      'account-b',
+      'translated-account',
+      'tg-account',
+      'email-account',
+    ],
+  );
   await page.route('**/api/profile', async (route) => {
     const rejected = await rejectMismatchedAccount(route, getProfile());
     if (rejected) {
@@ -726,22 +739,28 @@ test('Settings dialog syncs native close, guards MCP/Telegram double-click, and 
   await page.goto('/?month=2026-12');
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#settings-dialog')).toBeVisible();
+  await expect(page).toHaveURL(/\/settings/);
 
-  // Native <dialog>.close() syncs settingsOpen so #settings-trigger reopens cleanly.
-  await page.locator('#settings-dialog').evaluate((node) => {
-    (node as HTMLDialogElement).close();
-  });
+  // Escape closes Settings via URL history, and browser Forward/trigger both reopen it cleanly.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settings-dialog')).not.toBeVisible();
+  await expect(page).not.toHaveURL(/\/settings/);
+  await page.goForward();
+  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await page.goBack();
   await expect(page.locator('#settings-dialog')).not.toBeVisible();
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#settings-dialog')).toBeVisible();
 
-  // Open Connections from Settings and verify native <dialog>.close() syncs connectionsOpen too.
+  // Open Connections from Settings and verify Escape + Back/Forward sync cleanly.
   await page.locator('#settings-connections-link').click();
   await expect(page.locator('#connections-dialog')).toBeVisible();
-  await page.locator('#connections-dialog').evaluate((node) => {
-    (node as HTMLDialogElement).close();
-  });
+  await expect(page).toHaveURL(/\/connections/);
+  await page.keyboard.press('Escape');
   await expect(page.locator('#connections-dialog')).not.toBeVisible();
+  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await page.locator('#settings-close').click();
+  await expect(page.locator('#settings-dialog')).not.toBeVisible();
   await page.locator('#connections-trigger').click();
   await expect(page.locator('#connections-dialog')).toBeVisible();
 
@@ -885,4 +904,41 @@ test('Settings AI connections paginate >100 grants on demand with metadata diffe
   await expect(page.locator('#connection-list li[data-connection-id]')).toHaveCount(1);
   await expect(page.locator('[data-connection-id="grant-b-1"]')).toContainText('Grok');
   await expect(loadMore).toBeHidden();
+});
+
+test('settings sticky header stays pinned with zero top-padding shift while scrolling', async ({
+  page,
+}) => {
+  const profile = makeProfile({ id: 'account-a' });
+  await mockBaseRoutes(page, () => profile);
+  await page.goto('/?month=2026-12');
+  await page.locator('#settings-trigger').click();
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await page.waitForTimeout(420);
+
+  const metrics = await dialog.evaluate((element) => {
+    const title = element.querySelector('#settings-title');
+    if (!(title instanceof HTMLElement)) {
+      throw new Error('Missing settings title');
+    }
+    element.scrollTop = 0;
+    const topBefore = title.getBoundingClientRect().top;
+    const horizontalOverflowBefore = element.scrollWidth - element.clientWidth;
+    element.scrollTop = 240;
+    const scrolled = element.scrollTop;
+    const topAfter = title.getBoundingClientRect().top;
+    const horizontalOverflowAfter = element.scrollWidth - element.clientWidth;
+    return {
+      scrolled,
+      shift: Math.abs(topAfter - topBefore),
+      horizontalOverflowBefore,
+      horizontalOverflowAfter,
+    };
+  });
+
+  expect(metrics.scrolled).toBeGreaterThan(0);
+  expect(metrics.shift).toBeLessThan(0.5);
+  expect(metrics.horizontalOverflowBefore).toBeLessThanOrEqual(1);
+  expect(metrics.horizontalOverflowAfter).toBeLessThanOrEqual(1);
 });

@@ -13,7 +13,11 @@ export async function emailLink(request: APIRequestContext, email: string): Prom
   }
   return link;
 }
-export async function signup(page: Page, request: APIRequestContext) {
+export async function signup(
+  page: Page,
+  request: APIRequestContext,
+  options?: { dismissTour?: boolean },
+) {
   const email = `browser-${crypto.randomUUID()}@example.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
@@ -33,5 +37,11 @@ export async function signup(page: Page, request: APIRequestContext) {
     page.getByRole('button', { name: 'Save password', exact: true }).click(),
   ]);
   await expect(page.locator('#calendar-screen')).toBeVisible();
+  if (options?.dismissTour !== false) {
+    const closeTour = page.locator('#first-day-spotlight-close');
+    await expect(closeTour).toBeVisible();
+    await closeTour.click();
+    await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  }
   return email;
 }

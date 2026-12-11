@@ -7,7 +7,7 @@ import { catalogs } from '../../src/client/i18n/register.js';
 test('Settings saves a monthly target and day/week/month totals stay proportional', async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   await signup(page, request);
   await page.goto('/?month=2026-12');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -34,9 +34,15 @@ test('Settings saves a monthly target and day/week/month totals stay proportiona
   await expect(page.locator('#panel-content').getByText('/ 310', { exact: true })).toBeVisible();
   await page.goto('/?view=day&date=2026-12-05&screen=period&month=2026-12');
   await expect(page.locator('#panel-content').getByText('/ 10', { exact: true })).toBeVisible();
-  await expect(
-    page.locator('#panel-content').getByRole('heading', { name: 'Day', exact: true }),
-  ).toBeVisible();
+  if (testInfo.project.name === 'desktop') {
+    await expect(
+      page.locator('#panel-content').getByRole('heading', { name: 'Day', exact: true }),
+    ).toBeVisible();
+  } else {
+    await expect(
+      page.locator('#side-panel').getByRole('heading', { name: '5 December', exact: true }),
+    ).toBeVisible();
+  }
   await page.goto('/?view=week&date=2026-12-07&screen=period&month=2026-12');
   await expect(page.locator('#panel-content').getByText('/ 70', { exact: true })).toBeVisible();
 });

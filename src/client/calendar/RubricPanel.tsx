@@ -72,11 +72,21 @@ function RuleScore({ points }: { points: Rule['points'] }) {
   );
 }
 
-export function RubricPanel({ scoringGuide }: { scoringGuide: Guide }) {
+export function RubricPanel({
+  scoringGuide,
+  hideHeading = false,
+}: {
+  scoringGuide: Guide;
+  hideHeading?: boolean | undefined;
+}) {
   return (
     <>
-      <p class={panelEyebrow}>{t('Scoring guide')}</p>
-      <h2 class={panelTitle}>{t('How points work')}</h2>
+      {!hideHeading && (
+        <>
+          <p class={panelEyebrow}>{t('Scoring guide')}</p>
+          <h2 class={panelTitle}>{t('How points work')}</h2>
+        </>
+      )}
       {scoringGuide.notes && (
         <Markdown source={scoringGuide.notes} className={cx(styles.rubricNotes, 'rubric-notes')} />
       )}

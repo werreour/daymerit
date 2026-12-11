@@ -6,6 +6,12 @@ export const rubricNotes = css`
   color: var(--muted);
   white-space: normal;
   overflow-wrap: anywhere;
+
+  @media (max-width: 760px) {
+    &:first-child {
+      margin-top: 0;
+    }
+  }
 `;
 
 export const rubricUnit = css`
@@ -20,6 +26,14 @@ export const rubricRule = css`
   border-top: 1px solid var(--line);
   margin-top: 22px;
   padding-top: 17px;
+
+  @media (max-width: 760px) {
+    &:first-child {
+      border-top: 0;
+      margin-top: 0;
+      padding-top: 0;
+    }
+  }
 
   h3 {
     margin: 0;

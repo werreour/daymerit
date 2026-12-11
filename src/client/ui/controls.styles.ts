@@ -30,9 +30,34 @@ export const iconButton = css`
   background: transparent;
   ${tapTransition}
 
-  &:hover,
   &[aria-current] {
     background: var(--soft);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--soft);
+    }
+  }
+`;
+
+export const sheetHandle = css`
+  display: none;
+
+  @media (max-width: 760px) {
+    display: flex;
+    justify-content: center;
+    padding: 0 0 10px;
+    cursor: grab;
+    touch-action: none;
+
+    &::before {
+      content: '';
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: #d2dcd0;
+    }
   }
 `;
 

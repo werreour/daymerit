@@ -10,6 +10,7 @@ import type { Env } from '../../src/server/core/types.js';
 import { insertApprovedSession } from '../../src/server/models/sessions.js';
 import { ensureUser } from '../../src/server/models/users.js';
 import worker from '../../src/server/worker.js';
+import { isAppShellRoute } from '../../src/shared/app-routes.js';
 import { deriveClientHash } from '../../src/shared/password-kdf.js';
 import {
   CANONICAL_PAGES,
@@ -117,6 +118,9 @@ function contentTypeFor(file: string): string {
 function resolvePreviewFile(pathname: string): string | undefined {
   if (previewFiles[pathname]) {
     return previewFiles[pathname];
+  }
+  if (isAppShellRoute(pathname)) {
+    return 'index.html';
   }
   if (optionalAsset(pathname)) {
     return pathname.slice(1);

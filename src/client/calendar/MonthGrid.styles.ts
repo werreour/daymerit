@@ -142,8 +142,10 @@ export const dateCell = css`
 `;
 
 export const dateSelected = css`
-  body.panel-open &:not([aria-current]) {
-    box-shadow: inset 0 0 0 1px #dce5d2;
+  @media (min-width: 761px) {
+    body.panel-open &:not([aria-current]) {
+      box-shadow: inset 0 0 0 1px #dce5d2;
+    }
   }
 `;
 

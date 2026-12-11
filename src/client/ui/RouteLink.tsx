@@ -5,6 +5,7 @@ import { navigationStore } from '../stores/index.js';
 
 export interface RouteLinkProps {
   route: Route;
+  href?: string | undefined;
   id?: string | undefined;
   className?: string | undefined;
   title?: string | undefined;
@@ -18,6 +19,7 @@ export interface RouteLinkProps {
 
 export function RouteLink({
   route,
+  href: providedHref,
   id,
   className,
   title,
@@ -28,7 +30,7 @@ export function RouteLink({
   dataEvent,
   children,
 }: RouteLinkProps) {
-  const href = formatRouteHref(route);
+  const href = providedHref ?? formatRouteHref(route);
 
   return (
     <a

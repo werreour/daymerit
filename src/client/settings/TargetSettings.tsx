@@ -8,6 +8,7 @@ import {
 } from '../../shared/targets.js';
 import { updateProfile, type Profile } from '../api/account.js';
 import { bounds } from '../calendar/model.js';
+import { decimalFormatter } from '../i18n/formatters.js';
 import { getLocale, t } from '../i18n/register.js';
 import { navigationStore, type ProfileSetter } from '../stores/index.js';
 import { icon } from '../ui/controls.styles.js';
@@ -17,8 +18,8 @@ import * as styles from './TargetSettings.styles.js';
 
 const periods = ['day', 'week', 'month'] as const;
 const periodLabels = { day: 'Day', week: 'Week', month: 'Month' };
-const number = (value: number) =>
-  new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(value);
+const number = (value: number) => decimalFormatter(getLocale()).format(value);
+const latestSaveSeqByAccount = new Map<string, number>();
 
 interface TargetProps {
   profile: Profile;
@@ -50,7 +51,7 @@ function useTargetDraft({ profile, open, onProfileChange, onError }: TargetProps
     if (parsed.success) {
       const [start, end] = bounds({
         view: next,
-        anchor: navigationStore.navState.value.route.anchor,
+        anchor: navigationStore.navState.peek().route.anchor,
       });
       const converted = Math.round(periodTarget(parsed.data, start, end) * 100) / 100;
       setPoints(String(Math.min(100000, Math.max(0.01, converted))));
@@ -62,20 +63,21 @@ function useTargetDraft({ profile, open, onProfileChange, onError }: TargetProps
     if (!parsed.success || saving || signal.aborted) {
       return;
     }
+    const seq = (latestSaveSeqByAccount.get(profile.id) ?? 0) + 1;
+    latestSaveSeqByAccount.set(profile.id, seq);
     setSaving(true);
     try {
       const updated = await updateProfile({
         target: parsed.data,
         expectedAccount: profile.id,
-        signal,
       });
-      if (!signal.aborted) {
+      if (latestSaveSeqByAccount.get(profile.id) === seq) {
         onProfileChange((current) =>
           current.id === profile.id ? { ...current, target: updated.target } : current,
         );
       }
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && latestSaveSeqByAccount.get(profile.id) === seq) {
         onError(error);
       }
     } finally {
@@ -89,6 +91,7 @@ function useTargetDraft({ profile, open, onProfileChange, onError }: TargetProps
 }
 
 function TargetForm({
+  open,
   period,
   points,
   saving,
@@ -96,7 +99,10 @@ function TargetForm({
   setPoints,
   choosePeriod,
   save,
-}: Omit<ReturnType<typeof useTargetDraft>, 'saved'>) {
+}: Omit<ReturnType<typeof useTargetDraft>, 'saved'> & { open: boolean }) {
+  const previewAnchor = open
+    ? navigationStore.navState.value.route.anchor
+    : navigationStore.navState.peek().route.anchor;
   return (
     <div class={styles.targetPanel}>
       <p class={styles.targetNote}>
@@ -153,7 +159,7 @@ function TargetForm({
             {periods.map((option) => {
               const [start, end] = bounds({
                 view: option,
-                anchor: navigationStore.navState.value.route.anchor,
+                anchor: previewAnchor,
               });
               return (
                 <div key={option}>
@@ -200,7 +206,7 @@ export function TargetSettings(props: TargetProps) {
             <use href="#icon-down" />
           </svg>
         </summary>
-        <TargetForm {...draft} />
+        <TargetForm open={props.open} {...draft} />
       </details>
     </section>
   );

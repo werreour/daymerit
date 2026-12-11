@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import {
   ApiError,
   connectionsPagePath,
@@ -26,6 +26,8 @@ import {
   type SessionEnvironment,
 } from '../src/client/stores/index.js';
 import { calendarDate, iso, type Route } from '../src/client/calendar/model.js';
+import { formatRouteHref, parseRoute } from '../src/client/calendar/route-url.js';
+import { createWouterRouter } from '../src/client/stores/navigation-store.js';
 import { encodeEventCursor } from '../src/shared/calendar-api.js';
 import { encodeConnectionCursor } from '../src/shared/connections-api.js';
 import { ACCOUNT_PRECONDITION_HEADER } from '../src/shared/config.js';
@@ -708,7 +710,7 @@ describe('client API transport and Preact signal stores', () => {
     assert.equal(calendar.totals.value.get('2026-12-05'), 5);
     assert.equal(eventsPageCalls, 0);
     assert.equal(replacedUrls.length, 1);
-    assert.ok(replacedUrls[0]?.includes('date=2026-12-01'));
+    assert.ok(replacedUrls[0]?.includes('/month/2026-12'));
     assert.ok(replacedUrls[0]?.includes('lang=de'), 'redirectMonth preserves ?lang= preview param');
     assert.equal(overviewMonthsRequested.at(-1), '2026-12');
 
@@ -1710,5 +1712,294 @@ describe('client API transport and Preact signal stores', () => {
     });
     assert.equal(store.eventsLoading.value, true);
     assert.equal(requestedRanges.length, countBeforeSwitchFetch + 1);
+  });
+
+  test('syncs clean path URLs for sheets and modals with full back/forward history support', async () => {
+    const mobileApi: SessionApiDeps = {
+      async getProfile() {
+        return makeProfile('mobile-user');
+      },
+      async updateProfile() {
+        return makeProfile('mobile-user');
+      },
+      async getAuthOptions() {
+        return { telegram: false };
+      },
+      async inspectEmailChallenge() {
+        return {};
+      },
+      async logoutSession() {
+        return { ok: true };
+      },
+      async getCalendarOverview({ month }) {
+        return {
+          changed: true,
+          data: { month, days: [], months: ['2026-12'], snapshot: 1 },
+          etag: '"m1"',
+        };
+      },
+      async getEventsPage() {
+        return {
+          changed: true,
+          data: { events: [], nextCursor: null, snapshot: 1 },
+          etag: '"e1"',
+        };
+      },
+      async getEventById() {
+        return null;
+      },
+      async getScoringGuide() {
+        return {
+          changed: true,
+          data: { notes: '', rules: [], version: 1, updatedAt: '2026-12-08' },
+          etag: '"g1"',
+        };
+      },
+    };
+    const calendar = createCalendarStore(mobileApi);
+    const session = createSessionStore(calendar, mobileApi, {
+      getUrl: () => new URL('https://daymerit.test/month/2026-12'),
+      getHash: () => '',
+      replaceUrl: () => {},
+      reloadPage: () => {},
+      now: () => Date.parse('2026-12-11T12:00:00Z'),
+    });
+    session.compact.value = true;
+    await session.refresh();
+
+    const historyStack: string[] = ['https://daymerit.test/month/2026-12'];
+    let historyIndex = 0;
+    let routeListener: ((route: Route) => void) | null = null;
+    let parseFn!: (url: URL) => Route;
+
+    const navEnv: NavigationEnvironment = {
+      getUrl: () => new URL(historyStack[historyIndex]!),
+      createRouter: (parse, format, onRoute) => {
+        parseFn = parse;
+        routeListener = onRoute;
+        return {
+          go: (route, options) => {
+            const currentHref = historyStack[historyIndex] ?? 'https://daymerit.test/';
+            const nextHref = new URL(format(route), currentHref).href;
+            if (nextHref === currentHref) {
+              return;
+            }
+            if (options?.replace) {
+              historyStack[historyIndex] = nextHref;
+            } else {
+              historyStack.splice(historyIndex + 1);
+              historyStack.push(nextHref);
+              historyIndex = historyStack.length - 1;
+            }
+            onRoute(parse(new URL(nextHref)));
+          },
+          back: (fallback) => {
+            if (historyIndex > 0) {
+              historyIndex -= 1;
+              onRoute(parse(new URL(historyStack[historyIndex]!)));
+            } else {
+              const currentHref = historyStack[historyIndex] ?? 'https://daymerit.test/';
+              const nextHref = new URL(format(fallback), currentHref).href;
+              historyStack[historyIndex] = nextHref;
+              onRoute(parse(new URL(nextHref)));
+            }
+          },
+          destroy: () => {
+            routeListener = null;
+          },
+        };
+      },
+      prefersReducedMotion: () => false,
+    };
+
+    const nav = createNavigationStore(session, calendar, navEnv);
+    const unmount = nav.mount();
+
+    // Opening a day pushes /day/2026-12-10 synchronously.
+    nav.navigate({ view: 'month', anchor: calendarDate(2026, 11, 10), screen: 'journal' });
+    assert.equal(nav.panelOpen.value, true);
+    assert.equal(new URL(historyStack[historyIndex]!).pathname, '/day/2026-12-10');
+
+    // Going back pops to calendar; browser forward re-opens /day/2026-12-10.
+    nav.goBack();
+    assert.equal(nav.panelOpen.value, false);
+    assert.equal(new URL(historyStack[historyIndex]!).pathname, '/month/2026-12');
+    historyIndex += 1;
+    routeListener!(parseFn(new URL(historyStack[historyIndex]!)));
+    assert.equal(nav.panelOpen.value, true);
+
+    // Settings & Connections live on clean /settings and /connections paths with Back/Forward.
+    nav.goBack();
+    nav.openModal('settings');
+    assert.equal(nav.activeModal.value, 'settings');
+    assert.equal(new URL(historyStack[historyIndex]!).pathname, '/settings');
+
+    nav.openModal('connections');
+    assert.equal(nav.activeModal.value, 'connections');
+    assert.equal(new URL(historyStack[historyIndex]!).pathname, '/connections');
+
+    nav.openConnectGuide('siri', { returnTo: 'connections' });
+    assert.equal(nav.isGuide.value, true);
+    assert.equal(new URL(historyStack[historyIndex]!).pathname, '/connections/siri/ios');
+
+    nav.leaveConnectGuide();
+    assert.equal(nav.isGuide.value, false);
+    assert.equal(nav.activeModal.value, 'connections');
+    assert.equal(new URL(historyStack[historyIndex]!).pathname, '/connections');
+
+    nav.closeModal('connections');
+    assert.equal(nav.activeModal.value, 'settings');
+
+    nav.closeModal('settings');
+    assert.equal(nav.activeModal.value, null);
+
+    unmount();
+  });
+
+  test('production createWouterRouter handles direct mobile sheets, deferred back+push, pagehide, and account switches', async () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, Set<() => void>>();
+    const stack: Array<{ href: string; state: unknown }> = [
+      { href: 'https://daymerit.test/settings', state: null },
+    ];
+    let index = 0;
+
+    const fakeLocation = {
+      get href() {
+        return stack[index]!.href;
+      },
+      get pathname() {
+        return new URL(stack[index]!.href).pathname;
+      },
+      get search() {
+        return new URL(stack[index]!.href).search;
+      },
+      get hash() {
+        return new URL(stack[index]!.href).hash;
+      },
+    };
+    const emit = (type: string) => {
+      for (const listener of [...(listeners.get(type) ?? [])]) {
+        listener();
+      }
+    };
+    const fakeHistory = {
+      get state() {
+        return stack[index]!.state;
+      },
+      pushState(state: unknown, _title: string, url: string) {
+        stack.splice(index + 1);
+        stack.push({ href: new URL(url, stack[index]!.href).href, state });
+        index = stack.length - 1;
+      },
+      replaceState(state: unknown, _title: string, url: string) {
+        stack[index] = { href: new URL(url, stack[index]!.href).href, state };
+      },
+      go(delta: number) {
+        const nextIndex = Math.max(0, Math.min(stack.length - 1, index + delta));
+        index = nextIndex;
+        queueMicrotask(() => emit('popstate'));
+      },
+      back() {
+        this.go(-1);
+      },
+    };
+    const fakeWindow = {
+      addEventListener(type: string, listener: () => void) {
+        const bucket = listeners.get(type) ?? new Set<() => void>();
+        bucket.add(listener);
+        listeners.set(type, bucket);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        listeners.get(type)?.delete(listener);
+      },
+    };
+    const fakeMatchMedia = (query: string) => ({ matches: query.includes('max-width: 760px') });
+
+    const origWindow = globalThis.window;
+    const origLocation = globalThis.location;
+    const origHistory = globalThis.history;
+    const origMatchMedia = globalThis.matchMedia;
+    Object.assign(globalThis, {
+      window: fakeWindow,
+      location: fakeLocation,
+      history: fakeHistory,
+      matchMedia: fakeMatchMedia,
+    });
+
+    try {
+      const emitted: Route[] = [];
+      const router = createWouterRouter(
+        (url) => parseRoute(url, new Map()),
+        formatRouteHref,
+        (route) => emitted.push(route),
+      );
+      const calendarFallback: Route = {
+        view: 'month',
+        anchor: calendarDate(2026, 11, 10),
+        screen: 'calendar',
+      };
+
+      // 1. Direct load of /settings on mobile closes cleanly to fallback instead of re-emitting /settings.
+      router.back(calendarFallback);
+      assert.equal(emitted.at(-1)?.modal, undefined);
+      assert.equal(emitted.at(-1)?.screen, 'calendar');
+      vi.advanceTimersByTime(400);
+      assert.equal(fakeLocation.pathname, '/');
+
+      // 2. Open Settings -> flush -> close Settings (deferred back) -> immediately open Connections within 300ms.
+      router.go({ ...calendarFallback, modal: 'settings' });
+      vi.advanceTimersByTime(400);
+      assert.equal(fakeLocation.pathname, '/settings');
+      router.back(calendarFallback);
+      router.go({ ...calendarFallback, modal: 'connections' });
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      assert.equal(emitted.at(-1)?.modal, 'connections');
+      assert.equal(fakeLocation.pathname, '/connections');
+
+      // 3. pagehide while deferred back is pending syncs URL and clears pendingBacks cleanly.
+      router.back(calendarFallback);
+      emit('pagehide');
+      assert.equal(fakeLocation.pathname, '/');
+
+      // 4. URL-only stack + reset() never retains Account A event payloads across Back or account switches.
+      const secretEvent: Activity = {
+        id: 'ev-secret-a',
+        user_id: 'account-a',
+        version: 1,
+        created_at: '2026-12-10T09:00:00Z',
+        updated_at: '2026-12-10T09:00:00Z',
+        date: '2026-12-10',
+        time: '09:00',
+        title: 'Private A',
+        points: 10,
+        context: 'secret',
+        description: 'secret',
+      };
+      router.go({
+        view: 'month',
+        anchor: calendarDate(2026, 11, 10),
+        screen: 'event',
+        eventId: 'ev-secret-a',
+        event: secretEvent,
+      });
+      vi.advanceTimersByTime(400);
+      router.go({ ...calendarFallback, modal: 'settings' });
+      vi.advanceTimersByTime(400);
+      router.back(calendarFallback);
+      assert.equal(emitted.at(-1)?.event, undefined);
+      router.reset?.();
+      assert.equal(router.currentUrl?.().pathname, '/settings');
+      router.destroy();
+    } finally {
+      Object.assign(globalThis, {
+        window: origWindow,
+        location: origLocation,
+        history: origHistory,
+        matchMedia: origMatchMedia,
+      });
+      vi.useRealTimers();
+    }
   });
 });

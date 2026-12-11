@@ -1,9 +1,117 @@
+const TOUCH_CLICK_WINDOW_MS = 1500;
+
+export function isTouchInputMode(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.input === 'touch';
+}
+
+export function blurTouchControl(target: Element | null) {
+  if (!isTouchInputMode() || !(target instanceof HTMLElement)) {
+    return;
+  }
+  if (target.matches('input,textarea,select,[contenteditable],[aria-haspopup],[aria-expanded]')) {
+    return;
+  }
+  target.blur();
+}
+
+const NAV_KEYS = new Set([
+  'Tab',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+
+function isKeyboardNavigationEvent(event: KeyboardEvent): boolean {
+  if (NAV_KEYS.has(event.key)) {
+    return true;
+  }
+  const target = event.target;
+  if (target instanceof HTMLElement && target.matches('input,textarea,select,[contenteditable]')) {
+    return false;
+  }
+  return !event.isComposing;
+}
+
+function isTouchClick(event: MouseEvent, lastTouchAt: number): boolean {
+  if (event.detail === 0) {
+    return false;
+  }
+  const pointerType = 'pointerType' in event ? (event as PointerEvent).pointerType : '';
+  if (pointerType) {
+    return pointerType === 'touch';
+  }
+  return lastTouchAt > 0 && performance.now() - lastTouchAt <= TOUCH_CLICK_WINDOW_MS;
+}
+
+function triggerTouchHaptic() {
+  try {
+    if (window.Telegram?.WebApp?.HapticFeedback) {
+      window.Telegram.WebApp.HapticFeedback.impactOccurred('light');
+    } else {
+      navigator.vibrate?.(6);
+    }
+  } catch {
+    /* Haptic feedback is optional on unsupported devices. */
+  }
+}
+
+function setInputMode(mode: 'touch' | 'pointer' | 'keyboard') {
+  if (document.documentElement.dataset.input !== mode) {
+    document.documentElement.dataset.input = mode;
+  }
+}
+
 export function setupAppInteractions() {
   setupDocumentTransitions();
+  let lastTouchAt = 0;
+
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (!event.isTrusted || event.pointerType !== 'touch') {
+      if (!event.isTrusted) {
+        return;
+      }
+      const isTouch = event.pointerType === 'touch';
+      setInputMode(isTouch ? 'touch' : 'pointer');
+      lastTouchAt = isTouch ? performance.now() : 0;
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    'pointercancel',
+    () => {
+      lastTouchAt = 0;
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.isTrusted && isKeyboardNavigationEvent(event)) {
+        setInputMode('keyboard');
+      }
+      lastTouchAt = 0;
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      const fromTouch = isTouchClick(event, lastTouchAt);
+      lastTouchAt = 0;
+      if (!fromTouch) {
         return;
       }
       const control =
@@ -13,15 +121,12 @@ export function setupAppInteractions() {
       if (!control || control.matches(':disabled')) {
         return;
       }
-      try {
-        if (window.Telegram?.WebApp?.HapticFeedback) {
-          window.Telegram.WebApp.HapticFeedback.impactOccurred('light');
-        } else {
-          navigator.vibrate?.(6);
+      triggerTouchHaptic();
+      queueMicrotask(() => {
+        if (document.activeElement === control) {
+          blurTouchControl(control);
         }
-      } catch {
-        /* Haptic feedback is optional on unsupported devices. */
-      }
+      });
     },
     { passive: true },
   );

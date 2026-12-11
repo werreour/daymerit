@@ -1,3 +1,4 @@
+import { isAppShellRoute } from '../../shared/app-routes.js';
 import { LANDING_IMAGES } from '../../shared/landing-media.js';
 import { PUBLIC_ASSETS } from '../../shared/assets.js';
 // Only immutable, public build output belongs in Cache Storage.
@@ -28,7 +29,11 @@ export function canonicalPagePath(htmlPath: string): string | undefined {
   return Object.hasOwn(PAGE_SOURCES, htmlPath) ? PAGE_SOURCES[htmlPath] : undefined;
 }
 export function isShellPage(pathname: string): boolean {
-  return Object.hasOwn(CANONICAL_PAGES, pathname) || Object.hasOwn(PAGE_SOURCES, pathname);
+  return (
+    Object.hasOwn(CANONICAL_PAGES, pathname) ||
+    Object.hasOwn(PAGE_SOURCES, pathname) ||
+    isAppShellRoute(pathname)
+  );
 }
 export const optionalAsset = (path: string) =>
   /^\/password-strength-[a-f0-9]{16}\.js$/.test(path) ||
@@ -47,7 +52,10 @@ export function cacheKey(url: URL, navigation: boolean): string | null {
     if (Object.hasOwn(CANONICAL_PAGES, url.pathname)) {
       return CANONICAL_PAGES[url.pathname] ?? null;
     }
-    return Object.hasOwn(PAGE_SOURCES, url.pathname) ? url.pathname : null;
+    if (Object.hasOwn(PAGE_SOURCES, url.pathname)) {
+      return url.pathname;
+    }
+    return isAppShellRoute(url.pathname) ? '/index.html' : null;
   }
   return !url.search &&
     (STARTUP.includes(url.pathname) || optionalAsset(url.pathname)) &&
