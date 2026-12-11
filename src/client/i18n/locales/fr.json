@@ -293,5 +293,22 @@
   "Connections": "Connexions",
   "Messengers": "Messageries",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram, Raccourcis Apple et Siri, et assistants IA",
-  "Back to Connections": "Retour aux connexions"
+  "Back to Connections": "Retour aux connexions",
+  "Active": "Actif",
+  "Coming soon": "Bientôt disponible",
+  "Connected apps": "Applications connectées",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "Envoyez vos activités en un message rapide. Daymerit les évalue et les enregistre pour vous.",
+  "Add the shortcut": "Ajoutez le raccourci",
+  "Rename to any Siri phrase": "Renommez-le avec la phrase Siri de votre choix",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "Dans Raccourcis, renommez « log my activity » en n’importe quelle phrase courte dans votre langue. Siri reconnaît ce nom exact.",
+  "Try it with Siri": "Essayez avec Siri",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "Dites « Dis Siri » suivi du nom du raccourci, ou ajoutez-le à l’écran d’accueil, l’écran verrouillé ou le bouton Action.",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "Lancez le raccourci avec Siri, Écrire à Siri, Spotlight ou l’icône Raccourcis dans la barre des menus.",
+  "{name}: Connected": "{name} : Connecté",
+  "iPhone & iPad": "iPhone et iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Ouvrez Ajouter à l’app Raccourcis, collez votre jeton lorsqu’il est demandé une fois à l’importation, puis enregistrez le raccourci.",
+  "Follow the manual setup steps above to create the shortcut with your token.": "Suivez les étapes de configuration manuelle ci-dessus pour créer le raccourci avec votre jeton.",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "« Dis Siri, note mon activité » → « J’ai couru 5 km ce matin »",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → « note mon activité » → « Travail concentré pendant 90 minutes »"
 }

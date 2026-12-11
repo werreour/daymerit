@@ -293,5 +293,22 @@
   "Connections": "连接",
   "Messengers": "即时通讯",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram、Apple快捷指令与Siri、AI助手",
-  "Back to Connections": "返回连接"
+  "Back to Connections": "返回连接",
+  "Active": "已启用",
+  "Coming soon": "即将推出",
+  "Connected apps": "已连接的应用",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "发一条简短消息即可记录活动，Daymerit会自动为你评分并保存到日历。",
+  "Add the shortcut": "添加快捷指令",
+  "Rename to any Siri phrase": "重命名为任意Siri口令",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "在 Apple 快捷指令中，将“log my activity”重命名为您习惯的简短短语。Siri 会按该确切名称触发。",
+  "Try it with Siri": "用Siri试一试",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "说“嘿 Siri”加您的快捷指令名称，或将其固定到主屏幕、锁屏或操作按钮。",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "通过 Siri、键入以使用 Siri、聚焦搜索或菜单栏快捷指令图标来运行。",
+  "{name}: Connected": "{name}：已连接",
+  "iPhone & iPad": "iPhone 和 iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "打开“添加到Apple快捷指令”，在导入提示时粘贴一次令牌，然后保存快捷指令。",
+  "Follow the manual setup steps above to create the shortcut with your token.": "按照上方的手动设置步骤，使用你的令牌创建快捷指令。",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "“嘿Siri，记录我的活动” → “今早跑了5公里”",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "聚焦搜索 → “记录我的活动” → “专注工作了90分钟”"
 }

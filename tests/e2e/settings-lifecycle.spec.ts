@@ -141,6 +141,7 @@ test('translated disconnect labels remain whole beside connection metadata', asy
   });
   await page.goto('/?month=2026-12');
   await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-mcp').click();
   const disconnect = page.locator('[data-connection-id="translated-grant"] button');
   await expect(disconnect).toHaveText('Відключити');
   const layout = await disconnect.evaluate((button) => {
@@ -199,26 +200,27 @@ test('delayed Telegram linking after close and account switch never starts polli
 
   await page.goto('/?month=2026-12');
   await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-messengers').click();
   await page.locator('#link-telegram').click();
   await linkStarted.promise;
 
-  // Close Connections and switch to Account B before the link POST resolves.
-  await page.locator('#connections-close').click();
-  await expect(page.locator('#connections-dialog')).not.toBeVisible();
+  // Leave Messengers and switch to Account B before the link POST resolves.
+  await page.locator('#assistant-screen header > button').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
   expect(linkAborted).toBe(true);
 
   current = makeProfile({ id: 'account-b', email: 'b@example.test' });
   await page.clock.runFor(2000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.locator('#connections-trigger').click();
-  await expect(page.locator('#connections-dialog')).toBeVisible();
+  await page.locator('#connect-channel-messengers').click();
+  await expect(page.locator('#assistant-screen')).toBeVisible();
 
   linkMayFinish.resolve();
   await page.clock.runFor(6000);
 
   expect(statusPolls).toBe(0);
   await expect(page.locator('#telegram-link-open')).toBeHidden();
-  await expect(page.locator('#connections-error')).toBeHidden();
+  await expect(page.locator('#connect-page-error')).toHaveCount(0);
 });
 
 test('closing Settings aborts an active Telegram link poll and prevents post-close reload', async ({
@@ -269,16 +271,17 @@ test('closing Settings aborts an active Telegram link poll and prevents post-clo
     document.documentElement.dataset.sentinel = '1';
   });
   await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-messengers').click();
   await page.locator('#link-telegram').click();
   await expect(page.locator('#telegram-link-open')).toBeVisible();
 
-  // Trigger the initial poll, then close Connections while the status check is pending.
+  // Trigger the initial poll, then leave Messengers while the status check is pending.
   await page.clock.runFor(1600);
   await pollStarted.promise;
   expect(pollCount).toBe(1);
 
-  await page.locator('#connections-close').click();
-  await expect(page.locator('#connections-dialog')).not.toBeVisible();
+  await page.locator('#assistant-screen header > button').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
   expect(pollAborted).toBe(true);
 
   pollMayFinish.resolve();
@@ -288,9 +291,9 @@ test('closing Settings aborts an active Telegram link poll and prevents post-clo
   expect(await page.evaluate(() => document.documentElement.dataset.sentinel)).toBe('1');
   expect(pollCount).toBe(1);
 
-  await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-messengers').click();
   await expect(page.locator('#telegram-link-open')).toBeHidden();
-  await expect(page.locator('#connections-error')).toBeHidden();
+  await expect(page.locator('#connect-page-error')).toHaveCount(0);
 });
 
 test('passive account switch clears existing errors and cancels delayed MCP disconnect', async ({
@@ -329,9 +332,13 @@ test('passive account switch clears existing errors and cancels delayed MCP disc
       return currentConnections;
     },
   });
-  await page.route('**/api/account/telegram', (route) =>
-    route.fulfill({ status: 500, json: { error: 'Account A error.' } }),
-  );
+  await page.route('**/api/profile', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      await route.fulfill({ status: 500, json: { error: 'Account A error.' } });
+      return;
+    }
+    await route.fallback();
+  });
   await page.route('**/api/oauth/connections/conn-a', async (route) => {
     const rejected = await rejectMismatchedAccount(route, current);
     if (rejected) {
@@ -344,15 +351,17 @@ test('passive account switch clears existing errors and cancels delayed MCP disc
 
   await page.goto('/?month=2026-12');
   await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-mcp').click();
   await expect(page.locator('#connection-list')).toContainText('Assistant A');
 
   // Show an error on Account A, then start a delayed MCP disconnect.
-  await page.locator('#link-telegram').click();
-  await expect(page.locator('#connections-error')).toHaveText('Account A error.');
+  await page.locator('[data-connect-language-picker="true"] summary').click();
+  await page.locator('[data-connect-language-picker="true"] button[lang="de"]').click();
+  await expect(page.locator('#connect-page-error')).toHaveText('Account A error.');
   await page.locator('#connection-list button').click();
   await deleteStarted.promise;
 
-  // Switch directly to Account B via passive focus refresh while Connections stays open.
+  // Switch directly to Account B via passive focus refresh while MCP connect stays open.
   current = makeProfile({ id: 'account-b', email: 'b@example.test' });
   currentConnections = [
     {
@@ -366,14 +375,14 @@ test('passive account switch clears existing errors and cancels delayed MCP disc
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
   await expect(page.locator('#connection-list')).toContainText('Assistant B');
-  await expect(page.locator('#connections-error')).toBeHidden();
+  await expect(page.locator('#connect-page-error')).toHaveCount(0);
   expect(deleteAborted).toBe(true);
 
   const fetchesBeforeFinish = connectionsFetchesForB;
   deleteMayFinish.resolve();
   await page.clock.runFor(500);
 
-  await expect(page.locator('#settings-error')).toBeHidden();
+  await expect(page.locator('#connect-page-error')).toHaveCount(0);
   expect(connectionsFetchesForB).toBe(fetchesBeforeFinish);
 });
 
@@ -491,9 +500,11 @@ test('same-account language save preserves concurrent profile updates and avoids
   await page.goto('/?month=2026-12');
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test');
-  await expect(page.locator('#telegram-account-state')).toHaveText('Nicht verbunden');
   await page.locator('#settings-close').click();
   await expect(page.locator('#settings-dialog')).toBeHidden();
+  await page.locator('#connections-trigger').click();
+  await expect(page.locator('#connect-channel-messengers')).not.toContainText('Telegram:');
+  await page.locator('#connections-close').click();
 
   // Start language save to French from the top-bar language menu, then refresh same account with updated emailVerified + telegram.
   await page.locator('#calendar-language').click();
@@ -511,15 +522,16 @@ test('same-account language save preserves concurrent profile updates and avoids
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test ✓');
-  await expect(page.locator('#telegram-account-state')).toHaveText('Connecté');
 
   // When PATCH resolves, updated fields must stay intact instead of reverting to pre-await snapshot.
   patchMayFinish.resolve();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test ✓');
-  await expect(page.locator('#telegram-account-state')).toHaveText('Connecté');
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
   await page.locator('#settings-close').click();
   await expect(page.locator('#settings-dialog')).toBeHidden();
+  await page.locator('#connections-trigger').click();
+  await expect(page.locator('#connect-channel-messengers')).toContainText('Connecté');
+  await page.locator('#connections-close').click();
 
   // Now start another language save (it) that will fail with 500, while refresh updates language to es.
   patchStarted = deferred();
@@ -588,6 +600,7 @@ test('empty-account Telegram adoption poll succeeds across session transition wi
     document.documentElement.dataset.sentinel = '1';
   });
   await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-messengers').click();
   await page.locator('#link-telegram').click();
   await expect(page.locator('#telegram-link-open')).toBeVisible();
 
@@ -602,9 +615,8 @@ test('empty-account Telegram adoption poll succeeds across session transition wi
   await expect(page.locator('html')).not.toHaveAttribute('data-sentinel', '1');
   expect(statusPolls).toBe(1);
   expect(statusHeader).toBeUndefined();
-  await page.locator('#connections-trigger').click();
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
-  await expect(page.locator('#connections-error')).toBeHidden();
+  await expect(page.locator('#connect-page-error')).toHaveCount(0);
 });
 
 test('markdown export pins initial profile to displayed account when cookie already switched', async ({
@@ -734,6 +746,7 @@ test('Settings dialog syncs native close, guards MCP/Telegram double-click, and 
   await expect(page.locator('#connections-dialog')).toBeVisible();
 
   // MCP Disconnect disables while deleting so repeated clicks never duplicate DELETE.
+  await page.locator('#connect-channel-mcp').click();
   const mcpButton = page.locator('#connection-list button');
   await expect(mcpButton).toBeEnabled();
   await mcpButton.click();
@@ -744,6 +757,9 @@ test('Settings dialog syncs native close, guards MCP/Telegram double-click, and 
   expect(deleteCalls).toBe(1);
 
   // Telegram Disconnect disables while deleting so repeated clicks never abort/duplicate DELETE.
+  await page.locator('#assistant-screen header > button').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
+  await page.locator('#connect-channel-messengers').click();
   const tgButton = page.locator('#link-telegram');
   await expect(tgButton).toHaveText('Disconnect');
   await tgButton.click();
@@ -759,7 +775,7 @@ test('Settings dialog syncs native close, guards MCP/Telegram double-click, and 
   await expect(page.locator('#telegram-link-open')).toBeVisible();
   await page.clock.runFor(2000);
   await expect(page.locator('#telegram-link-open')).toBeHidden();
-  await expect(page.locator('#connections-error')).toHaveText('This link request has expired.');
+  await expect(page.locator('#connect-page-error')).toHaveText('This link request has expired.');
 });
 
 test('Settings AI connections paginate >100 grants on demand with metadata differentiation and deletion/account fences', async ({
@@ -837,6 +853,7 @@ test('Settings AI connections paginate >100 grants on demand with metadata diffe
 
   await page.goto('/?month=2026-12');
   await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-mcp').click();
   await expect(page.locator('#connection-list li[data-connection-id]')).toHaveCount(100);
   // No eager page-2 load before explicit click.
   expect(listRequests).toBe(1);

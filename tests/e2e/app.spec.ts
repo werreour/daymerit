@@ -50,7 +50,7 @@ test('calendar navigation, week chart, event detail, guide Markdown and settings
   await page.getByRole('button', { name: 'Next month' }).click();
   await expect(page.locator('#range-year')).toHaveText('2027');
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
-  await page.locator('#connection-guide-link').click();
+  await page.locator('#connect-channel-mcp').click();
   await expect(page.getByRole('heading', { name: 'Connect your assistant' })).toBeVisible();
   await expect(page.locator('#calendar-screen')).toBeHidden();
   await page.goBack();
@@ -206,8 +206,12 @@ test('Telegram users can use the calendar without email and opt into email linki
   );
   await page.goto('/?month=2026-12');
   await expect(page.locator('#calendar-screen')).toBeVisible();
-  await page.locator('#settings-trigger').click();
+  await page.locator('#connections-trigger').click();
+  await page.locator('#connect-channel-messengers').click();
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
+  await page.locator('#assistant-screen button').first().click();
+  await page.locator('#connections-close').click();
+  await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toBeHidden();
   await expect(page.locator('#add-email-form')).toBeHidden();
   await page.getByText('Add email (optional)', { exact: true }).click();

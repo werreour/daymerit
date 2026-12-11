@@ -20,7 +20,7 @@ The cache policy lives in [src/sw/shared/cache-policy.ts](https://github.com/wer
 Excluded from `STARTUP` so users only download them on demand; when requested without query parameters while the current shell cache is intact, the worker fetches them (`credentials: 'omit'`) and stores them in the active `daymerit-shell-<BUILD_ID>` cache:
 
 - `/password-strength-<16-hex>.js`: zxcvbn password-strength dictionaries loaded only when choosing a new password.
-- `/landing-media/<name>-<16-hex>.(png|webp|mp4)` and `/connect-media/<name>-<16-hex>.(png|webp|mp4)`: content-addressed landing clips plus `/connect` walkthrough WebP covers and MP4 videos.
+- `/landing-media/<name>-<16-hex>.(png|webp|mp4)` and `/connect-media/<name>-<16-hex>.(png|webp|mp4)`: content-addressed landing clips plus `/connect` walkthrough WebP covers, MP4 videos, and Apple Shortcuts & Siri hero WebP posters (`siri-ios-poster-*`, `siri-mac-poster-*`).
 
 ### Strictly Network-Only (Never Cached)
 

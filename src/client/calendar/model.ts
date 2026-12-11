@@ -149,6 +149,8 @@ export function eventWindowForRoute(route: Route): EventWindow | null {
 
 export type View = 'day' | 'week' | 'month';
 export type Screen = 'calendar' | 'journal' | 'stats' | 'period' | 'rubric' | 'event' | 'connect';
+export type ConnectChannel = 'messengers' | 'siri' | 'mcp';
+export type SiriPlatform = 'ios' | 'mac';
 export interface Route {
   view: View;
   anchor: Date;
@@ -156,7 +158,9 @@ export interface Route {
   screen: Screen;
   event?: Activity | undefined;
   eventId?: string | undefined;
+  channel?: ConnectChannel | undefined;
   assistant?: string | undefined;
+  platform?: SiriPlatform | undefined;
 }
 
 export function pointSummary(points: number): string {

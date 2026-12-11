@@ -293,5 +293,22 @@
   "Connections": "Connessioni",
   "Messengers": "Messaggistica",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram, Comandi Rapidi Apple e Siri, e assistenti IA",
-  "Back to Connections": "Torna alle Connessioni"
+  "Back to Connections": "Torna alle Connessioni",
+  "Active": "Attivo",
+  "Coming soon": "Prossimamente",
+  "Connected apps": "App connesse",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "Invia le tue attività in un breve messaggio. Daymerit le valuta e le registra per te.",
+  "Add the shortcut": "Aggiungi il comando rapido",
+  "Rename to any Siri phrase": "Rinominalo con la frase Siri che preferisci",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "In Comandi Rapidi Apple, rinomina «log my activity» con una breve frase nella tua lingua. Siri riconosce esattamente quel nome.",
+  "Try it with Siri": "Provalo con Siri",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "Di’ «Ehi Siri» seguito dal nome del comando, oppure aggiungilo a Home, schermata di blocco o tasto Azione.",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "Avvia il comando con Siri, Scrivi a Siri, Spotlight o dall’icona Comandi Rapidi nella barra dei menu.",
+  "{name}: Connected": "{name}: Connesso",
+  "iPhone & iPad": "iPhone e iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Apri Aggiungi a Comandi Rapidi, incolla il token quando richiesto una sola volta durante l’importazione e salva il comando.",
+  "Follow the manual setup steps above to create the shortcut with your token.": "Segui i passaggi di configurazione manuale qui sopra per creare il comando con il tuo token.",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "«Ehi Siri, registra attività» → «Ho corso 5 km stamattina»",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → «registra attività» → «Lavoro concentrato per 90 minuti»"
 }

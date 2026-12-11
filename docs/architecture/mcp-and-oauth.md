@@ -80,7 +80,7 @@ Key validation rules in [src/server/use-cases/oauth/validation.ts](https://githu
 - **Single-use refresh rotation**: Exchanging a refresh token atomically marks the presented refresh token `used = 1` and mints a fresh `(access_token, refresh_token)` pair under the same `grant_id`.
 - **Replay protection**: If an already-used refresh token is presented again—or loses a concurrent rotation race—Daymerit immediately **revokes the entire `oauth_grants` row** (`revoked = 1`) and returns `400 invalid_grant` ("Refresh token replay detected.").
 - **Immutable grant scope**: Refresh requests cannot widen or narrow the granted scope; changing scopes requires a new consent flow (`invalid_scope`).
-- **Revocation**: Clients can call `POST /oauth/revoke` with `application/x-www-form-urlencoded` (`token` and optional `client_id`), and users can inspect or revoke active connections in **Connections → AI connections** (`SettingsMcpSection` inside `ConnectionsDialog`) via `GET /api/oauth/connections` (keyset-paginated) and `DELETE /api/oauth/connections/:id`. Password recovery also revokes all active OAuth grants and unused codes for the account.
+- **Revocation**: Clients can call `POST /oauth/revoke` with `application/x-www-form-urlencoded` (`token` and optional `client_id`), and users can inspect or revoke active connections in **Connections → AI connections** (the **Connected apps** section of the signed-in guide `/?screen=connect&agent=…`) via `GET /api/oauth/connections` (keyset-paginated) and `DELETE /api/oauth/connections/:id`. Password recovery also revokes all active OAuth grants and unused codes for the account.
 
 ## MCP Request Execution (`POST /mcp`)
 

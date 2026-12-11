@@ -3,18 +3,23 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { errorMessage } from './api/transport.js';
 import { AssistantGuide } from './assistant/guide.js';
 import { assistantScreen } from './assistant/guide.styles.js';
+import { MessengersConnectPage } from './assistant/MessengersConnectPage.js';
+import { SiriConnectPage } from './assistant/SiriConnectPage.js';
 import { AuthScreen } from './auth/AuthScreen.js';
 import { OAuthConsentDialog } from './auth/OAuthConsentDialog.js';
 import { revealApp } from './boot.js';
 import { CalendarScreen } from './calendar/CalendarScreen.js';
+import type { ConnectChannel } from './calendar/model.js';
 import { MonthPickerDialog } from './calendar/MonthPickerDialog.js';
 import { SidePanel } from './calendar/SidePanel.js';
 import { syncDocumentLanguage } from './i18n/register.js';
 import { useLanguagePersistence } from './i18n/useLanguagePersistence.js';
 import { ConnectionsDialog } from './settings/ConnectionsDialog.js';
 import { SettingsDialog } from './settings/SettingsDialog.js';
+import { SettingsMcpSection } from './settings/SettingsMcpSection.js';
 import { navigationStore, sessionStore } from './stores/index.js';
 import { IconLibrary } from './ui/IconLibrary.js';
+import { isAbortError } from './ui/useAbortLifetime.js';
 
 function useAppLifecycle() {
   const isGuide = navigationStore.isGuide.value;
@@ -40,27 +45,115 @@ function useAppLifecycle() {
   }, [bootSettled]);
 }
 
+function ConnectChannelView({
+  channel,
+  navState,
+  profile,
+  accountId,
+  pageError,
+  languageSaving,
+  onSelectLanguage,
+  onError,
+  onClearError,
+}: {
+  channel: ConnectChannel;
+  navState: typeof navigationStore.navState.value;
+  profile: typeof sessionStore.profile.value;
+  accountId: string | null;
+  pageError: string | null;
+  languageSaving: boolean;
+  onSelectLanguage: (code: string) => Promise<void>;
+  onError: (error: unknown) => void;
+  onClearError: () => void;
+}) {
+  const baseRoute = {
+    view: navState.route.view,
+    anchor: navState.route.anchor,
+    ...(navState.route.monthAnchor ? { monthAnchor: navState.route.monthAnchor } : {}),
+    screen: 'connect' as const,
+  };
+  if (channel === 'messengers') {
+    return (
+      <MessengersConnectPage
+        key={accountId ?? 'signed-out'}
+        profile={profile}
+        onProfileChange={sessionStore.setProfile}
+        onError={onError}
+        onClearError={onClearError}
+        onSelectLanguage={onSelectLanguage}
+        languageSaving={languageSaving}
+        errorText={pageError}
+        onBack={navigationStore.leaveConnectGuide}
+      />
+    );
+  }
+  if (channel === 'siri') {
+    return (
+      <SiriConnectPage
+        key={accountId ?? 'signed-out'}
+        platform={navState.route.platform ?? 'ios'}
+        onSelectPlatform={(platform) =>
+          navigationStore.navigate({ ...baseRoute, channel: 'siri', platform }, { replace: true })
+        }
+        profile={profile}
+        onProfileChange={sessionStore.setProfile}
+        onError={onError}
+        onClearError={onClearError}
+        onSelectLanguage={onSelectLanguage}
+        languageSaving={languageSaving}
+        errorText={pageError}
+        onBack={navigationStore.leaveConnectGuide}
+      />
+    );
+  }
+  return (
+    <AssistantGuide
+      selected={navState.route.assistant}
+      onSelect={(assistant) =>
+        navigationStore.navigate({ ...baseRoute, channel: 'mcp', assistant }, { replace: true })
+      }
+      onSelectLanguage={onSelectLanguage}
+      languageSaving={languageSaving}
+      languageError={pageError}
+      onBack={navigationStore.leaveConnectGuide}
+      backLabel="Back to Connections"
+      connectedApps={
+        <SettingsMcpSection
+          key={accountId ?? 'signed-out'}
+          profile={profile}
+          onError={onError}
+          onClearError={onClearError}
+        />
+      }
+    />
+  );
+}
+
 function AssistantScreen() {
   const isGuide = navigationStore.isGuide.value;
   const navState = navigationStore.navState.value;
-  const accountId = sessionStore.profile.value?.id ?? null;
+  const profile = sessionStore.profile.value;
+  const accountId = profile?.id ?? null;
+  const channel = navState.route.channel ?? 'mcp';
   const sectionRef = useRef<HTMLElement>(null);
   const wasGuideRef = useRef(false);
-  const [languageError, setLanguageError] = useState<string | null>(null);
-  const clearLanguageError = useCallback(() => setLanguageError(null), []);
-  const showLanguageError = useCallback((error: unknown) => {
-    setLanguageError(errorMessage(error));
+  const [pageError, setPageError] = useState<string | null>(null);
+  const clearPageError = useCallback(() => setPageError(null), []);
+  const showPageError = useCallback((error: unknown) => {
+    if (!isAbortError(error)) {
+      setPageError(errorMessage(error));
+    }
   }, []);
   const { languageSaving, selectLanguage } = useLanguagePersistence({
     accountId,
     setProfile: sessionStore.setProfile,
-    onError: showLanguageError,
-    onSelectStart: clearLanguageError,
+    onError: showPageError,
+    onSelectStart: clearPageError,
   });
 
   useLayoutEffect(() => {
-    setLanguageError(null);
-  }, [accountId, isGuide]);
+    setPageError(null);
+  }, [accountId, isGuide, channel]);
 
   useLayoutEffect(() => {
     const wasGuide = wasGuideRef.current;
@@ -78,16 +171,16 @@ function AssistantScreen() {
       hidden={!isGuide}
     >
       {isGuide && (
-        <AssistantGuide
-          selected={navState.route.assistant}
-          onSelect={(assistant) =>
-            navigationStore.navigate({ ...navState.route, assistant }, { replace: true })
-          }
-          onSelectLanguage={selectLanguage}
+        <ConnectChannelView
+          channel={channel}
+          navState={navState}
+          profile={profile}
+          accountId={accountId}
+          pageError={pageError}
           languageSaving={languageSaving}
-          languageError={languageError}
-          onBack={navigationStore.leaveConnectGuide}
-          backLabel="Back to Connections"
+          onSelectLanguage={selectLanguage}
+          onError={showPageError}
+          onClearError={clearPageError}
         />
       )}
     </section>

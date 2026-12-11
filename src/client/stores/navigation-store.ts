@@ -1,6 +1,12 @@
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { flushSync } from 'preact/compat';
-import { calendarDate, panelKind, type Route, type Screen } from '../calendar/model.js';
+import {
+  calendarDate,
+  panelKind,
+  type ConnectChannel,
+  type Route,
+  type Screen,
+} from '../calendar/model.js';
 import { formatRouteHref, parseRoute } from '../calendar/route-url.js';
 import { createRouter } from '../router.js';
 import type { CalendarStore } from './calendar-store.js';
@@ -230,11 +236,26 @@ export class NavigationStore {
     this.router?.go({ view: 'month', anchor: next, screen: 'calendar' });
   };
 
-  openConnectGuide = () => {
+  openConnectGuide = (channel: ConnectChannel = 'mcp') => {
     const current = this.navState.peek().route;
+    if (current.screen === 'connect') {
+      return;
+    }
     this.guideReturnRoute = current;
     this.guideReturnConnections = true;
-    this.router?.go({ ...current, screen: 'connect', assistant: 'chatgpt' });
+    const base = {
+      view: current.view,
+      anchor: current.anchor,
+      ...(current.monthAnchor ? { monthAnchor: current.monthAnchor } : {}),
+      screen: 'connect' as const,
+    };
+    const next: Route =
+      channel === 'messengers'
+        ? { ...base, channel }
+        : channel === 'siri'
+          ? { ...base, channel, platform: 'ios' }
+          : { ...base, channel: 'mcp', assistant: 'chatgpt' };
+    this.router?.go(next);
   };
 
   leaveConnectGuide = () => {

@@ -293,5 +293,22 @@
   "Connections": "Conexiones",
   "Messengers": "Mensajería",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram, Atajos de Apple y Siri, y asistentes de IA",
-  "Back to Connections": "Volver a Conexiones"
+  "Back to Connections": "Volver a Conexiones",
+  "Active": "Activo",
+  "Coming soon": "Próximamente",
+  "Connected apps": "Aplicaciones conectadas",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "Envía tus actividades en un mensaje rápido. Daymerit las puntúa y registra por ti.",
+  "Add the shortcut": "Añade el atajo",
+  "Rename to any Siri phrase": "Renómbralo a cualquier frase de Siri",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "En Atajos de Apple, renombra «log my activity» a cualquier frase corta en tu idioma. Siri activa el atajo con ese nombre exacto.",
+  "Try it with Siri": "Pruébalo con Siri",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "Di «Oye Siri» seguido del nombre de tu atajo, o fíjalo en la pantalla de inicio, pantalla bloqueada o botón Acción.",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "Ejecuta el atajo con Siri, Escribir a Siri, Spotlight o desde la barra de menús de Atajos.",
+  "{name}: Connected": "{name}: Conectado",
+  "iPhone & iPad": "iPhone y iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Abre Añadir a Atajos de Apple, pega tu token cuando se te pida una vez al importar y guarda el atajo.",
+  "Follow the manual setup steps above to create the shortcut with your token.": "Sigue los pasos de configuración manual de arriba para crear el atajo con tu token.",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "«Oye Siri, registrar actividad» → «Corrí 5 km esta mañana»",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → «registrar actividad» → «Trabajo enfocado durante 90 minutos»"
 }

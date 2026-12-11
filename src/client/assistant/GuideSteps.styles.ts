@@ -89,12 +89,14 @@ export const assistantOpen = css`
   font-weight: 650;
   font-size: 14px;
   color: var(--ink);
+  text-align: center;
   transition:
     background 160ms ease,
     transform 120ms ease;
 
   &::after {
     content: '↗';
+    flex-shrink: 0;
     margin-left: 8px;
     font-weight: 400;
   }

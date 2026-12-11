@@ -1,18 +1,5 @@
 import { css } from '@linaria/core';
-
-export const settingsConnect = css`
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 48px;
-  padding: 12px 16px;
-  margin: 0;
-  background: var(--lime);
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 650;
-  text-align: center;
-`;
+import { tapTransition } from '../styles/mixins/controls.js';
 
 export const emptyConnections = css`
   padding: 0;
@@ -51,6 +38,51 @@ export const connectionInfo = css`
   small {
     color: var(--muted);
     font-size: 12px;
+  }
+`;
+
+export const embeddedSection = css`
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+
+  > h3 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  button {
+    min-height: 44px;
+    border: 1px solid #d9e2d5;
+    border-radius: 10px;
+    padding: 0 14px;
+    background: #f5f8f2;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    ${tapTransition}
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  }
+
+  @media (hover: hover) {
+    button:hover:not(:disabled) {
+      background: #e9f0e4;
+      border-color: #c5d4be;
+    }
+  }
+
+  @media (max-width: 420px) {
+    padding: 18px;
   }
 `;
 

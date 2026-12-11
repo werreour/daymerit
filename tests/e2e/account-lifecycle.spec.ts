@@ -201,6 +201,8 @@ test('remove email is guarded without Telegram and succeeds when Telegram is lin
   await expect(page.locator('#email-link-settings')).toBeVisible();
   await page.locator('#settings-connections-link').click();
   await expect(page.locator('#connections-dialog')).toBeVisible();
+  await page.locator('#connect-channel-messengers').click();
+  await expect(page.locator('#assistant-screen')).toBeVisible();
   await expect(page.locator('#link-telegram')).toBeDisabled();
 });
 

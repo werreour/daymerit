@@ -1,9 +1,38 @@
 import type { Activity } from '../api/calendar.js';
 import { assistantIds } from '../assistant/agents.js';
-import { iso, scoreLabels, today, type Route, type Screen, type View } from './model.js';
+import {
+  iso,
+  scoreLabels,
+  today,
+  type ConnectChannel,
+  type Route,
+  type Screen,
+  type SiriPlatform,
+  type View,
+} from './model.js';
 
 const PANEL_SCREENS = new Set<string>(['journal', 'stats', 'period', 'rubric']);
-const ROUTE_QUERY_PARAMS = ['date', 'month', 'screen', 'view', 'event', 'agent'] as const;
+const ROUTE_QUERY_PARAMS = [
+  'date',
+  'month',
+  'screen',
+  'view',
+  'event',
+  'channel',
+  'agent',
+  'platform',
+] as const;
+
+function parseConnectChannel(value: string | null): ConnectChannel {
+  if (value === 'messengers' || value === 'siri' || value === 'mcp') {
+    return value;
+  }
+  return 'mcp';
+}
+
+function parseSiriPlatform(value: string | null): SiriPlatform {
+  return value === 'mac' ? 'mac' : 'ios';
+}
 
 export function hasExplicitRoute(url: URL): boolean {
   return ROUTE_QUERY_PARAMS.some((param) => url.searchParams.has(param));
@@ -51,12 +80,27 @@ export function parseRoute(
   const screen = query.get('screen');
 
   if (screen === 'connect') {
+    const channel = parseConnectChannel(query.get('channel'));
+    if (channel === 'messengers') {
+      return { view, anchor, monthAnchor, screen, channel };
+    }
+    if (channel === 'siri') {
+      return {
+        view,
+        anchor,
+        monthAnchor,
+        screen,
+        channel,
+        platform: parseSiriPlatform(query.get('platform')),
+      };
+    }
     const agent = query.get('agent') || '';
     return {
       view,
       anchor,
       monthAnchor,
       screen,
+      channel,
       assistant: assistantIds.includes(agent) ? agent : 'chatgpt',
     };
   }
@@ -87,7 +131,9 @@ export function formatRouteHref({
   screen,
   event,
   eventId,
+  channel,
   assistant,
+  platform,
 }: Route): string {
   const query = new URLSearchParams();
   if (view !== 'month') {
@@ -103,7 +149,14 @@ export function formatRouteHref({
     query.set('month', iso(monthAnchor).slice(0, 7));
   }
   if (screen === 'connect') {
-    query.set('agent', assistant || 'chatgpt');
+    if (channel === 'messengers') {
+      query.set('channel', 'messengers');
+    } else if (channel === 'siri') {
+      query.set('channel', 'siri');
+      query.set('platform', platform || 'ios');
+    } else {
+      query.set('agent', assistant || 'chatgpt');
+    }
   }
   if (screen === 'event') {
     query.set('event', event?.id || eventId || '');

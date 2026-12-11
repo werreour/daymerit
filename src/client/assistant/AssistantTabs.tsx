@@ -25,10 +25,11 @@ function nextTabId(currentKey: AssistantId, keyName: string): AssistantId | null
   return orderedIds[(orderedIds.indexOf(currentKey) + step) % count] ?? 'chatgpt';
 }
 
-function useTabIndicator(
+export function useTabIndicator<K extends string>(
   listRef: { current: HTMLDivElement | null },
-  tabRefs: { current: Partial<Record<AssistantId, HTMLButtonElement | null>> },
-  selectedId: AssistantId,
+  tabRefs: { current: Partial<Record<K, HTMLButtonElement | null>> },
+  ids: readonly K[],
+  selectedId: K,
   language: string,
 ) {
   const [indicator, setIndicator] = useState<{ x: number; width: number } | null>(null);
@@ -55,7 +56,7 @@ function useTabIndicator(
         measureIndicator();
       });
       observer.observe(list);
-      for (const id of orderedIds) {
+      for (const id of ids) {
         const button = tabRefs.current[id];
         if (button) {
           observer.observe(button);
@@ -73,7 +74,7 @@ function useTabIndicator(
       disposed = true;
       observer?.disconnect();
     };
-  }, [language, listRef, measureIndicator, tabRefs]);
+  }, [ids, language, listRef, measureIndicator, tabRefs]);
 
   return indicator;
 }
@@ -83,7 +84,7 @@ export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
   const tabRefs = useRef<Partial<Record<AssistantId, HTMLButtonElement | null>>>({});
   const pendingFocusRef = useRef<{ id: AssistantId; preventScroll: boolean } | null>(null);
   const language = getLanguage();
-  const indicator = useTabIndicator(listRef, tabRefs, selectedId, language);
+  const indicator = useTabIndicator(listRef, tabRefs, orderedIds, selectedId, language);
 
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current;

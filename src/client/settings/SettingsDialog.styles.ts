@@ -171,6 +171,24 @@ export const connectionsLinkSubtitle = css`
   line-height: 1.4;
 `;
 
+export const connectionsLinkStatus = css`
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.3;
+`;
+
+export const connectionsLinkActive = css`
+  color: #486b40;
+`;
+
+export const connectionsHubList = css`
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+`;
+
 export const languageOptions = css`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

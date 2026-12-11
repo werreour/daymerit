@@ -10,16 +10,15 @@ import { parseTelegramUrl } from '../auth/auth-helpers.js';
 import { t } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './SettingsAccountSection.styles.js';
-import { settingsSection } from './SettingsDialog.styles.js';
 
 const LINK_INITIAL_POLL_DELAY = 1500;
 const LINK_POLL_DELAY = 2500;
 
 export interface SettingsMessengersSectionProps {
   profile: Profile | null;
-  open: boolean;
   onProfileChange: (profile: Profile) => void;
   onError: (error: unknown) => void;
+  onClearError?: (() => void) | undefined;
 }
 
 interface TelegramPollerState {
@@ -260,73 +259,118 @@ function useTelegramLinkAction({
   return { busy, trigger };
 }
 
+const UPCOMING_MESSENGERS = [
+  { id: 'whatsapp', name: 'WhatsApp' },
+  { id: 'discord', name: 'Discord' },
+] as const;
+
+function TelegramMessengerRow({
+  connected,
+  emailVerified,
+  busy,
+  botUrl,
+  onToggle,
+}: {
+  connected: boolean;
+  emailVerified: boolean;
+  busy: boolean;
+  botUrl: string | null;
+  onToggle: () => void;
+}) {
+  return (
+    <div class={styles.accountRow} role="group" aria-labelledby="messenger-telegram-name">
+      <div class={styles.linkedAccount}>
+        <div class={styles.linkedAccountInfo}>
+          <span id="messenger-telegram-name" class={styles.linkedAccountName}>
+            Telegram
+          </span>
+          <small
+            id="telegram-account-state"
+            class={cx(styles.linkedAccountState, connected && styles.linkedAccountConnected)}
+          >
+            {t(connected ? 'Connected' : 'Not connected')}
+          </small>
+        </div>
+        <button
+          type="button"
+          id="link-telegram"
+          class={styles.linkedAccountButton}
+          disabled={busy || (connected && !emailVerified)}
+          title={
+            connected && !emailVerified
+              ? t('Verify an email before disconnecting Telegram.')
+              : undefined
+          }
+          onClick={onToggle}
+        >
+          {t(connected ? 'Disconnect linked account' : 'Connect')}
+        </button>
+      </div>
+      <a
+        id="telegram-link-open"
+        class={styles.telegramPendingLink}
+        {...(botUrl ? { href: botUrl } : {})}
+        target="_blank"
+        rel="noopener noreferrer"
+        hidden={!botUrl}
+      >
+        {t('Open Telegram')}
+      </a>
+    </div>
+  );
+}
+
+function UpcomingMessengerRow({ id, name }: { id: string; name: string }) {
+  return (
+    <div class={styles.accountRow} role="group" aria-labelledby={`messenger-${id}-name`}>
+      <div class={styles.linkedAccount}>
+        <div class={styles.linkedAccountInfo}>
+          <span id={`messenger-${id}-name`} class={styles.linkedAccountName}>
+            {name}
+          </span>
+          <small class={styles.linkedAccountState}>{t('Coming soon')}</small>
+        </div>
+        <button type="button" id={`link-${id}`} class={styles.linkedAccountButton} disabled>
+          {t('Connect')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsMessengersSection({
   profile,
-  open,
   onProfileChange,
   onError,
+  onClearError,
 }: SettingsMessengersSectionProps) {
-  const openLifetime = useAbortLifetime(open);
-  const telegramLink = useTelegramLinkPoller(profile?.id, open, openLifetime, onError);
+  const openLifetime = useAbortLifetime(true);
+  const telegramLink = useTelegramLinkPoller(profile?.id, true, openLifetime, onError);
   const { busy: telegramBusy, trigger: handleTelegramLink } = useTelegramLinkAction({
     profile,
-    open,
+    open: true,
     openLifetime,
     startPolling: telegramLink.start,
     onProfileChange,
     onError,
   });
 
-  const telegramConnected = Boolean(profile?.telegram);
-
   return (
-    <section id="messengers-settings" class={settingsSection} hidden={!profile}>
-      <h3>{t('Messengers')}</h3>
+    <section id="messengers-settings" hidden={!profile}>
       <div class={styles.accountCard}>
-        <div class={styles.accountRow} role="group" aria-labelledby="messenger-telegram-name">
-          <div class={styles.linkedAccount}>
-            <div class={styles.linkedAccountInfo}>
-              <span id="messenger-telegram-name" class={styles.linkedAccountName}>
-                Telegram
-              </span>
-              <small
-                id="telegram-account-state"
-                class={cx(
-                  styles.linkedAccountState,
-                  telegramConnected && styles.linkedAccountConnected,
-                )}
-              >
-                {t(telegramConnected ? 'Connected' : 'Not connected')}
-              </small>
-            </div>
-            <button
-              type="button"
-              id="link-telegram"
-              class={styles.linkedAccountButton}
-              disabled={telegramBusy || (telegramConnected && !profile?.emailVerified)}
-              title={
-                telegramConnected && !profile?.emailVerified
-                  ? t('Verify an email before disconnecting Telegram.')
-                  : undefined
-              }
-              onClick={() => {
-                void handleTelegramLink();
-              }}
-            >
-              {t(telegramConnected ? 'Disconnect linked account' : 'Connect')}
-            </button>
-          </div>
-          <a
-            id="telegram-link-open"
-            class={styles.telegramPendingLink}
-            {...(telegramLink.botUrl ? { href: telegramLink.botUrl } : {})}
-            target="_blank"
-            rel="noopener noreferrer"
-            hidden={!telegramLink.botUrl}
-          >
-            {t('Open Telegram')}
-          </a>
-        </div>
+        <TelegramMessengerRow
+          connected={Boolean(profile?.telegram)}
+          emailVerified={Boolean(profile?.emailVerified)}
+          busy={telegramBusy}
+          botUrl={telegramLink.botUrl}
+          onToggle={() => {
+            onClearError?.();
+            void handleTelegramLink();
+          }}
+        />
+        {UPCOMING_MESSENGERS.map((messenger) => (
+          <UpcomingMessengerRow key={messenger.id} id={messenger.id} name={messenger.name} />
+        ))}
       </div>
     </section>
   );

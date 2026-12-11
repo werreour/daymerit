@@ -497,14 +497,20 @@ export const speedBtn = css`
 
 export const chapterStrip = css`
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px;
   background: #f4f7f0;
   border-top: 1px solid #e3ebdd;
 
   @media (max-width: 520px) {
+    grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
   }
 `;
 

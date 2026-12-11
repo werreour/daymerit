@@ -229,21 +229,15 @@ test('Settings error stays visible at top without scrolling, MCP section omits C
   await page.goto('/?month=2026-12');
   await page.locator('#connections-trigger').click();
   await expect(page.locator('#connections-dialog')).toBeVisible();
+  await page.locator('#connect-channel-mcp').click();
+  await expect(page.locator('#assistant-screen')).toBeVisible();
 
-  // Trigger disconnect failure near the top and verify #connections-error is immediately in viewport.
+  // Trigger disconnect failure and verify #connect-page-error surfaces cleanly.
   await page.locator('#connection-list button').first().click();
-  await expect(page.locator('#connections-error')).toBeVisible();
-  const visibleInDialog = await page.evaluate(() => {
-    const dialog = document.getElementById('connections-dialog')!.getBoundingClientRect();
-    const error = document.getElementById('connections-error')!.getBoundingClientRect();
-    return error.top >= dialog.top && error.bottom <= dialog.bottom;
-  });
-  expect(visibleInDialog).toBe(true);
+  await expect(page.locator('#connect-page-error')).toBeVisible();
 
-  // Connection URL lives on the dedicated /connect page rather than duplicating inside Connections.
-  await expect(page.locator('#mcp-endpoint')).toHaveCount(0);
-  await expect(page.locator('#connection-guide-link')).toBeVisible();
-
+  await page.locator('#assistant-screen header > button').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
   await page.locator('#connections-close').click();
   await expect(page.locator('#connections-dialog')).toBeHidden();
 

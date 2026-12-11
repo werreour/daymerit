@@ -293,5 +293,22 @@
   "Connections": "Verbindungen",
   "Messengers": "Messenger",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram, Apple-Kurzbefehle & Siri und KI-Assistenten",
-  "Back to Connections": "Zurück zu den Verbindungen"
+  "Back to Connections": "Zurück zu den Verbindungen",
+  "Active": "Aktiv",
+  "Coming soon": "Demnächst",
+  "Connected apps": "Verbundene Apps",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "Schick eine kurze Nachricht — Daymerit bewertet und protokolliert deine Aktivität automatisch.",
+  "Add the shortcut": "Kurzbefehl hinzufügen",
+  "Rename to any Siri phrase": "In beliebigen Siri-Befehl umbenennen",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "Benenne „log my activity“ in Apple-Kurzbefehlen in eine kurze Phrase in deiner Sprache um. Siri startet den Kurzbefehl genau über diesen Namen.",
+  "Try it with Siri": "Mit Siri testen",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "Sag „Hey Siri“ gefolgt vom Namen deines Kurzbefehls oder lege ihn auf Home-Bildschirm, Sperrbildschirm oder Aktionstaste.",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "Starte den Kurzbefehl über Siri, „An Siri schreiben“, Spotlight oder das Kurzbefehle-Symbol in der Menüleiste.",
+  "{name}: Connected": "{name}: Verbunden",
+  "iPhone & iPad": "iPhone und iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Öffne „Zu Apple Kurzbefehle hinzufügen“, füge dein Token beim einmaligen Import-Hinweis ein und speichere den Kurzbefehl.",
+  "Follow the manual setup steps above to create the shortcut with your token.": "Folge den Schritten zur manuellen Einrichtung oben, um den Kurzbefehl mit deinem Token zu erstellen.",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "„Hey Siri, Aktivität erfassen“ → „Heute Morgen 5 km gelaufen“",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → „Aktivität erfassen“ → „90 Minuten konzentriert gearbeitet“"
 }

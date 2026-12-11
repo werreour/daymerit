@@ -370,7 +370,7 @@ test('A21: Standalone /connect rejects lookalike-prefix referrers and guide tab 
   await page.goto('/?month=2026-12');
   await page.locator('#connections-trigger').click();
   await expect(page.locator('#connections-dialog')).toBeVisible();
-  await page.locator('#connection-guide-link').click();
+  await page.locator('#connect-channel-mcp').click();
   await expect(page.locator('#assistant-screen')).toBeVisible();
   await page.getByRole('tab', { name: 'Grok', exact: true }).click();
   await expect(page).toHaveURL(/agent=grok/);

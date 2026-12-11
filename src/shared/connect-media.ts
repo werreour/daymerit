@@ -47,3 +47,8 @@ export const connectMedia = {
     ],
   },
 } as const satisfies Record<'chatgpt' | 'grok' | 'claude', ConnectVideoMedia>;
+
+export const siriPosters = {
+  ios: '/connect-media/siri-ios-poster-22da5ad9883458e3.webp',
+  mac: '/connect-media/siri-mac-poster-e2831f3727852d44.webp',
+} as const satisfies Record<'ios' | 'mac', string>;

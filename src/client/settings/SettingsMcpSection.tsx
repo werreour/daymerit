@@ -4,14 +4,12 @@ import { type Profile } from '../api/account.js';
 import { deleteConnection, listConnections, type Connection } from '../api/connections.js';
 import { getLocale, t } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime } from '../ui/useAbortLifetime.js';
-import { settingsSection } from './SettingsDialog.styles.js';
 import * as styles from './SettingsMcpSection.styles.js';
 
 export interface SettingsMcpSectionProps {
   profile: Profile | null;
-  open: boolean;
   onError: (error: unknown) => void;
-  onOpenGuide: () => void;
+  onClearError?: (() => void) | undefined;
 }
 
 function appendUniqueConnections(
@@ -247,38 +245,13 @@ function useConnectionsList(
   };
 }
 
-export function SettingsMcpSection({
-  profile,
-  open,
-  onError,
-  onOpenGuide,
-}: SettingsMcpSectionProps) {
+export function SettingsMcpSection({ profile, onError, onClearError }: SettingsMcpSectionProps) {
   const { connections, hasMore, loading, loadingMore, disconnectingIds, loadMore, disconnect } =
-    useConnectionsList(open, profile, onError);
+    useConnectionsList(true, profile, onError);
 
   return (
-    <section id="mcp-settings" class={settingsSection} hidden={!profile}>
-      <h3>{t('AI connections')}</h3>
-      <a
-        id="connection-guide-link"
-        href="/connect.html"
-        class={styles.settingsConnect}
-        onClick={(event) => {
-          if (
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          ) {
-            return;
-          }
-          event.preventDefault();
-          onOpenGuide();
-        }}
-      >
-        {t('Connect your assistant')}
-      </a>
+    <section id="mcp-settings" class={styles.embeddedSection} hidden={!profile}>
+      <h3>{t('Connected apps')}</h3>
       <ul id="connection-list" class={styles.tokenList}>
         {!connections.length ? (
           <li class={styles.emptyConnections}>{t('No apps connected yet.')}</li>
@@ -293,6 +266,7 @@ export function SettingsMcpSection({
                 type="button"
                 disabled={disconnectingIds.has(connection.id)}
                 onClick={() => {
+                  onClearError?.();
                   void disconnect(connection.id);
                 }}
               >
@@ -310,6 +284,7 @@ export function SettingsMcpSection({
           disabled={loading || loadingMore || disconnectingIds.size > 0}
           aria-busy={loadingMore ? 'true' : undefined}
           onClick={() => {
+            onClearError?.();
             void loadMore();
           }}
         >

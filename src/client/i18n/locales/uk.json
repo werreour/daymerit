@@ -293,5 +293,22 @@
   "Connections": "Підключення",
   "Messengers": "Месенджери",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram, Швидкі команди Apple та Siri, ШІ-помічники",
-  "Back to Connections": "Назад до підключень"
+  "Back to Connections": "Назад до підключень",
+  "Active": "Активно",
+  "Coming soon": "Незабаром",
+  "Connected apps": "Підключені застосунки",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "Надішліть коротке повідомлення — Daymerit сам оцінить і запише подію.",
+  "Add the shortcut": "Додайте команду",
+  "Rename to any Siri phrase": "Перейменуйте на будь-яку фразу для Siri",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "У «Швидких командах» перейменуйте «log my activity» на будь-яку коротку фразу вашою мовою — Siri запускає команду саме за цією назвою.",
+  "Try it with Siri": "Спробуйте з Siri",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "Скажіть «Привіт, Siri» і назву вашої команди — або додайте її на головний екран, екран блокування чи кнопку дії.",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "Запускайте команду через Siri, «Введення тексту для Siri», Spotlight або іконку «Швидких команд» у рядку меню.",
+  "{name}: Connected": "{name}: Підключено",
+  "iPhone & iPad": "iPhone і iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Відкрийте «Додати в Швидкі команди», один раз вставте токен під час імпорту та збережіть команду.",
+  "Follow the manual setup steps above to create the shortcut with your token.": "Виконайте кроки ручного налаштування вище, щоб створити команду зі своїм токеном.",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "«Привіт, Siri, запиши активність» → «Пробіг 5 км зранку»",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → «запиши активність» → «Зосереджена робота 90 хвилин»"
 }

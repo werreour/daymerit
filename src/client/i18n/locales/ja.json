@@ -293,5 +293,22 @@
   "Connections": "接続",
   "Messengers": "メッセンジャー",
   "Telegram, Apple Shortcuts & Siri, and AI assistants": "Telegram、AppleショートカットとSiri、AIアシスタント",
-  "Back to Connections": "接続に戻る"
+  "Back to Connections": "接続に戻る",
+  "Active": "有効",
+  "Coming soon": "近日公開",
+  "Connected apps": "接続済みのアプリ",
+  "Send activities in a quick message. Daymerit scores and logs them for you.": "短いメッセージを送るだけで、Daymeritが自動で採点して記録します。",
+  "Add the shortcut": "ショートカットを追加",
+  "Rename to any Siri phrase": "好きなSiriフレーズに名前を変更",
+  "In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.": "Appleショートカットで「log my activity」を日本語などの短いフレーズに変更できます。Siriはその名前で起動します。",
+  "Try it with Siri": "Siriで試す",
+  "Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.": "「Hey Siri」に続けてショートカット名を言うか、ホーム画面・ロック画面・アクションボタンに配置できます。",
+  "Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.": "Siri、「Siriにタイプ入力」、Spotlight、またはメニューバーのショートカットから実行できます。",
+  "{name}: Connected": "{name}：接続済み",
+  "iPhone & iPad": "iPhone と iPad",
+  "Mac": "Mac",
+  "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "「Appleショートカットに追加」を開き、読み込み時に一度だけ表示される入力欄へトークンを貼り付けて保存してください。",
+  "Follow the manual setup steps above to create the shortcut with your token.": "上の手動設定手順に沿って、トークンを使ったショートカットを作成してください。",
+  "“Hey Siri, log my activity” → “Ran 5 km this morning”": "「Hey Siri、活動を記録」→「今朝5km走った」",
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight →「活動を記録」→「90分間集中して作業した」"
 }

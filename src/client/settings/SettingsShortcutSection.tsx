@@ -1,10 +1,6 @@
 import type { RefObject } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import {
-  APPLE_SHORTCUT_ORIGIN,
-  APPLE_SHORTCUT_URL,
-  DEFAULT_PUBLIC_URL,
-} from '../../shared/config.js';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { APPLE_SHORTCUT_ORIGIN, DEFAULT_PUBLIC_URL } from '../../shared/config.js';
 import { SHORTCUT_MESSAGE_PATH, type ShortcutStatus } from '../../shared/shortcut-api.js';
 import { isValidTimeZone } from '../../shared/time-zone.js';
 import type { Profile } from '../api/account.js';
@@ -13,7 +9,6 @@ import { getLocale, LocalizedText, t } from '../i18n/register.js';
 import type { ProfileSetter } from '../stores/index.js';
 import { icon } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime } from '../ui/useAbortLifetime.js';
-import { settingsNote, settingsSection } from './SettingsDialog.styles.js';
 import * as styles from './SettingsShortcutSection.styles.js';
 
 const EMPTY_SHORTCUT_STATUS: ShortcutStatus = {
@@ -26,9 +21,9 @@ type PendingAction = 'rotate' | 'revoke' | null;
 
 export interface SettingsShortcutSectionProps {
   profile: Profile | null;
-  open: boolean;
   onProfileChange: ProfileSetter;
   onError: (error: unknown) => void;
+  onClearError?: (() => void) | undefined;
 }
 
 function formatUnixTimestamp(epochSeconds: number, timeZone: string | null | undefined): string {
@@ -89,58 +84,26 @@ function useCopyText() {
   return { copiedKey, copy };
 }
 
-function IssuedTokenBanner({
-  token,
-  copied,
-  onCopy,
-}: {
-  token: string;
-  copied: boolean;
-  onCopy: (codeRef: RefObject<HTMLElement | null>) => void;
-}) {
-  const codeRef = useRef<HTMLElement>(null);
-  return (
-    <div id="shortcut-token-reveal" class={styles.tokenBanner}>
-      <div class={styles.tokenRow}>
-        <code ref={codeRef} id="shortcut-token-value" class={styles.tokenValue}>
-          {token}
-        </code>
-        <button
-          id="copy-shortcut-token"
-          type="button"
-          class={styles.copyButton}
-          aria-label={t('Copy: {label}', { label: t('Shortcut token') })}
-          onClick={() => onCopy(codeRef)}
-        >
-          {copied ? t('Copied') : t('Copy')}
-        </button>
-      </div>
-      <p class={styles.tokenHint} role="status">
-        {t('Shown once. Save this token in your Apple Shortcut now.')}
-      </p>
-    </div>
-  );
-}
-
-function ConfirmShortcutAction({
-  action,
+function InlineConfirm({
+  pending,
   busy,
   onConfirm,
   onCancel,
 }: {
-  action: Exclude<PendingAction, null>;
+  pending: Exclude<PendingAction, null>;
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const message =
-    action === 'rotate'
-      ? t('This replaces your current shortcut token and breaks existing shortcuts until updated.')
-      : t('This disables your current shortcut token immediately.');
-  const label = action === 'rotate' ? t('Regenerate token') : t('Revoke');
+  const prompt =
+    pending === 'rotate'
+      ? t('Regenerating replaces your existing token immediately. Update your Apple Shortcut.')
+      : t('Revoking disconnects your Apple Shortcut immediately until you create a new token.');
+  const confirmLabel = pending === 'rotate' ? t('Regenerate token') : t('Revoke');
+
   return (
     <div id="shortcut-confirm" class={styles.confirmBox} role="alert">
-      <p>{message}</p>
+      <p>{prompt}</p>
       <div class={styles.actionRow}>
         <button
           id="shortcut-confirm-button"
@@ -149,7 +112,7 @@ function ConfirmShortcutAction({
           disabled={busy}
           onClick={onConfirm}
         >
-          {label}
+          {confirmLabel}
         </button>
         <button
           id="shortcut-cancel-button"
@@ -165,66 +128,7 @@ function ConfirmShortcutAction({
   );
 }
 
-function ShortcutTokenStatusHeader({
-  status,
-  timeZone,
-}: {
-  status: ShortcutStatus;
-  timeZone: string | null | undefined;
-}) {
-  const createdAt = status.configured ? status.createdAt : null;
-  const lastUsedAt = status.configured ? status.lastUsedAt : null;
-  return (
-    <div class={styles.shortcutHeader}>
-      <span class={styles.fieldLabel}>{t('Shortcut token')}</span>
-      {createdAt !== null ? (
-        <p id="shortcut-status-label" class={styles.statusValue}>
-          <LocalizedText
-            message="Active · Created {date}"
-            slots={{
-              date: (
-                <span class={styles.nowrapDate}>{formatUnixTimestamp(createdAt, timeZone)}</span>
-              ),
-            }}
-          />{' '}
-          <span class={styles.activeMark} aria-hidden="true">
-            ✓
-          </span>
-        </p>
-      ) : (
-        <p id="shortcut-status-label" class={styles.emptyValue}>
-          {t('No shortcut token yet.')}
-        </p>
-      )}
-      {lastUsedAt !== null && (
-        <p class={styles.statusSubtle}>
-          <LocalizedText
-            message="Last used {date}"
-            slots={{
-              date: (
-                <span class={styles.nowrapDate}>{formatUnixTimestamp(lastUsedAt, timeZone)}</span>
-              ),
-            }}
-          />
-        </p>
-      )}
-    </div>
-  );
-}
-
-function ShortcutTokenRow({
-  status,
-  timeZone,
-  issuedToken,
-  pendingConfirm,
-  busy,
-  copied,
-  onCreate,
-  onRequestConfirm,
-  onConfirm,
-  onCancel,
-  onCopyToken,
-}: {
+interface TokenRowProps {
   status: ShortcutStatus;
   timeZone: string | null | undefined;
   issuedToken: string | null;
@@ -236,89 +140,189 @@ function ShortcutTokenRow({
   onConfirm: () => void;
   onCancel: () => void;
   onCopyToken: (ref: RefObject<HTMLElement | null>) => void;
+}
+
+function EmbeddedTokenValue({
+  showIssued,
+  issuedToken,
+  configured,
+  createdText,
+  codeRef,
+}: {
+  showIssued: boolean;
+  issuedToken: string | null;
+  configured: boolean;
+  createdText: string | null;
+  codeRef: RefObject<HTMLElement | null>;
 }) {
-  const { configured } = status;
   return (
-    <div class={styles.shortcutRow}>
-      <ShortcutTokenStatusHeader status={status} timeZone={timeZone} />
-      {issuedToken && !pendingConfirm && (
-        <IssuedTokenBanner token={issuedToken} copied={copied} onCopy={onCopyToken} />
-      )}
-      {pendingConfirm ? (
-        <ConfirmShortcutAction
-          action={pendingConfirm}
-          busy={busy}
-          onConfirm={onConfirm}
-          onCancel={onCancel}
-        />
+    <div
+      id={showIssued ? 'shortcut-token-reveal' : 'shortcut-status-label'}
+      class={styles.embeddedValueBox}
+    >
+      {showIssued && issuedToken ? (
+        <code ref={codeRef} id="shortcut-token-value" class={styles.embeddedCode}>
+          {issuedToken}
+        </code>
+      ) : configured && createdText ? (
+        <span>
+          <span class={styles.activeMark} aria-hidden="true">
+            ✓{' '}
+          </span>
+          <LocalizedText
+            message="Active · Created {date}"
+            slots={{ date: <span class={styles.nowrapDate}>{createdText}</span> }}
+          />
+        </span>
       ) : (
-        <div class={styles.actionRow}>
-          <button
-            id="shortcut-issue-button"
-            type="button"
-            class={configured ? styles.secondaryButton : styles.primaryButton}
-            disabled={busy}
-            onClick={() => {
-              if (configured) {
-                onRequestConfirm('rotate');
-                return;
-              }
-              onCreate();
-            }}
-          >
-            {configured ? t('Regenerate token') : t('Create shortcut token')}
-          </button>
-          {configured && (
-            <button
-              id="shortcut-revoke-button"
-              type="button"
-              class={styles.subtleDangerButton}
-              disabled={busy}
-              onClick={() => onRequestConfirm('revoke')}
-            >
-              {t('Revoke')}
-            </button>
-          )}
-        </div>
+        <span class={styles.embeddedValueMuted}>{t('No shortcut token yet.')}</span>
       )}
     </div>
   );
 }
 
-function showAppleShortcutTemplate(): boolean {
-  if (!APPLE_SHORTCUT_URL || !APPLE_SHORTCUT_ORIGIN) {
+function EmbeddedTokenActions({
+  showIssued,
+  configured,
+  busy,
+  copied,
+  codeRef,
+  onCopyToken,
+  onCreate,
+  onRequestConfirm,
+}: {
+  showIssued: boolean;
+  configured: boolean;
+  busy: boolean;
+  copied: boolean;
+  codeRef: RefObject<HTMLElement | null>;
+  onCopyToken: (ref: RefObject<HTMLElement | null>) => void;
+  onCreate: () => void;
+  onRequestConfirm: (action: Exclude<PendingAction, null>) => void;
+}) {
+  return (
+    <div class={styles.embeddedActions}>
+      {showIssued && (
+        <button
+          id="copy-shortcut-token"
+          type="button"
+          class={styles.embeddedActionButton}
+          aria-label={t('Copy: {label}', { label: t('Shortcut token') })}
+          onClick={() => onCopyToken(codeRef)}
+        >
+          {copied ? t('Copied') : t('Copy')}
+        </button>
+      )}
+      <button
+        id="shortcut-issue-button"
+        type="button"
+        class={styles.embeddedActionButton}
+        disabled={busy}
+        onClick={() => {
+          if (configured) {
+            onRequestConfirm('rotate');
+          } else {
+            onCreate();
+          }
+        }}
+      >
+        {configured ? t('Regenerate token') : t('Create shortcut token')}
+      </button>
+      {configured && (
+        <button
+          id="shortcut-revoke-button"
+          type="button"
+          class={styles.embeddedDangerButton}
+          disabled={busy}
+          onClick={() => onRequestConfirm('revoke')}
+        >
+          {t('Revoke')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EmbeddedShortcutTokenRow({
+  status,
+  timeZone,
+  issuedToken,
+  pendingConfirm,
+  busy,
+  copied,
+  onCreate,
+  onRequestConfirm,
+  onConfirm,
+  onCancel,
+  onCopyToken,
+}: TokenRowProps) {
+  const codeRef = useRef<HTMLElement>(null);
+  const createdText =
+    status.configured && status.createdAt !== null
+      ? formatUnixTimestamp(status.createdAt, timeZone)
+      : null;
+  const lastUsedText =
+    status.configured && status.lastUsedAt !== null
+      ? formatUnixTimestamp(status.lastUsedAt, timeZone)
+      : null;
+  const showIssued = Boolean(issuedToken);
+
+  return (
+    <div class={styles.shortcutRowEmbedded}>
+      <span class={styles.embeddedLabel}>{t('Shortcut token')}</span>
+      <div class={styles.embeddedBar}>
+        <EmbeddedTokenValue
+          showIssued={showIssued}
+          issuedToken={issuedToken}
+          configured={status.configured}
+          createdText={createdText}
+          codeRef={codeRef}
+        />
+        <EmbeddedTokenActions
+          showIssued={showIssued}
+          configured={status.configured}
+          busy={busy}
+          copied={copied}
+          codeRef={codeRef}
+          onCopyToken={onCopyToken}
+          onCreate={onCreate}
+          onRequestConfirm={onRequestConfirm}
+        />
+      </div>
+      {showIssued && (
+        <p class={styles.embeddedHint}>
+          {t('Shown once. Save this token in your Apple Shortcut now.')}
+        </p>
+      )}
+      {!showIssued && lastUsedText && (
+        <p class={styles.embeddedHint}>
+          <LocalizedText
+            message="Last used {date}"
+            slots={{ date: <span class={styles.nowrapDate}>{lastUsedText}</span> }}
+          />
+        </p>
+      )}
+      {pendingConfirm !== null && (
+        <InlineConfirm
+          pending={pendingConfirm}
+          busy={busy}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        />
+      )}
+    </div>
+  );
+}
+
+export function showAppleShortcutTemplate(): boolean {
+  if (typeof location === 'undefined') {
     return false;
   }
   if (location.origin === APPLE_SHORTCUT_ORIGIN) {
     return true;
   }
-  const isLocalPreview = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-  return isLocalPreview && DEFAULT_PUBLIC_URL === APPLE_SHORTCUT_ORIGIN;
-}
-
-function ShortcutInstallRow({ emphasize }: { emphasize: boolean }) {
-  if (!showAppleShortcutTemplate()) {
-    return null;
-  }
-  return (
-    <div class={styles.shortcutRow}>
-      <div class={styles.installRow}>
-        <a
-          id="shortcut-install-link"
-          class={`${emphasize ? styles.primaryButton : styles.secondaryButton} ${styles.installLink}`}
-          href={APPLE_SHORTCUT_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>{t('Add to Apple Shortcuts')}</span>
-          <span aria-hidden="true">↗</span>
-        </a>
-        <p class={styles.statusSubtle}>
-          {t('Opens Apple Shortcuts and asks for your token once.')}
-        </p>
-      </div>
-    </div>
-  );
+  const localHost = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+  return localHost && DEFAULT_PUBLIC_URL === APPLE_SHORTCUT_ORIGIN;
 }
 
 function ShortcutSetupDisclosure({
@@ -328,11 +332,11 @@ function ShortcutSetupDisclosure({
 }: {
   endpointUrl: string;
   copied: boolean;
-  onCopyUrl: (codeRef: RefObject<HTMLElement | null>) => void;
+  onCopyUrl: (ref: RefObject<HTMLElement | null>) => void;
 }) {
   const urlRef = useRef<HTMLElement>(null);
   return (
-    <div class={styles.shortcutRow}>
+    <div class={styles.shortcutRowEmbedded}>
       <details id="shortcut-setup-details" class={styles.setupDisclosure}>
         <summary>
           <span>{t('How to set up Apple Shortcuts')}</span>
@@ -342,13 +346,12 @@ function ShortcutSetupDisclosure({
         </summary>
         <div class={styles.setupBody}>
           <div>
-            <strong>{t('Endpoint URL')}</strong>
+            <span class={styles.fieldLabel}>{t('Endpoint URL')}</span>
             <div class={styles.endpointRow}>
               <code ref={urlRef} id="shortcut-endpoint-url">
                 {endpointUrl}
               </code>
               <button
-                id="copy-shortcut-url"
                 type="button"
                 class={styles.copyButton}
                 aria-label={t('Copy: {label}', { label: t('Endpoint URL') })}
@@ -359,6 +362,11 @@ function ShortcutSetupDisclosure({
             </div>
           </div>
           <ol class={styles.setupSteps}>
+            <li>
+              {t(
+                'Create a shortcut in Apple Shortcuts and name it after the Siri phrase you want.',
+              )}
+            </li>
             <li>{t('Add “Ask for Input” (Text).')}</li>
             <li>
               {t(
@@ -375,19 +383,19 @@ function ShortcutSetupDisclosure({
 }
 
 function useShortcutActions(
-  open: boolean,
   accountId: string | undefined,
   onProfileChange: ProfileSetter,
   onError: (error: unknown) => void,
+  onClearError?: () => void,
 ) {
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingAction>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const active = open && Boolean(accountId);
+  const active = Boolean(accountId);
   const lifetime = useAbortLifetime(active);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setIssuedToken(null);
     setPendingConfirm(null);
     busyRef.current = false;
@@ -403,6 +411,7 @@ function useShortcutActions(
       if (!accountId || busyRef.current) {
         return;
       }
+      onClearError?.();
       const signal = lifetime.getSignal();
       busyRef.current = true;
       setBusy(true);
@@ -419,7 +428,7 @@ function useShortcutActions(
         }
       }
     },
-    [accountId, lifetime, onError],
+    [accountId, lifetime, onClearError, onError],
   );
 
   const createOrRotate = useCallback(
@@ -472,59 +481,51 @@ function useShortcutActions(
 
 export function SettingsShortcutSection({
   profile,
-  open,
   onProfileChange,
   onError,
+  onClearError,
 }: SettingsShortcutSectionProps) {
   const status = profile?.shortcut ?? EMPTY_SHORTCUT_STATUS;
-  const {
-    issuedToken,
-    pendingConfirm,
-    setPendingConfirm,
-    requestConfirm,
-    busy,
-    createOrRotate,
-    revoke,
-  } = useShortcutActions(open, profile?.id, onProfileChange, onError);
+  const actions = useShortcutActions(profile?.id, onProfileChange, onError, onClearError);
   const { copiedKey, copy } = useCopyText();
   const endpointUrl = new URL(SHORTCUT_MESSAGE_PATH, location.origin).href;
+  const hasTemplate = showAppleShortcutTemplate();
 
   return (
-    <section id="shortcut-settings" class={settingsSection} hidden={!profile}>
-      <h3>{t('Apple Shortcuts & Siri')}</h3>
-      <p class={settingsNote}>
-        {t('Log activities with Siri or a quick shortcut on iPhone, iPad, Apple Watch, or Mac.')}
-      </p>
-      <div class={styles.shortcutCard}>
-        <ShortcutTokenRow
+    <section id="shortcut-settings" hidden={!profile}>
+      <div class={styles.shortcutEmbedded}>
+        <EmbeddedShortcutTokenRow
           status={status}
           timeZone={profile?.time_zone}
-          issuedToken={issuedToken}
-          pendingConfirm={pendingConfirm}
-          busy={busy}
+          issuedToken={actions.issuedToken}
+          pendingConfirm={actions.pendingConfirm}
+          busy={actions.busy}
           copied={copiedKey === 'token'}
           onCreate={() => {
-            void createOrRotate();
+            void actions.createOrRotate();
           }}
-          onRequestConfirm={requestConfirm}
+          onRequestConfirm={actions.requestConfirm}
           onConfirm={() => {
-            void (pendingConfirm === 'rotate' ? createOrRotate() : revoke());
+            void (actions.pendingConfirm === 'rotate'
+              ? actions.createOrRotate()
+              : actions.revoke());
           }}
-          onCancel={() => setPendingConfirm(null)}
+          onCancel={() => actions.setPendingConfirm(null)}
           onCopyToken={(ref) => {
-            if (issuedToken) {
-              void copy('token', issuedToken, ref);
+            if (actions.issuedToken) {
+              void copy('token', actions.issuedToken, ref);
             }
           }}
         />
-        <ShortcutInstallRow emphasize={Boolean(issuedToken || status.configured)} />
-        <ShortcutSetupDisclosure
-          endpointUrl={endpointUrl}
-          copied={copiedKey === 'url'}
-          onCopyUrl={(ref) => {
-            void copy('url', endpointUrl, ref);
-          }}
-        />
+        {!hasTemplate && (
+          <ShortcutSetupDisclosure
+            endpointUrl={endpointUrl}
+            copied={copiedKey === 'url'}
+            onCopyUrl={(ref) => {
+              void copy('url', endpointUrl, ref);
+            }}
+          />
+        )}
       </div>
     </section>
   );

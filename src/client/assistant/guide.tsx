@@ -1,8 +1,7 @@
-import { render, type RefObject } from 'preact';
+import { render, type ComponentChildren, type RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { SOURCE_URL } from '../../shared/config.js';
-import { getLanguage, t } from '../i18n/register.js';
-import { brandMark, icon, iconButton, inlineLink } from '../ui/controls.styles.js';
+import { t } from '../i18n/register.js';
+import { inlineLink } from '../ui/controls.styles.js';
 import {
   agents,
   assistantIds,
@@ -11,7 +10,7 @@ import {
   type AssistantId,
 } from './agents.js';
 import { AssistantTabs } from './AssistantTabs.js';
-import { ConnectLanguagePicker } from './ConnectLanguagePicker.js';
+import { ConnectShell } from './ConnectShell.js';
 import { Disclosure } from './Disclosure.js';
 import * as styles from './guide.styles.js';
 import { GuideSteps } from './GuideSteps.js';
@@ -25,6 +24,7 @@ export interface AssistantGuideOptions {
   languageError?: string | null | undefined;
   onBack?: (() => void) | undefined;
   backLabel?: string | undefined;
+  connectedApps?: ComponentChildren | undefined;
 }
 
 function cancelAnimations(animationsRef: RefObject<Animation[]>) {
@@ -264,68 +264,27 @@ export function AssistantGuide({
   languageError = null,
   onBack,
   backLabel = 'Back to Connections',
+  connectedApps,
 }: AssistantGuideOptions) {
-  const language = getLanguage();
   const id: AssistantId =
     selected && Object.hasOwn(agents, selected) ? (selected as AssistantId) : 'chatgpt';
 
   return (
-    <div class={styles.assistantShell} data-assistant={id} lang={language}>
-      <header class={styles.assistantHeader}>
-        <button
-          type="button"
-          class={styles.guideBack}
-          onClick={() => (onBack ? onBack() : location.assign('/'))}
-        >
-          <span>← </span>
-          {t(backLabel)}
-        </button>
-        <div class={styles.assistantHeaderRight}>
-          <span class={styles.assistantBrand}>
-            <img
-              class={brandMark}
-              src="/favicon.svg"
-              alt=""
-              width={23}
-              height={23}
-              aria-hidden="true"
-            />
-            Daymerit
-          </span>
-          <a
-            id="connect-source-link"
-            class={iconButton}
-            href={SOURCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t('Source code')}
-            title={t('Source code')}
-          >
-            <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 19c-4 1-4-2-6-2m12 4v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3s-1-.3-3.4 1.3a11.8 11.8 0 0 0-6.2 0C6.3 2.7 5.3 3 5.3 3a4.3 4.3 0 0 0-.1 3A4.7 4.7 0 0 0 4 9.3c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8.7 18V21" />
-            </svg>
-          </a>
-          <ConnectLanguagePicker onSelectLanguage={onSelectLanguage} saving={languageSaving} />
-        </div>
-      </header>
-      {languageError && (
-        <p class={styles.guideError} role="alert">
-          {t(languageError)}
-        </p>
-      )}
-      <h1 class={styles.assistantTitle} tabIndex={-1}>
-        {t('Connect your assistant')}
-      </h1>
-      <p class={styles.assistantSubtitle}>{t('Choose an assistant. We’ll take it from here.')}</p>
+    <ConnectShell
+      dataChannel="mcp"
+      dataAssistant={id}
+      title="Connect your assistant"
+      subtitle="Choose an assistant. We’ll take it from here."
+      backLabel={backLabel}
+      onBack={onBack}
+      onSelectLanguage={onSelectLanguage}
+      languageSaving={languageSaving}
+      errorText={languageError}
+    >
       <AssistantTabs selectedId={id} onSelect={onSelect} />
       <AssistantCard id={id} agent={agents[id]} />
-      <p class={styles.assistantReassurance}>
-        {t('Your calendar stays yours. Disconnect any time in Connections.')}
-      </p>
-      <a class={styles.assistantFooterLink} href="/landing">
-        {t('About Daymerit')}
-      </a>
-    </div>
+      {connectedApps}
+    </ConnectShell>
   );
 }
 
