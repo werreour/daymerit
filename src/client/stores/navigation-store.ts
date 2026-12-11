@@ -112,6 +112,7 @@ export class NavigationStore {
   private activeTransition: ActiveTransition | null = null;
   private guideReturnRoute: Route | undefined;
   private guideReturnConnections = false;
+  readonly guideReturnMode = signal<'connections' | 'calendar'>('connections');
   private syncedVersion = 0;
   private authAccountId: string | null = null;
 
@@ -145,6 +146,7 @@ export class NavigationStore {
     this.authAccountId = accountId;
     this.guideReturnRoute = undefined;
     this.guideReturnConnections = false;
+    this.guideReturnMode.value = 'connections';
     this.cancelTransition();
   }
 
@@ -236,13 +238,18 @@ export class NavigationStore {
     this.router?.go({ view: 'month', anchor: next, screen: 'calendar' });
   };
 
-  openConnectGuide = (channel: ConnectChannel = 'mcp') => {
+  openConnectGuide = (
+    channel: ConnectChannel = 'mcp',
+    options?: { returnTo?: 'connections' | 'calendar' },
+  ) => {
     const current = this.navState.peek().route;
     if (current.screen === 'connect') {
       return;
     }
+    const returnTo = options?.returnTo ?? 'connections';
     this.guideReturnRoute = current;
-    this.guideReturnConnections = true;
+    this.guideReturnMode.value = returnTo;
+    this.guideReturnConnections = returnTo === 'connections';
     const base = {
       view: current.view,
       anchor: current.anchor,
@@ -265,7 +272,7 @@ export class NavigationStore {
       anchor: current.monthAnchor || current.anchor,
       screen: 'calendar',
     };
-    this.guideReturnConnections = true;
+    this.guideReturnConnections = this.guideReturnMode.peek() === 'connections';
     if (this.guideReturnRoute) {
       this.router?.back(fallback);
     } else {

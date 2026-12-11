@@ -24,7 +24,7 @@ import {
   deleteAllSessionsForUser,
 } from '../src/server/models/sessions.js';
 import { pruneSettledDeliveries } from '../src/server/models/telegram-deliveries.js';
-import { deleteAccount, ensureUser } from '../src/server/models/users.js';
+import { deleteAccount, ensureUser, profileForUser } from '../src/server/models/users.js';
 import {
   buildPruneExpiredChallengesQuery,
   recoveryStatements,
@@ -1093,6 +1093,26 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
       ),
       `reserveD1Limits must probe request_limits by PK: ${rateLimitPlan.join(' | ')}`,
     );
+
+    const profileUser = await ensureUser(env, 'plan-profile-u1');
+    const profileSql = await captureCompiledSql(env, () => profileForUser(env, profileUser));
+    assert.equal(profileSql.length, 5);
+    for (const [idx, sqlText] of profileSql.entries()) {
+      assertNoFullTableScan(sqlite, `profileForUser[${idx}]`, sqlText);
+    }
+    const mcpGrantPlan = explain(sqlite, profileSql[4]!);
+    assert.ok(
+      mcpGrantPlan.some((line) => line.includes('oauth_grants_user_revoked_created_id')),
+      `profileForUser MCP check must use oauth_grants_user_revoked_created_id: ${mcpGrantPlan.join(' | ')}`,
+    );
+
+    const otherUser = await ensureUser(env, 'plan-profile-u2');
+    assert.equal((await profileForUser(env, profileUser)).hasMcpConnection, false);
+    await issueTestMcpAccess(env, otherUser.id);
+    assert.equal((await profileForUser(env, profileUser)).hasMcpConnection, false);
+    assert.equal((await profileForUser(env, otherUser)).hasMcpConnection, true);
+    sqlite.prepare('UPDATE oauth_grants SET revoked = 1 WHERE user_id = ?').run(otherUser.id);
+    assert.equal((await profileForUser(env, otherUser)).hasMcpConnection, false);
 
     const indexNames = new Set(
       sqlite

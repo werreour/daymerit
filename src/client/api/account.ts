@@ -13,6 +13,7 @@ export const profileSchema = z.object({
   language: z.string(),
   target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
   shortcut: shortcutStatusSchema.optional(),
+  hasMcpConnection: z.boolean().optional(),
   time_zone: timeZoneSchema.nullable().optional(),
   created_at: z.string(),
   email: z.string().nullable(),

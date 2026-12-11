@@ -310,5 +310,17 @@
   "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "打开“添加到Apple快捷指令”，在导入提示时粘贴一次令牌，然后保存快捷指令。",
   "Follow the manual setup steps above to create the shortcut with your token.": "按照上方的手动设置步骤，使用你的令牌创建快捷指令。",
   "“Hey Siri, log my activity” → “Ran 5 km this morning”": "“嘿Siri，记录我的活动” → “今早跑了5公里”",
-  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "聚焦搜索 → “记录我的活动” → “专注工作了90分钟”"
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "聚焦搜索 → “记录我的活动” → “专注工作了90分钟”",
+  "Back to calendar": "返回日历",
+  "First day": "第一天",
+  "Nothing logged yet": "还没有记录",
+  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "通过聊天应用、Siri或AI助手记录活动，Daymerit会自动评分并添加到你的日历。",
+  "1. Connect a channel": "1. 连接一个渠道",
+  "1. Channel connected": "1. 渠道已连接",
+  "Connected — send your first activity to see it appear on your calendar.": "已连接——发送你的第一条记录，很快就会出现在日历中。",
+  "2. Explore key views": "2. 了解主要功能",
+  "Month & week review": "月度与每周回顾",
+  "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.": "打开日历上高亮的“月”或任意周标签，查看总分、图表和目标进度。",
+  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "你的个人规则保存在上方高亮的“评分指南”图标中，助手会在你记录时读取并更新。",
+  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "随时从上方高亮的“连接”图标管理Telegram、Apple快捷指令与Siri以及AI助手。"
 }

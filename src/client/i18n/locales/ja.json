@@ -310,5 +310,17 @@
   "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "「Appleショートカットに追加」を開き、読み込み時に一度だけ表示される入力欄へトークンを貼り付けて保存してください。",
   "Follow the manual setup steps above to create the shortcut with your token.": "上の手動設定手順に沿って、トークンを使ったショートカットを作成してください。",
   "“Hey Siri, log my activity” → “Ran 5 km this morning”": "「Hey Siri、活動を記録」→「今朝5km走った」",
-  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight →「活動を記録」→「90分間集中して作業した」"
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight →「活動を記録」→「90分間集中して作業した」",
+  "Back to calendar": "カレンダーに戻る",
+  "First day": "1日目",
+  "Nothing logged yet": "まだ記録がありません",
+  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "メッセンジャー、Siri、またはAIアシスタントから活動を記録すると、Daymeritが採点してカレンダーに追加します。",
+  "1. Connect a channel": "1. チャネルを接続",
+  "1. Channel connected": "1. 接続済み",
+  "Connected — send your first activity to see it appear on your calendar.": "接続完了です。最初の活動を送るとカレンダーに反映されます。",
+  "2. Explore key views": "2. 主な機能を見る",
+  "Month & week review": "月・週の振り返り",
+  "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.": "カレンダー上で強調表示された「月」や週タブを開くと、合計・グラフ・目標の達成状況を確認できます。",
+  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "上部の強調表示された「スコアガイド」アイコンにルールが保存され、記録に合わせてアシスタントが参照・更新します。",
+  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "上部の強調表示された「接続」アイコンから、Telegram・AppleショートカットとSiri・AIアシスタントをいつでも管理できます。"
 }

@@ -229,7 +229,7 @@ export async function telegramAccount(
 
 export async function profileForUser(env: Env, user: User): Promise<Profile> {
   const db = database(env);
-  const [emailRows, telegramRows, targetRows, shortcutRows] = await db.batch([
+  const [emailRows, telegramRows, targetRows, shortcutRows, mcpGrantRows] = await db.batch([
     db
       .select({ email: accountEmails.email, verified_at: accountEmails.verified_at })
       .from(accountEmails)
@@ -250,6 +250,11 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
       .from(shortcutTokens)
       .where(eq(shortcutTokens.user_id, user.id))
       .limit(1),
+    db
+      .select({ id: oauthGrants.id })
+      .from(oauthGrants)
+      .where(and(eq(oauthGrants.user_id, user.id), eq(oauthGrants.revoked, 0)))
+      .limit(1),
   ]);
   const target = targetRows[0];
   const email = emailRows[0];
@@ -263,6 +268,7 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
     shortcut: shortcut
       ? { configured: true, createdAt: shortcut.created_at, lastUsedAt: shortcut.last_used_at }
       : { configured: false, createdAt: null, lastUsedAt: null },
+    hasMcpConnection: Boolean(mcpGrantRows[0]),
     email: email?.email || null,
     emailVerified: Boolean(email?.verified_at),
     telegram: telegram ? { id: telegram.provider_id } : null,

@@ -310,5 +310,17 @@
   "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Відкрийте «Додати в Швидкі команди», один раз вставте токен під час імпорту та збережіть команду.",
   "Follow the manual setup steps above to create the shortcut with your token.": "Виконайте кроки ручного налаштування вище, щоб створити команду зі своїм токеном.",
   "“Hey Siri, log my activity” → “Ran 5 km this morning”": "«Привіт, Siri, запиши активність» → «Пробіг 5 км зранку»",
-  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → «запиши активність» → «Зосереджена робота 90 хвилин»"
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → «запиши активність» → «Зосереджена робота 90 хвилин»",
+  "Back to calendar": "Назад до календаря",
+  "First day": "Перший день",
+  "Nothing logged yet": "Поки нічого не записано",
+  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "Записуйте активності через месенджер, Siri або ШІ-асистента — Daymerit оцінить їх і додасть у календар.",
+  "1. Connect a channel": "1. Підключіть канал",
+  "1. Channel connected": "1. Канал підключено",
+  "Connected — send your first activity to see it appear on your calendar.": "Готово — надішліть першу активність, і вона з’явиться в календарі.",
+  "2. Explore key views": "2. Основні розділи",
+  "Month & week review": "Огляд місяця та тижня",
+  "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.": "Відкрийте «Місяць» або підсвічену вкладку тижня на календарі, щоб переглядати підсумки, графіки та прогрес до цілі.",
+  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "Ваші особисті правила зберігаються під підсвіченою іконкою «Довідник балів» угорі. Асистент читає та оновлює їх під час запису.",
+  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "Керуйте Telegram, Швидкими командами Apple і Siri та ШІ-асистентами будь-коли через підсвічену іконку «Підключення» вгорі."
 }

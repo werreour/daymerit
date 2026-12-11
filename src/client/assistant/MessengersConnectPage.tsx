@@ -11,6 +11,7 @@ export interface MessengersConnectPageProps {
   onSelectLanguage?: ((code: string) => void | Promise<void>) | undefined;
   languageSaving?: boolean | undefined;
   errorText?: string | null | undefined;
+  backLabel?: string | undefined;
   onBack: () => void;
 }
 
@@ -22,6 +23,7 @@ export function MessengersConnectPage({
   onSelectLanguage,
   languageSaving = false,
   errorText = null,
+  backLabel = 'Back to Connections',
   onBack,
 }: MessengersConnectPageProps) {
   return (
@@ -29,7 +31,7 @@ export function MessengersConnectPage({
       dataChannel="messengers"
       title="Messengers"
       subtitle="Send activities in a quick message. Daymerit scores and logs them for you."
-      backLabel="Back to Connections"
+      backLabel={backLabel}
       onBack={onBack}
       onSelectLanguage={onSelectLanguage}
       languageSaving={languageSaving}

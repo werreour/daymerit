@@ -310,5 +310,17 @@
   "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.",
   "Follow the manual setup steps above to create the shortcut with your token.": "Follow the manual setup steps above to create the shortcut with your token.",
   "“Hey Siri, log my activity” → “Ran 5 km this morning”": "“Hey Siri, log my activity” → “Ran 5 km this morning”",
-  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → “log my activity” → “Deep work for 90 minutes”"
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → “log my activity” → “Deep work for 90 minutes”",
+  "Back to calendar": "Back to calendar",
+  "First day": "First day",
+  "Nothing logged yet": "Nothing logged yet",
+  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.",
+  "1. Connect a channel": "1. Connect a channel",
+  "1. Channel connected": "1. Channel connected",
+  "Connected — send your first activity to see it appear on your calendar.": "Connected — send your first activity to see it appear on your calendar.",
+  "2. Explore key views": "2. Explore key views",
+  "Month & week review": "Month & week review",
+  "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.": "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.",
+  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.",
+  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above."
 }

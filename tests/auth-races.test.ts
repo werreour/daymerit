@@ -1480,14 +1480,18 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
     );
 
     assert.equal(batchCalls, 1, 'profileForUser must issue a single db.batch roundtrip');
-    assert.equal(capturedProfileSql.length, 4);
+    assert.equal(capturedProfileSql.length, 5);
     for (const sqlText of capturedProfileSql) {
       assert.ok(!sqlText.includes('"users"'), `profileForUser should not join users: ${sqlText}`);
       const plan = (
         sqlite.prepare(`EXPLAIN QUERY PLAN ${sqlText}`).all() as Array<{ detail: string }>
       ).map((row) => row.detail);
       assert.ok(
-        plan.some((line) => line.includes('SEARCH ') && line.includes('USING INDEX')),
+        plan.some(
+          (line) =>
+            line.includes('SEARCH ') &&
+            (line.includes('USING INDEX') || line.includes('USING COVERING INDEX')),
+        ),
         `Expected indexed lookup in profileForUser: ${plan.join(' | ')}`,
       );
       assert.ok(

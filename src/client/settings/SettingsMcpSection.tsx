@@ -10,6 +10,7 @@ export interface SettingsMcpSectionProps {
   profile: Profile | null;
   onError: (error: unknown) => void;
   onClearError?: (() => void) | undefined;
+  onHasConnectionsChange?: ((accountId: string, hasAny: boolean) => void) | undefined;
 }
 
 function appendUniqueConnections(
@@ -41,6 +42,7 @@ interface ConnectionsRefs {
   generation: number;
   seenCursors: Set<string>;
   pendingDeletes: Set<string>;
+  connectionIds: Set<string>;
   accountId: string | undefined;
 }
 
@@ -51,6 +53,7 @@ interface ConnectionsSetters {
   setLoadingMore: (value: boolean) => void;
   setDisconnectingIds: (ids: ReadonlySet<string>) => void;
   onError: (error: unknown) => void;
+  onHasConnectionsChange?: ((accountId: string, hasAny: boolean) => void) | undefined;
 }
 
 function abortConnectionsLoad(refs: ConnectionsRefs) {
@@ -97,9 +100,14 @@ async function loadConnectionsPage(
     }
     if (cursor !== undefined) {
       refs.seenCursors.add(cursor);
+      for (const item of page.connections) {
+        refs.connectionIds.add(item.id);
+      }
       setters.setConnections((current) => appendUniqueConnections(current, page.connections));
     } else {
+      refs.connectionIds = new Set(page.connections.map((item) => item.id));
       setters.setConnections(page.connections);
+      setters.onHasConnectionsChange?.(accountId, page.connections.length > 0);
     }
     setters.setNextCursor(page.nextCursor);
   } catch (error) {
@@ -139,14 +147,13 @@ async function disconnectConnection(
     if (signal.aborted || refs.accountId !== accountId) {
       return;
     }
-    let remainingCount = 0;
-    setters.setConnections((current) => {
-      const next = current.filter((item) => item.id !== id);
-      remainingCount = next.length;
-      return next;
-    });
+    refs.connectionIds.delete(id);
+    const remainingCount = refs.connectionIds.size;
+    setters.setConnections((current) => current.filter((item) => item.id !== id));
     if (remainingCount === 0 && nextCursor !== null) {
       await loadConnectionsPage(accountId, undefined, lifetime, refs, setters);
+    } else if (remainingCount === 0) {
+      setters.onHasConnectionsChange?.(accountId, false);
     }
   } catch (error) {
     if (!signal.aborted && !isAbortError(error) && refs.accountId === accountId) {
@@ -164,6 +171,7 @@ function useConnectionsList(
   open: boolean,
   profile: Profile | null,
   onError: (error: unknown) => void,
+  onHasConnectionsChange?: (accountId: string, hasAny: boolean) => void,
 ) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -178,6 +186,7 @@ function useConnectionsList(
     generation: 0,
     seenCursors: new Set(),
     pendingDeletes: new Set(),
+    connectionIds: new Set(),
     accountId,
   });
   refs.current.accountId = accountId;
@@ -190,8 +199,9 @@ function useConnectionsList(
       setLoadingMore,
       setDisconnectingIds,
       onError,
+      onHasConnectionsChange,
     }),
-    [onError],
+    [onError, onHasConnectionsChange],
   );
 
   useEffect(() => {
@@ -200,11 +210,13 @@ function useConnectionsList(
       abortConnectionsLoad(currentRefs);
       currentRefs.seenCursors.clear();
       currentRefs.pendingDeletes.clear();
+      currentRefs.connectionIds.clear();
       setLoading(false);
       setLoadingMore(false);
       setDisconnectingIds(new Set());
       return undefined;
     }
+    currentRefs.connectionIds.clear();
     setConnections([]);
     setNextCursor(null);
     void loadConnectionsPage(accountId, undefined, lifetime, currentRefs, setters());
@@ -245,9 +257,14 @@ function useConnectionsList(
   };
 }
 
-export function SettingsMcpSection({ profile, onError, onClearError }: SettingsMcpSectionProps) {
+export function SettingsMcpSection({
+  profile,
+  onError,
+  onClearError,
+  onHasConnectionsChange,
+}: SettingsMcpSectionProps) {
   const { connections, hasMore, loading, loadingMore, disconnectingIds, loadMore, disconnect } =
-    useConnectionsList(true, profile, onError);
+    useConnectionsList(true, profile, onError, onHasConnectionsChange);
 
   return (
     <section id="mcp-settings" class={styles.embeddedSection} hidden={!profile}>

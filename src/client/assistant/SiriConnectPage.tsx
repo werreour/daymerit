@@ -215,6 +215,7 @@ export interface SiriConnectPageProps {
   onSelectLanguage?: ((code: string) => void | Promise<void>) | undefined;
   languageSaving?: boolean | undefined;
   errorText?: string | null | undefined;
+  backLabel?: string | undefined;
   onBack: () => void;
 }
 
@@ -228,6 +229,7 @@ export function SiriConnectPage({
   onSelectLanguage,
   languageSaving = false,
   errorText = null,
+  backLabel = 'Back to Connections',
   onBack,
 }: SiriConnectPageProps) {
   const [openStep, setOpenStep] = useState(0);
@@ -239,7 +241,7 @@ export function SiriConnectPage({
       dataChannel="siri"
       title="Apple Shortcuts & Siri"
       subtitle="Log activities with Siri or a quick shortcut on iPhone, iPad, Apple Watch, or Mac."
-      backLabel="Back to Connections"
+      backLabel={backLabel}
       onBack={onBack}
       onSelectLanguage={onSelectLanguage}
       languageSaving={languageSaving}

@@ -6,17 +6,23 @@ import { calendarStore, navigationStore, sessionStore } from '../stores/index.js
 import { actionButton, brandMark, icon, iconButton, wordmark } from '../ui/controls.styles.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import * as styles from './CalendarScreen.styles.js';
+import { FirstDayGuide, useFirstDayState } from './FirstDayGuide.js';
+import { spotlightTarget } from './FirstDayGuide.styles.js';
 import { LanguageMenu } from './LanguageMenu.js';
-import { bounds, iso, monthYearParts, panelKind, today, type Route } from './model.js';
-import { MonthGrid } from './MonthGrid.js';
+import { bounds, iso, monthYearParts, panelKind, shift, today, type Route } from './model.js';
+import { MonthGrid, monthWeeks, weekAnchor } from './MonthGrid.js';
 import { useCalendarShape } from './shape.js';
 
 function CalendarTopbar({
   route,
+  highlightConnections,
+  highlightRubric,
   onOpenConnections,
   onOpenSettings,
 }: {
   route: Route;
+  highlightConnections: boolean;
+  highlightRubric: boolean;
   onOpenConnections: () => void;
   onOpenSettings: () => void;
 }) {
@@ -53,7 +59,7 @@ function CalendarTopbar({
         <LanguageMenu />
         <button
           type="button"
-          class={iconButton}
+          class={cx(iconButton, highlightConnections && spotlightTarget)}
           id="connections-trigger"
           aria-label={t('Connections')}
           title={t('Connections')}
@@ -77,7 +83,7 @@ function CalendarTopbar({
         </button>
         <RouteLink
           id="rubric-link"
-          className={iconButton}
+          className={cx(iconButton, highlightRubric && spotlightTarget)}
           route={{ ...route, screen: 'rubric' }}
           ariaLabel={t('Scoring guide')}
           title={t('Scoring guide')}
@@ -156,22 +162,125 @@ function CalendarHead({
   );
 }
 
+function CalendarSyncBanner({ syncError }: { syncError: string | null }) {
+  return (
+    <div id="sync-status" class={styles.syncStatus} role="status" hidden={!syncError}>
+      <span id="sync-message">{syncError ? t(syncError) : ''}</span>
+      <button
+        id="retry-sync"
+        type="button"
+        class={actionButton}
+        onClick={() => {
+          void sessionStore.refresh();
+        }}
+      >
+        {t('Try again')}
+      </button>
+    </div>
+  );
+}
+
+function CalendarCard({
+  route,
+  monthStart,
+  monthEnd,
+  monthReviewRoute,
+  isMonthPeriod,
+  highlightReview,
+  spotlightWeekIso,
+  todayIso,
+  totals,
+  visible,
+  language,
+}: {
+  route: Route;
+  monthStart: Date;
+  monthEnd: Date;
+  monthReviewRoute: Route;
+  isMonthPeriod: boolean;
+  highlightReview: boolean;
+  spotlightWeekIso: string | null;
+  todayIso: string;
+  totals: ReadonlyMap<string, number>;
+  visible: boolean;
+  language: string;
+}) {
+  const widgetRef = useRef<HTMLElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const pathRef = useRef<SVGPathElement>(null);
+
+  useCalendarShape(widgetRef, svgRef, pathRef, visible, `${iso(monthStart)}:${language}`);
+
+  return (
+    <main class={styles.calendarArea}>
+      <section
+        ref={widgetRef}
+        class={styles.calendarWidget}
+        id="calendar-widget"
+        aria-labelledby="calendar-month-label"
+      >
+        <svg ref={svgRef} class={cx(styles.calendarShape, 'calendar-shape')} aria-hidden="true">
+          <path ref={pathRef} />
+        </svg>
+        <nav class={styles.plannerBookmarks} aria-label={t('Calendar sections')}>
+          <RouteLink
+            id="month-link"
+            className={cx(
+              styles.plannerBookmark,
+              'planner-bookmark',
+              highlightReview && spotlightTarget,
+            )}
+            route={monthReviewRoute}
+            ariaCurrent={isMonthPeriod ? 'page' : undefined}
+          >
+            {t('Month')}
+          </RouteLink>
+        </nav>
+        <CalendarHead
+          monthStart={monthStart}
+          onOpenPicker={() => sessionStore.setMonthPickerOpen(true)}
+          onChangeMonth={navigationStore.changeMonth}
+        />
+        <div id="dates" class={styles.dates}>
+          <MonthGrid
+            route={route}
+            monthStart={monthStart}
+            monthEnd={monthEnd}
+            todayIso={todayIso}
+            totals={totals}
+            spotlightWeekIso={spotlightWeekIso}
+          />
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function findSpotlightMonday(monthStart: Date, monthEnd: Date, currentDay: string): Date {
+  const weeks = monthWeeks(monthStart, monthEnd);
+  return (
+    weeks.find((monday) => currentDay >= iso(monday) && currentDay <= iso(shift(monday, 6))) ??
+    weeks[0] ??
+    monthStart
+  );
+}
+
 export function CalendarScreen() {
   const language = sessionStore.language.value;
   const phase = sessionStore.phase.value;
+  const profile = sessionStore.profile.value;
   const syncError = sessionStore.syncError.value;
   const currentDay = sessionStore.currentDay.value;
   const compact = sessionStore.compact.value;
   const totals = calendarStore.totals.value;
+  const overviewMonth = calendarStore.overviewMonth.value;
+  const availableMonths = calendarStore.availableMonths.value;
   const route = navigationStore.route.value;
   const isGuide = navigationStore.isGuide.value;
   const panelOpen = navigationStore.panelOpen.value;
 
   const screenRef = useRef<HTMLDivElement>(null);
-  const widgetRef = useRef<HTMLElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-  const pathRef = useRef<SVGPathElement>(null);
-
+  const firstDay = useFirstDayState(profile?.id);
   const visible = phase === 'authenticated' && !isGuide;
   const month: Pick<Route, 'view' | 'anchor'> = {
     view: 'month',
@@ -179,8 +288,26 @@ export function CalendarScreen() {
   };
   const [monthStart, monthEnd] = bounds(month);
   const isMonthPeriod = panelKind(route) === 'period' && route.view === 'month';
-
-  useCalendarShape(widgetRef, svgRef, pathRef, visible, `${iso(monthStart)}:${language}`);
+  const onboardingProfile =
+    visible &&
+    profile !== null &&
+    !panelOpen &&
+    overviewMonth !== null &&
+    availableMonths.length === 0 &&
+    !firstDay.dismissed
+      ? profile
+      : null;
+  const effectiveHighlight = onboardingProfile ? firstDay.activeHighlight : null;
+  const targetMonday = findSpotlightMonday(monthStart, monthEnd, currentDay);
+  const spotlightWeekIso = effectiveHighlight === 'review' ? iso(targetMonday) : null;
+  const monthReviewRoute: Route = { ...month, screen: 'period' };
+  const weekReviewRoute: Route = {
+    view: 'week',
+    anchor: weekAnchor(targetMonday, monthStart, route.anchor),
+    monthAnchor: monthStart,
+    screen: 'period',
+  };
+  const rubricRoute: Route = { ...route, screen: 'rubric' };
 
   useLayoutEffect(() => {
     if (screenRef.current) {
@@ -192,58 +319,40 @@ export function CalendarScreen() {
     <div ref={screenRef} id="calendar-screen" class={styles.calendarScreen} hidden={!visible}>
       <CalendarTopbar
         route={route}
+        highlightConnections={effectiveHighlight === 'connections'}
+        highlightRubric={effectiveHighlight === 'rubric'}
         onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
         onOpenSettings={() => sessionStore.setSettingsOpen(true)}
       />
-      <div id="sync-status" class={styles.syncStatus} role="status" hidden={!syncError}>
-        <span id="sync-message">{syncError ? t(syncError) : ''}</span>
-        <button
-          id="retry-sync"
-          type="button"
-          class={actionButton}
-          onClick={() => {
-            void sessionStore.refresh();
-          }}
-        >
-          {t('Try again')}
-        </button>
-      </div>
-      <main class={styles.calendarArea}>
-        <section
-          ref={widgetRef}
-          class={styles.calendarWidget}
-          id="calendar-widget"
-          aria-labelledby="calendar-month-label"
-        >
-          <svg ref={svgRef} class={cx(styles.calendarShape, 'calendar-shape')} aria-hidden="true">
-            <path ref={pathRef} />
-          </svg>
-          <nav class={styles.plannerBookmarks} aria-label={t('Calendar sections')}>
-            <RouteLink
-              id="month-link"
-              className={cx(styles.plannerBookmark, 'planner-bookmark')}
-              route={{ ...month, screen: 'period' }}
-              ariaCurrent={isMonthPeriod ? 'page' : undefined}
-            >
-              {t('Month')}
-            </RouteLink>
-          </nav>
-          <CalendarHead
-            monthStart={monthStart}
-            onOpenPicker={() => sessionStore.setMonthPickerOpen(true)}
-            onChangeMonth={navigationStore.changeMonth}
-          />
-          <div id="dates" class={styles.dates}>
-            <MonthGrid
-              route={route}
-              monthStart={monthStart}
-              monthEnd={monthEnd}
-              todayIso={currentDay}
-              totals={totals}
-            />
-          </div>
-        </section>
-      </main>
+      <CalendarSyncBanner syncError={syncError} />
+      <CalendarCard
+        route={route}
+        monthStart={monthStart}
+        monthEnd={monthEnd}
+        monthReviewRoute={monthReviewRoute}
+        isMonthPeriod={isMonthPeriod}
+        highlightReview={effectiveHighlight === 'review'}
+        spotlightWeekIso={spotlightWeekIso}
+        todayIso={currentDay}
+        totals={totals}
+        visible={visible}
+        language={language}
+      />
+      {onboardingProfile && (
+        <FirstDayGuide
+          profile={onboardingProfile}
+          activeHighlight={firstDay.activeHighlight}
+          monthRoute={monthReviewRoute}
+          weekRoute={weekReviewRoute}
+          rubricRoute={rubricRoute}
+          onSelectHighlight={firstDay.setActiveHighlight}
+          onOpenChannel={(channel) =>
+            navigationStore.openConnectGuide(channel, { returnTo: 'calendar' })
+          }
+          onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
+          onDismiss={firstDay.dismiss}
+        />
+      )}
     </div>
   );
 }

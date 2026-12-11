@@ -1,6 +1,7 @@
 import { cx } from '@linaria/core';
 import { t } from '../i18n/register.js';
 import { RouteLink } from '../ui/RouteLink.js';
+import { spotlightTarget } from './FirstDayGuide.styles.js';
 import * as styles from './MonthGrid.styles.js';
 import {
   calendarDate,
@@ -29,14 +30,14 @@ function weekNumber(monday: Date): number {
   return Math.floor((+thursday - +firstDay) / (7 * oneDay)) + 1;
 }
 
-function weekAnchor(monday: Date, monthStart: Date, routeAnchor: Date): Date {
+export function weekAnchor(monday: Date, monthStart: Date, routeAnchor: Date): Date {
   if (monday <= routeAnchor && routeAnchor <= shift(monday, 6)) {
     return routeAnchor;
   }
   return monday < monthStart ? monthStart : monday;
 }
 
-function monthWeeks(start: Date, end: Date): Date[] {
+export function monthWeeks(start: Date, end: Date): Date[] {
   const weeks: Date[] = [];
   for (let monday = weekStart(start); monday <= end; monday = shift(monday, 7)) {
     weeks.push(monday);
@@ -50,6 +51,7 @@ export interface MonthGridProps {
   monthEnd: Date;
   todayIso: string;
   totals: ReadonlyMap<string, number>;
+  spotlightWeekIso?: string | null | undefined;
 }
 
 function DateCell({
@@ -83,7 +85,14 @@ function DateCell({
   );
 }
 
-export function MonthGrid({ route, monthStart, monthEnd, todayIso, totals }: MonthGridProps) {
+export function MonthGrid({
+  route,
+  monthStart,
+  monthEnd,
+  todayIso,
+  totals,
+  spotlightWeekIso = null,
+}: MonthGridProps) {
   const weekdays = weekdayNames();
   const weeks = monthWeeks(monthStart, monthEnd);
   const activeWeek = route.view === 'week' ? +weekStart(route.anchor) : null;
@@ -105,7 +114,11 @@ export function MonthGrid({ route, monthStart, monthEnd, todayIso, totals }: Mon
           <div key={mondayIso} class={styles.weekRow}>
             <RouteLink
               route={{ ...route, view: 'week', anchor, monthAnchor: monthStart, screen: 'period' }}
-              className={cx(styles.weekBookmark, 'week-bookmark')}
+              className={cx(
+                styles.weekBookmark,
+                'week-bookmark',
+                spotlightWeekIso === mondayIso && spotlightTarget,
+              )}
               dataWeek={mondayIso}
               ariaLabel={label}
               title={label}

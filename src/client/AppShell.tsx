@@ -45,11 +45,18 @@ function useAppLifecycle() {
   }, [bootSettled]);
 }
 
+function syncMcpConnectionState(id: string, hasAny: boolean) {
+  sessionStore.setProfile((current) =>
+    current.id === id ? { ...current, hasMcpConnection: hasAny } : current,
+  );
+}
+
 function ConnectChannelView({
   channel,
   navState,
   profile,
   accountId,
+  backLabel,
   pageError,
   languageSaving,
   onSelectLanguage,
@@ -60,6 +67,7 @@ function ConnectChannelView({
   navState: typeof navigationStore.navState.value;
   profile: typeof sessionStore.profile.value;
   accountId: string | null;
+  backLabel: string;
   pageError: string | null;
   languageSaving: boolean;
   onSelectLanguage: (code: string) => Promise<void>;
@@ -83,6 +91,7 @@ function ConnectChannelView({
         onSelectLanguage={onSelectLanguage}
         languageSaving={languageSaving}
         errorText={pageError}
+        backLabel={backLabel}
         onBack={navigationStore.leaveConnectGuide}
       />
     );
@@ -102,6 +111,7 @@ function ConnectChannelView({
         onSelectLanguage={onSelectLanguage}
         languageSaving={languageSaving}
         errorText={pageError}
+        backLabel={backLabel}
         onBack={navigationStore.leaveConnectGuide}
       />
     );
@@ -116,13 +126,14 @@ function ConnectChannelView({
       languageSaving={languageSaving}
       languageError={pageError}
       onBack={navigationStore.leaveConnectGuide}
-      backLabel="Back to Connections"
+      backLabel={backLabel}
       connectedApps={
         <SettingsMcpSection
           key={accountId ?? 'signed-out'}
           profile={profile}
           onError={onError}
           onClearError={onClearError}
+          onHasConnectionsChange={syncMcpConnectionState}
         />
       }
     />
@@ -132,9 +143,11 @@ function ConnectChannelView({
 function AssistantScreen() {
   const isGuide = navigationStore.isGuide.value;
   const navState = navigationStore.navState.value;
+  const guideReturnMode = navigationStore.guideReturnMode.value;
   const profile = sessionStore.profile.value;
   const accountId = profile?.id ?? null;
   const channel = navState.route.channel ?? 'mcp';
+  const backLabel = guideReturnMode === 'calendar' ? 'Back to calendar' : 'Back to Connections';
   const sectionRef = useRef<HTMLElement>(null);
   const wasGuideRef = useRef(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -176,6 +189,7 @@ function AssistantScreen() {
           navState={navState}
           profile={profile}
           accountId={accountId}
+          backLabel={backLabel}
           pageError={pageError}
           languageSaving={languageSaving}
           onSelectLanguage={selectLanguage}

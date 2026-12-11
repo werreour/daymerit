@@ -310,5 +310,17 @@
   "Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.": "Öffne „Zu Apple Kurzbefehle hinzufügen“, füge dein Token beim einmaligen Import-Hinweis ein und speichere den Kurzbefehl.",
   "Follow the manual setup steps above to create the shortcut with your token.": "Folge den Schritten zur manuellen Einrichtung oben, um den Kurzbefehl mit deinem Token zu erstellen.",
   "“Hey Siri, log my activity” → “Ran 5 km this morning”": "„Hey Siri, Aktivität erfassen“ → „Heute Morgen 5 km gelaufen“",
-  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → „Aktivität erfassen“ → „90 Minuten konzentriert gearbeitet“"
+  "Spotlight → “log my activity” → “Deep work for 90 minutes”": "Spotlight → „Aktivität erfassen“ → „90 Minuten konzentriert gearbeitet“",
+  "Back to calendar": "Zurück zum Kalender",
+  "First day": "Erster Tag",
+  "Nothing logged yet": "Noch nichts erfasst",
+  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "Erfasse Aktivitäten per Messenger, Siri oder KI-Assistent — Daymerit bewertet sie und trägt sie in deinen Kalender ein.",
+  "1. Connect a channel": "1. Kanal verbinden",
+  "1. Channel connected": "1. Kanal verbunden",
+  "Connected — send your first activity to see it appear on your calendar.": "Verbunden — sende deine erste Aktivität, damit sie im Kalender erscheint.",
+  "2. Explore key views": "2. Wichtige Ansichten entdecken",
+  "Month & week review": "Monats- & Wochenrückblick",
+  "Open Month or any highlighted week tab on the calendar to review totals, charts, and progress toward your target.": "Öffne „Monat“ oder einen hervorgehobenen Wochen-Tab im Kalender für Summen, Diagramme und deinen Zielfortschritt.",
+  "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "Deine persönlichen Regeln findest du im hervorgehobenen Punkteregeln-Symbol oben. Dein Assistent liest und aktualisiert sie automatisch.",
+  "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "Verwalte Telegram, Apple-Kurzbefehle & Siri sowie KI-Assistenten jederzeit über das hervorgehobene Verbindungen-Symbol oben."
 }
