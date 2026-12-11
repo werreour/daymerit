@@ -56,7 +56,7 @@ export const topbarActions = css`
 
   @media (max-width: 350px) {
     .${iconButton} {
-      width: 34px;
+      width: 32px;
     }
 
     .${icon} {

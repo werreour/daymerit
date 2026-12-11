@@ -77,7 +77,7 @@ Daymerit combines Cloudflare's native edge rate-limit bindings (`RL_BURST_20M`, 
 | Telegram delivery lease                                       | `180 seconds`, max `3` attempts                                                                   | `LEASE_SECONDS`, `MAX_DELIVERY_ATTEMPTS`                   |
 | Settled Telegram delivery receipt retention                   | `30 days` (`2,592,000s`)                                                                          | `RECEIPT_RETENTION_SECONDS`                                |
 | Apple Shortcuts bearer token (`dm_sc_*`)                      | No expiry (until rotated, revoked, or password reset); `last_used_at` updated at most every `60s` | `src/server/models/shortcuts.ts`                           |
-| Apple Shortcuts single-turn concurrency lease                 | `95 seconds` (`429` with `Retry-After: 5` on overlap)                                             | `SHORTCUT_LEASE_SECONDS` in `src/server/http/shortcuts.ts` |
+| Apple Shortcuts single-turn concurrency lease                 | `95 seconds` (held through deferred memory persistence; `429` with `Retry-After: 5` on overlap)   | `SHORTCUT_LEASE_SECONDS` in `src/server/http/shortcuts.ts` |
 
 ## Telegram Bot and xAI Execution Budgets
 
@@ -98,3 +98,4 @@ Daymerit combines Cloudflare's native edge rate-limit bindings (`RL_BURST_20M`, 
 | Max `find_events` tool output                | `48,000` UTF-8 bytes; default `20` matches (up to `200` when `from` and `to` span `<= 36` inclusive days, else capped at `20`); `200` scanned candidates per text query; default `90`-day text window | `state-budget.ts`, `models/bot.ts`                   |
 | Turn state compaction target / hard cap      | Compact above `64,000` bytes (older `find_events` pages `> 25` events roll up per day); hard cap `150,000` bytes                                                                                      | `COMPACT_STATE_TARGET_BYTES`, `MAX_TURN_STATE_BYTES` |
 | Summarizer input / output cap                | Input `24,000` bytes; stored `bot_threads.summary` `3,500` chars                                                                                                                                      | `MAX_SUMMARIZE_INPUT_BYTES`, `SUMMARY_MAX_LENGTH`    |
+| Router thread candidates                     | `1` (single latest thread updated within the last 24 hours)                                                                                                                                           | `BotStore.readLatestRecentThread`                    |

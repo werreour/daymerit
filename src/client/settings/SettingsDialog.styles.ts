@@ -122,6 +122,55 @@ export const settingsNote = css`
   line-height: 1.55;
 `;
 
+export const connectionsLinkCard = css`
+  && {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--ink);
+    text-align: left;
+    ${tapTransition}
+  }
+
+  @media (hover: hover) {
+    &&:hover {
+      background: #f6f9f3;
+      border-color: #cdd8c6;
+    }
+  }
+
+  .${icon} {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+`;
+
+export const connectionsLinkCopy = css`
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+`;
+
+export const connectionsLinkTitle = css`
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.35;
+`;
+
+export const connectionsLinkSubtitle = css`
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+`;
+
 export const languageOptions = css`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

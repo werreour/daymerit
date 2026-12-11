@@ -69,6 +69,7 @@ Update these before running checks:
 
 - `DEFAULT_PUBLIC_URL` in `src/shared/config.ts` to your HTTPS origin. The offline configuration check compares the Wrangler route against this default.
 - `SOURCE_URL` in that file to your repository.
+- `APPLE_SHORTCUT_URL` and `APPLE_SHORTCUT_ORIGIN` in that file to your own iCloud Shortcut template, or empty (the upstream link is hidden automatically on other origins).
 - Support/operator references and inline GitHub header links in `public/terms.html`, `public/privacy.html`, the Settings/export UI, and translated support copy, as appropriate for your installation.
 - Tests that intentionally assert those public URLs and support details when changing them.
 
@@ -120,8 +121,8 @@ It does **not** create your database, take backups, pause writes, or publish you
 - Registration delivers a verification message from your sender, and recovery works with a separate test account.
 - `/webhook` rejects missing or invalid Telegram secrets. An authorized malformed payload is rejected before AI/tool execution.
 - Your bot records a test activity and links to the correct day; edits to the guide link to the guide, and point-target updates link to Settings.
-- Settings → AI connections exposes your origin's `/mcp` endpoint and OAuth connection instructions. Unauthenticated MCP requests receive `401`.
-- Settings → Apple Shortcuts & Siri creates a revocable personal token; `POST /shortcuts/message` without a valid bearer token returns `401`, and a test message returns `200 { reply, links }`.
+- Connections → AI connections (from the top-bar Connections button or Settings) exposes your origin's `/mcp` endpoint and OAuth connection instructions. Unauthenticated MCP requests receive `401`.
+- Connections → Apple Shortcuts & Siri creates a revocable personal token (with a one-click **Add to Apple Shortcuts** link on the upstream origin); `POST /shortcuts/message` without a valid bearer token returns `401`, and a test message returns `200 { reply, links }`.
 - A warm browser reload serves HTML and scripts from the service worker. Account data still requires the network; there is no offline data sync.
 
 Use a dedicated test account and remove its synthetic records when finished. Do not use paid-provider calls in routine automated tests.

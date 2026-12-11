@@ -227,24 +227,29 @@ test('Settings error stays visible at top without scrolling, MCP section omits C
   );
 
   await page.goto('/?month=2026-12');
-  await page.locator('#settings-trigger').click();
-  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await page.locator('#connections-trigger').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
 
-  // Trigger disconnect failure near the top and verify #settings-error is immediately in viewport.
+  // Trigger disconnect failure near the top and verify #connections-error is immediately in viewport.
   await page.locator('#connection-list button').first().click();
-  await expect(page.locator('#settings-error')).toBeVisible();
+  await expect(page.locator('#connections-error')).toBeVisible();
   const visibleInDialog = await page.evaluate(() => {
-    const dialog = document.getElementById('settings-dialog')!.getBoundingClientRect();
-    const error = document.getElementById('settings-error')!.getBoundingClientRect();
+    const dialog = document.getElementById('connections-dialog')!.getBoundingClientRect();
+    const error = document.getElementById('connections-error')!.getBoundingClientRect();
     return error.top >= dialog.top && error.bottom <= dialog.bottom;
   });
   expect(visibleInDialog).toBe(true);
 
-  // Connection URL lives on the dedicated /connect page rather than duplicating inside Settings.
+  // Connection URL lives on the dedicated /connect page rather than duplicating inside Connections.
   await expect(page.locator('#mcp-endpoint')).toHaveCount(0);
   await expect(page.locator('#connection-guide-link')).toBeVisible();
 
-  // Export failure renders in error color.
+  await page.locator('#connections-close').click();
+  await expect(page.locator('#connections-dialog')).toBeHidden();
+
+  // Export failure in Settings renders in error color.
+  await page.locator('#settings-trigger').click();
+  await expect(page.locator('#settings-dialog')).toBeVisible();
   await page.route('**/api/events**', (route) =>
     route.fulfill({ status: 409, json: { error: 'Calendar changed. Refresh and try again.' } }),
   );

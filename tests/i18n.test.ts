@@ -102,16 +102,16 @@ const SNAPSHOT_DIGESTS: Readonly<{
   email: Readonly<Record<LanguageCode, string>>;
 }> = {
   ui: {
-    en: 'a59ed2d2b703cb3d803c733cdc163026c997d9502084883c3fd08bcc6c8101a1',
-    zh: 'f4936061610809e5524ab7a4a01c1354be5f360f72a2e882c6070322a22abe7b',
-    es: 'a719d11c59ba82f86243dabb72bba8f93618a271aae79fce6646a2829ce4a4be',
-    fr: 'e56fd4f429813c2941eb9b18615f1e4b334f996add135777eff4a7513f84103f',
-    pt: '3c2719de8e592ccea4c6b221ee183b3533ac338e7dca5f32c1aef8e80dbfaf5f',
-    ru: '61f6b8109849856351b65995bdd46c2a2c5c55cdd7f7aebce4c0116b746ba548',
-    de: '327cdcdb955d131a3037c3ffd475ed5aad188309531ea853927ea4e6953988eb',
-    ja: '71cfbb8ca8fd947610591fa4ec70680dc596078ad5e72ba4d760e446dfeac167',
-    it: '8554251ab83ff8fe18d9ba9501cd282eac7b038d3e56971619243f2857c31582',
-    uk: '582fec1787a6fb0f0352b7d302294b607fb0f3ea823c52fdd21de36ab2c14829',
+    en: '1dd3630e983ca08e2cc0085019d437d3a97bb6bc4483ecadc3d7c1d90cadaa5d',
+    zh: '1fa498df88c23bdedf4b6349e3d4467f40a9639f7a9247c7213c4104efd28575',
+    es: '40565832c302220669447b0d6f384ee629f7bda54078e2dc90b5dfe76b977e9f',
+    fr: '3fb777c9d1f736edc10d92e067303b16ee82a91fb0d70798acdb0d918236aff4',
+    pt: 'cbd2263a6df092f293e33c0b8e439eae5135a0ac9bd3bea73905fc9b9dedb834',
+    ru: 'efca13c0a3d86ff3cf9db81a2d97d4ecf514aa2e20a6c76a1dc021b915dd0093',
+    de: '363cf70c87657972df94bdf263207a49d2b278c4a07b0ea38fc603b069f5a153',
+    ja: 'c6c4de91e7a55349e92f6bc402e7ed55fb44270120b1d5278cbd3b01af302ad7',
+    it: '6dc3beccd37e934adca9008d232ff1f1ca1e7dacb9ba5f82c682fe12d988177c',
+    uk: '710716d8ca58b4695220f7623b424812a74e4bd640a5109f1de7d6c9b7b8a433',
   },
   bot: {
     en: '36ac76c460c2a5c01a8928b1d032fbbc0b13613ab62f1f7cd2f7096c15fbded6',
@@ -119,7 +119,7 @@ const SNAPSHOT_DIGESTS: Readonly<{
     es: '5f3da0abcb030ce93523957010735d47899dc1e1a451d1935a2e3a4280459624',
     fr: '15e952360e0640d737ebe2ac63cacd0fbc9fd70785a836c32287f79c463f2652',
     pt: '2f5de54a88975405f44476e0984c83214f9f7cca4a12f152f041dae6f83bb44f',
-    ru: '50a6b3ad7250ec8ad48954878021911f4c53ef10ed3c7ef0f5b1bbec2f14b797',
+    ru: 'b9fa542b86fcd05fe6624d272a066e26667fbb859fb5a3d3dd82517a2c068858',
     de: 'd9420f388f885150e3df76c1597601b6435acbfc8ffdc83c128827963e407ed5',
     ja: 'bffbbc5efd393e4b873fc208a0aa4038d9ab75869b8543a4c97cc43e48654c30',
     it: '8165f23095a4a58bf1b410e2eca1cc91bb59f4b8f0ca99f3bbccc2a3fa05207a',
@@ -255,7 +255,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     const clientForSnapshot = await createClientI18n();
     const enKeyOrder = Object.keys(catalogs.en);
     const enKeys = [...enKeyOrder].sort();
-    assert.equal(enKeys.length, 291);
+    assert.equal(enKeys.length, 295);
     assert.equal(Object.keys(catalogs).length, 10);
 
     for (const code of EXPECTED_ORDER) {
@@ -596,13 +596,13 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     assert.equal(catalogs.fr.Strong, 'Forte');
     assert.equal(catalogs.fr['Very strong'], 'Très forte');
     assert.ok(
-      catalogs.fr['Your calendar stays yours. Disconnect any time in Settings.']?.includes(
+      catalogs.fr['Your calendar stays yours. Disconnect any time in Connections.']?.includes(
         'à tout moment',
       ),
     );
     assert.ok(
       catalogs.fr[
-        'The assistant should show your events, or say there are none. Manage or disconnect it in Settings → AI connections.'
+        'The assistant should show your events, or say there are none. Manage or disconnect it in Connections → AI connections.'
       ]?.includes('déconnectez-le'),
     );
     assert.ok(catalogs.fr['Verify your email']?.includes('e\u2011mail'));
@@ -614,8 +614,8 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     );
     assert.ok(
       catalogs.ru[
-        'The assistant should show your events, or say there are none. Manage or disconnect it in Settings → AI connections.'
-      ]?.includes('Настройки → ИИ-подключения'),
+        'The assistant should show your events, or say there are none. Manage or disconnect it in Connections → AI connections.'
+      ]?.includes('Подключения → ИИ-подключения'),
     );
     assert.equal(catalogs.ru['Very strong'], 'Очень высокая');
     assert.equal(catalogs.ru.to, '…');
@@ -623,11 +623,11 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       catalogs.de['Waiting for approval. Reconnecting…'],
       'Warten auf Bestätigung. Verbindung wird wiederhergestellt…',
     );
-    assert.equal(catalogs.de['Back to Settings'], 'Zurück zu den Einstellungen');
+    assert.equal(catalogs.de['Back to Connections'], 'Zurück zu den Verbindungen');
     assert.ok(
       catalogs.ja[
-        'The assistant should show your events, or say there are none. Manage or disconnect it in Settings → AI connections.'
-      ]?.includes('設定 → AIとの接続'),
+        'The assistant should show your events, or say there are none. Manage or disconnect it in Connections → AI connections.'
+      ]?.includes('接続 → AIとの接続'),
     );
     assert.equal(catalogs.ja['Create your account'], 'アカウントを作成');
     assert.ok(
@@ -636,15 +636,15 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       ),
     );
     assert.ok(
-      catalogs.it['Your calendar stays yours. Disconnect any time in Settings.']?.includes(
+      catalogs.it['Your calendar stays yours. Disconnect any time in Connections.']?.includes(
         'in qualsiasi momento',
       ),
     );
     assert.equal(catalogs.it['Welcome back'], 'Ciao di nuovo');
     assert.ok(
       catalogs.uk[
-        'The assistant should show your events, or say there are none. Manage or disconnect it in Settings → AI connections.'
-      ]?.includes('Налаштування → ШІ-підключення'),
+        'The assistant should show your events, or say there are none. Manage or disconnect it in Connections → AI connections.'
+      ]?.includes('Підключення → ШІ-підключення'),
     );
     assert.equal(catalogs.uk['Daily target · 20'], 'Денна ціль · 20');
     assert.equal(catalogs.uk['Very strong'], 'Дуже висока');

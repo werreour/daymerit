@@ -75,6 +75,8 @@ const NEW_CLIENT_KEYS = [
   'Add “Get Contents of URL”: set Method to POST, add header Authorization: Bearer <token>, and set Request Body to JSON with field text = Provided Input.',
   'Add “Get Dictionary Value” for key reply.',
   'Add “Show Result” with that value.',
+  'Add to Apple Shortcuts',
+  'Opens Apple Shortcuts and asks for your token once.',
 ] as const;
 
 const KNOWN_HTTP_ERRORS = [
@@ -96,7 +98,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
 
   test('maintains 10-locale catalog parity, key order, and placeholder integrity', () => {
     const enKeyOrder = Object.keys(catalogs.en);
-    assert.equal(enKeyOrder.length, 291);
+    assert.equal(enKeyOrder.length, 295);
     for (const key of NEW_CLIENT_KEYS) {
       assert.equal(Object.hasOwn(catalogs.en, key), true, `Missing new key in en.json: ${key}`);
     }
@@ -296,7 +298,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
       ]?.includes('vista previa local'),
     );
     assert.ok(
-      catalogs.es['Your calendar stays yours. Disconnect any time in Settings.']?.includes(
+      catalogs.es['Your calendar stays yours. Disconnect any time in Connections.']?.includes(
         'Desconéctalo',
       ),
     );
@@ -355,7 +357,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
     );
     assert.equal(catalogs.ja['Then click {action}.'], '次に「{action}」をクリックします。');
     assert.equal(
-      catalogs.ja['Your calendar stays yours. Disconnect any time in Settings.']?.includes(
+      catalogs.ja['Your calendar stays yours. Disconnect any time in Connections.']?.includes(
         'あなた',
       ),
       false,

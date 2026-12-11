@@ -56,7 +56,12 @@ import {
 } from './http/oauth.js';
 import { profileRoute } from './http/profile.js';
 import { json, privateResponse } from './http/responses.js';
-import { deleteShortcutToken, postShortcutMessage, rotateShortcutToken } from './http/shortcuts.js';
+import {
+  deleteShortcutToken,
+  optionalWaitUntil,
+  postShortcutMessage,
+  rotateShortcutToken,
+} from './http/shortcuts.js';
 import { telegramWebhook } from './http/telegram/webhook.js';
 import { formatOAuthError } from './http/oauth-errors.js';
 
@@ -88,7 +93,7 @@ app.post(
   rateLimitPolicy('shortcutPreAuth'),
   shortcutBearer,
   rateLimitPolicy('shortcutUser'),
-  (c) => postShortcutMessage(c.req.raw, c.env, c.get('shortcutPrincipal')),
+  (c) => postShortcutMessage(c.req.raw, c.env, c.get('shortcutPrincipal'), optionalWaitUntil(c)),
 );
 app.all('/shortcuts/message', rateLimitPolicy('shortcutPreAuth'), shortcutBearer, () =>
   privateResponse(new Response(null, { status: 405, headers: { Allow: 'POST' } })),

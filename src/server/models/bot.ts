@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   decodeEventCursor,
   encodeEventCursor,
@@ -297,6 +297,23 @@ export class BotStore {
       .orderBy(desc(botThreads.updated_at), desc(botThreads.id))
       .limit(8)
       .all();
+  }
+
+  async readLatestRecentThread(chatId: string): Promise<ThreadRow | null> {
+    const thread = await this.orm
+      .select()
+      .from(botThreads)
+      .where(
+        and(
+          eq(botThreads.user_id, this.userId),
+          eq(botThreads.chat_id, chatId),
+          gte(botThreads.updated_at, sql`datetime('now', '-1 day')`),
+        ),
+      )
+      .orderBy(desc(botThreads.updated_at), desc(botThreads.id))
+      .limit(1)
+      .get();
+    return thread ?? null;
   }
 
   async readRecentReplies(

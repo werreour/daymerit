@@ -1,14 +1,25 @@
 import { expect, test } from '@playwright/test';
+import {
+  APPLE_SHORTCUT_ORIGIN,
+  APPLE_SHORTCUT_URL,
+  DEFAULT_PUBLIC_URL,
+} from '../../src/shared/config.js';
 import { SHORTCUT_TOKEN_PATTERN } from '../../src/shared/shortcut-api.js';
 import { signup } from './support/email-auth.js';
 
-test('Settings creates, regenerates, and revokes an Apple Shortcuts token', async ({
+test('Connections creates, regenerates, and revokes an Apple Shortcuts token', async ({
   page,
   request,
 }) => {
   await signup(page, request);
   await page.goto('/?month=2026-12');
+
+  // Settings links directly to the dedicated Connections dialog.
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await page.locator('#settings-connections-link').click();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
 
   const section = page.locator('#shortcut-settings');
   await expect(section).toBeVisible();
@@ -22,14 +33,22 @@ test('Settings creates, regenerates, and revokes an Apple Shortcuts token', asyn
   await expect(section.locator('#shortcut-issue-button')).toHaveText('Regenerate token');
   await expect(section.locator('#shortcut-revoke-button')).toBeVisible();
 
+  // One-click install link appears only when the template matches the configured origin.
+  const installLink = section.locator('#shortcut-install-link');
+  if (APPLE_SHORTCUT_URL && DEFAULT_PUBLIC_URL === APPLE_SHORTCUT_ORIGIN) {
+    await expect(installLink).toHaveAttribute('href', APPLE_SHORTCUT_URL);
+  } else {
+    await expect(installLink).toHaveCount(0);
+  }
+
   // Setup disclosure exposes the endpoint URL.
   await section.locator('#shortcut-setup-details summary').click();
   await expect(section.locator('#shortcut-endpoint-url')).toContainText('/shortcuts/message');
 
-  // Closing and reopening Settings hides the one-time raw token while keeping Active status.
-  await page.locator('#settings-close').click();
-  await expect(page.locator('#settings-dialog')).toBeHidden();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  // Closing and reopening Connections via top-bar shortcut hides the raw token while keeping Active status.
+  await page.locator('#connections-close').click();
+  await expect(page.locator('#connections-dialog')).toBeHidden();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await expect(section.locator('#shortcut-token-reveal')).toBeHidden();
   await expect(section.locator('#shortcut-status-label')).toContainText('Active · Created');
 

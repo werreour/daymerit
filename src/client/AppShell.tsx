@@ -11,6 +11,7 @@ import { MonthPickerDialog } from './calendar/MonthPickerDialog.js';
 import { SidePanel } from './calendar/SidePanel.js';
 import { syncDocumentLanguage } from './i18n/register.js';
 import { useLanguagePersistence } from './i18n/useLanguagePersistence.js';
+import { ConnectionsDialog } from './settings/ConnectionsDialog.js';
 import { SettingsDialog } from './settings/SettingsDialog.js';
 import { navigationStore, sessionStore } from './stores/index.js';
 import { IconLibrary } from './ui/IconLibrary.js';
@@ -86,6 +87,7 @@ function AssistantScreen() {
           languageSaving={languageSaving}
           languageError={languageError}
           onBack={navigationStore.leaveConnectGuide}
+          backLabel="Back to Connections"
         />
       )}
     </section>
@@ -102,6 +104,7 @@ export function AppShell() {
       <SidePanel />
       <AuthScreen />
       <MonthPickerDialog />
+      <ConnectionsDialog />
       <SettingsDialog />
       <OAuthConsentDialog />
     </>

@@ -755,6 +755,19 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
 
     const readThreadsSql = await captureCompiledSql(env, () => botStore.readThreads('chat-1'));
     assertNoFullTableScan(sqlite, 'BotStore.readThreads', readThreadsSql[0]!);
+    const readLatestThreadSql = await captureCompiledSql(env, () =>
+      botStore.readLatestRecentThread('chat-1'),
+    );
+    const latestThreadPlan = assertNoFullTableScan(
+      sqlite,
+      'BotStore.readLatestRecentThread',
+      readLatestThreadSql[0]!,
+    );
+    assert.ok(
+      latestThreadPlan.some((line) => line.includes('bot_threads_user_chat_order')),
+      `BotStore.readLatestRecentThread must use bot_threads_user_chat_order: ${latestThreadPlan.join(' | ')}`,
+    );
+    assert.ok(!latestThreadPlan.some((line) => line.includes('TEMP B-TREE')));
     const readRepliesSql = await captureCompiledSql(env, () =>
       botStore.readRecentReplies('thread-1', 'turn-0', 8),
     );

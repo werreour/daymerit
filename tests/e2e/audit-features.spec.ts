@@ -368,8 +368,8 @@ test('A21: Standalone /connect rejects lookalike-prefix referrers and guide tab 
   );
 
   await page.goto('/?month=2026-12');
-  await page.locator('#settings-trigger').click();
-  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await page.locator('#connections-trigger').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
   await page.locator('#connection-guide-link').click();
   await expect(page.locator('#assistant-screen')).toBeVisible();
   await page.getByRole('tab', { name: 'Grok', exact: true }).click();
@@ -378,7 +378,7 @@ test('A21: Standalone /connect rejects lookalike-prefix referrers and guide tab 
   expect(preservedState).toEqual({ ritm: true });
   await page.locator('#assistant-screen header > button').click();
   await expect(page.locator('#assistant-screen')).toBeHidden();
-  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
 });
 
 test('A23: SidePanel handles special-char event IDs, focuses back on mobile unresolved event, and binds initial sentinel root', async ({

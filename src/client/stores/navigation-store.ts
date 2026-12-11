@@ -105,7 +105,7 @@ export class NavigationStore {
   private router: NavigationRouter | null = null;
   private activeTransition: ActiveTransition | null = null;
   private guideReturnRoute: Route | undefined;
-  private guideReturnSettings = false;
+  private guideReturnConnections = false;
   private syncedVersion = 0;
   private authAccountId: string | null = null;
 
@@ -138,16 +138,16 @@ export class NavigationStore {
     }
     this.authAccountId = accountId;
     this.guideReturnRoute = undefined;
-    this.guideReturnSettings = false;
+    this.guideReturnConnections = false;
     this.cancelTransition();
   }
 
-  private flushReopenSettings() {
-    if (this.guideReturnSettings && this.session.isAuthenticated.peek()) {
-      this.guideReturnSettings = false;
-      this.session.setSettingsOpen(true);
+  private flushReopenConnections() {
+    if (this.guideReturnConnections && this.session.isAuthenticated.peek()) {
+      this.guideReturnConnections = false;
+      this.session.setConnectionsOpen(true);
     } else {
-      this.guideReturnSettings = false;
+      this.guideReturnConnections = false;
     }
   }
 
@@ -158,7 +158,7 @@ export class NavigationStore {
     if (fromGuide && !toGuide) {
       this.guideReturnRoute = undefined;
     }
-    const reopenSettings = !toGuide && this.guideReturnSettings;
+    const reopenConnections = !toGuide && this.guideReturnConnections;
     this.cancelTransition();
 
     const applyUpdate = () => {
@@ -174,8 +174,8 @@ export class NavigationStore {
 
     if (!canViewTransition(this.env, options.animate, fromGuide, toGuide)) {
       applyUpdate();
-      if (reopenSettings) {
-        this.flushReopenSettings();
+      if (reopenConnections) {
+        this.flushReopenConnections();
       }
       return;
     }
@@ -202,8 +202,8 @@ export class NavigationStore {
         if (this.activeTransition === handle) {
           this.activeTransition = null;
         }
-        if (reopenSettings) {
-          this.flushReopenSettings();
+        if (reopenConnections) {
+          this.flushReopenConnections();
         }
       });
   }
@@ -233,7 +233,7 @@ export class NavigationStore {
   openConnectGuide = () => {
     const current = this.navState.peek().route;
     this.guideReturnRoute = current;
-    this.guideReturnSettings = true;
+    this.guideReturnConnections = true;
     this.router?.go({ ...current, screen: 'connect', assistant: 'chatgpt' });
   };
 
@@ -244,7 +244,7 @@ export class NavigationStore {
       anchor: current.monthAnchor || current.anchor,
       screen: 'calendar',
     };
-    this.guideReturnSettings = true;
+    this.guideReturnConnections = true;
     if (this.guideReturnRoute) {
       this.router?.back(fallback);
     } else {

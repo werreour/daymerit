@@ -343,6 +343,7 @@ export const linkedAccountState = css`
   color: var(--muted);
   font-size: 13px;
   line-height: 1.35;
+  white-space: nowrap;
 `;
 
 export const linkedAccountConnected = css`
@@ -373,6 +374,13 @@ export const linkedAccountButton = css`
   &&:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+
+  @media (max-width: 360px) {
+    && {
+      padding: 0 11px;
+      font-size: 13.5px;
+    }
   }
 `;
 

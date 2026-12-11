@@ -60,6 +60,7 @@ export interface ScoringMessageInput {
   send: (reply: string) => Promise<void>;
   publicUrl?: string | undefined;
   appendLinks?: boolean | undefined;
+  deferMemory?: ((task: Promise<void>) => void) | undefined;
 }
 
 export interface ScoringMessageResult {
@@ -468,6 +469,36 @@ async function saveMemory(
   });
 }
 
+async function persistTurnMemory(
+  context: TurnContext,
+  turn: OpenedTurn['turn'],
+  state: ModelItem[],
+  delivered: ScoringMessageResult,
+  routed: RoutedTurn | undefined,
+  deferMemory?: (task: Promise<void>) => void,
+): Promise<void> {
+  const persist = async (): Promise<void> => {
+    await saveMemory(context, turn, state, delivered.reply, routed);
+  };
+  if (deferMemory) {
+    deferMemory(
+      Promise.resolve()
+        .then(persist)
+        .catch((error: unknown) => {
+          console.error('Deferred bot memory persistence failed', {
+            kind: error instanceof Error ? error.name : 'UnknownError',
+          });
+        }),
+    );
+    return;
+  }
+  try {
+    await persist();
+  } catch (error) {
+    throw new PostDeliveryError(error, delivered);
+  }
+}
+
 export async function processScoringMessage(
   input: ScoringMessageInput,
 ): Promise<ScoringMessageResult> {
@@ -513,11 +544,7 @@ export async function processScoringMessage(
     await deliverReply(context, state, delivered);
   }
   if (!turn.memory_saved) {
-    try {
-      await saveMemory(context, turn, state, delivered.reply, routed);
-    } catch (error) {
-      throw new PostDeliveryError(error, delivered);
-    }
+    await persistTurnMemory(context, turn, state, delivered, routed, input.deferMemory);
   }
   return delivered;
 }

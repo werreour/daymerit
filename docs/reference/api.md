@@ -91,7 +91,7 @@ Lists events ordered by `(date DESC, time DESC, id DESC)` using keyset paginatio
 
 ## Apple Shortcuts & Siri Endpoint (`POST /shortcuts/message`)
 
-Synchronous natural-language scoring endpoint backed by the same xAI scoring pipeline as the Telegram bot ([src/server/http/shortcuts.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/shortcuts.ts)).
+Natural-language scoring endpoint that replies synchronously while persisting conversation memory after the response via `ExecutionContext.waitUntil`, backed by the same xAI scoring pipeline as the Telegram bot ([src/server/http/shortcuts.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/shortcuts.ts)).
 
 - **Headers**:
   - `Authorization: Bearer dm_sc_<43-base64url-chars>` (required; rejects accounts with any unverified `account_emails` row).
@@ -99,8 +99,8 @@ Synchronous natural-language scoring endpoint backed by the same xAI scoring pip
   - `Idempotency-Key` (optional; `/^[\w-]{1,64}$/`, `400` otherwise). Deduplicates retries for the same user and key.
   - `Origin` (optional; mismatched cross-origin values return `403`).
 - **Request body** (strict JSON object, max `12,000` bytes): `{ "text": string (trimmed 1..4000 chars), "timeZone"?: IANA }`. When `timeZone` is provided and `users.time_zone` is currently `NULL`, the Worker saves it atomically before running the turn.
-- **Response (`200`)**: `{ "reply": string, "links": string[] }` with `Cache-Control: no-store`. `reply` omits raw URLs so Siri reads cleanly; `links` contains direct URLs for any mutated day, scoring guide, or target settings.
-- **Status codes**: `400` (invalid JSON, schema violation, invalid `timeZone`, or malformed `Idempotency-Key`), `401` (missing, invalid, revoked, or mid-turn-revoked token, or unverified email; includes `WWW-Authenticate: Bearer realm="daymerit-shortcuts"`), `403` (mismatched `Origin`), `405` (`Allow: POST` for authenticated non-`POST` requests; unauthenticated requests fail `401` first), `409` (conflicting `bot_operations` replay), `413` (body over `12,000` bytes or bot state-size budget exceeded), `415` (non-JSON `Content-Type`), `422` (`BotExecutionLimitError` step, tool-call, or unfinished-turn limit), `429` (IP/user rate limit or active single-turn lease with `Retry-After: 5`), `500` (xAI or unexpected runtime failure), `503` (`XAI_API_KEY` not configured).
+- **Response (`200`)**: `{ "reply": string, "links": string[] }` with `Cache-Control: no-store`. `reply` omits raw URLs so Siri reads cleanly; `links` contains direct URLs for any mutated day, scoring guide, or target settings. The response is sent before the thread summary is saved.
+- **Status codes**: `400` (invalid JSON, schema violation, invalid `timeZone`, or malformed `Idempotency-Key`), `401` (missing, invalid, revoked, or mid-turn-revoked token, or unverified email; includes `WWW-Authenticate: Bearer realm="daymerit-shortcuts"`), `403` (mismatched `Origin`), `405` (`Allow: POST` for authenticated non-`POST` requests; unauthenticated requests fail `401` first), `409` (conflicting `bot_operations` replay), `413` (body over `12,000` bytes or bot state-size budget exceeded), `415` (non-JSON `Content-Type`), `422` (`BotExecutionLimitError` step, tool-call, or unfinished-turn limit), `429` (IP/user rate limit or active single-turn lease—including the previous turn's deferred memory persistence—with `Retry-After: 5`), `500` (xAI or unexpected runtime failure), `503` (`XAI_API_KEY` not configured).
 
 ## OAuth, Connections, MCP, and Webhook Endpoints
 

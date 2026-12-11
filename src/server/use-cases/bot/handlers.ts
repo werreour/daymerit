@@ -24,8 +24,8 @@ export async function openBotTurn(
   payload: BotTurnPayload,
 ): Promise<OpenedTurn> {
   const turn = await store.createOrReadTurn(payload.id, payload.chatId, payload.text);
-  const threads = await store.readThreads(payload.chatId);
-  const latest = threads[0];
+  const latest = await store.readLatestRecentThread(payload.chatId);
+  const threads = latest ? [latest] : [];
   const recent = latest ? await store.readRecentReplies(latest.id, payload.id, 4) : [];
   const rubric = await store.readGuide();
   const target = await store.readTarget();

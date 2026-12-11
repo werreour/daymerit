@@ -139,7 +139,7 @@ function TestStepBody({ enable, combinedLead }: { enable: string; combinedLead?:
       </blockquote>
       <p>
         {t(
-          'The assistant should show your events, or say there are none. Manage or disconnect it in Settings → AI connections.',
+          'The assistant should show your events, or say there are none. Manage or disconnect it in Connections → AI connections.',
         )}
       </p>
     </>

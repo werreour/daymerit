@@ -222,6 +222,7 @@ export function SidePanel() {
   const compact = sessionStore.compact.value;
   const monthPickerOpen = sessionStore.monthPickerOpen.value;
   const settingsOpen = sessionStore.settingsOpen.value;
+  const connectionsOpen = sessionStore.connectionsOpen.value;
   const oauthRequest = sessionStore.oauthRequest.value;
   const navState = navigationStore.navState.value;
   const isGuide = navigationStore.isGuide.value;
@@ -245,6 +246,7 @@ export function SidePanel() {
         event.key === 'Escape' &&
         !monthPickerOpen &&
         !settingsOpen &&
+        !connectionsOpen &&
         !oauthRequest &&
         panelOpen
       ) {
@@ -253,7 +255,7 @@ export function SidePanel() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [monthPickerOpen, settingsOpen, oauthRequest, panelOpen]);
+  }, [monthPickerOpen, settingsOpen, connectionsOpen, oauthRequest, panelOpen]);
 
   useSidePanelEffects(visible, panelOpen, navState, compact, { panelRef, pageRef, backRef });
 

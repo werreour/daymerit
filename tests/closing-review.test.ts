@@ -437,18 +437,18 @@ describe('R3: NavigationStore direct account switch during leaveConnectGuide tra
     try {
       await fx.session.refresh();
       assert.equal(fx.session.accountId.value, 'acct-a');
-      assert.equal(fx.session.settingsOpen.value, false);
+      assert.equal(fx.session.connectionsOpen.value, false);
 
-      // Enter Connect Guide from Account A Settings and finish enter transition.
+      // Enter Connect Guide from Account A Connections and finish enter transition.
       navigation.openConnectGuide();
       transitionRef.resolve?.();
       await Promise.resolve();
       assert.equal(navigation.route.value.screen, 'connect');
 
-      // Leave Connect Guide: exit View Transition is now pending with guideReturnSettings = true.
+      // Leave Connect Guide: exit View Transition is now pending with guideReturnConnections = true.
       const skipsBeforeSwitch = skipCount;
       navigation.leaveConnectGuide();
-      assert.equal(fx.session.settingsOpen.value, false);
+      assert.equal(fx.session.connectionsOpen.value, false);
 
       // Directly switch to Account B in a real @preact/signals batch while transition is still pending.
       activeProfile = profileB;
@@ -464,9 +464,9 @@ describe('R3: NavigationStore direct account switch during leaveConnectGuide tra
 
       assert.equal(fx.session.accountId.value, 'acct-b');
       assert.equal(
-        fx.session.settingsOpen.value,
+        fx.session.connectionsOpen.value,
         false,
-        'Account A guideReturnSettings must not open Account B Settings',
+        'Account A guideReturnConnections must not open Account B Connections',
       );
       assert.ok(
         skipCount > skipsBeforeSwitch,

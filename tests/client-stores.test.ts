@@ -1102,9 +1102,9 @@ describe('client API transport and Preact signal stores', () => {
     nav.changeMonth(1);
     assert.equal(navigatedRoutes.length, 0);
 
-    // Interrupting leaveConnectGuide's view transition via snapshotVersion still reopens Settings and clears guideReturnRoute.
+    // Interrupting leaveConnectGuide's view transition via snapshotVersion still reopens Connections and clears guideReturnRoute.
     routeListener!({ view: 'month', anchor: calendarDate(2026, 11, 1), screen: 'calendar' });
-    session.setSettingsOpen(false);
+    session.setConnectionsOpen(false);
     nav.openConnectGuide();
     finishTransition();
     await Promise.resolve();
@@ -1112,16 +1112,16 @@ describe('client API transport and Preact signal stores', () => {
 
     assert.equal(transitionSkipped, false);
     nav.leaveConnectGuide();
-    assert.equal(session.settingsOpen.value, false);
+    assert.equal(session.connectionsOpen.value, false);
     // Interrupt exit transition with a snapshot sync before transition.finished resolves.
     session.bumpSnapshotVersion();
     assert.equal(transitionSkipped, true);
-    assert.equal(session.settingsOpen.value, true);
+    assert.equal(session.connectionsOpen.value, true);
     finishTransition();
     await Promise.resolve();
 
     // Subsequent direct visit to connect guide uses current anchor (guideReturnRoute was cleared).
-    session.setSettingsOpen(false);
+    session.setConnectionsOpen(false);
     routeListener!({ view: 'month', anchor: calendarDate(2027, 4, 1), screen: 'connect' });
     navigatedRoutes.length = 0;
     nav.leaveConnectGuide();
@@ -1293,6 +1293,7 @@ describe('client API transport and Preact signal stores', () => {
     finishNavTransition();
     await Promise.resolve();
     assert.equal(session.settingsOpen.value, false);
+    assert.equal(session.connectionsOpen.value, false);
     assert.equal(navBackTargets.length, 1);
     unmountNav();
 

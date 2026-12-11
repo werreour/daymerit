@@ -49,12 +49,12 @@ test('calendar navigation, week chart, event detail, guide Markdown and settings
   await page.goto('/?month=2026-12');
   await page.getByRole('button', { name: 'Next month' }).click();
   await expect(page.locator('#range-year')).toHaveText('2027');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.locator('#connection-guide-link').click();
   await expect(page.getByRole('heading', { name: 'Connect your assistant' })).toBeVisible();
   await expect(page.locator('#calendar-screen')).toBeHidden();
   await page.goBack();
-  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
 });
 test('MCP authorization uses signed-in identity and explicit permission consent', async ({
   page,

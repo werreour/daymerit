@@ -70,7 +70,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ### `POST /shortcuts/message` returns `401`, `429`, or `503`
 
-- **`401` (`WWW-Authenticate: Bearer realm="daymerit-shortcuts"`)**: The token was rotated or revoked (including mid-turn), a password reset cleared `shortcut_tokens`, the `Authorization` header does not match `Bearer dm_sc_<43-chars>`, or the account has an unverified `account_emails` row. Regenerate the token in **Settings → Apple Shortcuts & Siri** (and verify any attached email) then update the Shortcut's header.
+- **`401` (`WWW-Authenticate: Bearer realm="daymerit-shortcuts"`)**: The token was rotated or revoked (including mid-turn), a password reset cleared `shortcut_tokens`, the `Authorization` header does not match `Bearer dm_sc_<43-chars>`, or the account has an unverified `account_emails` row. Regenerate the token in **Connections → Apple Shortcuts & Siri** (and verify any attached email) then update the Shortcut's header.
 - **`429`**: Another Shortcut turn is still holding the 95-second single-turn concurrency lease (`Retry-After: 5`), or the IP/per-user rate limit (`12/60s`, `60/3600s`, `240/86400s`) was exceeded. Wait for `Retry-After` and retry.
 - **`503` (`Assistant is not configured.`)**: `XAI_API_KEY` is not set on the Worker (expected in `npm run dev:test`). Configure `XAI_API_KEY` in `.env` (local Wrangler) or `.env.production` (production).
 

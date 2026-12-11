@@ -108,7 +108,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkDeclined: 'Linking declined.',
     linkAlreadyApproved: 'This link request has already been approved.',
     linkAlreadyDeclined: 'This link request was declined.',
-    linkExpired: 'This link request has expired. Start linking again in Settings.',
+    linkExpired: 'This link request has expired. Start linking again in Connections.',
     authRequestExpired: 'This request has expired. Create a new request on the website.',
     telegramAlreadyHasCalendar:
       'This Telegram account already has a calendar. Sign in with Telegram and add email in Settings; existing calendars are not merged.',
@@ -155,7 +155,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkDeclined: '关联已拒绝。',
     linkAlreadyApproved: '此关联请求已获批准。',
     linkAlreadyDeclined: '此关联请求已被拒绝。',
-    linkExpired: '此关联请求已过期，请在设置中重新开始关联。',
+    linkExpired: '此关联请求已过期，请在连接中重新开始关联。',
     authRequestExpired: '此请求已过期，请在网站重新发起请求。',
     telegramAlreadyHasCalendar:
       '此Telegram账户已有日历。请使用Telegram登录并在设置中添加邮箱；现有日历不会合并。',
@@ -205,7 +205,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkAlreadyApproved: 'Esta vinculación ya está autorizada.',
     linkAlreadyDeclined: 'Esta vinculación fue rechazada.',
     linkExpired:
-      'Esta solicitud de vinculación ha caducado. Inicia la vinculación de nuevo en Ajustes.',
+      'Esta solicitud de vinculación ha caducado. Inicia la vinculación de nuevo en Conexiones.',
     authRequestExpired: 'Esta solicitud ha caducado. Crea una nueva en la web.',
     telegramAlreadyHasCalendar:
       'Esta cuenta de Telegram ya tiene un calendario. Inicia sesión con Telegram y añade tu correo en Ajustes; los calendarios existentes no se combinan.',
@@ -256,7 +256,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkAlreadyApproved: 'Cette association a déjà été autorisée.',
     linkAlreadyDeclined: 'Cette association a été refusée.',
     linkExpired:
-      'Cette demande d’association a expiré. Recommencez l’association dans les paramètres.',
+      'Cette demande d’association a expiré. Recommencez l’association dans les connexions.',
     authRequestExpired: 'Cette demande a expiré. Créez une nouvelle demande sur le site.',
     telegramAlreadyHasCalendar:
       'Ce compte Telegram possède déjà un calendrier. Connectez-vous avec Telegram et ajoutez votre adresse e-mail dans les paramètres\u202f; les calendriers existants ne sont pas fusionnés.',
@@ -306,7 +306,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkDeclined: 'Associação recusada.',
     linkAlreadyApproved: 'Esta associação já foi autorizada.',
     linkAlreadyDeclined: 'Esta associação foi recusada.',
-    linkExpired: 'Este pedido de associação expirou. Inicia a associação novamente nas Definições.',
+    linkExpired: 'Este pedido de associação expirou. Inicia a associação novamente nas Ligações.',
     authRequestExpired: 'Este pedido expirou. Cria um novo pedido no site.',
     telegramAlreadyHasCalendar:
       'Esta conta Telegram já tem um calendário. Inicia sessão com o Telegram e adiciona o email nas Definições; os calendários existentes não são combinados.',
@@ -339,14 +339,14 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyApproved: 'Этот вход уже подтверждён.',
     signInAlreadyDeclined: 'Этот вход отклонён.',
     activityHelp:
-      'Пишите, что хотите зафиксировать. Я подберу правило из бальника и сохраню запись. Можно менять правила, исправлять и удалять записи. Для входа на сайт откройте ссылку Telegram на сайте.',
+      'Пишите, что хотите зафиксировать. Я подберу правило оценки и сохраню запись. Можно менять правила, исправлять и удалять записи. Для входа на сайт откройте ссылку Telegram на сайте.',
     requestFailed:
       'Не удалось завершить запрос. Выполненные изменения сохранены. Проверьте календарь, прежде чем просить повторить запрос.',
     rateLimited: 'Слишком много сообщений подряд. Подождите минуту и попробуйте снова.',
     signInExpired: 'Срок действия запроса на вход истёк. Создайте новый запрос на сайте.',
     linkTitle: 'Привязать Telegram к Daymerit',
     scopeReply:
-      'Я помогаю с событиями Daymerit, баллами, бальником и настройкой аккаунта. Что записать или изменить?',
+      'Я помогаю с событиями Daymerit, баллами, правилами оценки и настройкой аккаунта. Что записать или изменить?',
     linkConsent:
       'Почта, которая получит доступ: {email}\nПодтверждение даст этой почте и её паролю доступ к вашему календарю. Подтверждайте, только если вы сами начали привязку.',
     linkWarning: 'Ссылка действует 10 минут.',
@@ -355,7 +355,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkDeclined: 'Привязка отклонена.',
     linkAlreadyApproved: 'Эта привязка уже подтверждена.',
     linkAlreadyDeclined: 'Эта привязка отклонена.',
-    linkExpired: 'Срок действия запроса на привязку истёк. Начните привязку заново в настройках.',
+    linkExpired: 'Срок действия запроса на привязку истёк. Начните привязку заново в подключениях.',
     authRequestExpired: 'Срок действия этого запроса истёк. Создайте новый запрос на сайте.',
     telegramAlreadyHasCalendar:
       'У этого аккаунта Telegram уже есть календарь. Войдите через Telegram и добавьте почту в настройках — существующие календари не объединяются.',
@@ -406,7 +406,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkAlreadyApproved: 'Diese Verknüpfung wurde bereits bestätigt.',
     linkAlreadyDeclined: 'Diese Verknüpfung wurde abgelehnt.',
     linkExpired:
-      'Diese Verknüpfungsanfrage ist abgelaufen. Starte die Verknüpfung in den Einstellungen erneut.',
+      'Diese Verknüpfungsanfrage ist abgelaufen. Starte die Verknüpfung in den Verbindungen erneut.',
     authRequestExpired: 'Diese Anfrage ist abgelaufen. Erstelle eine neue Anfrage auf der Website.',
     telegramAlreadyHasCalendar:
       'Dieses Telegram-Konto hat bereits einen Kalender. Melde dich mit Telegram an und füge deine E-Mail-Adresse in den Einstellungen hinzu; bestehende Kalender werden nicht zusammengeführt.',
@@ -458,7 +458,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkDeclined: '連携を拒否しました。',
     linkAlreadyApproved: 'この連携は承認済みです。',
     linkAlreadyDeclined: 'この連携は拒否されました。',
-    linkExpired: 'この連携リクエストの有効期限が切れました。設定から連携をやり直してください。',
+    linkExpired: 'この連携リクエストの有効期限が切れました。接続から連携をやり直してください。',
     authRequestExpired:
       'このリクエストの有効期限が切れました。サイトで新しいリクエストを作成してください。',
     telegramAlreadyHasCalendar:
@@ -510,7 +510,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkAlreadyApproved: 'Questo collegamento è già stato autorizzato.',
     linkAlreadyDeclined: 'Questo collegamento è stato rifiutato.',
     linkExpired:
-      'Questa richiesta di collegamento è scaduta. Riavvia il collegamento dalle Impostazioni.',
+      'Questa richiesta di collegamento è scaduta. Riavvia il collegamento dalle Connessioni.',
     authRequestExpired: 'Questa richiesta è scaduta. Creane una nuova sul sito.',
     telegramAlreadyHasCalendar:
       'Questo account Telegram ha già un calendario. Accedi con Telegram e aggiungi l’email nelle Impostazioni; i calendari esistenti non vengono uniti.',
@@ -561,7 +561,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkAlreadyApproved: 'Це прив’язування вже підтверджено.',
     linkAlreadyDeclined: 'Це прив’язування відхилено.',
     linkExpired:
-      'Термін дії запиту на прив’язування минув. Почніть прив’язування знову в налаштуваннях.',
+      'Термін дії запиту на прив’язування минув. Почніть прив’язування знову в підключеннях.',
     authRequestExpired: 'Термін дії цього запиту минув. Створіть новий запит на сайті.',
     telegramAlreadyHasCalendar:
       'У цього акаунта Telegram уже є календар. Увійдіть через Telegram і додайте пошту в налаштуваннях — наявні календарі не об’єднуються.',

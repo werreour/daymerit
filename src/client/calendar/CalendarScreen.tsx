@@ -11,7 +11,15 @@ import { bounds, iso, monthYearParts, panelKind, today, type Route } from './mod
 import { MonthGrid } from './MonthGrid.js';
 import { useCalendarShape } from './shape.js';
 
-function CalendarTopbar({ route, onOpenSettings }: { route: Route; onOpenSettings: () => void }) {
+function CalendarTopbar({
+  route,
+  onOpenConnections,
+  onOpenSettings,
+}: {
+  route: Route;
+  onOpenConnections: () => void;
+  onOpenSettings: () => void;
+}) {
   return (
     <header class={styles.topbar}>
       <RouteLink
@@ -43,6 +51,18 @@ function CalendarTopbar({ route, onOpenSettings }: { route: Route; onOpenSetting
           </svg>
         </a>
         <LanguageMenu />
+        <button
+          type="button"
+          class={iconButton}
+          id="connections-trigger"
+          aria-label={t('Connections')}
+          title={t('Connections')}
+          onClick={onOpenConnections}
+        >
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-connections" />
+          </svg>
+        </button>
         <button
           type="button"
           class={iconButton}
@@ -170,7 +190,11 @@ export function CalendarScreen() {
 
   return (
     <div ref={screenRef} id="calendar-screen" class={styles.calendarScreen} hidden={!visible}>
-      <CalendarTopbar route={route} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
+      <CalendarTopbar
+        route={route}
+        onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
+        onOpenSettings={() => sessionStore.setSettingsOpen(true)}
+      />
       <div id="sync-status" class={styles.syncStatus} role="status" hidden={!syncError}>
         <span id="sync-message">{syncError ? t(syncError) : ''}</span>
         <button

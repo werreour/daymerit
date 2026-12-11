@@ -1,5 +1,5 @@
 import { cx } from '@linaria/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   accountDeleteConfirmationPhrase,
   isValidAccountDeleteConfirmation,
@@ -9,17 +9,14 @@ import { deleteAccount, type Profile } from '../api/account.js';
 import { errorMessage } from '../api/transport.js';
 import { languages, LocalizedText, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
-import { navigationStore, sessionStore, type ProfileSetter } from '../stores/index.js';
+import { sessionStore, type ProfileSetter } from '../stores/index.js';
 import { icon, iconButton, inlineLink, legalLinks, sourceLink } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import { downloadMarkdownExport } from './data-export.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
-import { SettingsMcpSection } from './SettingsMcpSection.js';
-import { SettingsShortcutSection } from './SettingsShortcutSection.js';
 import { TargetSettings } from './TargetSettings.js';
-
-const CLOSE_ANIMATION_FALLBACK = 240;
+import { useAnimatedDialogClose, useDialogModalSync } from './useDialogModal.js';
 
 function LanguageSection({
   language,
@@ -217,81 +214,27 @@ function SettingsFooter({
   );
 }
 
-interface CloseAnimationHandle {
-  promise: Promise<void>;
-  cancel: () => void;
-}
-
-function useAnimatedDialogClose(
-  dialogRef: { current: HTMLDialogElement | null },
-  onClosed: () => void,
-) {
-  const [closing, setClosing] = useState(false);
-  const closeHandleRef = useRef<CloseAnimationHandle | null>(null);
-
-  const cancelClose = useCallback(() => {
-    closeHandleRef.current?.cancel();
-    closeHandleRef.current = null;
-  }, []);
-
-  useEffect(() => cancelClose, [cancelClose]);
-
-  const animateClose = useCallback((): Promise<void> => {
-    const dialog = dialogRef.current;
-    if (!dialog || !dialog.open) {
-      cancelClose();
-      onClosed();
-      return Promise.resolve();
-    }
-    if (closeHandleRef.current) {
-      return closeHandleRef.current.promise;
-    }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      dialog.close();
-      onClosed();
-      return Promise.resolve();
-    }
-    setClosing(true);
-    let cancel = () => {};
-    const promise = new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = (shouldClose: boolean) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        clearTimeout(fallback);
-        dialog.removeEventListener('animationend', ended);
-        dialog.classList.remove('closing');
-        if (closeHandleRef.current?.promise === promise) {
-          closeHandleRef.current = null;
-        }
-        setClosing(false);
-        if (shouldClose) {
-          if (dialog.open) {
-            dialog.close();
-          }
-          onClosed();
-        }
-        resolve();
-      };
-      const ended = (event: AnimationEvent) => {
-        if (event.target === dialog && event.animationName === 'dialog-disappear') {
-          finish(true);
-        }
-      };
-      cancel = () => {
-        finish(false);
-      };
-      dialog.classList.add('closing');
-      dialog.addEventListener('animationend', ended);
-      const fallback = setTimeout(() => finish(true), CLOSE_ANIMATION_FALLBACK);
-    });
-    closeHandleRef.current = { promise, cancel };
-    return promise;
-  }, [cancelClose, dialogRef, onClosed]);
-
-  return { animateClose, cancelClose, closeHandleRef, closing };
+function ConnectionsLinkSection({ onOpenConnections }: { onOpenConnections: () => void }) {
+  return (
+    <section id="settings-connections-section" class={styles.settingsSection}>
+      <button
+        type="button"
+        id="settings-connections-link"
+        class={styles.connectionsLinkCard}
+        onClick={onOpenConnections}
+      >
+        <span class={styles.connectionsLinkCopy}>
+          <span class={styles.connectionsLinkTitle}>{t('Connections')}</span>
+          <span class={styles.connectionsLinkSubtitle}>
+            {t('Telegram, Apple Shortcuts & Siri, and AI assistants')}
+          </span>
+        </span>
+        <svg class={icon} aria-hidden="true">
+          <use href="#icon-next" />
+        </svg>
+      </button>
+    </section>
+  );
 }
 
 function useDataExportAction(profile: Profile | null, openLifetime: AbortLifetime) {
@@ -328,39 +271,6 @@ function useDataExportAction(profile: Profile | null, openLifetime: AbortLifetim
   };
 
   return { exporting, exportStatus, resetExport, handleDataExport };
-}
-
-function useSettingsDialogSync(
-  dialogRef: { current: HTMLDialogElement | null },
-  closeHandleRef: { current: CloseAnimationHandle | null },
-  cancelClose: () => void,
-  settingsOpen: boolean,
-  accountKey: string,
-) {
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) {
-      return;
-    }
-    if (settingsOpen) {
-      if (closeHandleRef.current) {
-        cancelClose();
-      }
-      if (!dialog.open) {
-        dialog.showModal();
-        dialog.scrollTop = 0;
-      }
-    } else if (dialog.open && !closeHandleRef.current) {
-      dialog.close();
-    }
-  }, [dialogRef, closeHandleRef, cancelClose, settingsOpen]);
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && dialog.open) {
-      dialog.scrollTop = 0;
-    }
-  }, [dialogRef, accountKey]);
 }
 
 function useSignOutAction(
@@ -471,7 +381,7 @@ interface SettingsDialogContentProps {
   setProfile: ProfileSetter;
   signOut: () => Promise<void>;
   onClose: () => Promise<void>;
-  onOpenConnectGuide: () => void;
+  onOpenConnections: () => void;
 }
 
 function SettingsHeading({
@@ -558,7 +468,7 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
 }
 
 function SettingsDialogContent(props: SettingsDialogContentProps) {
-  const { profile, language, open, signingOut, setProfile, onClose, onOpenConnectGuide } = props;
+  const { profile, language, open, signingOut, setProfile, onClose, onOpenConnections } = props;
   const {
     languageDetailsRef,
     deleteDetailsRef,
@@ -590,25 +500,17 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           onError={showError}
         />
       )}
-      <SettingsMcpSection
-        profile={profile}
-        open={open}
-        onError={showError}
-        onOpenGuide={() =>
-          void onClose().then(() => {
-            if (accountLifetime.isActive()) {
-              onOpenConnectGuide();
-            }
-          })
-        }
-      />
-      <SettingsShortcutSection
-        key={profile?.id ?? 'signed-out'}
-        profile={profile}
-        open={open}
-        onProfileChange={setProfile}
-        onError={showError}
-      />
+      {profile && (
+        <ConnectionsLinkSection
+          onOpenConnections={() =>
+            void onClose().then(() => {
+              if (accountLifetime.isActive()) {
+                onOpenConnections();
+              }
+            })
+          }
+        />
+      )}
       <SettingsAccountSection
         profile={profile}
         open={open}
@@ -658,7 +560,7 @@ export function SettingsDialog() {
   );
   const accountKey = profile?.id ?? 'signed-out';
 
-  useSettingsDialogSync(dialogRef, closeHandleRef, cancelClose, settingsOpen, accountKey);
+  useDialogModalSync(dialogRef, closeHandleRef, cancelClose, settingsOpen, accountKey);
 
   return (
     <dialog
@@ -684,7 +586,7 @@ export function SettingsDialog() {
         setProfile={sessionStore.setProfile}
         signOut={sessionStore.signOut}
         onClose={animateClose}
-        onOpenConnectGuide={navigationStore.openConnectGuide}
+        onOpenConnections={() => sessionStore.setConnectionsOpen(true)}
       />
     </dialog>
   );

@@ -263,7 +263,7 @@ export function AssistantGuide({
   languageSaving = false,
   languageError = null,
   onBack,
-  backLabel = 'Back to Settings',
+  backLabel = 'Back to Connections',
 }: AssistantGuideOptions) {
   const language = getLanguage();
   const id: AssistantId =
@@ -320,7 +320,7 @@ export function AssistantGuide({
       <AssistantTabs selectedId={id} onSelect={onSelect} />
       <AssistantCard id={id} agent={agents[id]} />
       <p class={styles.assistantReassurance}>
-        {t('Your calendar stays yours. Disconnect any time in Settings.')}
+        {t('Your calendar stays yours. Disconnect any time in Connections.')}
       </p>
       <a class={styles.assistantFooterLink} href="/landing">
         {t('About Daymerit')}

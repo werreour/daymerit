@@ -490,6 +490,7 @@ export class SessionStore {
   );
   readonly monthPickerOpen = signal(false);
   readonly settingsOpen = signal(false);
+  readonly connectionsOpen = signal(false);
   readonly refreshing = signal(false);
   readonly signingOut = signal(false);
 
@@ -543,6 +544,7 @@ export class SessionStore {
     this.oauthRequest.value = null;
     this.authBootstrap.value = null;
     this.settingsOpen.value = false;
+    this.connectionsOpen.value = false;
     this.monthPickerOpen.value = false;
   }
 
@@ -852,6 +854,10 @@ export class SessionStore {
 
   setSettingsOpen = (open: boolean) => {
     this.settingsOpen.value = open;
+  };
+
+  setConnectionsOpen = (open: boolean) => {
+    this.connectionsOpen.value = open;
   };
 
   bumpSnapshotVersion = () => {

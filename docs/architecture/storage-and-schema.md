@@ -60,7 +60,7 @@ Daymerit forbids offset pagination (`offset` query parameters return `400`) and 
 
 - **Events** (`events_user_date_time_id` on `(user_id, date DESC, time DESC, id DESC)`): [src/server/models/events-query.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/events-query.ts) builds row-value predicates `(date, time, id) < (?, ?, ?)` and reads `user_revisions` + `events` in **one D1 batch** so callers detect concurrent changes via `snapshot` (`409` on mismatch).
 - **OAuth connections** (`oauth_grants_user_revoked_created_id` on `(user_id, revoked, created_at DESC, id DESC)`): Keyset-paginated by `(created_at, id)`.
-- **Bot threads** (`bot_threads_user_chat_order` on `(user_id, chat_id, updated_at DESC, id DESC)`): Reads the latest 8 threads without temp B-tree sorting.
+- **Bot threads** (`bot_threads_user_chat_order` on `(user_id, chat_id, updated_at DESC, id DESC)`): `readLatestRecentThread` reads the single latest thread updated within the last 24 hours (`LIMIT 1`, range on `updated_at` against `datetime('now', '-1 day')`, matching the `CURRENT_TIMESTAMP` format) without temp B-tree sorting.
 - **Bounded expiry cleanup**: Expired `browser_sessions`, `oauth_tokens`, `oauth_codes`, `request_limits`, `email_challenges`, and 30-day-old settled `telegram_deliveries` are pruned in batches of `100`. Email-challenge and Telegram-link creation prune on every call; other cleanup paths are probabilistic. Cleanup uses dedicated expiry indexes (`email_challenges_expiry`, `request_limits_expiry`, `oauth_tokens_expiry`, `oauth_codes_expiry`, `browser_sessions_pending`, `browser_sessions_expiry`, `telegram_deliveries_settled_expiry`).
 
 ## Drizzle vs Explicit SQL

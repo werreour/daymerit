@@ -1,3 +1,4 @@
+import type { Context } from 'hono';
 import { fail } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
 import {
@@ -80,6 +81,7 @@ async function runShortcutTurn(
   turnId: string,
   payload: ShortcutMessageRequest,
   xaiKey: string,
+  waitUntil?: (task: Promise<void>) => void,
 ): Promise<ScoringMessageResult> {
   const verifyToken = async (): Promise<void> => {
     const active = await isShortcutTokenActive(env, tokenHash);
@@ -103,6 +105,7 @@ async function runShortcutTurn(
       ai,
       appendLinks: false,
       ...(env.PUBLIC_URL ? { publicUrl: env.PUBLIC_URL } : {}),
+      ...(waitUntil ? { deferMemory: waitUntil } : {}),
       send: () => Promise.resolve(),
     });
   } catch (error) {
@@ -113,10 +116,20 @@ async function runShortcutTurn(
   }
 }
 
+export function optionalWaitUntil(c: Context): ((task: Promise<void>) => void) | undefined {
+  try {
+    const ctx = c.executionCtx;
+    return (task) => ctx.waitUntil(task);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function postShortcutMessage(
   request: Request,
   env: Env,
   principal: ShortcutPrincipal,
+  waitUntil?: (task: Promise<void>) => void,
 ): Promise<Response> {
   const rawBody = await readBody(request, SHORTCUT_BODY_MAX_BYTES);
   const payload = parse(shortcutMessageRequestSchema, rawBody);
@@ -129,6 +142,22 @@ export async function postShortcutMessage(
   if (!claimed) {
     fail('Too many requests. Try again later.', 429, { 'Retry-After': '5' });
   }
+  let leaseHandedOff = false;
+  const releaseLease = async (): Promise<void> => {
+    try {
+      await releaseShortcutTurnLease(env, principal.user.id);
+    } catch (error) {
+      console.error('Shortcut turn lease release failed', {
+        kind: error instanceof Error ? error.name : 'UnknownError',
+      });
+    }
+  };
+  const deferWithLease = waitUntil
+    ? (task: Promise<void>) => {
+        leaseHandedOff = true;
+        waitUntil(task.finally(releaseLease));
+      }
+    : undefined;
   try {
     const profile = await resolveShortcutProfile(env, principal.user, payload.timeZone);
     const outcome = await runShortcutTurn(
@@ -138,9 +167,12 @@ export async function postShortcutMessage(
       turnId,
       payload,
       xaiKey,
+      deferWithLease,
     );
     return json({ reply: outcome.reply, links: outcome.links });
   } finally {
-    await releaseShortcutTurnLease(env, principal.user.id);
+    if (!leaseHandedOff) {
+      await releaseLease();
+    }
   }
 }

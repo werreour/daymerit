@@ -151,7 +151,7 @@ function OAuthConsentDetails({
         ))}
       </ul>
       <div class={styles.oauthMeta}>
-        <p class={settingsNote}>{t('You can disconnect this app at any time in Settings.')}</p>
+        <p class={settingsNote}>{t('You can disconnect this app at any time in Connections.')}</p>
         <p id="oauth-return-host" class={settingsNote}>
           {t('Return to {host}', { host: info.returnHost })}
         </p>

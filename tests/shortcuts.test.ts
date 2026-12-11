@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'vitest';
+import { z } from 'zod';
 import { hash } from '../src/server/core/crypto.js';
+import { BotStore } from '../src/server/models/bot.js';
 import { claimShortcutTurnLease } from '../src/server/models/shortcuts.js';
 import { deleteAccount, ensureUser } from '../src/server/models/users.js';
+import { app } from '../src/server/routes.js';
+import { openBotTurn } from '../src/server/use-cases/bot/handlers.js';
 import {
   SHORTCUT_TOKEN_PATTERN,
   shortcutIssueSchema,
@@ -535,5 +539,348 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
       .prepare('SELECT user_id FROM shortcut_tokens WHERE user_id = ?')
       .get(userId);
     assert.equal(remaining, undefined);
+  });
+
+  test('openBotTurn passes only the single latest thread and drops threads older than 24 hours', async () => {
+    const { env, sqlite, userId } = await setupAuthenticatedFixture('shortcut-thread-window');
+    const profile = {
+      id: userId,
+      language: 'en',
+      time_zone: 'UTC',
+      created_at: '2026-01-01 00:00:00',
+    };
+    const store = new BotStore(env, userId);
+    const chatId = `shortcut:${userId}`;
+
+    const formatUtc = (offsetMs: number) =>
+      new Date(Date.now() + offsetMs).toISOString().slice(0, 19).replace('T', ' ');
+
+    // Two recent threads: superseded older thread must never reach the router.
+    sqlite
+      .prepare(
+        'INSERT INTO bot_threads(id, chat_id, language, summary, updated_at, user_id) VALUES(?, ?, ?, ?, ?, ?)',
+      )
+      .run('old-thread', chatId, 'en', 'Old superseded topic', formatUtc(-2 * 3600_000), userId);
+    sqlite
+      .prepare(
+        'INSERT INTO bot_threads(id, chat_id, language, summary, updated_at, user_id) VALUES(?, ?, ?, ?, ?, ?)',
+      )
+      .run('latest-thread', chatId, 'en', 'Current active topic', formatUtc(-5 * 60_000), userId);
+    sqlite
+      .prepare(
+        'INSERT INTO bot_turns(id, chat_id, user_id, user_text, reply, thread_id, delivered, memory_saved) VALUES(?, ?, ?, ?, ?, ?, 1, 1)',
+      )
+      .run('t-old', chatId, userId, 'Ran 5 km', 'Logged +8', 'old-thread');
+    sqlite
+      .prepare(
+        'INSERT INTO bot_turns(id, chat_id, user_id, user_text, reply, thread_id, delivered, memory_saved) VALUES(?, ?, ?, ?, ?, ?, 1, 1)',
+      )
+      .run('t-latest', chatId, userId, 'Played guitar', 'How many points?', 'latest-thread');
+
+    const recentOpened = await openBotTurn(store, profile, {
+      id: 't-next-1',
+      chatId,
+      text: '5 points',
+    });
+    assert.deepEqual(
+      recentOpened.threads.map((thread) => thread.id),
+      ['latest-thread'],
+    );
+    assert.deepEqual(recentOpened.recent, [
+      { user_text: 'Played guitar', reply: 'How many points?' },
+    ]);
+
+    // Thread older than 24 hours is excluded completely before reaching the router.
+    sqlite
+      .prepare('UPDATE bot_threads SET updated_at = ? WHERE user_id = ?')
+      .run(formatUtc(-25 * 3600_000), userId);
+    const staleOpened = await openBotTurn(store, profile, {
+      id: 't-next-2',
+      chatId,
+      text: 'New day activity',
+    });
+    assert.deepEqual(staleOpened.threads, []);
+    assert.deepEqual(staleOpened.recent, []);
+
+    // Numeric Telegram chatId follows the same single-latest-thread + 24-hour cutoff.
+    const telegramChatId = '987654321';
+    sqlite
+      .prepare(
+        'INSERT INTO bot_threads(id, chat_id, language, summary, updated_at, user_id) VALUES(?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'tg-stale',
+        telegramChatId,
+        'en',
+        'Stale Telegram topic',
+        formatUtc(-26 * 3600_000),
+        userId,
+      );
+    const staleTelegram = await openBotTurn(store, profile, {
+      id: 'tg-turn-1',
+      chatId: telegramChatId,
+      text: 'Morning run',
+    });
+    assert.deepEqual(staleTelegram.threads, []);
+    assert.deepEqual(staleTelegram.recent, []);
+  });
+
+  test('defers thread summarization to ExecutionContext.waitUntil while holding the per-user lease', async () => {
+    const { env, fetch, sqlite, userId, cookie } =
+      await setupAuthenticatedFixture('shortcut-waituntil');
+    const issueRes = await fetch(`${origin}/api/account/shortcut`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: `ritm_browser=${cookie}` },
+    });
+    const issued = shortcutIssueSchema.parse(await issueRes.json());
+
+    const turnRowSchema = z.object({ delivered: z.number(), memory_saved: z.number() });
+    const summaryRowSchema = z.object({ summary: z.string() });
+    let releaseSummary: () => void = () => {};
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    const responses = [
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: JSON.stringify({ inScope: true, threadId: null, language: 'en' }),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Your day looks solid so far.' }],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'User asked about their day.' }],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: JSON.stringify({ inScope: true, threadId: null, language: 'en' }),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Logged next turn cleanly.' }],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Follow-up turn saved.' }],
+          },
+        ],
+      },
+    ];
+    const restoreFetch = mockXaiResponses(responses, async (callIndex) => {
+      if (callIndex === 2) {
+        await summaryGate;
+      }
+    });
+    cleanups.push(restoreFetch);
+
+    const backgroundTasks: Promise<unknown>[] = [];
+    const execCtx: NonNullable<Parameters<typeof app.fetch>[2]> = {
+      waitUntil(promise: Promise<unknown>) {
+        backgroundTasks.push(promise);
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    const request = new Request(`${origin}/shortcuts/message`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${issued.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'Tell me about my day' }),
+    });
+    const response = await app.fetch(request, env, execCtx);
+    assert.equal(response.status, 200);
+    const body = shortcutMessageResponseSchema.parse(await response.json());
+    assert.equal(body.reply, 'Your day looks solid so far.');
+    assert.equal(backgroundTasks.length, 1);
+
+    // Before background task resolves, memory_saved is still 0 and the turn lease stays held.
+    const beforeRow = turnRowSchema.parse(
+      sqlite.prepare('SELECT delivered, memory_saved FROM bot_turns WHERE user_id = ?').get(userId),
+    );
+    assert.equal(beforeRow.delivered, 1);
+    assert.equal(beforeRow.memory_saved, 0);
+
+    const overlapping = await app.fetch(
+      new Request(`${origin}/shortcuts/message`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${issued.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: 'Immediate follow-up' }),
+      }),
+      env,
+      execCtx,
+    );
+    assert.equal(overlapping.status, 429);
+    assert.equal(overlapping.headers.get('Retry-After'), '5');
+
+    releaseSummary();
+    await Promise.all(backgroundTasks);
+
+    const afterRow = turnRowSchema.parse(
+      sqlite.prepare('SELECT delivered, memory_saved FROM bot_turns WHERE user_id = ?').get(userId),
+    );
+    assert.equal(afterRow.memory_saved, 1);
+    const threadRow = summaryRowSchema.parse(
+      sqlite.prepare('SELECT summary FROM bot_threads WHERE user_id = ?').get(userId),
+    );
+    assert.equal(threadRow.summary, 'User asked about their day.');
+
+    // Once background memory completes, the lease is released and subsequent turns succeed.
+    const followUp = await app.fetch(
+      new Request(`${origin}/shortcuts/message`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${issued.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: 'Next turn after lease release' }),
+      }),
+      env,
+      execCtx,
+    );
+    assert.equal(followUp.status, 200);
+    await Promise.all(backgroundTasks);
+  });
+
+  test('revoking shortcut token aborts deferred summarization and still releases the lease', async () => {
+    const { env, fetch, sqlite, userId, cookie } = await setupAuthenticatedFixture(
+      'shortcut-waituntil-revoke',
+    );
+    const issueRes = await fetch(`${origin}/api/account/shortcut`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: `ritm_browser=${cookie}` },
+    });
+    const issued = shortcutIssueSchema.parse(await issueRes.json());
+
+    const turnRowSchema = z.object({ delivered: z.number(), memory_saved: z.number() });
+    const summaryRowSchema = z.object({ summary: z.string() });
+    let xaiCalls = 0;
+    const responses = [
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: JSON.stringify({ inScope: true, threadId: null, language: 'en' }),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Logged before revocation.' }],
+          },
+        ],
+      },
+      {
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Should never be called.' }],
+          },
+        ],
+      },
+    ];
+    const restoreFetch = mockXaiResponses(responses, () => {
+      xaiCalls += 1;
+    });
+    cleanups.push(restoreFetch);
+
+    // Revoke token as soon as the turn finishes delivering and hands off to waitUntil.
+    const deferredTasks: Array<Promise<unknown>> = [];
+    const execCtx: NonNullable<Parameters<typeof app.fetch>[2]> = {
+      waitUntil(promise: Promise<unknown>) {
+        sqlite.prepare('DELETE FROM shortcut_tokens WHERE user_id = ?').run(userId);
+        deferredTasks.push(promise);
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    const response = await app.fetch(
+      new Request(`${origin}/shortcuts/message`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${issued.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: 'Log and revoke immediately' }),
+      }),
+      env,
+      execCtx,
+    );
+    assert.equal(response.status, 200);
+    assert.equal(deferredTasks.length, 1);
+
+    await Promise.all(deferredTasks);
+
+    // Summarize call never reached xAI, memory_saved stayed 0, and summary stayed empty.
+    assert.equal(xaiCalls, 2);
+    const turnRow = turnRowSchema.parse(
+      sqlite.prepare('SELECT delivered, memory_saved FROM bot_turns WHERE user_id = ?').get(userId),
+    );
+    assert.equal(turnRow.delivered, 1);
+    assert.equal(turnRow.memory_saved, 0);
+    const threadRow = summaryRowSchema.parse(
+      sqlite.prepare('SELECT summary FROM bot_threads WHERE user_id = ?').get(userId),
+    );
+    assert.equal(threadRow.summary, '');
+
+    // Turn lease was still released despite the aborted background task.
+    const leaseCanBeClaimed = await claimShortcutTurnLease(env, userId, 60);
+    assert.equal(leaseCanBeClaimed, true);
   });
 });

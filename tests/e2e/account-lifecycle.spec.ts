@@ -199,6 +199,8 @@ test('remove email is guarded without Telegram and succeeds when Telegram is lin
   expect(deleteCalls).toBe(1);
   await expect(page.locator('#account-email-value')).toBeHidden();
   await expect(page.locator('#email-link-settings')).toBeVisible();
+  await page.locator('#settings-connections-link').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
   await expect(page.locator('#link-telegram')).toBeDisabled();
 });
 
