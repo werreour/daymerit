@@ -41,6 +41,7 @@ import { accountSession, verifiedEmailSession } from './http/middlewares/access-
 import { mcpOAuth } from './http/middlewares/oauth.js';
 import { rateLimitPolicy } from './http/middlewares/rate-limit.js';
 import { apiOrigin, optionalSameOrigin } from './http/middlewares/same-origin.js';
+import { shortcutBearer } from './http/middlewares/shortcut.js';
 import {
   protectedResourceMetadata,
   authorizationServerMetadata,
@@ -55,6 +56,7 @@ import {
 } from './http/oauth.js';
 import { profileRoute } from './http/profile.js';
 import { json, privateResponse } from './http/responses.js';
+import { deleteShortcutToken, postShortcutMessage, rotateShortcutToken } from './http/shortcuts.js';
 import { telegramWebhook } from './http/telegram/webhook.js';
 import { formatOAuthError } from './http/oauth-errors.js';
 
@@ -79,6 +81,16 @@ app.post('/mcp', rateLimitPolicy('mcpPreAuth'), mcpOAuth, rateLimitPolicy('mcpUs
   privateResponse(await mcpRoute(c.req.raw, c.env, c.get('mcpPrincipal'))),
 );
 app.all('/mcp', rateLimitPolicy('mcpPreAuth'), mcpOAuth, () =>
+  privateResponse(new Response(null, { status: 405, headers: { Allow: 'POST' } })),
+);
+app.post(
+  '/shortcuts/message',
+  rateLimitPolicy('shortcutPreAuth'),
+  shortcutBearer,
+  rateLimitPolicy('shortcutUser'),
+  (c) => postShortcutMessage(c.req.raw, c.env, c.get('shortcutPrincipal')),
+);
+app.all('/shortcuts/message', rateLimitPolicy('shortcutPreAuth'), shortcutBearer, () =>
   privateResponse(new Response(null, { status: 405, headers: { Allow: 'POST' } })),
 );
 app.all('/webhook', (c) => telegramWebhook(c.req.raw, c.env));
@@ -179,6 +191,12 @@ app.get('/api/account/telegram/status', ...accountCookie, (c) =>
 );
 app.delete('/api/account/telegram', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   disconnectTelegram(c.env, c.get('user'), c.get('session')),
+);
+app.post('/api/account/shortcut', ...accountCookie, rateLimitPolicy('shortcutTokenManage'), (c) =>
+  rotateShortcutToken(c.env, c.get('user').id, c.get('session')),
+);
+app.delete('/api/account/shortcut', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
+  deleteShortcutToken(c.env, c.get('user').id),
 );
 app.delete('/api/account', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   deleteCurrentAccount(c.req.raw, c.env, c.get('user'), c.get('session')),

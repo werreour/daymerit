@@ -30,7 +30,14 @@ export function checkWorkerConfig(origin: string): void {
       ratelimits: z.array(rateLimitBindingSchema).optional(),
     })
     .parse(configValue);
-  const expectedWorkerPaths = ['/api/*', '/oauth/*', '/.well-known/*', '/mcp', '/webhook'];
+  const expectedWorkerPaths = [
+    '/api/*',
+    '/oauth/*',
+    '/.well-known/*',
+    '/mcp',
+    '/shortcuts/message',
+    '/webhook',
+  ];
   if (
     config.assets.run_worker_first.length !== expectedWorkerPaths.length ||
     expectedWorkerPaths.some((path) => !config.assets.run_worker_first.includes(path))

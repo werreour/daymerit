@@ -1480,7 +1480,7 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
     );
 
     assert.equal(batchCalls, 1, 'profileForUser must issue a single db.batch roundtrip');
-    assert.equal(capturedProfileSql.length, 3);
+    assert.equal(capturedProfileSql.length, 4);
     for (const sqlText of capturedProfileSql) {
       assert.ok(!sqlText.includes('"users"'), `profileForUser should not join users: ${sqlText}`);
       const plan = (

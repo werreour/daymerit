@@ -17,7 +17,12 @@ import {
   type ActionableTelegramUpdate,
   type ParsedTelegramUpdate,
 } from '../../use-cases/bot/schemas.js';
-import { createXai, PostDeliveryError } from '../../use-cases/bot/scoring-agent.js';
+import {
+  createXai,
+  DEFAULT_XAI_MODEL,
+  DEFAULT_XAI_ROUTER_MODEL,
+  PostDeliveryError,
+} from '../../use-cases/bot/scoring-agent.js';
 import { createDirectBotService } from '../../use-cases/bot/service.js';
 import { BotExecutionLimitError } from '../../use-cases/bot/state-budget.js';
 import { telegramErrorCode, unwrapBotError } from '../../use-cases/bot/telegram-client.js';
@@ -74,8 +79,8 @@ async function validateWebhookRequest(
       botToken: env.TELEGRAM_BOT_TOKEN,
       botUsername: env.TELEGRAM_BOT_USERNAME,
       xaiApiKey: env.XAI_API_KEY,
-      xaiModel: env.XAI_MODEL || 'grok-4.7',
-      xaiRouterModel: env.XAI_ROUTER_MODEL || 'grok-4.20-0309-non-reasoning',
+      xaiModel: env.XAI_MODEL || DEFAULT_XAI_MODEL,
+      xaiRouterModel: env.XAI_ROUTER_MODEL || DEFAULT_XAI_ROUTER_MODEL,
       publicUrl: env.PUBLIC_URL,
     },
   };

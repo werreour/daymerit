@@ -51,7 +51,7 @@ npx wrangler d1 create my-daymerit-db
 Edit [wrangler.jsonc](https://github.com/werreour/daymerit/blob/main/wrangler.jsonc) with your own Worker name, D1 database name and UUID, custom domain hostname, and email configuration:
 
 - Replace `name`, `d1_databases[0].database_name`, `d1_databases[0].database_id`, and `routes[0].pattern`.
-- **Keep** `d1_databases[0].binding` as `"DB"`, `assets.binding` as `"ASSETS"`, `assets.run_worker_first` as the exact five paths `["/api/*", "/webhook", "/mcp", "/oauth/*", "/.well-known/*"]`, `workers_dev: false`, `preview_urls: false`, and all three `ratelimits` bindings (`RL_BURST_20M`, `RL_BURST_60M`, `RL_BURST_120M`) with their namespace IDs (`2001`, `2002`, `2003`) and limits.
+- **Keep** `d1_databases[0].binding` as `"DB"`, `assets.binding` as `"ASSETS"`, `assets.run_worker_first` as the exact six paths `["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`, `workers_dev: false`, `preview_urls: false`, and all three `ratelimits` bindings (`RL_BURST_20M`, `RL_BURST_60M`, `RL_BURST_120M`) with their namespace IDs (`2001`, `2002`, `2003`) and limits.
 - For a **Resend-only** deployment, remove the optional `send_email` (`EMAIL`) block so it does not reference the upstream sender address.
 
 ```jsonc
@@ -62,7 +62,14 @@ Edit [wrangler.jsonc](https://github.com/werreour/daymerit/blob/main/wrangler.js
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/webhook", "/mcp", "/oauth/*", "/.well-known/*"],
+    "run_worker_first": [
+      "/api/*",
+      "/webhook",
+      "/mcp",
+      "/shortcuts/message",
+      "/oauth/*",
+      "/.well-known/*",
+    ],
   },
   "d1_databases": [
     {

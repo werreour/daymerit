@@ -208,7 +208,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       runTool: async () => ({}),
     };
     await processScoringMessage({
-      update: { update_id: 200 },
+      turnId: `telegram-${200}`,
       chatId: 123,
       text: 'Record activity',
       send: async (text) => {

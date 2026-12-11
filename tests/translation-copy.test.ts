@@ -62,6 +62,19 @@ const NEW_CLIENT_KEYS = [
   'Delete account',
   'Type {phrase} to confirm.',
   'Delete account permanently',
+  'Apple Shortcuts & Siri',
+  'Create shortcut token',
+  'Regenerate token',
+  'Revoke',
+  'This replaces your current shortcut token and breaks existing shortcuts until updated.',
+  'This disables your current shortcut token immediately.',
+  'Active · Created {date}',
+  'Last used {date}',
+  'How to set up Apple Shortcuts',
+  'Add “Ask for Input” (Text).',
+  'Add “Get Contents of URL”: set Method to POST, add header Authorization: Bearer <token>, and set Request Body to JSON with field text = Provided Input.',
+  'Add “Get Dictionary Value” for key reply.',
+  'Add “Show Result” with that value.',
 ] as const;
 
 const KNOWN_HTTP_ERRORS = [
@@ -83,7 +96,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
 
   test('maintains 10-locale catalog parity, key order, and placeholder integrity', () => {
     const enKeyOrder = Object.keys(catalogs.en);
-    assert.equal(enKeyOrder.length, 273);
+    assert.equal(enKeyOrder.length, 291);
     for (const key of NEW_CLIENT_KEYS) {
       assert.equal(Object.hasOwn(catalogs.en, key), true, `Missing new key in en.json: ${key}`);
     }

@@ -43,6 +43,7 @@ export type GuideRow = typeof userRubrics.$inferSelect;
 export type Activity = typeof events.$inferSelect;
 export interface Profile extends User {
   target: import('../../shared/targets.js').TargetSettings;
+  shortcut: import('../../shared/shortcut-api.js').ShortcutStatus;
   email: string | null;
   emailVerified: boolean;
   telegram: { id: string } | null;

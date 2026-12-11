@@ -61,7 +61,7 @@ describe('bot long conversation memory', () => {
       summarize: async () => 'The owner is still discussing event ABC.',
     };
     await processScoringMessage({
-      update: { update_id: Date.now() },
+      turnId: `telegram-${Date.now()}`,
       chatId,
       text: 'What about that early event?',
       bot,
@@ -145,7 +145,7 @@ describe('bot long conversation memory', () => {
       summarize: async () => 'Reviewed 35 activities across 2026-12-01 to 2026-12-14.',
     };
     await processScoringMessage({
-      update: { update_id: 98_765 },
+      turnId: `telegram-${98_765}`,
       chatId: 789,
       text: 'How did my last 14 days go?',
       bot,

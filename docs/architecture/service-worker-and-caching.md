@@ -26,7 +26,7 @@ Excluded from `STARTUP` so users only download them on demand; when requested wi
 
 Every request where `cacheKey(url, navigation)` returns `null` bypasses the service worker and goes directly to the network:
 
-- All `/api/*`, `/oauth/*`, `/.well-known/*`, `/mcp`, and `/webhook` endpoints.
+- All `/api/*`, `/oauth/*`, `/.well-known/*`, `/mcp`, `/shortcuts/message`, and `/webhook` endpoints (`tests/cache-policy.test.ts` verifies `/shortcuts/message` stays network-only).
 - Control and metadata assets: `/version.json`, `/sw.js`, `/sw-update.html`, and `/sw-update.js`.
 - Any non-`GET` request, cross-origin request, or unknown path.
 - Any subresource request with a query string (for example `/app.js?token=...`).
@@ -40,7 +40,7 @@ For private navigation parameters:
 
 - `?oauth=...` and `?email=...` always return `null` from `cacheKey()`, bypassing Cache Storage to the network.
 - `#email=...` also returns `null` when the browser includes the fragment in `Request.url`. In browsers that strip URL fragments before `FetchEvent`, navigating to `/#email=<token>` receives the immutable public `/index.html` shell from Cache Storage without ever storing the fragment in Cache Storage; the browser then reads `location.hash` in client JS to inspect the token over the network.
-- Static assets in [public/_headers](https://github.com/werreour/daymerit/blob/main/public/_headers) and wrapped JSON, OAuth, and MCP responses send `Cache-Control: no-store`, ensuring browsers do not serve stale HTTP-cached HTML or private API payloads.
+- Static assets in [public/_headers](https://github.com/werreour/daymerit/blob/main/public/_headers) and wrapped JSON, OAuth, MCP, and Apple Shortcuts responses send `Cache-Control: no-store`, ensuring browsers do not serve stale HTTP-cached HTML or private API payloads. (The service worker only intercepts same-origin `GET` requests, so `POST /shortcuts/message` also bypasses it unconditionally.)
 
 ## Generation Reset and Shell Recovery Protocol (No Per-Navigation Revalidation)
 

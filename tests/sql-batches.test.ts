@@ -234,6 +234,16 @@ describe('SQL batches, bounded cleanup, recovery guards, and D1 rate limits', ()
         "INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, metadata, user_id, purpose, target_user_id) VALUES(?, ?, 'pending', ?, ?, ?, '{}', NULL, 'link', ?)",
       )
       .run('other-pending-link', 'req-3', now + 600, now + 600, now, 'other');
+    sqlite
+      .prepare(
+        'INSERT INTO shortcut_tokens(user_id, token_hash, created_at, last_used_at) VALUES(?, ?, ?, NULL)',
+      )
+      .run('victim', 'victim-shortcut-hash', now - 10);
+    sqlite
+      .prepare(
+        'INSERT INTO shortcut_tokens(user_id, token_hash, created_at, last_used_at) VALUES(?, ?, ?, NULL)',
+      )
+      .run('other', 'other-shortcut-hash', now - 10);
 
     const challenge: Challenge = {
       hash: 'reset-hash-1',
@@ -269,8 +279,9 @@ describe('SQL batches, bounded cleanup, recovery guards, and D1 rate limits', ()
       { status: 410 },
     );
     assert.equal(sqlite.prepare('SELECT cookie_hash FROM browser_sessions').all().length, 3);
+    assert.equal(sqlite.prepare('SELECT user_id FROM shortcut_tokens').all().length, 2);
 
-    // Normal reset revokes both user_id and target_user_id sessions for victim, leaving other intact.
+    // Normal reset revokes both user_id and target_user_id sessions and shortcut tokens for victim, leaving other intact.
     await completeChallengeBatch(env, [
       ...recoveryStatements(env, challenge, 'victim', 'new-digest', 'new-salt', now, false),
       consumeOwnedChallengeStatement(env, challenge, 'victim', 'new-digest', 'new-salt', now),
@@ -280,6 +291,11 @@ describe('SQL batches, bounded cleanup, recovery guards, and D1 rate limits', ()
       .all()
       .map((row) => sqlRow(row).cookie_hash);
     assert.deepEqual(surviving, ['other-pending-link']);
+    const survivingShortcuts = sqlite
+      .prepare('SELECT user_id FROM shortcut_tokens')
+      .all()
+      .map((row) => sqlRow(row).user_id);
+    assert.deepEqual(survivingShortcuts, ['other']);
   });
 
   test('direct Telegram link conflict guard blocks stealing an already linked provider ID', async () => {

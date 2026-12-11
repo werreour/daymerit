@@ -14,14 +14,24 @@ import {
   serializeToolOutput,
 } from './state-budget.js';
 import { botToolCallSchema } from './tool-definitions.js';
-import { createXai, outputText, systemPrompt, tools } from './xai.js';
+import {
+  createXai,
+  DEFAULT_XAI_MODEL,
+  DEFAULT_XAI_ROUTER_MODEL,
+  outputText,
+  systemPrompt,
+  tools,
+} from './xai.js';
 
-export { BotExecutionLimitError, createXai, tools };
+export { BotExecutionLimitError, createXai, DEFAULT_XAI_MODEL, DEFAULT_XAI_ROUTER_MODEL, tools };
 
 export class PostDeliveryError extends Error {
-  constructor(cause: unknown) {
+  readonly delivered: ScoringMessageResult | undefined;
+
+  constructor(cause: unknown, delivered?: ScoringMessageResult) {
     super(cause instanceof Error ? cause.message : 'Post-delivery step failed.', { cause });
     this.name = 'PostDeliveryError';
+    this.delivered = delivered;
   }
 }
 
@@ -42,13 +52,19 @@ interface ToolOutput {
 }
 
 export interface ScoringMessageInput {
-  update: { update_id: number };
+  turnId: string;
   chatId: number | string;
   text: string;
   bot: BotService;
   ai: Ai;
   send: (reply: string) => Promise<void>;
-  publicUrl?: string;
+  publicUrl?: string | undefined;
+  appendLinks?: boolean | undefined;
+}
+
+export interface ScoringMessageResult {
+  reply: string;
+  links: string[];
 }
 
 interface TurnContext {
@@ -59,6 +75,7 @@ interface TurnContext {
   ai: Ai;
   send: (reply: string) => Promise<void>;
   publicUrl?: string | undefined;
+  appendLinks: boolean;
 }
 
 function parseToolOutput(raw: string | undefined): ToolOutput | null {
@@ -133,12 +150,13 @@ async function resolveRouting(ai: Ai, opened: OpenedTurn, message: string): Prom
   });
 }
 
-async function refuseOutOfScope(context: TurnContext, language: string): Promise<void> {
+async function refuseOutOfScope(context: TurnContext, language: string): Promise<string> {
   const refused = scopeReply(language);
   const base = { id: context.id, state: [] as unknown[], reply: refused };
   await context.bot.saveState({ ...base, memorySaved: true });
   await context.send(refused);
   await context.bot.saveState({ ...base, delivered: true, memorySaved: true });
+  return refused;
 }
 
 function buildInitialState(
@@ -164,11 +182,11 @@ function appendBoundedState(state: ModelItem[], additions: ModelItem[]): void {
 async function routeTurn(
   context: TurnContext,
   opened: OpenedTurn,
-): Promise<{ routed: RoutedTurn; state: ModelItem[] } | null> {
+): Promise<{ routed: RoutedTurn; state: ModelItem[] } | { refused: string }> {
   const routing = await resolveRouting(context.ai, opened, context.message);
   if (!routing.inScope) {
-    await refuseOutOfScope(context, routing.language);
-    return null;
+    const refused = await refuseOutOfScope(context, routing.language);
+    return { refused };
   }
   const routed = await context.bot.routeTurn({
     id: context.id,
@@ -388,7 +406,7 @@ async function executeTurn(
   opened: OpenedTurn,
   routed: RoutedTurn,
   state: ModelItem[],
-): Promise<string> {
+): Promise<ScoringMessageResult> {
   const instructions = systemPrompt(
     routed.thread.language,
     opened.rubric,
@@ -402,23 +420,23 @@ async function executeTurn(
     throw new Error('The assistant did not finish this request.');
   }
   const links = changeLinks(state, context.publicUrl);
-  if (links.length > 0) {
+  if (context.appendLinks && links.length > 0) {
     reply += `\n\n${links.join('\n')}`;
   }
   await context.bot.saveState({ id: context.id, state, reply });
-  return reply;
+  return { reply, links };
 }
 
 async function deliverReply(
   context: TurnContext,
   state: ModelItem[],
-  reply: string,
+  delivered: ScoringMessageResult,
 ): Promise<void> {
-  await context.send(reply);
+  await context.send(delivered.reply);
   try {
-    await context.bot.saveState({ id: context.id, state, reply, delivered: true });
+    await context.bot.saveState({ id: context.id, state, reply: delivered.reply, delivered: true });
   } catch (error) {
-    throw new PostDeliveryError(error);
+    throw new PostDeliveryError(error, delivered);
   }
 }
 
@@ -450,15 +468,18 @@ async function saveMemory(
   });
 }
 
-export async function processScoringMessage(input: ScoringMessageInput): Promise<void> {
+export async function processScoringMessage(
+  input: ScoringMessageInput,
+): Promise<ScoringMessageResult> {
   const context: TurnContext = {
-    id: `telegram-${input.update.update_id}`,
+    id: input.turnId,
     message: sliceSafe(input.text, MAX_MESSAGE_LENGTH),
     deadline: Date.now() + TURN_WINDOW_MS,
     bot: input.bot,
     ai: input.ai,
     send: input.send,
     publicUrl: input.publicUrl,
+    appendLinks: input.appendLinks ?? true,
   };
   const opened = await context.bot.openTurn({
     id: context.id,
@@ -467,28 +488,36 @@ export async function processScoringMessage(input: ScoringMessageInput): Promise
   });
   const turn = opened.turn;
   if (turn.delivered && turn.memory_saved) {
-    return;
+    return { reply: turn.reply ?? '', links: changeLinks(turn.state, context.publicUrl) };
   }
   let state = turn.state;
   let reply = turn.reply ?? '';
+  let links: string[] | undefined;
   let routed: RoutedTurn | undefined;
   if (!reply) {
     const routedPhase = await routeTurn(context, opened);
-    if (!routedPhase) {
-      return;
+    if ('refused' in routedPhase) {
+      return { reply: routedPhase.refused, links: [] };
     }
     routed = routedPhase.routed;
     state = routedPhase.state;
-    reply = await executeTurn(context, opened, routed, state);
+    const executed = await executeTurn(context, opened, routed, state);
+    reply = executed.reply;
+    links = executed.links;
   }
+  const delivered: ScoringMessageResult = {
+    reply,
+    links: links ?? changeLinks(state, context.publicUrl),
+  };
   if (!turn.delivered) {
-    await deliverReply(context, state, reply);
+    await deliverReply(context, state, delivered);
   }
   if (!turn.memory_saved) {
     try {
-      await saveMemory(context, turn, state, reply, routed);
+      await saveMemory(context, turn, state, delivered.reply, routed);
     } catch (error) {
-      throw new PostDeliveryError(error);
+      throw new PostDeliveryError(error, delivered);
     }
   }
+  return delivered;
 }

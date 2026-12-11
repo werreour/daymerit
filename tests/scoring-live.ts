@@ -39,10 +39,10 @@ try {
   const chatId = '-999987650';
   let sequence = Date.now();
   async function turn(text: string) {
-    const update = { update_id: ++sequence };
+    const turnId = `telegram-${++sequence}`;
     const replies: string[] = [];
     await processScoringMessage({
-      update,
+      turnId,
       chatId,
       text,
       bot,
@@ -53,9 +53,9 @@ try {
     });
     assert.equal(replies.length, 1);
     console.log('Reply:', replies[0]);
-    const snapshot = await bot.openTurn({ id: `telegram-${sequence}`, chatId, text });
+    const snapshot = await bot.openTurn({ id: turnId, chatId, text });
     await processScoringMessage({
-      update,
+      turnId,
       chatId,
       text,
       bot,

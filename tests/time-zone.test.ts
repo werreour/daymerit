@@ -289,7 +289,7 @@ describe('time zone validation, system prompt, and bot set_timezone tool', () =>
     };
 
     await processScoringMessage({
-      update: { update_id: 701 },
+      turnId: `telegram-${701}`,
       chatId: 403,
       text: 'I am in New York, record my walk just now',
       bot,

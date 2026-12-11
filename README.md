@@ -15,7 +15,7 @@ when I authorize it. Verify sign-in options, email, OAuth/MCP, and the secret-
 authenticated Telegram webhook. Do not enable workers.dev or paid add-ons.
 ```
 
-Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram uses xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
+Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram and Apple Shortcuts & Siri (`POST /shortcuts/message`) use xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
 
 [Read the documentation](https://docs.daymerit.io) · [Self-hosting guide](docs/self-hosting/quickstart.md) · [Architecture](docs/architecture/overview.md)
 
@@ -23,7 +23,7 @@ Daymerit records activities and signed points, displays daily/weekly/monthly pro
 
 - Node.js **22.16+** and npm for the application, plus **Git LFS** (`git-lfs`) to fetch the walkthrough videos in `public/connect-media/`. Run `git lfs install --skip-repo` (Husky manages `.husky/pre-push` via `core.hooksPath=.husky/_`, so plain `git lfs install` fails with `Hook already exists: pre-push`). If you cloned before enabling Git LFS, run `git lfs pull` to replace pointer files with the real videos. The optional docs toolchain needs **Node 24.20+**.
 - Your own Cloudflare account and a domain using Cloudflare DNS. The supplied release checks require a custom domain.
-- A new Telegram bot from [BotFather](https://t.me/BotFather), plus an [xAI API key](https://console.x.ai/). The current deployment helper requires both, even if you only intend to use email/MCP.
+- A new Telegram bot from [BotFather](https://t.me/BotFather), plus an [xAI API key](https://console.x.ai/). The current deployment helper requires both, even if you only intend to use email/MCP. Apple Shortcuts & Siri also requires `XAI_API_KEY` (returning `503` without it).
 - A verified email sender through [Resend](https://resend.com/) or Cloudflare's email service. Resend is the straightforward path for automated verification/recovery mail.
 - A private place to store a stable password pepper, bot token, API keys, and database backups.
 
@@ -112,7 +112,7 @@ npm run deploy
 
 The helper validates the Telegram bot, prepares the webhook secret, reruns quality/build/preflight/publication checks, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
 
-It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill). Migration `0020` rebuilds `email_challenges` in place to allow `change_email` challenges (preserving existing rows and indexes) and adds the `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` indexes.
+It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill). Migration `0020` rebuilds `email_challenges` in place to allow `change_email` challenges (preserving existing rows and indexes) and adds the `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` indexes. Migration `0021` is additive (`shortcut_tokens`, no backfill).
 
 ## 6. Verify your installation
 
@@ -121,6 +121,7 @@ It does **not** create your database, take backups, pause writes, or publish you
 - `/webhook` rejects missing or invalid Telegram secrets. An authorized malformed payload is rejected before AI/tool execution.
 - Your bot records a test activity and links to the correct day; edits to the guide link to the guide, and point-target updates link to Settings.
 - Settings → AI connections exposes your origin's `/mcp` endpoint and OAuth connection instructions. Unauthenticated MCP requests receive `401`.
+- Settings → Apple Shortcuts & Siri creates a revocable personal token; `POST /shortcuts/message` without a valid bearer token returns `401`, and a test message returns `200 { reply, links }`.
 - A warm browser reload serves HTML and scripts from the service worker. Account data still requires the network; there is no offline data sync.
 
 Use a dedicated test account and remove its synthetic records when finished. Do not use paid-provider calls in routine automated tests.

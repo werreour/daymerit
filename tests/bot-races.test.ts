@@ -192,7 +192,7 @@ async function testCommittedRoutingRecovery(): Promise<void> {
   };
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 501 },
+      turnId: `telegram-${501}`,
       chatId: 201,
       text: 'I went for a walk',
       bot,
@@ -238,7 +238,7 @@ async function testCommittedRoutingRecovery(): Promise<void> {
     summarize: async () => 'Recorded Committed Walk.',
   };
   await processScoringMessage({
-    update: { update_id: 501 },
+    turnId: `telegram-${501}`,
     chatId: 201,
     text: 'I went for a walk',
     bot,
@@ -278,7 +278,7 @@ async function testLegacyCommittedRoutingRecovery(): Promise<void> {
     );
   let legacyReply = '';
   await processScoringMessage({
-    update: { update_id: 502 },
+    turnId: `telegram-${502}`,
     chatId: 201,
     text: 'Legacy turn',
     bot,
@@ -310,7 +310,7 @@ async function testMalformedJsonSelfCorrection(): Promise<void> {
   let malformedStep = 0;
   let malformedReply = '';
   await processScoringMessage({
-    update: { update_id: 601 },
+    turnId: `telegram-${601}`,
     chatId: 202,
     text: 'Check my scoring guide',
     bot,
@@ -435,7 +435,7 @@ async function testTransient5xxPreCommitRetry(): Promise<void> {
 
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 602 },
+      turnId: `telegram-${602}`,
       chatId: 202,
       text: 'Log my walk',
       bot: flakyBot,
@@ -455,7 +455,7 @@ async function testTransient5xxPreCommitRetry(): Promise<void> {
 
   let retryReply = '';
   await processScoringMessage({
-    update: { update_id: 602 },
+    turnId: `telegram-${602}`,
     chatId: 202,
     text: 'Log my walk',
     bot: flakyBot,
@@ -517,7 +517,7 @@ async function testTransient5xxPostCommitIdempotency(): Promise<void> {
 
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 603 },
+      turnId: `telegram-${603}`,
       chatId: 202,
       text: 'Log second walk',
       bot: droppingBot,
@@ -527,7 +527,7 @@ async function testTransient5xxPostCommitIdempotency(): Promise<void> {
     { status: 503 },
   );
   await processScoringMessage({
-    update: { update_id: 603 },
+    turnId: `telegram-${603}`,
     chatId: 202,
     text: 'Log second walk',
     bot: droppingBot,
@@ -946,7 +946,7 @@ async function testDirectWebhookAndBotService(): Promise<void> {
   let directReply = '';
   let directStep = 0;
   await processScoringMessage({
-    update: { update_id: 9060 },
+    turnId: `telegram-${9060}`,
     chatId: 906,
     text: 'Set UTC and log walk',
     bot: createDirectBotService(new BotStore(env, profile906.id), profile906),
@@ -1272,7 +1272,7 @@ async function testBotResourceBoundsAndSummarizeCaps(): Promise<void> {
 
   let delivered = '';
   await processScoringMessage({
-    update: { update_id: 9501 },
+    turnId: `telegram-${9501}`,
     chatId: 950,
     text: 'Check my events and log a walk',
     bot,
@@ -1314,7 +1314,7 @@ async function testBotResourceBoundsAndSummarizeCaps(): Promise<void> {
   assert.ok(utf8Bytes(cjkText) > MAX_MODEL_OUTPUT_BYTES);
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9502 },
+      turnId: `telegram-${9502}`,
       chatId: 950,
       text: 'Test multibyte output limit',
       bot,
@@ -1409,7 +1409,7 @@ async function testTruthfulBudgetFailurePreservesChangesAndPendingRecovery(): Pr
 
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9510 },
+      turnId: `telegram-${9510}`,
       chatId: 951,
       text: 'Update both huge events',
       bot,
@@ -1452,7 +1452,7 @@ async function testTruthfulBudgetFailurePreservesChangesAndPendingRecovery(): Pr
   // Retry replays mut-2 via idempotency receipt (no double version bump) and still fails truthfully.
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9510 },
+      turnId: `telegram-${9510}`,
       chatId: 951,
       text: 'Update both huge events',
       bot,
@@ -1587,7 +1587,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
   };
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9520 },
+      turnId: `telegram-${9520}`,
       chatId: 952,
       text: 'Keep checking rubric',
       bot,
@@ -1599,7 +1599,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
   assert.equal(totalRespondCalls, 6);
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9520 },
+      turnId: `telegram-${9520}`,
       chatId: 952,
       text: 'Keep checking rubric',
       bot,
@@ -1661,7 +1661,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
   };
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9521 },
+      turnId: `telegram-${9521}`,
       chatId: 952,
       text: 'Log unique walk',
       bot,
@@ -1677,7 +1677,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
   assert.equal(dupState.filter((item) => item.type === 'function_call').length, 1);
   assert.equal(dupState.filter((item) => item.type === 'function_call_output').length, 1);
   await processScoringMessage({
-    update: { update_id: 9521 },
+    turnId: `telegram-${9521}`,
     chatId: 952,
     text: 'Log unique walk',
     bot,
@@ -1692,7 +1692,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
   // Duplicate call_id within one model response rejects before saving or running any tool.
   await assert.rejects(
     processScoringMessage({
-      update: { update_id: 9522 },
+      turnId: `telegram-${9522}`,
       chatId: 952,
       text: 'Double same call',
       bot,
@@ -1760,7 +1760,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
     );
   let recoveredMulti = '';
   await processScoringMessage({
-    update: { update_id: 9523 },
+    turnId: `telegram-${9523}`,
     chatId: 952,
     text: 'Multi-item reply recovery',
     bot,
@@ -1960,7 +1960,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
   let legacyTurnStep = 0;
   let legacyTurnReply = '';
   await processScoringMessage({
-    update: { update_id: 9525 },
+    turnId: `telegram-${9525}`,
     chatId: 952,
     text: 'Read my oversized legacy guide',
     bot,
@@ -2083,7 +2083,7 @@ async function testDurableStepBudgetDuplicateCallIdsAndMultiItemCheckpoint(): Pr
     .prepare('UPDATE user_rubrics SET document=? WHERE user_id=?')
     .run(JSON.stringify({ notes: 'Small', rules: [] }), userId);
   await processScoringMessage({
-    update: { update_id: 9524 },
+    turnId: `telegram-${9524}`,
     chatId: 952,
     text: 'Quick follow up',
     bot,

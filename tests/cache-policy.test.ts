@@ -11,6 +11,7 @@ describe('service worker cache policy', () => {
       '/oauth/authorize',
       '/.well-known/oauth-authorization-server',
       '/mcp',
+      '/shortcuts/message',
       '/webhook',
       '/version.json',
       '/sw.js',

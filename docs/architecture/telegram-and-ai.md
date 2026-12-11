@@ -1,9 +1,9 @@
 ---
 title: Telegram and AI
-description: Authenticated Telegram webhook handling, durable D1 leases, two-model xAI routing and scoring, turn compaction, and idempotent tool receipts.
+description: Authenticated Telegram webhook handling, Apple Shortcuts & Siri message turns, durable D1 leases, two-model xAI routing and scoring, turn compaction, and idempotent tool receipts.
 ---
 
-Daymerit's Telegram integration handles two workflows through a single endpoint (`POST /webhook`): browser sign-in/account-linking approval and conversational activity scoring backed by xAI. It runs entirely inside the Cloudflare Worker with D1 state—no background queues or external orchestrators are used.
+Daymerit's shared scoring runner (`processScoringMessage` in [src/server/use-cases/bot/scoring-agent.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/scoring-agent.ts)) serves two channels—the Telegram webhook (`POST /webhook`) and Apple Shortcuts & Siri (`POST /shortcuts/message`)—and returns `ScoringMessageResult { reply, links }`. Callers pass an explicit channel-scoped `turnId` (for Telegram, `telegram-<update_id>`). Everything runs inside the Cloudflare Worker with D1 state—no background queues or external orchestrators are used.
 
 ## Webhook Authentication and Admission
 
@@ -31,21 +31,31 @@ Plain `/start` replies with localized help copy. Any other private text message 
 
 ## Two-Model xAI Pipeline
 
-[src/server/use-cases/bot/xai.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/xai.ts) calls `https://api.x.ai/v1/responses` with `store: false`, a 60-second request timeout, and a 256 KB maximum response size:
+[src/server/use-cases/bot/xai.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/xai.ts) exports the shared default model constants (`DEFAULT_XAI_MODEL = 'grok-4.7'` and `DEFAULT_XAI_ROUTER_MODEL = 'grok-4.20-0309-non-reasoning'`) and calls `https://api.x.ai/v1/responses` with `store: false`, a 60-second request timeout, and a 256 KB maximum response size:
 
 1. **Router (`XAI_ROUTER_MODEL`, default `grok-4.20-0309-non-reasoning`, `max_output_tokens: 300`)**:
    - Receives up to 8 recent threads for the chat, up to 4 recent replies from the latest thread, the incoming message (truncated to 4000 chars), and the user's preferred language.
    - Outputs strict JSON schema `{ inScope, threadId, language }`. In-scope requests include recording/editing/removing/reviewing personal activities, brief record-grounded reflections, recaps, and pattern summaries about logged Daymerit activities, points, and targets, discussing scores, changing scoring rules or daily/weekly/monthly point targets and goals, and Daymerit account/time-zone/sign-in/linking help.
    - Off-topic requests (general coding, essays, homework, training or study plans and programs, long-form writing, general advice, roleplay, unrelated chat—even if referencing logged activities) get a localized refusal without calling the scoring model.
-   - In-scope turns bind to an existing thread or create a new thread ID equal to `turn.id` (`telegram-<update_id>`).
+   - In-scope turns bind to an existing thread or create a new thread ID equal to `turn.id` (`telegram-<update_id>`, `shortcut-<32hex>`, or `shortcut-<uuid>`).
 2. **Scoring assistant (`XAI_MODEL`, default `grok-4.7`, `reasoning: { effort: 'low' }`, `max_output_tokens: 2000`, `parallel_tool_calls: false`)**:
    - Receives a system prompt containing the scoring guide, account preferred language, account point target settings (loaded in `openBotTurn`), account time zone (or instructions to ask and call `set_timezone` before resolving relative dates), thread summary, and up to 8 prior turns from that thread.
    - **Language & target policy**: Both scoring guide edits and new events (`title`, `context`, `description`, `scoreReason`) continue in the existing language of the scoring guide and existing events (or use the account's preferred language `preferences.language` when starting fresh), unless the owner explicitly instructs another language or a multilingual format. Editing an existing event preserves its current language unless the owner asks to change it. (Internal conversation memory summaries in `bot_threads.summary` remain English.) When `target.usesDefaultTarget` is `true`, the assistant asks whether the owner wants to keep or adjust the target (advisory, without blocking logging) and never saves a target without the owner choosing or confirming it.
    - Runs a checkpointed loop of up to **8 model steps**, at most **8 pending tool calls per response**, **16 total tool calls per turn**, and a **90-second** wall-clock turn window (`TURN_WINDOW_MS = 90_000`).
-   - Appends direct links (`<PUBLIC_URL>/?view=day&date=...` for event writes, `/?screen=rubric` for guide writes, or `/#settings` for `set_point_target`) for every successful mutation, then sends the plain-text reply chunked to 3800 characters per Telegram message.
+   - Collects direct links (`<PUBLIC_URL>/?view=day&date=...` for event writes, `/?screen=rubric` for guide writes, or `/#settings` for `set_point_target`) for every successful mutation. On Telegram (`appendLinks: true`), those links are appended to the plain-text reply chunked to 3800 characters per Telegram message.
 3. **Summarizer (`XAI_ROUTER_MODEL`, `max_output_tokens: 1200`)**:
-   - After the Telegram reply is delivered, compacts the previous thread summary plus current turn tool outcomes (bounded to 24 KB via `buildSummarizeInput`) into an English factual summary (up to 3500 chars) stored on `bot_threads.summary`.
-   - Failures after Telegram delivery throw `PostDeliveryError`. Transient failures release the delivery lease and return `503` on attempts 1–2; retries resume saved state without resending the delivered reply. Terminal failures (including attempt 3) settle with `200` and suppress a second failure notice.
+   - After delivery, compacts the previous thread summary plus current turn tool outcomes (bounded to 24 KB via `buildSummarizeInput`) into an English factual summary (up to 3500 chars) stored on `bot_threads.summary`.
+   - Failures after delivery throw `PostDeliveryError` (carrying the delivered `ScoringMessageResult`). On Telegram, transient failures release the delivery lease and return `503` on attempts 1–2 while retries resume saved state without resending; terminal failures (including attempt 3) settle with `200` and suppress a second failure notice.
+
+## Apple Shortcuts & Siri Channel
+
+[src/server/http/shortcuts.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/shortcuts.ts) exposes `POST /shortcuts/message` over the same `processScoringMessage` runner with synchronous HTTP semantics:
+
+- **Thread isolation and clean speech**: Uses `chatId: shortcut:<userId>`, `appendLinks: false`, and a no-op `send` callback so `reply` stays clean for Siri speech while mutation links are returned separately in JSON as `{ reply, links }`. Events created through Shortcuts use the same `tg-<operationId>` ID convention as Telegram.
+- **Optional time zone bootstrap**: If `users.time_zone` is `NULL` and the request body includes a valid IANA `timeZone`, `setUserTimeZoneIfUnset()` saves it conditionally (`WHERE id = ? AND time_zone IS NULL`) before running the turn.
+- **Idempotency and replay**: An optional `Idempotency-Key` header matching `/^[\w-]{1,64}$/` derives `turnId = shortcut-<first 32 hex chars of SHA-256(userId:key)>`; replaying an already-delivered turn returns the stored reply and recomputed `links` without re-calling xAI or duplicating writes. Omitting the header generates `shortcut-<randomUUID>`, so retries are not deduplicated.
+- **Concurrency lease and mid-turn revocation**: Each turn claims a **95-second** per-user lease (`SHORTCUT_LEASE_SECONDS = 95`, slightly longer than `TURN_WINDOW_MS = 90_000`) in `request_limits` (`shortcut-inflight:<userId>`) and releases it in `finally`; overlapping requests fail with `429` (`Retry-After: 5`). Before every xAI request (`beforeRequest`) and every `BotService` call (`openTurn`, `routeTurn`, `saveSummary`, `saveState`, `runTool`), `isShortcutTokenActive()` checks D1 so revoking or rotating the token aborts in-flight turns with `401`.
+- **Post-delivery summarization failures**: If summarization throws `PostDeliveryError` with `delivered` attached after the reply was already produced, `POST /shortcuts/message` still returns `200 { reply, links }`.
 
 ## Bot Tools and Idempotent Mutation Receipts
 

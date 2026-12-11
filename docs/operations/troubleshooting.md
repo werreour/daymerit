@@ -15,7 +15,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 ### `workers.dev and preview URLs must remain disabled.` or `Only API and protocol endpoints may invoke the Worker before static assets.`
 
 - **Cause**: `wrangler.jsonc` changed `workers_dev`, `preview_urls`, or `assets.run_worker_first`.
-- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/webhook", "/mcp", "/oauth/*", "/.well-known/*"]`.
+- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
 
 ### `Missing production configuration: TELEGRAM_BOT_TOKEN` (or `XAI_API_KEY` / `PASSWORD_PEPPER`)
 
@@ -46,7 +46,7 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ### `Sign in again before changing linked accounts.` or `Sign in again before deleting your account.` (`401`)
 
-- **Cause**: Sensitive account operations (`POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
+- **Cause**: Sensitive account operations (`POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, `POST /api/account/shortcut`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
 - **Fix**: Sign out and sign back in, then retry the account action.
 
 ### `This Telegram account already has a calendar.` (`409`)
@@ -65,6 +65,14 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 - **Cause**: Per-sender D1 rate limits (`12/60s` for scoring, `30/60s` for control), xAI API failure/timeout (`60s`), turn processing window exceeded (`90s`), execution budget exceeded (`8` steps / `16` tool calls / `150,000` state bytes), or `read_rubric` exceeded `64,000` bytes.
 - **Fix**: Check Cloudflare Worker logs (`npx wrangler tail`). Inspect `telegram_deliveries` for updates marked `failed` after 3 attempts. If a user's scoring guide exceeds `64,000` bytes for Telegram tools, shorten it in the web app or via MCP.
+
+## Apple Shortcuts & Siri issues
+
+### `POST /shortcuts/message` returns `401`, `429`, or `503`
+
+- **`401` (`WWW-Authenticate: Bearer realm="daymerit-shortcuts"`)**: The token was rotated or revoked (including mid-turn), a password reset cleared `shortcut_tokens`, the `Authorization` header does not match `Bearer dm_sc_<43-chars>`, or the account has an unverified `account_emails` row. Regenerate the token in **Settings → Apple Shortcuts & Siri** (and verify any attached email) then update the Shortcut's header.
+- **`429`**: Another Shortcut turn is still holding the 95-second single-turn concurrency lease (`Retry-After: 5`), or the IP/per-user rate limit (`12/60s`, `60/3600s`, `240/86400s`) was exceeded. Wait for `Retry-After` and retry.
+- **`503` (`Assistant is not configured.`)**: `XAI_API_KEY` is not set on the Worker (expected in `npm run dev:test`). Configure `XAI_API_KEY` in `.env` (local Wrangler) or `.env.production` (production).
 
 ## MCP and OAuth issues
 

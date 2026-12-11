@@ -623,7 +623,7 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
 
     await assert.rejects(
       processScoringMessage({
-        update: { update_id: 7001 },
+        turnId: `telegram-${7001}`,
         chatId: 123,
         text: 'Hello',
         bot,

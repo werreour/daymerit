@@ -19,6 +19,15 @@ export const userTargets = sqliteTable('user_targets', {
   period: text().notNull(),
   points: real().notNull(),
 });
+export const shortcutTokens = sqliteTable('shortcut_tokens', {
+  user_id: text()
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  token_hash: text().notNull().unique(),
+  created_at: integer().notNull(),
+  last_used_at: integer(),
+});
 export const events = sqliteTable(
   'events',
   {

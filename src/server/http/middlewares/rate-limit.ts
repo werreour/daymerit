@@ -17,7 +17,7 @@ const MAX_IP_HEADER_LENGTH = 100;
 const RATE_LIMIT_MESSAGE = 'Too many requests. Try again later.';
 
 type NativeBindingName = 'RL_BURST_20M' | 'RL_BURST_60M' | 'RL_BURST_120M';
-type ScopeKind = 'ip' | 'user' | 'mcpUser';
+type ScopeKind = 'ip' | 'user' | 'mcpUser' | 'shortcutUser';
 
 interface D1WindowSpec {
   prefix: string;
@@ -105,6 +105,24 @@ export const ROUTE_POLICIES = {
     native: { binding: 'RL_BURST_20M', policyKey: 'telegramLink' },
     d1: [{ prefix: 'telegram-link', limit: 5, seconds: 600 }],
   },
+  shortcutTokenManage: {
+    scope: 'user',
+    native: { binding: 'RL_BURST_20M', policyKey: 'shortcutTokenManage' },
+    d1: [{ prefix: 'shortcut-token', limit: 10, seconds: 600 }],
+  },
+  shortcutPreAuth: {
+    scope: 'ip',
+    native: { binding: 'RL_BURST_60M', policyKey: 'shortcutPreAuth' },
+  },
+  shortcutUser: {
+    scope: 'shortcutUser',
+    native: { binding: 'RL_BURST_20M', policyKey: 'shortcutUser' },
+    d1: [
+      { prefix: 'shortcut-user-min', limit: 12, seconds: 60 },
+      { prefix: 'shortcut-user-hour', limit: 60, seconds: 3600 },
+      { prefix: 'shortcut-user-day', limit: 240, seconds: 86_400 },
+    ],
+  },
 } as const satisfies Record<string, RoutePolicySpec>;
 
 export type RoutePolicyName = keyof typeof ROUTE_POLICIES;
@@ -174,6 +192,9 @@ function resolveScopeKey(c: Context<AppContext>, scope: ScopeKind): string {
   }
   if (scope === 'user') {
     return c.get('user').id;
+  }
+  if (scope === 'shortcutUser') {
+    return c.get('shortcutPrincipal').user.id;
   }
   return c.get('mcpPrincipal').user_id;
 }

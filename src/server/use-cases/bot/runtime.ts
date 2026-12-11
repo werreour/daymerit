@@ -87,7 +87,7 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
     const accountService = await services.account(senderId, language);
     await sendTypingIndicator(ctx);
     await processScoringMessage({
-      update: ctx.update,
+      turnId: `telegram-${ctx.update.update_id}`,
       chatId: ctx.chat.id,
       text: ctx.message.text,
       bot: accountService,

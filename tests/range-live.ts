@@ -49,7 +49,7 @@ const ai = createXai({
 });
 let reply = '';
 await processScoringMessage({
-  update: { update_id: 1 },
+  turnId: `telegram-${1}`,
   chatId: 123,
   text: 'I walked for 30 minutes at a moderate pace today. Please record it.',
   bot,

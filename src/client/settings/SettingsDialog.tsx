@@ -16,6 +16,7 @@ import { downloadMarkdownExport } from './data-export.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
 import { SettingsMcpSection } from './SettingsMcpSection.js';
+import { SettingsShortcutSection } from './SettingsShortcutSection.js';
 import { TargetSettings } from './TargetSettings.js';
 
 const CLOSE_ANIMATION_FALLBACK = 240;
@@ -600,6 +601,13 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
             }
           })
         }
+      />
+      <SettingsShortcutSection
+        key={profile?.id ?? 'signed-out'}
+        profile={profile}
+        open={open}
+        onProfileChange={setProfile}
+        onError={showError}
       />
       <SettingsAccountSection
         profile={profile}

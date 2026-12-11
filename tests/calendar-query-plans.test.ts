@@ -974,11 +974,14 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
         now,
       ),
     );
-    assert.equal(recoverySql.length, 5);
+    assert.equal(recoverySql.length, 6);
     for (const [idx, sqlText] of recoverySql.entries()) {
       assertNoFullTableScan(sqlite, `recoveryStatements[${idx}]`, sqlText);
     }
-    const recoveryGrantsPlan = explain(sqlite, recoverySql[2]!);
+    const recoveryGrantsPlan = explain(
+      sqlite,
+      recoverySql.find((stmt) => stmt.includes('oauth_grants'))!,
+    );
     assert.ok(
       recoveryGrantsPlan.some((line) =>
         line.includes('INDEX oauth_grants_user_revoked_created_id (user_id=? AND revoked=?)'),
@@ -1049,7 +1052,7 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     }
 
     const deleteAccountSql = await captureCompiledSql(env, () => deleteAccount(env, 'plan-u1'));
-    assert.equal(deleteAccountSql.length, 18);
+    assert.equal(deleteAccountSql.length, 19);
     for (const [idx, sqlText] of deleteAccountSql.entries()) {
       assertNoFullTableScan(sqlite, `deleteAccount[${idx}]`, sqlText);
     }

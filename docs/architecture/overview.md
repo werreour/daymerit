@@ -8,21 +8,22 @@ Daymerit runs as a single Cloudflare Worker paired with Cloudflare Workers Stati
 ## Runtime Topology
 
 ```text
-Browser / Assistant / Telegram
+Browser / Assistant / Apple Shortcuts / Telegram
   │
   ├─ Static shell & icons (/, /connect, /terms, /privacy, /app.js, ...)
   │    └─ Served by Cloudflare Workers Assets (public/_headers)
   │       └─ Cached on client by /sw.js (public shell only)
   │
   └─ Worker-first paths (run_worker_first in wrangler.jsonc)
-       ├─ /api/*           -> Same-origin + cookie session + verified email gate -> D1
-       ├─ /oauth/*         -> Optional same-origin + OAuth + PKCE S256      -> D1
-       ├─ /.well-known/*   -> OAuth protected-resource & AS metadata
-       ├─ /mcp             -> Bearer access token (principal-bound)             -> D1 (no xAI)
-       └─ /webhook         -> X-Telegram-Bot-Api-Secret-Token + D1 lease        -> D1 + xAI + Telegram API
+       ├─ /api/*             -> Same-origin + cookie session + verified email gate -> D1
+       ├─ /oauth/*           -> Optional same-origin + OAuth + PKCE S256           -> D1
+       ├─ /.well-known/*     -> OAuth protected-resource & AS metadata
+       ├─ /mcp               -> Bearer access token (principal-bound)              -> D1 (no xAI)
+       ├─ /shortcuts/message -> Bearer dm_sc_ token (hashed) + per-user lease      -> D1 + xAI
+       └─ /webhook           -> X-Telegram-Bot-Api-Secret-Token + D1 lease         -> D1 + xAI + Telegram API
 ```
 
-Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/webhook", "/mcp", "/oauth/*", "/.well-known/*"]`). If a non-asset request falls through in `routes.ts`, the final catch-all delegates to `c.env.ASSETS.fetch(c.req.raw)`.
+Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`). If a non-asset request falls through in `routes.ts`, the final catch-all delegates to `c.env.ASSETS.fetch(c.req.raw)`.
 
 ## Repository Layers and Static Enforcement
 
@@ -47,12 +48,12 @@ Inside `src/server/`, additional server-internal rules are enforced statically:
 
 ## Core Architectural Invariants
 
-1. **Trusted principal binding**: Every authenticated flow resolves the account ID in trusted server middleware (`accountSession` for browser cookies, `mcpOAuth` for OAuth bearer tokens, or `telegramAccount` for Telegram private chats) and constructs an account-bound service (`new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` in `src/server/models/targets.ts`). Request bodies and AI/MCP tool schemas never accept a user or account selector.
+1. **Trusted principal binding**: Every authenticated flow resolves the account ID in trusted server middleware (`accountSession` for browser cookies, `mcpOAuth` for OAuth bearer tokens, `shortcutBearer` for Apple Shortcuts tokens, or `telegramAccount` for Telegram private chats) and constructs an account-bound service (`new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` in `src/server/models/targets.ts`). Request bodies and AI/MCP tool schemas never accept a user or account selector.
 2. **Composite tenant ownership**: Calendar activities are keyed by `(user_id, id)` in D1 (since migration `0018`). Every query, revision tag, cursor, summary rollup, target setting, and export precondition scopes to the authenticated account.
 3. **Language-preserving guides and activities, localized UI**: Neither scoring guides nor calendar activities are restricted to English. Both scoring guides and new events follow the account's preferred language when starting fresh or continue in their existing language, unless the owner explicitly instructs another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The web UI (including `document.title`), email templates, and Telegram auth/error copy support ten locales (`en`, `zh`, `es`, `fr`, `pt`, `ru`, `de`, `ja`, `it`, `uk`). Terms and Privacy notices remain English.
-4. **No queues, durable SQLite state instead**: Telegram webhook processing runs inline with durable D1 leases (`telegram_deliveries`), persisted turn checkpoints (`bot_turns`), and atomic tool-execution receipts (`bot_operations`) rather than a separate queue service.
+4. **No queues, durable SQLite state instead**: Telegram webhook processing runs inline with durable D1 leases (`telegram_deliveries`), persisted turn checkpoints (`bot_turns`), and atomic tool-execution receipts (`bot_operations`) rather than a separate queue service. The Apple Shortcuts channel (`POST /shortcuts/message`) skips `telegram_deliveries` and instead pairs an atomic per-user concurrency lease in `request_limits` with `bot_turns` and `bot_operations`.
 5. **Direct MCP without server-side AI**: MCP tool calls at `/mcp` execute directly against `Calendar` and D1. Daymerit never calls xAI for MCP traffic or browser calendar views.
-6. **Public-only client caching**: Wrapped API, auth, OAuth, and MCP responses carry `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer` ([src/server/http/responses.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/responses.ts)). Only public build artifacts enter the service-worker cache.
+6. **Public-only client caching**: Wrapped API, auth, OAuth, MCP, and Apple Shortcuts responses carry `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer` ([src/server/http/responses.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/responses.ts)). Only public build artifacts enter the service-worker cache.
 
 ## Deep Dives
 

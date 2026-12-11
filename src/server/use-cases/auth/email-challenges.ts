@@ -34,6 +34,7 @@ import {
   linkedAccounts,
   oauthCodes,
   oauthGrants,
+  shortcutTokens,
   users,
 } from '../../models/orm/schema.js';
 import { emptyGuide } from '../../models/users.js';
@@ -374,6 +375,12 @@ export function recoveryStatements(
       db
         .delete(browserSessions)
         .where(and(recoverySessionPredicate(db, userId), userExists, owned, active)),
+    ),
+    prepareSql(
+      env,
+      db
+        .delete(shortcutTokens)
+        .where(and(eq(shortcutTokens.user_id, userId), userExists, owned, active)),
     ),
     prepareSql(
       env,

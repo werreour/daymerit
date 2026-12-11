@@ -11,6 +11,8 @@ import { advertisedBotTools, toStrictJsonSchema } from './tool-definitions.js';
 const XAI_RESPONSES_URL = 'https://api.x.ai/v1/responses';
 const XAI_TIMEOUT_MS = 60_000;
 const SUMMARY_MAX_LENGTH = 3500;
+export const DEFAULT_XAI_MODEL = 'grok-4.7';
+export const DEFAULT_XAI_ROUTER_MODEL = 'grok-4.20-0309-non-reasoning';
 export const MAX_AI_RESPONSE_BYTES = 256_000;
 
 const ROUTER_INSTRUCTIONS =

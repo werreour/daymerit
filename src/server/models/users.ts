@@ -12,6 +12,7 @@ import {
   oauthCodes,
   oauthGrants,
   oauthTokens,
+  shortcutTokens,
   userDailySummaries,
   userMonthlySummaries,
   userRevisions,
@@ -228,7 +229,7 @@ export async function telegramAccount(
 
 export async function profileForUser(env: Env, user: User): Promise<Profile> {
   const db = database(env);
-  const [emailRows, telegramRows, targetRows] = await db.batch([
+  const [emailRows, telegramRows, targetRows, shortcutRows] = await db.batch([
     db
       .select({ email: accountEmails.email, verified_at: accountEmails.verified_at })
       .from(accountEmails)
@@ -244,15 +245,24 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
       .from(userTargets)
       .where(eq(userTargets.user_id, user.id))
       .limit(1),
+    db
+      .select({ created_at: shortcutTokens.created_at, last_used_at: shortcutTokens.last_used_at })
+      .from(shortcutTokens)
+      .where(eq(shortcutTokens.user_id, user.id))
+      .limit(1),
   ]);
   const target = targetRows[0];
   const email = emailRows[0];
   const telegram = telegramRows[0];
+  const shortcut = shortcutRows[0];
   return {
     ...user,
     target: target
       ? { ...pointTargetSchema.parse(target), usesDefaultTarget: false }
       : { ...DEFAULT_TARGET },
+    shortcut: shortcut
+      ? { configured: true, createdAt: shortcut.created_at, lastUsedAt: shortcut.last_used_at }
+      : { configured: false, createdAt: null, lastUsedAt: null },
     email: email?.email || null,
     emailVerified: Boolean(email?.verified_at),
     telegram: telegram ? { id: telegram.provider_id } : null,
@@ -275,6 +285,28 @@ export async function updateUserPreferences(
   changes: { language?: string; time_zone?: string },
 ): Promise<void> {
   await database(env).update(users).set(changes).where(eq(users.id, userId)).run();
+}
+
+export async function setUserTimeZoneIfUnset(
+  env: Env,
+  userId: string,
+  timeZone: string,
+): Promise<string | null> {
+  const updated = await database(env)
+    .update(users)
+    .set({ time_zone: timeZone })
+    .where(and(eq(users.id, userId), isNull(users.time_zone)))
+    .returning({ time_zone: users.time_zone })
+    .get();
+  if (updated) {
+    return updated.time_zone;
+  }
+  const current = await database(env)
+    .select({ time_zone: users.time_zone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  return current?.time_zone ?? null;
 }
 
 export async function deleteAccount(env: Env, userId: string): Promise<void> {
@@ -311,6 +343,7 @@ export async function deleteAccount(env: Env, userId: string): Promise<void> {
     prepareSql(env, db.delete(userRubrics).where(eq(userRubrics.user_id, userId))),
     prepareSql(env, db.delete(userRevisions).where(eq(userRevisions.user_id, userId))),
     prepareSql(env, db.delete(userTargets).where(eq(userTargets.user_id, userId))),
+    prepareSql(env, db.delete(shortcutTokens).where(eq(shortcutTokens.user_id, userId))),
     prepareSql(env, db.delete(oauthTokens).where(inArray(oauthTokens.grant_id, userGrantIds))),
     prepareSql(env, db.delete(oauthGrants).where(eq(oauthGrants.user_id, userId))),
     prepareSql(env, db.delete(oauthCodes).where(eq(oauthCodes.user_id, userId))),
