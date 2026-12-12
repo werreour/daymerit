@@ -1,0 +1,67 @@
+---
+title: Deploy with GitHub Actions
+description: Choose a trusted branch, run Daymerit's Deploy workflow and check which commit and build reached Cloudflare.
+---
+
+Use **Actions → Deploy → Run workflow** in your repository to release the application. A push to `main` runs **Quality** and can publish the documentation. It leaves the Cloudflare application unchanged.
+
+| What you want to do                     | Where to start                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Install Daymerit for the first time     | [Create your resources](../self-hosting/quickstart.md) and [configure GitHub](environments.md) |
+| Try a trusted branch with live services | [Prepare preview](preview.md)                                                                  |
+| Upgrade an existing installation        | [Check migrations and backups](production.md)                                                  |
+| Investigate an interrupted run          | [Find the last completed phase](recovery.md)                                                   |
+| Update only this documentation site     | [Publish with GitHub Pages](github-pages.md)                                                   |
+
+## Before you start
+
+**Run workflow authorizes the release.** There is no second approval after the tests. Review the intended commit, migration files and destination before starting. Confirm the [target's settings](environments.md#check-the-inventory) first. A build can pass even when credentials are missing.
+
+Only the repository owner can start this [workflow](https://github.com/werreour/daymerit/blob/main/.github/workflows/deploy.yml). It compares the GitHub login of both the actor and the initiating user to the repository owner. A personal fork works with its owner's login. An organization must adapt both the owner check in **target** and the **publish** job condition to a trusted maintainer before using Deploy. The `PR_CI_APPROVER` setting only affects Quality.
+
+## Fill in the form
+
+1. Open **Actions** in your repository, select **Deploy**, then **Run workflow**. The workflow must exist on the default branch. See [GitHub's manual workflow guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+2. Leave **Use workflow from** on `main`. This chooses the trusted release scripts.
+3. In **Repository branch to release**, enter the branch containing the app you reviewed. Use its short name, such as `main` or `release/calendar`. The branch must be in this repository. A fork URL, tag or commit hash cannot select a commit directly.
+4. Choose **Destination** and check the production confirmation using the table below.
+5. Read the selected branch and target back before pressing **Run workflow**. Open the new run to follow its progress.
+
+| Destination  | Branch example     | `backup_ready`                                         | Effect                                                                       |
+| ------------ | ------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `preview`    | `release/calendar` | Leave unchecked                                        | Replaces the preview build and clears preview application data on activation |
+| `production` | `main`             | Required for pending migrations, including an empty D1 | Applies production migrations and publishes the app to the configured host   |
+
+The two branch controls serve different purposes. For example, to test `release/calendar` on preview, run the workflow **from `main`** with **`branch=release/calendar`** and **`target=preview`**. The publisher uses the configuration from the dispatch commit on `main`. The effective target configuration packaged from the application branch must match the configuration derived from that `main` commit exactly. Even a different `compatibility_date` can stop publication after tests pass. Merge configuration changes into `main` first and bring older branches up to date before releasing them.
+
+## Follow the run
+
+### 1. Target
+
+GitHub resolves the branch once. The summary shows the pinned SHA, up to 100 recent commits and migration changes since the last recorded release for this target. The first run lists migrations in the checkout. A divergence warning links to a comparison. The summary appears after dispatch, so review the changes beforehand.
+
+Later pushes to the selected branch do not change the pinned build. Use a new run for another commit. Runs for the same destination share a concurrency group. Wait for the active run to finish before starting a replacement.
+
+### 2. Check
+
+An isolated runner fetches the pinned checkout and Git LFS media. It installs dependencies, checks the code and runs Vitest. It builds public assets and bundles the Worker once. Desktop and mobile Playwright use those public assets. The runner scans the publication, checks that the public files stayed unchanged and uploads a package containing the public files, Worker, migrations and a manifest with the target configuration. The job records a SHA-256 digest for verification.
+
+| Runner             | Automatic retries per failed test | Maximum attempts |
+| ------------------ | --------------------------------- | ---------------- |
+| Vitest             | 1                                 | 2                |
+| Playwright desktop | 2                                 | 3                |
+| Playwright mobile  | 2                                 | 3                |
+
+Persistent failures stop the release. A passing retry permits publication. Open **Artifacts → test-diagnostics** when available to inspect the failed attempts. Diagnostics have seven-day retention. Treat traces as private. Test retries never repeat migrations or uploads.
+
+### 3. Publish
+
+The publisher checks the previous release record again and verifies the package digest, target, SHA and configuration. It uses the tested bytes without rebuilding. The workflow passes deployment secrets only to the step that runs the publish helper.
+
+The helper verifies the bot and database, applies migrations, uploads the Worker and assets, fetches `/version.json`, tests the Telegram endpoint and registers the webhook. Preview then verifies its binding and activates a [new, empty generation](preview.md#what-a-reset-does). GitHub records the deployment and reports its URL, SHA and build ID.
+
+## Verify the result
+
+Check that **publish** succeeded. Match the summary's SHA to the commit you intended to ship. Open the target's `/version.json` and compare `buildId` with the summary. A Git SHA identifies the source commit. The build ID identifies the public files the browser should load.
+
+Use the [preview checks](preview.md#verify-the-isolation) or [production checks](production.md#verify-the-live-service) before announcing the release. If a phase failed, [inspect the remote state](recovery.md) before starting a new dispatch. Start a fresh **Run workflow** for each release attempt. A full re-run fails the first-attempt check. Re-running failed jobs alone can turn checks green while skipping **publish**.

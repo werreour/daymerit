@@ -52,16 +52,18 @@ The upstream [wrangler.jsonc](https://github.com/werreour/daymerit/blob/main/wra
 
 ### 3. Set `EMAIL_FROM` and `RESEND_API_KEY` in the release environment
 
-```dotenv
-EMAIL_FROM=My Calendar <noreply@mail.example.com>
-RESEND_API_KEY=<YOUR_RESEND_SENDING_KEY>
-```
+Open **Settings → Environments** and select the target. Add two [environment secrets](../deployment/environments.md#environment-secrets).
 
-`configuredSender()` parses either `Display Name <address@subdomain>` or a bare `address@subdomain`. If `EMAIL_FROM` is omitted, both `scripts/release/deploy.ts` and `src/server/use-cases/auth/mail.ts` fall back to the upstream address (`Daymerit <noreply@automation.daymerit.io>`), which Resend will reject for your domain.
+- Set `EMAIL_FROM` to a verified sender such as `My Calendar <noreply@mail.example.com>` or a bare address.
+- Set `RESEND_API_KEY` to the sending-only key for that domain.
+
+If you omit `EMAIL_FROM` in production, [release configuration](https://github.com/werreour/daymerit/blob/main/scripts/release/configuration.ts) and the mail service fall back to the upstream address. Your domain's key cannot send from it.
+
+[Preview](../deployment/preview.md) always removes the Cloudflare email binding and requires both secrets. You can reuse a verified sending domain with a separate address and key. The preview recipient restriction is independent of this sender.
 
 ### 4. Test Delivery After Deploying
 
-After `npm run deploy`, register or trigger a password reset to an address you control and confirm:
+After [Deploy](../deployment/github-actions.md) succeeds, register an address you control or request a reset for an existing test account. On preview, use an address in the allowed domain. Check the following.
 
 - The email arrives from your configured `EMAIL_FROM` subdomain.
 - The verification link points to `<PUBLIC_URL>/#email=<43-char-token>`.

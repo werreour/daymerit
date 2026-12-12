@@ -1,0 +1,61 @@
+---
+title: Recover a failed release
+description: Determine whether migrations, Worker uploads or preview cleanup ran before you retry.
+---
+
+Open the failed **Deploy** run and expand the last step that ran. A failed or cancelled run can leave changes in Cloudflare. **Check the last completed phase before retrying.** Use a fresh dispatch after fixing the cause. Only the first attempt can publish. Re-running failed checks can skip **publish** even if the run turns green.
+
+## Before publication
+
+| Last visible step or message                            | What to check                                                                                                                                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy is missing from Actions                          | Confirm the workflow exists on the default branch and Actions is enabled. Choose `main` as the workflow source.                                                                 |
+| Owner or branch check failed                            | Use the owner login, the first attempt of a new dispatch and a valid branch in this repository. Check the [two branch fields](github-actions.md#fill-in-the-form).              |
+| `Set PREVIEW_DATABASE_ID`                               | Set a lowercase D1 UUID as a **repository variable**. Confirm the preview database is dedicated to this app.                                                                    |
+| Build, lint or browser failure                          | Open the failed test log and `test-diagnostics` artifact if available. Reproduce locally with the [testing guide](../contributing/testing-and-ci.md). Test retries are bounded. |
+| Release baseline changed                                | Another release was recorded during testing. Review the new comparison and migrations before dispatching again.                                                                 |
+| `Release digest mismatch`                               | Stop and investigate why the package differs from the checked bytes. Use a fresh dispatch after resolving it.                                                                   |
+| `Release source, environment or configuration mismatch` | Check the pinned SHA and destination. The packaged target configuration must exactly match the one derived from the dispatch commit on `main`.                                  |
+| `Invalid preview restrictions.`                         | Confirm the numeric user ID and the exact domain under [preview secrets](environments.md#two-extra-secrets-for-preview).                                                        |
+| `Preview requires a dedicated Telegram bot.`            | Compare the preview bot username with the production bot name in repository variables. Use separate bots and tokens.                                                            |
+| `Invalid webhook secret or password pepper.`            | Check the length and allowed characters in the secret manager. Preserve the existing pepper.                                                                                    |
+| Missing release setting                                 | Check [secret names and scope](environments.md#check-the-inventory). The publish job reads credentials after packaging. A green check job cannot prove they were supplied.      |
+| Telegram bot mismatch or existing webhook               | Match the configured username to its token and inspect the bot's current webhook destination. Resolve ownership before making changes.                                          |
+| Cloudflare identity check or backup gate                | Confirm the account, token permissions, D1 name and UUID. Review [production prerequisites](production.md#decide-what-the-release-needs).                                       |
+
+In the standard workflow, **target** and **check** do not apply remote migrations or publish the app. A cancellation during **publish** requires closer inspection.
+
+### Identify the failing resource
+
+Use the last progress message to interpret `Release validation failed`. Before publication, inspect the reported configuration field. During the database identity check, a path of `name` or `uuid` points to the D1 response. Check the exact database name and UUID in the selected account. Preview requires the production database name with `-preview` appended.
+
+For `Cloudflare request failed.`, check [token permissions](environments.md#cloudflare-permissions), the account ID and the resource in the current phase. This error can also occur during preview activation after the upload.
+
+## After migrations started
+
+Read the helper's progress messages in order. The first message marks the start of a phase, so a failed step may have partially completed it.
+
+| Message                                   | What may already have changed                                             | Next check                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Applying D1 migrations                    | Some migrations may be in D1                                              | Compare applied names and schema to the pinned migration files. Check compatibility with the running Worker. |
+| Publishing checked assets and Worker      | D1 has been upgraded and Cloudflare may have a new Worker                 | Check the active version, target bindings, domain and queues in Cloudflare.                                  |
+| Checking published version                | The upload has completed                                                  | Check DNS, TLS and `/version.json` against the expected build.                                               |
+| Checking and configuring Telegram webhook | The public build matched and Telegram may have registered the webhook     | Confirm its URL and connection count. For preview, check activation separately.                              |
+| Validating preview Worker and D1 binding  | Reset may have started                                                    | Treat previous preview data as disposable. Confirm the active generation.                                    |
+| Record verified candidate and fingerprint | Publication may have finished even if GitHub could not record the release | Compare the live build, database and webhook to the intended candidate before another run.                   |
+
+If the live Worker cannot write to the current schema safely, keep writes paused. Use a compatible forward fix or the [tested recovery procedure](../operations/backups-and-upgrades.md). Restoring an old Worker alone can leave it writing against an incompatible schema.
+
+### First deployment to a new hostname
+
+If the last message was **Checking published version**, [check DNS and TLS](../operations/troubleshooting.md#domain-lookup-fails-after-deployment). Once the hostname works, compare the live build ID, Worker version and applied migrations with the intended release. A new dispatch applies outstanding migrations and uploads the application again. Confirm the candidate and any remaining migration prerequisites first. For a verified production build that only needs webhook registration, the [local webhook helper](local-release.md#finish-production-webhook-registration) can complete that step without uploading again.
+
+## Preview did not activate
+
+A new preview Worker can serve public assets while account requests return HTTP 503. Check the allowlist settings and whether the release reached the reset phase. Verify the deployed Worker, the D1 binding and the generation in `preview_release` belong together.
+
+If a guard rejects the target, fix the configuration. Never point preview at production, manually clear tables or copy a generation marker to silence the check. A fresh successful preview release will initialize an empty database. The production webhook helper cannot activate preview.
+
+## Distinguish application and documentation failures
+
+If **Quality → Publish documentation** failed, check GitHub Pages settings and the documentation build. An application release cannot fix a Pages deployment. If the site shows an older application build, compare the live `/version.json` first, then investigate [browser updates](../architecture/service-worker-and-caching.md).

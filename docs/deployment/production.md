@@ -1,0 +1,55 @@
+---
+title: Release to production
+description: Check the release candidate, prepare the database, run the production workflow and verify the live installation.
+---
+
+Production serves real accounts. The [Deploy workflow](github-actions.md) can apply migrations before uploading code. Schedule any necessary write pause and review the candidate **before** dispatching.
+
+## Decide what the release needs
+
+| Situation                                        | Before running Deploy                                                                                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First release to an empty D1                     | Confirm the account, exact database name and UUID, and that no application data exists. The initial schema counts as pending migrations.                        |
+| Existing installation with no pending migrations | Confirm the database's applied migration history and compatibility with the intended Worker. Leave `backup_ready` unchecked if there are no pending migrations. |
+| Existing installation with pending migrations    | Verify the backup and restore, assess compatibility, arrange any required write pause and drain background work before checking `backup_ready`.                 |
+| Unsure what a previous run changed               | [Inspect migration and Worker state](recovery.md#after-migrations-started) before selecting a candidate.                                                        |
+
+The confirmation records the operator's decision. It does not create a backup, pause requests or test a restore. An unchecked box blocks production when the helper finds pending migrations. Review migration filenames and contents independently. A previous release record alone cannot tell you whether another process applied SQL.
+
+## Check the candidate
+
+1. Confirm the production Worker, hostname, D1 UUID, queues and [GitHub environment](environments.md). Verify the bot and webhook belong to this installation. Preserve the existing password pepper.
+2. Identify the last deployed SHA in GitHub and compare it with the branch you intend to release. Check changes to `migrations/`, `wrangler.jsonc`, dependencies, workflows and release scripts. Keep the branch stable until GitHub pins it.
+3. Look at D1's migration history in the intended account. Check out the reviewed candidate commit with the production configuration. The following commands identify the current account and compare the migrations in that checkout with the remote history without applying them.
+
+```sh
+npx wrangler whoami
+npx wrangler d1 migrations list DB --remote
+```
+
+Follow [Backups and upgrades](../operations/backups-and-upgrades.md) for the applicable migrations. Preserve the matching Worker version, release SHA, deployment settings and backup securely. Rehearse restoration in isolation.
+
+:::caution[Upgrading through 0022–0026]
+[Pause writes](../operations/backups-and-upgrades.md#plan-the-write-pause) and drain background work. Keep the release verification probes reachable. Existing browser sessions and pending logins will be invalidated. Pending email changes must restart. Tell users to sign in again. Older code lacks the new approval checks. Read the [cutover notes](../operations/backups-and-upgrades.md#upgrading-across-migrations-00220026) before proceeding.
+:::
+
+## Run production
+
+Open **Actions → Deploy → Run workflow**. Keep **Use workflow from** on `main`. Enter the reviewed application branch, choose `production` and check `backup_ready` only when required preparations are complete. For the first deployment, confirm the verified empty target before checking the box.
+
+Watch **target**, **check** and **publish**. Confirm that the pinned SHA and migration summary match the review. The workflow continues automatically. If you interrupt a run, inspect its [last completed phase](recovery.md) before assuming any remote operation was prevented.
+
+## Verify the live service
+
+Before resuming writes, verify the Worker version, D1 binding, applied migrations, active queues, cron schedules and build ID. Check the target's public endpoint with your actual hostname.
+
+```sh
+curl -fsS https://calendar.example.org/version.json
+```
+
+- Match `buildId` to the release summary. Bring an already-open browser tab to the foreground and check that it updates to the new generation.
+- Confirm the expected sign-in options and Telegram webhook. The workflow checks the webhook endpoint and registration. It does not sign in as a user or deliver an end-to-end test message.
+- When writes can safely resume, use a dedicated account to verify the calendar, scoring guide and one authorized integration at a time. For an existing installation, confirm earlier records are intact.
+- Watch Workers Logs, queue backlogs and dead letters. See [delivery troubleshooting](../operations/troubleshooting.md) for a missing email or delayed Telegram reply.
+
+Record the deployed SHA, build ID, URL and any migration or recovery notes. Production releases leave preview data untouched. If verification fails, keep any required write pause in place and use the [recovery guide](recovery.md).

@@ -7,6 +7,8 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ## Deployment and preflight errors
 
+If **Actions → Deploy** stopped, [find the last completed phase](../deployment/recovery.md) before starting another run. A successful **Quality** run only checks the application and can [publish documentation](../deployment/github-pages.md).
+
 ### Custom domain or public origin mismatch
 
 - `Custom domain route must match PUBLIC_URL.` means the checked route and configured application origin disagree. `Invalid public origin or local email preview enabled.` means the supplied `PUBLIC_URL` differs from the target origin or `EMAIL_PREVIEW=true` is set.
@@ -14,13 +16,13 @@ Use this guide to diagnose the most common configuration, runtime, and browser i
 
 ### Release validation failed or incorrect Worker routing
 
-- Check the reported issue code and field path. The deploy command reports `Release validation failed` for schema errors. Standalone preflight may show a Zod error. Check `workers_dev`, `preview_urls` and `assets.run_worker_first` when troubleshooting routing.
+- Check the last phase, issue code and field path. For `name` or `uuid` during D1 verification, [check the target database](../deployment/recovery.md#identify-the-failing-resource). The deploy command reports `Release validation failed` for schema errors. Standalone preflight may show a Zod error. Check `workers_dev`, `preview_urls` and `assets.run_worker_first` when troubleshooting routing.
 - **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
 
 ### `Missing release setting: TELEGRAM_BOT_TOKEN` (or `XAI_API_KEY` / `PASSWORD_PEPPER`)
 
 - The release helper requires both Telegram settings, `TELEGRAM_WEBHOOK_SECRET`, `XAI_API_KEY`, a stable 32+ character `PASSWORD_PEPPER` and a configured mail provider. Preview requires additional [target settings](../self-hosting/configuration.md#release-and-preview-settings).
-- Set the named key in the selected release environment. Replace placeholder values. Never print secrets to debug a deploy.
+- Check [GitHub variable and secret placement](../deployment/environments.md). For example, `TELEGRAM_BOT_USERNAME` must be an environment variable. Storing it as a secret leaves the input empty. Replace placeholder values. Never print secrets to debug a deploy.
 
 ### `npm run deploy` fails during Playwright tests
 

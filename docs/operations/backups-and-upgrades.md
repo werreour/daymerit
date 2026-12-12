@@ -5,6 +5,8 @@ description: Manual D1 backup and restore verification, schema upgrade disciplin
 
 Daymerit does **not** include automated backup schedules, automated maintenance mode, or automated shutdown/inactivity notices. Every operator procedure below is manual (users can export Markdown ZIP archives and permanently delete their own accounts from Settings).
 
+For a release, use the [production checklist](../deployment/production.md) to decide when to confirm `backup_ready`. If the run has already stopped, [inspect migration and Worker state](../deployment/recovery.md#after-migrations-started) before restoring anything.
+
 ## Manual D1 Backups
 
 Before any production migration, secret change, or destructive maintenance, export a fresh SQL backup of your remote D1 database into a **private local directory excluded from published source** (for example `.private-backups/`, which is ignored by Git and rejected by `npm run scan:publication`):
@@ -37,9 +39,17 @@ When testing an upcoming schema migration locally, apply the new SQL migration f
 ## Forward-Only Migration Policy
 
 - Never edit an already-applied migration in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations). Always add a new numbered forward migration.
-- Check whether the migration is backward-compatible with the currently deployed Worker before running `npx wrangler d1 migrations apply DB --remote`.
-- Remember that `npm run deploy` ([scripts/release/deploy.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/deploy.ts)) runs `wrangler d1 migrations apply DB --remote` **before** `wrangler deploy`, and it **does not** take a backup or pause writes automatically.
+- Check whether the migration is backward-compatible with the currently deployed Worker before starting a release.
+- [GitHub Deploy](../deployment/github-actions.md) and [local deployment](../deployment/local-release.md) use the same [publisher](https://github.com/werreour/daymerit/blob/main/scripts/release/publish.ts). It applies remote D1 migrations **before** uploading the Worker. Operators must arrange backups and any write pause.
 - When production has pending migrations, the helper stops unless you selected `backup_ready` at dispatch or supplied `BACKUP_READY=true` for local deployment. Set it only after verifying the backup, compatibility and any required write pause. The helper relies on your confirmation and cannot check whether traffic has stopped.
+
+### Plan the write pause
+
+Rehearse the maintenance window before dispatch. Stop incoming writes and drain existing work. Account for queue consumers, scheduled jobs and local processes as well as browser, MCP, Shortcuts and Telegram requests. Keep pending Telegram updates for production.
+
+The publisher needs to fetch `/version.json` and send three non-mutating probes to `POST /webhook`. It expects HTTP 403 for a missing or incorrect webhook secret and HTTP 400 for an authenticated invalid payload. A blanket maintenance page or a block on all webhook requests will fail verification after upload. Keep the pause independent of webhook registration. If you operate a reverse proxy that can inspect request bodies, one option is to forward the publisher's empty object and JSON `null` probes to the Worker for normal validation and temporarily return HTTP 503 for real updates. Daymerit does not provision this proxy. Verify that your ingress supports the required controls and rehearse the pause before scheduling the upgrade. Keep it short. [Telegram limits delivery retries](https://core.telegram.org/bots/api#setwebhook), so a long outage can lose updates.
+
+**Deploy registers the webhook again.** Removing it in Telegram alone can allow delivery to resume before you have finished verification. Keep the maintenance rule in place until the database and Worker are ready. Verify the [last completed phase](../deployment/recovery.md#after-migrations-started) before restoring traffic.
 
 ## Upgrading Across Migration `0018`
 
@@ -54,9 +64,9 @@ Because `scripts/release/deploy.ts` does **not** establish a maintenance window,
 1. **Rehearse the upgrade** with an isolated backup restore, the migration, and the compatible Worker build.
 2. **Pause every writer** at the production ingress: browser APIs, MCP, Telegram webhook, and any local polling processes. Pausing only Telegram is insufficient. Preserve pending Telegram updates; do not use `drop_pending_updates`. Drain in-flight requests and bot operations before continuing.
 3. **Take and verify a fresh remote D1 backup** inside the write pause.
-4. **Apply the migrations and deploy the compatible Worker** while traffic remains paused. `npm run deploy` performs these two operations but does not manage the pause.
+4. **Apply the migrations and deploy the compatible Worker** while traffic remains paused. The Deploy workflow performs both operations during **publish**.
 5. **Verify before restoring traffic**: inspect migration status, database integrity, event counts, summaries, revisions, and the deployed Worker version. If verification fails, keep writes paused and restore the matching database and Worker from the verified backup/release.
-6. **Restore traffic and verify** calendar reads, a disposable event mutation, and authenticated Telegram delivery. Run `npm run webhook:setup` only if webhook configuration changed.
+6. **Restore traffic and verify** calendar reads, a disposable event mutation, and authenticated Telegram delivery. Deploy registers the webhook. Use the [production webhook helper](../deployment/local-release.md#finish-production-webhook-registration) only if registration still needs to finish.
 
 ## Upgrading Across Migration `0019`
 
@@ -72,7 +82,7 @@ Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/m
 
 ## Upgrading across migrations 0022–0026
 
-These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) require a coordinated cutover. Verify the backup and rehearse a restore. Provision both queues and their dead-letter queues in the correct environment. Pause writes, including webhook traffic, and drain old work before applying migrations. All browser sessions and pending logins will be invalidated. Pending email changes must restart. Resume traffic only after verifying the matching Worker, bindings and generation. An older Worker lacks the new approval checks. For rollback, keep writes paused and restore the compatible database and Worker together.
+These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) require a coordinated cutover. Verify the backup and rehearse a restore. Provision both queues and their dead-letter queues in the correct environment. [Pause writes](#plan-the-write-pause), including webhook traffic, and drain old work before applying migrations. All browser sessions and pending logins will be invalidated. Pending email changes must restart. Resume traffic only after verifying the matching Worker, bindings and generation. An older Worker lacks the new approval checks. For rollback, keep writes paused and restore the compatible database and Worker together.
 
 Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup saturation logs indicate that eligible rows remain for later passes. Keep any preview restore isolated from production. Preview deployment intentionally clears application rows and changes the generation after verification.
 

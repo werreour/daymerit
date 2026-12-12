@@ -1,23 +1,29 @@
 # Deploy your own Daymerit
 
+Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram and Apple Shortcuts & Siri (`POST /shortcuts/message`) use xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
+
+[Read the documentation](https://docs.daymerit.io) · [Self-hosting guide](docs/self-hosting/quickstart.md) · [Deploy with GitHub Actions](docs/deployment/github-actions.md) · [Architecture](docs/architecture/overview.md)
+
+For an existing installation, start with the [preview](docs/deployment/preview.md) or [production](docs/deployment/production.md) checklist. A push to `main` runs Quality and can update the [documentation site](docs/deployment/github-pages.md). The application ships through **Actions → Deploy**.
+
+## Set up an installation with a coding assistant
+
 Copy this prompt into your coding assistant with this repository open:
 
 ```text
 Help me deploy my own Daymerit to Cloudflare. Read AGENTS.md and
-docs/self-hosting/quickstart.md, then inspect the current deployment scripts.
+docs/self-hosting/quickstart.md and docs/deployment/github-actions.md.
+Inspect the current deployment scripts.
 Ask for my domain, Cloudflare account, Telegram bot, and email provider.
 Create resources for my installation; never reuse the upstream database,
 worker, domain, credentials, or support identity. Replace all deployment and
 branding references, including DEFAULT_PUBLIC_URL and the relevant tests.
-Keep credentials in private env files/secrets and never print their values.
-Run the checks and dry run, show me the exact target resources, then deploy
-when I authorize it. Verify sign-in options, email, OAuth/MCP, and the secret-
-authenticated Telegram webhook. Do not enable workers.dev or paid add-ons.
+Use GitHub environment secrets. Never print credentials or commit them.
+Run checks and rehearse with synthetic values. Show me the target resources.
+Start the GitHub Deploy workflow only when I authorize it. Verify sign-in
+options, email, OAuth/MCP and Telegram webhook authentication.
+Do not enable workers.dev or paid add-ons.
 ```
-
-Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram and Apple Shortcuts & Siri (`POST /shortcuts/message`) use xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
-
-[Read the documentation](https://docs.daymerit.io) · [Self-hosting guide](docs/self-hosting/quickstart.md) · [Architecture](docs/architecture/overview.md)
 
 ## What you need
 
@@ -76,43 +82,22 @@ Update these before running checks:
 
 Do not change internal cookie or database identifiers on an existing installation merely to rebrand it. See the [complete configuration checklist](docs/self-hosting/configuration.md).
 
-## 4. Configure private production values
+## 4. Configure GitHub environments
 
-Routine releases use the [manual GitHub Deploy workflow](docs/contributing/testing-and-ci.md#application-releases). Create the scoring and mail queues and their dead-letter queues before deploying. For self-hosting or emergency local releases, inject the following values into a clean process environment through your secret manager. The helper does not load or create production env files.
+Create the [GitHub environments and secrets](docs/deployment/environments.md) for the installations you operate. Restrict each environment to the workflow branch `main`. Keep the password pepper stable and backed up. Verify the [email sender](docs/self-hosting/email-delivery.md) and the target's service credentials before dispatch.
 
-- The release helper derives `PUBLIC_URL` from the target route. If supplied, it must match that exact HTTPS origin.
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`: your production bot's token and username.
-- `XAI_API_KEY`, and optionally your available scoring/router model IDs.
-- `PASSWORD_PEPPER`: at least 32 cryptographically random characters. Keep this value stable and backed up; changing it invalidates existing email password credentials until recovery.
-- `EMAIL_FROM`: your verified sender, for example `Daymerit <noreply@automation.example.net>`.
-- `RESEND_API_KEY`: a sending-only key for that sender domain if using Resend. Otherwise configure the `EMAIL` binding.
-- `TELEGRAM_WEBHOOK_SECRET`: a separate stable secret of 32–256 random base64url characters.
-- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for the intended installation.
-
-Generate secrets in a password manager or a secure local terminal. Never paste production credentials into issues, docs, screenshots, commits, or chat logs. Do not set `EMAIL_PREVIEW=true` in production.
-
-Verify the sending domain's DNS and inbox delivery before inviting email users. [Email setup and failure behavior](docs/self-hosting/email-delivery.md) explains the provider choices.
+[Preview](docs/deployment/preview.md) uses a separate database, Worker, queues, Telegram bot, AI credentials and access restrictions. Every successful preview deployment clears its application data.
 
 ## 5. Check, then deploy
 
-```sh
-npm run quality
-npm run scan:publication
-npm run preflight
-npm run release:dry-run
-```
+Run `npm run quality` and `npm run scan:publication`. Push the reviewed configuration to `main`. A push can publish the [documentation](docs/deployment/github-pages.md). Releasing the application requires a separate action.
 
-Review the target Worker, D1 database, custom domain, and sender. For a **new, empty installation**, deploy:
+1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). For upgrades through [0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), verify the backup, pause writes and drain background work. Users will need to sign in again.
+2. Open **Actions → Deploy → Run workflow**. Keep the workflow source on `main` and enter the trusted branch to release.
+3. Choose `preview` or `production`. Confirm `backup_ready` for pending production migrations after verifying the prerequisites, including when creating the schema in an empty D1.
+4. Start the run. Publication proceeds automatically after checks. Check the SHA, build ID and target URL in the summary.
 
-```sh
-BACKUP_READY=true npm run deploy
-```
-
-The helper builds once, runs quality/preflight/publication checks, verifies the Telegram bot and D1 identity, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
-
-It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill). Migration `0020` rebuilds `email_challenges` in place to allow `change_email` challenges (preserving existing rows and indexes) and adds the `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` indexes. Migration `0021` is additive (`shortcut_tokens`, no backfill).
-
-For [migrations 0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), pause writes and drain background work before upgrading. All browsers must sign in again and pending email changes must restart. Provision the queues first. Confirm the backup and write pause with `backup_ready` on GitHub or `BACKUP_READY=true` locally.
+See [Deploy with GitHub Actions](docs/deployment/github-actions.md) for the full procedure, [release recovery](docs/deployment/recovery.md) if it fails, or [local release and dry run](docs/deployment/local-release.md) for command-line operation.
 
 ## 6. Verify your installation
 

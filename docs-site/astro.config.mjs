@@ -25,10 +25,30 @@ export default defineConfig({
           label: 'Start here',
           items: [
             { label: 'Overview', slug: 'index' },
-            { label: 'Deploy your own version', slug: 'self-hosting/quickstart' },
-            { label: 'Local development', slug: 'self-hosting/local-development' },
+            { label: 'Local demo and development', slug: 'self-hosting/local-development' },
+            { label: 'First installation', slug: 'self-hosting/quickstart' },
             { label: 'Configuration', slug: 'self-hosting/configuration' },
             { label: 'Email delivery', slug: 'self-hosting/email-delivery' },
+          ],
+        },
+        {
+          label: 'Deployment',
+          items: [
+            { label: 'Deploy with GitHub Actions', slug: 'deployment/github-actions' },
+            { label: 'Environments and secrets', slug: 'deployment/environments' },
+            { label: 'Preview', slug: 'deployment/preview' },
+            { label: 'Production', slug: 'deployment/production' },
+            { label: 'Recover a failed release', slug: 'deployment/recovery' },
+            { label: 'Local release and dry run', slug: 'deployment/local-release' },
+            { label: 'Publish documentation', slug: 'deployment/github-pages' },
+          ],
+        },
+        {
+          label: 'Operations',
+          items: [
+            { label: 'Backups and upgrades', slug: 'operations/backups-and-upgrades' },
+            { label: 'Security model', slug: 'operations/security-model' },
+            { label: 'Troubleshooting', slug: 'operations/troubleshooting' },
           ],
         },
         {
@@ -52,14 +72,6 @@ export default defineConfig({
             { label: 'HTTP API', slug: 'reference/api' },
             { label: 'MCP tools', slug: 'reference/mcp-tools' },
             { label: 'Limits and budgets', slug: 'reference/limits' },
-          ],
-        },
-        {
-          label: 'Operations',
-          items: [
-            { label: 'Backups and upgrades', slug: 'operations/backups-and-upgrades' },
-            { label: 'Security model', slug: 'operations/security-model' },
-            { label: 'Troubleshooting', slug: 'operations/troubleshooting' },
           ],
         },
         {
