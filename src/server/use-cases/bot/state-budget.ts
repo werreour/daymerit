@@ -12,6 +12,7 @@ export class BotExecutionLimitError extends HttpError {
   }
 }
 
+export const WRITE_RECEIPT_BYTES = 4096;
 export const MAX_MODEL_OUTPUT_BYTES = 60_000;
 export const MAX_RUBRIC_TOOL_OUTPUT_BYTES = 64_000;
 export const MAX_FIND_EVENTS_OUTPUT_BYTES = 48_000;
@@ -20,6 +21,9 @@ export const MAX_TURN_STATE_BYTES = 150_000;
 export const MAX_SUMMARIZE_INPUT_BYTES = 24_000;
 
 const READ_ONLY_TOOLS = new Set(['read_rubric', 'find_events']);
+export function isReadOnlyTool(name: string | undefined) {
+  return name !== undefined && READ_ONLY_TOOLS.has(name);
+}
 const COMPACT_EVENTS_DETAIL_LIMIT = 25;
 const FIND_EVENTS_META_KEYS = [
   'totalPoints',
@@ -108,6 +112,13 @@ export function serializeToolOutput(
   maxBytes = MAX_FIND_EVENTS_OUTPUT_BYTES,
 ): string {
   const raw = JSON.stringify(result);
+  // The receipt is itself a JSON string inside the turn. Account for escaping
+  // at both layers and omit optional prose before it can exhaust the reservation.
+  if (!isReadOnlyTool(toolName) && jsonUtf8Bytes(raw) > WRITE_RECEIPT_BYTES) {
+    return JSON.stringify(result, (key, value: unknown) =>
+      key === 'rule' || key === 'title' ? undefined : value,
+    );
+  }
   if (toolName !== 'find_events' || utf8Bytes(raw) <= maxBytes) {
     return raw;
   }
@@ -328,7 +339,7 @@ export function compactTurnState(
       item?.type === 'function_call_output' && item.call_id
         ? callNames.get(item.call_id)
         : undefined;
-    if (item && name && READ_ONLY_TOOLS.has(name)) {
+    if (item && name && isReadOnlyTool(name)) {
       item.output = compactOlderReadOutput(name, item.output);
     }
   }

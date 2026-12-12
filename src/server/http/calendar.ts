@@ -1,3 +1,4 @@
+import { listQuery } from './list-query.js';
 import { fail } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
 import { json, notModified, readBody } from './responses.js';
@@ -52,36 +53,8 @@ export async function readGuide(request: Request, calendar: Calendar) {
   return json(guide, 200, { ETag: tag });
 }
 
-function parseOptionalIntParam(raw: string | null, label: string): number | undefined {
-  if (raw === null) {
-    return undefined;
-  }
-  if (!/^\d+$/.test(raw)) {
-    fail(`Invalid ${label}.`);
-  }
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value)) {
-    fail(`Invalid ${label}.`);
-  }
-  return value;
-}
-
 function parseListActivitiesQuery(url: URL): ActivityListQuery {
-  if (url.searchParams.has('offset')) {
-    fail('Invalid query parameter: offset is not supported.');
-  }
-  const from = url.searchParams.get('from');
-  const to = url.searchParams.get('to');
-  const cursor = url.searchParams.get('cursor');
-  const snapshot = parseOptionalIntParam(url.searchParams.get('snapshot'), 'snapshot');
-  const limit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit');
-  return parse(activityListSchema, {
-    ...(from !== null ? { from } : {}),
-    ...(to !== null ? { to } : {}),
-    ...(cursor !== null ? { cursor } : {}),
-    ...(snapshot !== undefined ? { snapshot } : {}),
-    ...(limit !== undefined ? { limit } : {}),
-  });
+  return parse(activityListSchema, listQuery(url));
 }
 
 async function conditionalNotModified(

@@ -1,9 +1,9 @@
+import { notificationStatement } from './mail.js';
 import {
   and,
   eq,
   exists,
   gt,
-  inArray,
   isNotNull,
   isNull,
   lte,
@@ -14,7 +14,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { unionAll } from 'drizzle-orm/sqlite-core';
-import { database } from './orm/client.js';
+import { database, prepareSql } from './orm/client.js';
 import {
   accountEmails,
   botThreads,
@@ -29,6 +29,7 @@ import {
   userRubrics,
   users,
   userTargets,
+  shortcutTokens,
 } from './orm/schema.js';
 import { timestamp } from '../core/clock.js';
 import type { Env } from '../core/types.js';
@@ -133,107 +134,110 @@ export async function hasVerifiedEmail(env: Env, userId: string): Promise<boolea
   return Boolean(row);
 }
 
-export async function deleteTelegramLink(env: Env, userId: string): Promise<boolean> {
+export async function deleteTelegramLink(
+  env: Env,
+  userId: string,
+  session: string,
+  challenge: string,
+): Promise<boolean> {
   const db = database(env);
-  const verifiedEmailGuard = exists(
+  const now = timestamp();
+  const proof = sql`EXISTS(SELECT 1 FROM browser_sessions p
+    JOIN linked_accounts l ON l.provider='telegram' AND l.provider_id=p.telegram_user_id AND l.user_id=p.user_id
+    JOIN account_emails a ON a.user_id=p.user_id
+    JOIN browser_sessions b ON b.cookie_hash=${session} AND b.user_id=p.user_id
+    WHERE p.request_hash=${challenge} AND p.purpose='unlink' AND p.status='approved'
+    AND p.user_id=${userId} AND p.pending_until>${now} AND json_extract(p.metadata,'$.session')=${session}
+    AND a.verified_at IS NOT NULL AND b.status='approved' AND b.expires_at>${now})`;
+  const [unlinked] = await db.batch([
     db
-      .select({ one: sql`1` })
-      .from(accountEmails)
-      .where(and(eq(accountEmails.user_id, userId), isNotNull(accountEmails.verified_at))),
-  );
-  const linkedTelegramIds = db
-    .select({ provider_id: linkedAccounts.provider_id })
-    .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
-  const [, , verifiedRows] = await db.batch([
+      .delete(linkedAccounts)
+      .where(
+        and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId), proof),
+      )
+      .returning({ id: linkedAccounts.provider_id }),
     db
       .delete(browserSessions)
       .where(
         and(
-          verifiedEmailGuard,
+          eq(browserSessions.user_id, userId),
           eq(browserSessions.auth_method, 'telegram'),
-          or(
-            eq(browserSessions.user_id, userId),
-            and(
-              isNull(browserSessions.user_id),
-              inArray(browserSessions.telegram_user_id, linkedTelegramIds),
-            ),
-            and(isNull(browserSessions.user_id), eq(browserSessions.telegram_user_id, userId)),
-          ),
+          sql`changes() = 1`,
         ),
       ),
     db
-      .delete(linkedAccounts)
+      .delete(browserSessions)
       .where(
         and(
-          verifiedEmailGuard,
-          eq(linkedAccounts.provider, 'telegram'),
-          eq(linkedAccounts.user_id, userId),
+          eq(browserSessions.target_user_id, userId),
+          sql`purpose IN ('reauth','unlink')`,
+          sql`NOT EXISTS(SELECT 1 FROM linked_accounts WHERE user_id=${userId} AND provider='telegram')`,
         ),
       ),
-    db
-      .select({ user_id: accountEmails.user_id })
-      .from(accountEmails)
-      .where(and(eq(accountEmails.user_id, userId), isNotNull(accountEmails.verified_at)))
-      .limit(1),
   ]);
-  return verifiedRows.length > 0;
+  return unlinked.length > 0;
 }
 
 export async function deleteAccountEmail(
   env: Env,
   userId: string,
   currentSessionCookieHash: string,
+  { email, noticeId, challenge }: { email: string; noticeId: string; challenge: string },
 ): Promise<boolean> {
   const db = database(env);
-  const linkedTelegramGuard = exists(
-    db
-      .select({ one: sql`1` })
-      .from(linkedAccounts)
-      .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId))),
-  );
-  const userEmails = db
-    .select({ email: accountEmails.email })
-    .from(accountEmails)
-    .where(eq(accountEmails.user_id, userId));
-  const [, , , , telegramRows] = await db.batch([
-    db
-      .delete(emailChallenges)
-      .where(
-        and(
-          linkedTelegramGuard,
-          or(eq(emailChallenges.user_id, userId), inArray(emailChallenges.email, userEmails)),
+  // Deleting the address consumes the approval through the removal trigger.
+  const now = timestamp();
+  const guard = sql`EXISTS (SELECT 1 FROM account_emails e
+    JOIN identity_approvals p ON p.user_id=e.user_id AND p.email=e.email AND p.target IS NULL
+      AND p.id=${challenge} AND p.cookie_hash=${currentSessionCookieHash} AND p.expires_at>${now}
+    JOIN linked_accounts l ON l.user_id=e.user_id AND l.provider='telegram'
+    JOIN browser_sessions b ON b.user_id=e.user_id AND b.cookie_hash=${currentSessionCookieHash}
+    WHERE e.user_id=${userId} AND e.email=${email} AND b.status='approved' AND b.expires_at>${now})`;
+  const results = await env.DB.batch([
+    notificationStatement(env, noticeId, userId, 'removed', guard),
+    prepareSql(
+      env,
+      db
+        .delete(emailChallenges)
+        .where(
+          and(guard, or(eq(emailChallenges.user_id, userId), eq(emailChallenges.email, email))),
         ),
-      ),
-    db.delete(accountEmails).where(and(linkedTelegramGuard, eq(accountEmails.user_id, userId))),
-    db
-      .delete(browserSessions)
-      .where(
-        and(
-          linkedTelegramGuard,
-          eq(browserSessions.user_id, userId),
-          eq(browserSessions.auth_method, 'email'),
-          ne(browserSessions.cookie_hash, currentSessionCookieHash),
+    ),
+    prepareSql(
+      env,
+      db
+        .delete(browserSessions)
+        .where(
+          and(
+            guard,
+            eq(browserSessions.user_id, userId),
+            eq(browserSessions.auth_method, 'email'),
+            ne(browserSessions.cookie_hash, currentSessionCookieHash),
+          ),
         ),
-      ),
-    db
-      .update(browserSessions)
-      .set({ auth_method: 'telegram' })
-      .where(
-        and(
-          linkedTelegramGuard,
-          eq(browserSessions.cookie_hash, currentSessionCookieHash),
-          eq(browserSessions.user_id, userId),
-          eq(browserSessions.auth_method, 'email'),
+    ),
+    prepareSql(
+      env,
+      db
+        .update(browserSessions)
+        .set({ auth_method: 'telegram' })
+        .where(
+          and(
+            guard,
+            eq(browserSessions.cookie_hash, currentSessionCookieHash),
+            eq(browserSessions.auth_method, 'email'),
+          ),
         ),
-      ),
-    db
-      .select({ provider_id: linkedAccounts.provider_id })
-      .from(linkedAccounts)
-      .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)))
-      .limit(1),
+    ),
+    prepareSql(
+      env,
+      db
+        .delete(accountEmails)
+        .where(and(guard, eq(accountEmails.user_id, userId)))
+        .returning({ id: accountEmails.user_id }),
+    ),
   ]);
-  return telegramRows.length > 0;
+  return Boolean(results.at(-1)?.results.length);
 }
 
 export async function findTelegramIdForUser(env: Env, userId: string): Promise<string | null> {
@@ -279,6 +283,10 @@ export async function canAdoptEmptyAccount(
         .where(and(eq(oauthGrants.user_id, emptyUserId), eq(oauthGrants.revoked, 0)))
         .limit(1),
       unionAll(
+        db
+          .select({ user_id: shortcutTokens.user_id })
+          .from(shortcutTokens)
+          .where(eq(shortcutTokens.user_id, emptyUserId)),
         db
           .select({ user_id: userRubrics.user_id })
           .from(userRubrics)
@@ -357,6 +365,12 @@ function emptyTargetAccountGuards(db: ReturnType<typeof database>, telegramOwner
     notExists(
       db
         .select({ one: sql`1` })
+        .from(shortcutTokens)
+        .where(eq(shortcutTokens.user_id, browserSessions.target_user_id)),
+    ),
+    notExists(
+      db
+        .select({ one: sql`1` })
         .from(events)
         .where(eq(events.user_id, browserSessions.target_user_id)),
     ),
@@ -424,6 +438,12 @@ function orphanAccountRemovableGuard(
         .select({ one: sql`1` })
         .from(browserSessions)
         .where(eq(browserSessions.user_id, emptyTargetUserId)),
+    ),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(shortcutTokens)
+        .where(eq(shortcutTokens.user_id, emptyTargetUserId)),
     ),
     notExists(
       db

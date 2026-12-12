@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { z } from 'zod';
+import { completeFirstDayTour } from './support/email-auth.js';
 
 test('new passwords use strength, lazy dictionaries are cached, and short passwords can sign in', async ({
   page,
@@ -59,7 +60,11 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
     .poll(() => page.evaluate(async (url) => !!(await caches.match(url)), dictionaryUrl))
     .toBe(true);
   const cachedDictionary = page.waitForResponse((response) => response.url() === dictionaryUrl);
+  // The fragment is cleared on capture. Reload cannot recover a token from history.
   await page.reload();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  await page.goto(link);
   expect((await cachedDictionary).fromServiceWorker()).toBe(true);
   const agreementVisibleAfterReload = await page.locator('#registration-agreement').isVisible();
   if (agreementVisibleAfterReload) {
@@ -69,8 +74,7 @@ test('new passwords use strength, lazy dictionaries are cached, and short passwo
   await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
   expect(completions).toBe(1);
-  await page.locator('#first-day-spotlight-close').click();
-  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await completeFirstDayTour(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor();

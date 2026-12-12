@@ -31,7 +31,6 @@ cd daymerit
 git lfs pull # only needed if cloned before Git LFS was installed
 npm ci
 npx playwright install chromium
-npx wrangler login
 ```
 
 When pushing commits that add or update LFS-tracked videos, let the Husky `pre-push` hook run; bypassing it with `HUSKY=0` or `git push --no-verify` also skips `git lfs pre-push` object uploads. Upstream CI (`lfs: true`) cannot fetch new LFS objects from fork PRs unless those objects are pushed to the upstream LFS store.
@@ -41,6 +40,7 @@ When pushing commits that add or update LFS-tracked videos, let the Husky `pre-p
 The deployment helper applies migrations, but it **never creates the D1 database** for you. Create one in your Cloudflare account and record the returned UUID:
 
 ```bash
+npx wrangler login
 npx wrangler d1 create my-daymerit-db
 ```
 
@@ -50,9 +50,11 @@ npx wrangler d1 create my-daymerit-db
 
 Edit [wrangler.jsonc](https://github.com/werreour/daymerit/blob/main/wrangler.jsonc) with your own Worker name, D1 database name and UUID, custom domain hostname, and email configuration:
 
-- Replace `name`, `d1_databases[0].database_name`, `d1_databases[0].database_id`, and `routes[0].pattern`.
+- Replace `name`, `d1_databases[0].database_name`, `d1_databases[0].database_id`, `routes[0].pattern` and all producer, consumer and dead-letter queue names.
 - **Keep** `d1_databases[0].binding` as `"DB"`, `assets.binding` as `"ASSETS"`, `assets.run_worker_first` as the exact six paths `["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`, `workers_dev: false`, `preview_urls: false`, and all three `ratelimits` bindings (`RL_BURST_20M`, `RL_BURST_60M`, `RL_BURST_120M`) with their namespace IDs (`2001`, `2002`, `2003`) and limits.
 - For a **Resend-only** deployment, remove the optional `send_email` (`EMAIL`) block so it does not reference the upstream sender address.
+
+The following fragment illustrates the fields to edit. Keep the queue, logging and cron configuration in your copy.
 
 ```jsonc
 {
@@ -114,65 +116,38 @@ If you operate a public or shared instance under your own domain, replace upstre
 
 Public-origin and source URL assertions in `tests/webhook.test.ts` and `tests/e2e/app.spec.ts` derive from shared configuration. If changing support/sender wording, also review `tests/e2e/legal.spec.ts`, `tests/mail.test.ts`, and `tests/documentation.test.ts`.
 
-## 4. Create Private `.env.production`
+## 4. Provision queues and configure secrets
+
+Create the queues named in the Worker configuration before deploying, including the two dead-letter queues. Choose a unique prefix for your installation, retaining the `-scoring` and `-mail` suffixes and appending `-dead` to each dead-letter destination. Keep the queue, observability and Cron Trigger blocks from the checked-in file. A preview installation needs its own resources. See [application releases](../contributing/testing-and-ci.md#application-releases).
+
+For example, with `my-daymerit` as the prefix, create the following queues once in the selected Cloudflare account. Use `my-daymerit-preview` as the prefix for the separate preview queues.
 
 ```bash
-umask 077
-cp .env.production.example .env.production
-chmod 600 .env.production
+npx wrangler queues create my-daymerit-scoring-dead
+npx wrangler queues create my-daymerit-mail-dead
+npx wrangler queues create my-daymerit-scoring
+npx wrangler queues create my-daymerit-mail
 ```
 
-Create `.env.production` in the repository root (ignored by Git and checked by `npm run scan:publication`). Generate a high-entropy `PASSWORD_PEPPER` (at least 32 random characters) and keep it backed up securely—rotating it invalidates all existing email password verifiers.
+Supply the [release settings](configuration.md) from a secret manager or GitHub environment. Use a high-entropy `PASSWORD_PEPPER` of at least 32 characters and back it up separately. Rotating it invalidates existing email password verifiers. Supply a separate `TELEGRAM_WEBHOOK_SECRET` of 32–256 random base64url characters. The helper reads environment variables and never writes missing credentials to disk. The example file lists setting names.
 
-```dotenv
-PUBLIC_URL=https://calendar.example.com
-EMAIL_FROM=My Calendar <noreply@mail.example.com>
-RESEND_API_KEY=<YOUR_RESEND_SENDING_KEY>
-TELEGRAM_BOT_TOKEN=<YOUR_TELEGRAM_BOT_TOKEN>
-TELEGRAM_BOT_USERNAME=my_daymerit_bot
-XAI_API_KEY=<YOUR_XAI_API_KEY>
-PASSWORD_PEPPER=<AT_LEAST_32_RANDOM_CHARACTERS>
-```
+## 5. Verify and release
 
-You may omit `TELEGRAM_WEBHOOK_SECRET`; `npm run deploy` generates a 32-byte base64url secret and appends it to `.env.production` automatically. See [Configuration](configuration.md) and [Email Delivery](email-delivery.md) for optional overrides and DNS setup.
-
-## 5. Run Preflight and Deploy
-
-Verify your configuration locally without making remote changes:
+Prefer the manual GitHub **Deploy** workflow. For an emergency or self-hosted release, use a trusted checkout, install dependencies and Chromium, and supply environment variables explicitly. Use a clean checkout without local deployment secrets.
 
 ```bash
-npm run quality
-npm run scan:publication
 npm run preflight
-npx wrangler deploy --dry-run
+npm run release:dry-run
 ```
 
-Then run the full deployment pipeline:
+The dry run performs all checks, packages the Worker and browser assets and verifies Wrangler can upload the package without bundling it again. It performs no remote changes. Supply synthetic values for local checks. See [Email Delivery](email-delivery.md) for sender and transport setup.
+
+Before production migrations or credential changes, complete [Backups and Upgrades](../operations/backups-and-upgrades.md), including any required write pause. For a new empty database, verify its identity first. Set `BACKUP_READY=true` only after satisfying the prerequisites.
 
 ```bash
-npm run deploy
+BACKUP_READY=true npm run deploy
 ```
 
-What `npm run deploy` executes in order ([scripts/release/deploy.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/deploy.ts)):
+The local release repeats the checked build, verifies Telegram and D1, applies remote migrations and deploys that run's checked package and runtime secrets. It probes the public build ID and webhook authentication before registering Telegram with one connection. It never takes backups or pauses writes. A later failure can leave earlier stages applied. Verify remote state before retrying. For production DNS delays after a successful deployment, check the deployed version manually and finish webhook registration with `npm run webhook:setup`.
 
-1. Loads `.env.production`, sets mode `0600`, verifies `TELEGRAM_BOT_TOKEN` matches `TELEGRAM_BOT_USERNAME` via Telegram `getMe`, and generates `TELEGRAM_WEBHOOK_SECRET` if missing.
-2. Runs `npm run quality`, `npm run build`, `npm run preflight`, and `npm run scan:publication`.
-3. Applies pending remote D1 migrations with `npx wrangler d1 migrations apply DB --remote`.
-4. Uploads all configured runtime values to Cloudflare Workers via `npx wrangler secret bulk`.
-5. Publishes the Worker and static assets with `npx wrangler deploy`.
-6. Probes `POST https://<your-domain>/webhook` to confirm unauthenticated requests return `403` and an authenticated `null` payload returns `400`.
-7. Registers the Telegram webhook with `max_connections: 1` and `allowed_updates: ['message', 'callback_query']`.
-
-> `npm run deploy` does **not** take a D1 backup and does **not** establish a write pause before applying remote migrations. For production upgrades—especially across schema rebuilds such as migration `0018`—follow [Backups and Upgrades](../operations/backups-and-upgrades.md) first.
-
-If Cloudflare DNS for a brand-new custom domain has not propagated to your local resolver yet, `npm run deploy` will deploy the Worker and fail on the webhook probe with an `ENOTFOUND` guidance message. Wait briefly and finish webhook registration with:
-
-```bash
-npm run webhook:setup
-```
-
-### Deployment helper boundaries
-
-The helper runs migrations non-interactively; do not expect a final confirmation prompt. Node's env-file loader preserves values already exported in your shell. Use a clean shell without exported development secrets and inspect your local Wrangler configuration directly: Worker name, D1 database name/UUID, route, sender, and email transport. Preflight does not validate sender delivery or guarantee that mail is configured.
-
-For documentation publishing, use your own `DOCS_SITE_URL`, repository/edit links in `docs-site/astro.config.mjs`, and (if needed) `PR_CI_APPROVER`. This documentation renderer requires a root origin/custom subdomain; project subpaths are not supported.
+Documentation publishing uses its own [GitHub Pages workflow](../contributing/testing-and-ci.md#publish-your-own-documentation).

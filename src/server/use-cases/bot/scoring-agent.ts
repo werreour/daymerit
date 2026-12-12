@@ -1,17 +1,20 @@
+import { dayReviewPath, RUBRIC_PATH, SETTINGS_PATH } from '../../../shared/app-routes.js';
 import { DEFAULT_PUBLIC_URL } from '../../../shared/config.js';
 import { parse } from '../../../shared/schemas.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type { Ai, ModelItem, OpenedTurn, RoutedTurn, Routing } from './ai-types.js';
 import { routeSchema } from './ai-types.js';
-import { scopeReply } from './language.js';
+import { botText, scopeReply } from './language.js';
 import type { BotService } from './service.js';
 import {
   BotExecutionLimitError,
   compactTurnState,
+  isReadOnlyTool,
   jsonUtf8Bytes,
   MAX_MODEL_OUTPUT_BYTES,
   MAX_TURN_STATE_BYTES,
   serializeToolOutput,
+  WRITE_RECEIPT_BYTES,
 } from './state-budget.js';
 import { botToolCallSchema } from './tool-definitions.js';
 import {
@@ -88,7 +91,7 @@ function parseToolOutput(raw: string | undefined): ToolOutput | null {
 }
 
 function dayLink(date: string, publicUrl: string): string {
-  return new URL(`/?view=day&date=${date}&screen=period&month=${date.slice(0, 7)}`, publicUrl).href;
+  return new URL(dayReviewPath(date), publicUrl).href;
 }
 
 function collectMutationLinks(
@@ -98,10 +101,10 @@ function collectMutationLinks(
   urls: Set<string>,
 ): void {
   if (toolName === 'update_rubric' && Number.isInteger(result.version)) {
-    urls.add(new URL('/?screen=rubric', publicUrl).href);
+    urls.add(new URL(RUBRIC_PATH, publicUrl).href);
   }
   if (toolName === 'set_point_target' && result.usesDefaultTarget === false) {
-    urls.add(new URL('/#settings', publicUrl).href);
+    urls.add(new URL(SETTINGS_PATH, publicUrl).href);
   }
   if (!toolName || !EVENT_MUTATION_TOOLS.has(toolName)) {
     return;
@@ -319,6 +322,18 @@ async function executePendingTools(context: TurnContext, state: ModelItem[]): Pr
     throw new BotExecutionLimitError('Too many tool operations in one response.');
   }
   for (const call of pending) {
+    // Reserve space for a compact receipt before a write. Read-only calls may
+    // compact earlier output but never change the account.
+    if (!isReadOnlyTool(call.name)) {
+      compactTurnState([
+        ...state,
+        {
+          type: 'function_call_output',
+          call_id: call.call_id ?? '',
+          output: ' '.repeat(WRITE_RECEIPT_BYTES),
+        },
+      ]);
+    }
     const result = await runSingleTool(context, call);
     const outputItem: ModelItem = {
       type: 'function_call_output',
@@ -402,6 +417,21 @@ async function runModelSteps(
   throw new BotExecutionLimitError('The assistant did not finish this request.');
 }
 
+function hasCommittedWrite(state: ModelItem[]) {
+  const writes = new Set(
+    state
+      .filter((item) => item.type === 'function_call' && !isReadOnlyTool(item.name))
+      .map((item) => item.call_id),
+  );
+  return state.some((item) => {
+    if (item.type !== 'function_call_output' || !writes.has(item.call_id)) {
+      return false;
+    }
+    const result = parseToolOutput(item.output);
+    return !!result && !result.error;
+  });
+}
+
 async function executeTurn(
   context: TurnContext,
   opened: OpenedTurn,
@@ -416,7 +446,15 @@ async function executeTurn(
     undefined,
     { language: opened.profile?.language ?? 'en', target: opened.target },
   );
-  let reply = await runModelSteps(context, instructions, state);
+  let reply: string;
+  try {
+    reply = await runModelSteps(context, instructions, state);
+  } catch (error) {
+    if (!(error instanceof BotExecutionLimitError) || !hasCommittedWrite(state)) {
+      throw error;
+    }
+    reply = botText(opened.profile?.language ?? 'en', 'requestFailed');
+  }
   if (!reply) {
     throw new Error('The assistant did not finish this request.');
   }

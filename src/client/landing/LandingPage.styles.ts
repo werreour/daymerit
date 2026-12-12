@@ -528,7 +528,7 @@ export const languagePicker = css`
   button:hover {
     background: var(--soft);
   }
-  button[aria-pressed='true'] {
+  button[aria-checked='true'] {
     background: var(--soft);
     border-color: #b2c5a5;
     font-weight: 600;

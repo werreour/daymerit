@@ -183,6 +183,7 @@ function useMountedSheetEffects({
           document.activeElement instanceof HTMLElement ? document.activeElement : null;
       }
       const { inheritedBackdrop } = registerModalSheet({
+        sheet,
         id,
         layer,
         onEscape: () => onEscapeRef.current(),

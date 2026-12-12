@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, beforeAll, describe, test, vi } from 'vitest';
+import { Calendar } from '../src/server/use-cases/calendar.js';
 import { z } from 'zod';
 import { fixture, issueTestMcpAccess } from './support.js';
 
@@ -28,6 +29,36 @@ describe('MCP protocol validation and hardening', () => {
       body: JSON.stringify(body),
     });
   }
+
+  test('unexpected tool failures produce a safe diagnostic without request contents', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const read = vi
+      .spyOn(Calendar.prototype, 'getActivity')
+      .mockRejectedValueOnce(new TypeError('sensitive details'));
+    try {
+      const response = await call({
+        jsonrpc: '2.0',
+        id: 41,
+        method: 'tools/call',
+        params: { name: 'get_event', arguments: { id: 'private-event' } },
+      });
+      const data = z
+        .object({
+          result: z.object({
+            isError: z.literal(true),
+            content: z.array(z.object({ text: z.string() })),
+          }),
+        })
+        .parse(await response.json());
+      assert.equal(data.result.content[0]?.text, 'Could not process the request.');
+      assert.deepEqual(log.mock.calls, [
+        ['MCP operation failed', { tool: 'get_event', kind: 'TypeError' }],
+      ]);
+    } finally {
+      log.mockRestore();
+      read.mockRestore();
+    }
+  });
 
   test('rejects malformed params envelopes without leaking SQL errors', async () => {
     for (const params of ['not-an-object', [], { _meta: 'not-an-object' }, { _meta: [] }]) {

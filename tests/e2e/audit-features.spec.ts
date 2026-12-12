@@ -1,51 +1,13 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
-import { encodeEventCursor, type ActivityRecord } from '../../src/shared/calendar-api.js';
+import { test, expect, type Page } from '@playwright/test';
+import { encodeEventCursor } from '../../src/shared/calendar-api.js';
 
-function makeProfile(id: string, overrides: Record<string, unknown> = {}) {
-  return {
-    id,
-    language: 'en',
-    time_zone: 'UTC',
-    created_at: '2026-10-01',
-    email: `${id}@example.test`,
-    emailVerified: true,
-    telegram: null,
-    whatsapp: { implemented: false, linked: false },
-    ...overrides,
-  };
-}
-
-function makeEvent(id: string, date: string, time: string, points: number): ActivityRecord {
-  return {
-    id,
-    user_id: 'user-1',
-    date,
-    time,
-    title: `Activity ${id}`,
-    points,
-    context: '',
-    description: '',
-    version: 1,
-    created_at: date,
-    updated_at: date,
-  };
-}
-
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
-async function safeFulfill(route: Route, options: Parameters<Route['fulfill']>[0]) {
-  try {
-    await route.fulfill(options);
-  } catch {
-    /* Request was already aborted by client cancellation. */
-  }
-}
+import {
+  calendarProfile as makeProfile,
+  makeEvent,
+  deferred,
+  safeFulfill,
+  heldRequest,
+} from './support/api.js';
 
 async function triggerPassiveRefresh(page: Page, offsetMs = 2500) {
   await page.clock.setFixedTime(new Date(Date.now() + offsetMs));
@@ -136,10 +98,10 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
   expect(statusCalls).toBeGreaterThanOrEqual(2);
 });
 
-test('A10 & A27: Email completion submits after invalid email, strips #email on mode switch, aborts stale submit, and gates aria-describedby', async ({
+test('A10 & A27: Email completion submits after invalid email, strips #email on capture, aborts stale submit, and gates aria-describedby', async ({
   page,
 }) => {
-  const completeGate = deferred();
+  const completion = heldRequest(page);
   let completeCalls = 0;
 
   await page.route('**/api/profile', (route) =>
@@ -152,13 +114,13 @@ test('A10 & A27: Email completion submits after invalid email, strips #email on 
         salt: '01'.repeat(16),
         settingPassword: true,
         purpose: 'reset',
+        language: 'en',
       },
     }),
   );
   await page.route('**/api/auth/email/complete', async (route) => {
     completeCalls += 1;
-    await completeGate.promise;
-    await safeFulfill(route, { status: 400, json: { error: 'Stale error should be ignored.' } });
+    await completion.hold(route, { error: 'Stale error should be ignored.' }, 400);
   });
 
   await page.goto('/');
@@ -177,7 +139,8 @@ test('A10 & A27: Email completion submits after invalid email, strips #email on 
   await expect(page.locator('#auth-email')).toBeDisabled();
   await expect(page.locator('#auth-password')).toHaveAttribute('aria-describedby', 'password-help');
 
-  // Returning to sign in strips #email= so a passive refresh stays on login.
+  await expect(page).not.toHaveURL(/#email=/);
+  // Returning to sign in clears the in-memory token so a passive refresh stays on login.
   await page.locator('#auth-mode').click();
   await expect(page.locator('#auth-heading')).toHaveText('Welcome back');
   expect(await page.evaluate(() => location.hash)).toBe('');
@@ -210,14 +173,14 @@ test('A10 & A27: Email completion submits after invalid email, strips #email on 
 
   await page.locator('#auth-password').fill('Z8!qT5@mR2');
   await page.locator('#email-auth-submit').click();
-  await expect.poll(() => completeCalls).toBe(1);
+  await completion.reached;
+  expect(completeCalls).toBe(1);
 
   // Switching mode mid-request aborts it, resets submitting state, and ignores late responses.
   await page.locator('#auth-mode').click();
   await expect(page.locator('#auth-heading')).toHaveText('Welcome back');
   await expect(page.locator('#email-auth-submit')).toBeEnabled();
-  completeGate.resolve();
-  await page.waitForTimeout(100);
+  await completion.release();
   await expect(page.locator('#connection-message')).toBeHidden();
 });
 
@@ -311,7 +274,7 @@ test('A20: SidePanel, MonthPickerDialog, and AssistantGuide react to background 
     });
   });
 
-  await page.goto('/?month=2026-12&screen=rubric');
+  await page.goto('/rubric?month=2026-12');
   await expect(page.locator('#panel-content h2')).toHaveText(
     isMobile ? 'Scoring guide' : 'How points work',
   );
@@ -336,7 +299,7 @@ test('A20: SidePanel, MonthPickerDialog, and AssistantGuide react to background 
   await page.keyboard.press('Escape');
 
   // Open AssistantGuide and switch to German with 304 responses.
-  await page.goto('/?month=2026-12&screen=connect');
+  await page.goto('/connections/mcp?month=2026-12');
   await expect(page.locator('#assistant-screen h1')).toBeVisible();
   language = 'de';
   await triggerPassiveRefresh(page, 7500);
@@ -437,7 +400,7 @@ test('A23: SidePanel handles special-char event IDs, focuses back on mobile unre
   );
 
   // Initial-open SidePanel binds EventLoadSentinel IntersectionObserver root to #side-panel.
-  await page.goto('/?month=2026-12&screen=period');
+  await page.goto('/month/2026-12/review');
   await expect(page.locator('#side-panel')).toBeVisible();
   await expect
     .poll(() =>
@@ -456,11 +419,7 @@ test('A23: SidePanel handles special-char event IDs, focuses back on mobile unre
 
   // Navigating to an unresolved event on mobile focuses #back even while loading (no <h2> yet).
   await page.evaluate(() => {
-    history.pushState(
-      { ritm: true },
-      '',
-      '/?month=2026-12&view=day&date=2026-12-07&screen=event&event=ev-slow',
-    );
+    history.pushState({ ritm: true }, '', '/day/2026-12-07/event/ev-slow');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page.locator('#panel-content [role="status"]')).toBeVisible();
@@ -487,7 +446,7 @@ test('A27: Markdown strips data/aria attrs, AssistantTabs ignores Home/End no-op
     }),
   );
 
-  await page.goto('/?month=2026-12&screen=rubric');
+  await page.goto('/rubric?month=2026-12');
   const noteParagraph = page.locator('.rubric-notes p');
   await expect(noteParagraph).toHaveText('Safe note');
   const injectedAttrs = await page.locator('.rubric-notes').evaluate((node) => {

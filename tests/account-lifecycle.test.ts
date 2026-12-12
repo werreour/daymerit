@@ -2,14 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
 import { RECENT_AUTH_SECONDS } from '../src/server/core/session.js';
-import type { Env } from '../src/server/core/types.js';
 import { BotStore } from '../src/server/models/bot.js';
 import { TargetStore } from '../src/server/models/targets.js';
 import { emailCopy } from '../src/server/use-cases/auth/email-copy.js';
-import {
-  decideTelegramAuth,
-  inspectTelegramAuth,
-} from '../src/server/use-cases/auth/telegram-approval.js';
+
 import { Calendar } from '../src/server/use-cases/calendar.js';
 import { pkceS256Challenge } from '../src/server/use-cases/oauth/validation.js';
 import {
@@ -20,141 +16,10 @@ import {
   isValidAccountDeleteConfirmation,
 } from '../src/shared/account-api.js';
 import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
-import {
-  cookie,
-  fixture,
-  issueTestMcpAccess,
-  passwordRequest,
-  type RequestOptions,
-  sqlRow,
-  testJson,
-  tokenFrom,
-} from './support.js';
+import { cookie, issueTestMcpAccess, sqlRow, testJson, tokenFrom } from './support.js';
 
+import { createHarness, interceptNextBatch } from './auth-harness.js';
 const origin = 'https://ritm.test';
-
-function createHarness() {
-  const { env, sqlite, emails, fetch, resetRateLimits } = fixture();
-
-  async function request(
-    path: string,
-    { method = 'GET', data, cookie: sessionCookie, headers = {} }: RequestOptions = {},
-  ) {
-    const body =
-      data === undefined ? undefined : JSON.stringify(await passwordRequest(env, path, data));
-    return fetch(`${origin}${path}`, {
-      method,
-      headers: {
-        Origin: origin,
-        'Content-Type': 'application/json',
-        ...(sessionCookie ? { Cookie: sessionCookie } : {}),
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body }),
-    });
-  }
-
-  async function rawPost(path: string, payload: unknown, sessionCookie?: string) {
-    return fetch(`${origin}${path}`, {
-      method: 'POST',
-      headers: {
-        Origin: origin,
-        'Content-Type': 'application/json',
-        ...(sessionCookie ? { Cookie: sessionCookie } : {}),
-      },
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async function form(path: string, data: Record<string, string>) {
-    return fetch(`${origin}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(data),
-    });
-  }
-
-  async function registerEmailAccount(email: string, password: string) {
-    resetRateLimits();
-    const started = await request('/api/auth/register', {
-      method: 'POST',
-      data: { email, language: 'en' },
-    });
-    assert.equal(started.status, 202);
-    const token = tokenFrom(emails.at(-1)?.text ?? '');
-    const completed = await request('/api/auth/email/complete', {
-      method: 'POST',
-      data: { token, password },
-    });
-    assert.equal(completed.status, 200);
-    const sessionCookie = cookie(completed);
-    const data = await testJson(completed);
-    return { sessionCookie, user: data.user };
-  }
-
-  async function loginWithTelegram(telegramId: string) {
-    const started = await request('/api/auth/request', { method: 'POST', data: {} });
-    assert.equal(started.status, 201);
-    const sessionCookie = cookie(started);
-    const startedData = await testJson(started);
-    const challenge = new URL(startedData.botUrl).searchParams.get('start')?.slice(5) ?? '';
-    assert.ok(challenge);
-    assert.equal((await inspectTelegramAuth(env, challenge, telegramId)).status, 'pending');
-    assert.equal(
-      (await decideTelegramAuth(env, challenge, telegramId, 'approve')).status,
-      'approved',
-    );
-    const status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
-    assert.equal(status.status, 'approved');
-    return { sessionCookie, user: status.user };
-  }
-
-  async function linkTelegramToAccount(sessionCookie: string, telegramId: string) {
-    const started = await request('/api/account/telegram', {
-      method: 'POST',
-      cookie: sessionCookie,
-      data: {},
-    });
-    assert.equal(started.status, 200);
-    const { challenge } = await testJson(started);
-    assert.equal((await inspectTelegramAuth(env, challenge, telegramId)).status, 'pending');
-    assert.equal(
-      (await decideTelegramAuth(env, challenge, telegramId, 'approve')).status,
-      'approved',
-    );
-  }
-
-  return {
-    env,
-    sqlite,
-    emails,
-    resetRateLimits,
-    request,
-    rawPost,
-    form,
-    registerEmailAccount,
-    loginWithTelegram,
-    linkTelegramToAccount,
-  };
-}
-
-function interceptNextBatch(env: Env, onBeforeBatch: () => void): () => boolean {
-  const originalBatch = env.DB.batch.bind(env.DB);
-  let intercepted = false;
-  async function batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
-    if (!intercepted) {
-      intercepted = true;
-      onBeforeBatch();
-    }
-    return originalBatch<T>(statements);
-  }
-  env.DB.batch = batch;
-  return () => {
-    env.DB.batch = originalBatch;
-    return intercepted;
-  };
-}
-
 describe('account lifecycle: remove email, change email, and delete account', () => {
   test('remove email requires recent auth and linked Telegram, clears email challenges, and preserves caller session', async () => {
     const {
@@ -162,6 +27,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       emails,
       resetRateLimits,
       request,
+      approvedEmailRequest,
       registerEmailAccount,
       linkTelegramToAccount,
     } = createHarness();
@@ -186,7 +52,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       const otherEmailCookie = cookie(secondLogin);
 
       resetRateLimits();
-      const pendingChange = await request('/api/account/email/change', {
+      const pendingChange = await approvedEmailRequest('/api/account/email/change', {
         method: 'POST',
         cookie: primary.sessionCookie,
         data: { email: 'pending-new@example.test', language: 'en' },
@@ -210,7 +76,8 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       sqlite
         .prepare('UPDATE browser_sessions SET approved_at=? WHERE user_id=?')
         .run(now, primary.user.id);
-      const removed = await request('/api/account/email', {
+      resetRateLimits();
+      const removed = await approvedEmailRequest('/api/account/email', {
         method: 'DELETE',
         cookie: primary.sessionCookie,
       });
@@ -277,13 +144,26 @@ describe('account lifecycle: remove email, change email, and delete account', ()
   test('concurrent remove-email and unlink-telegram race never leaves zero auth methods in either direction', async () => {
     // Direction 1: unlink-telegram wins while remove-email is in flight.
     {
-      const { env, sqlite, request, registerEmailAccount, linkTelegramToAccount } = createHarness();
+      const {
+        env,
+        sqlite,
+        request,
+        emailApproval,
+        resetRateLimits,
+        registerEmailAccount,
+        linkTelegramToAccount,
+      } = createHarness();
       try {
         const account = await registerEmailAccount(
           'race-dir1@example.test',
           'race-dir1-password-123',
         );
         await linkTelegramToAccount(account.sessionCookie, '7201');
+        resetRateLimits();
+        const headers = await emailApproval('/api/account/email', {
+          cookie: account.sessionCookie,
+          method: 'DELETE',
+        });
         const restore = interceptNextBatch(env, () => {
           sqlite
             .prepare("DELETE FROM linked_accounts WHERE provider='telegram' AND user_id=?")
@@ -294,6 +174,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
         try {
           response = await request('/api/account/email', {
             method: 'DELETE',
+            headers,
             cookie: account.sessionCookie,
           });
         } finally {
@@ -312,13 +193,15 @@ describe('account lifecycle: remove email, change email, and delete account', ()
 
     // Direction 2: remove-email wins while unlink-telegram is in flight.
     {
-      const { env, sqlite, request, registerEmailAccount, linkTelegramToAccount } = createHarness();
+      const { env, sqlite, request, unlinkApproval, registerEmailAccount, linkTelegramToAccount } =
+        createHarness();
       try {
         const account = await registerEmailAccount(
           'race-dir2@example.test',
           'race-dir2-password-123',
         );
         await linkTelegramToAccount(account.sessionCookie, '7202');
+        const headers = await unlinkApproval(account.sessionCookie, '7202');
         const restore = interceptNextBatch(env, () => {
           sqlite.prepare('DELETE FROM account_emails WHERE user_id=?').run(account.user.id);
         });
@@ -327,6 +210,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
         try {
           response = await request('/api/account/telegram', {
             method: 'DELETE',
+            headers,
             cookie: account.sessionCookie,
           });
         } finally {
@@ -353,6 +237,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       emails,
       resetRateLimits,
       request,
+      approvedEmailRequest,
       rawPost,
       registerEmailAccount,
       loginWithTelegram,
@@ -395,20 +280,21 @@ describe('account lifecycle: remove email, change email, and delete account', ()
         400,
       );
 
-      // Anti-enumeration: target email already owned by another account returns 202 without sending mail.
+      // Anti-enumeration: target email already owned by another account returns 202 without sending mail to that target.
       resetRateLimits();
       const countBeforeTaken = emails.length;
-      const takenResponse = await request('/api/account/email/change', {
+      const takenResponse = await approvedEmailRequest('/api/account/email/change', {
         method: 'POST',
         cookie: alice.sessionCookie,
         data: { email: 'taken-by-bob@example.test', language: 'en' },
       });
       assert.equal(takenResponse.status, 202);
-      assert.equal(emails.length, countBeforeTaken);
+      assert.equal(emails.length, countBeforeTaken + 1);
+      assert.equal(emails.at(-1)?.to, 'alice-old@example.test');
 
       // Start first change request (will become stale), then start second change request.
       resetRateLimits();
-      const firstChange = await request('/api/account/email/change', {
+      const firstChange = await approvedEmailRequest('/api/account/email/change', {
         method: 'POST',
         cookie: alice.sessionCookie,
         data: { email: 'alice-mid@example.test', language: 'de' },
@@ -419,7 +305,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       const staleToken = tokenFrom(emails.at(-1)?.text ?? '');
 
       resetRateLimits();
-      const secondChange = await request('/api/account/email/change', {
+      const secondChange = await approvedEmailRequest('/api/account/email/change', {
         method: 'POST',
         cookie: alice.sessionCookie,
         data: { email: 'alice-new@example.test', language: 'fr' },
@@ -528,7 +414,11 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       const currentEmailLimitRow = sqlite
         .prepare('SELECT count FROM request_limits WHERE key=?')
         .get(await hash('auth-email:alice-old@example.test'));
-      assert.ok(Number(sqlRow(currentEmailLimitRow).count) >= 1);
+      assert.equal(
+        currentEmailLimitRow?.count,
+        1,
+        'Only the separate login before consent consumes login quota',
+      );
 
       const passwordRowAfter = sqlRow(
         sqlite
@@ -571,7 +461,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
 
       // Duplicate-email race: another account claims the target address right before DB.batch.
       resetRateLimits();
-      const raceChange = await request('/api/account/email/change', {
+      const raceChange = await approvedEmailRequest('/api/account/email/change', {
         method: 'POST',
         cookie: refreshedCookie,
         data: { email: 'raced-target@example.test', language: 'en' },
@@ -611,8 +501,15 @@ describe('account lifecycle: remove email, change email, and delete account', ()
   });
 
   test('legacy-scrypt change_email still requires setting a new pbkdf2 password and other purposes keep requiresPassword=true', async () => {
-    const { sqlite, emails, resetRateLimits, request, rawPost, registerEmailAccount } =
-      createHarness();
+    const {
+      sqlite,
+      emails,
+      resetRateLimits,
+      request,
+      approvedEmailRequest,
+      rawPost,
+      registerEmailAccount,
+    } = createHarness();
     try {
       const legacy = await registerEmailAccount('legacy-old@example.test', 'initial-pass-123');
       sqlite
@@ -620,7 +517,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
         .run(legacy.user.id);
 
       resetRateLimits();
-      const started = await request('/api/account/email/change', {
+      const started = await approvedEmailRequest('/api/account/email/change', {
         method: 'POST',
         cookie: legacy.sessionCookie,
         data: { email: 'legacy-new@example.test', language: 'en' },
@@ -739,6 +636,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       emails,
       resetRateLimits,
       request,
+      approvedEmailRequest,
       form,
       registerEmailAccount,
       linkTelegramToAccount,
@@ -888,7 +786,7 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       resetRateLimits();
       assert.equal(
         (
-          await request('/api/account/email/change', {
+          await approvedEmailRequest('/api/account/email/change', {
             method: 'POST',
             cookie: victim.sessionCookie,
             data: { email: 'victim-next@example.test', language: 'en' },

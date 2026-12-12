@@ -1,5 +1,6 @@
+import identityCopy from '../src/shared/i18n/identity.json' with { type: 'json' };
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { expect } from 'vitest';
 import { computed } from '@preact/signals';
 import { h, isValidElement, type ComponentChildren } from 'preact';
 import { describe, test } from 'vitest';
@@ -96,57 +97,6 @@ const BOT_KEYS: readonly BotMessageKey[] = [
   'signInExpired',
 ];
 
-const SNAPSHOT_DIGESTS: Readonly<{
-  ui: Readonly<Record<LanguageCode, string>>;
-  bot: Readonly<Record<LanguageCode, string>>;
-  email: Readonly<Record<LanguageCode, string>>;
-}> = {
-  ui: {
-    en: '9b8da991c38b8e20820dfdcec3780216c36856c81d678420d7da4b9ac412b260',
-    zh: 'f38253d44e8a4b5c04b0b22765011eb71919bfd9d8083d904dbd07d8cd2d98ff',
-    es: '0641736b2b41b2fe2585ae8f2aaa794a64b5e89220a8a450a1d90fe52005b7de',
-    fr: '9527b81af05aee3df8b642eafcd6859c5dd6d8191e015b4e1ec1cb6b195d8384',
-    pt: '9e34a6d95d0444e5c1efccc65027e428a94ccf1aabb5006525c7ed119399dd49',
-    ru: '70afc53f1d6e8da521f467bcbc18954930f2b6a5e789d00c0609c4763522a350',
-    de: 'd478767385c19fecf18c8a86148ba80fbf1a8235e2e7e67cfdfbfa3133867a11',
-    ja: '79d35d6dde64e1f5e906160c5fbf864adbb84d848f1b39f735826c97e6d36b16',
-    it: '146f09fbe9cb25f3a14fb23eda23502d28731a9207f36c3d1dee3b30216fcd17',
-    uk: '84b724a1ef3088793f5ea795267dde38febee7082aaaac701541d18c22f14e59',
-  },
-  bot: {
-    en: '36ac76c460c2a5c01a8928b1d032fbbc0b13613ab62f1f7cd2f7096c15fbded6',
-    zh: 'b24ce36afbf445ed55fb3b5286252cbceaeedd2999a95af01155f7dc6e511ef5',
-    es: '5f3da0abcb030ce93523957010735d47899dc1e1a451d1935a2e3a4280459624',
-    fr: '15e952360e0640d737ebe2ac63cacd0fbc9fd70785a836c32287f79c463f2652',
-    pt: '2f5de54a88975405f44476e0984c83214f9f7cca4a12f152f041dae6f83bb44f',
-    ru: 'b9fa542b86fcd05fe6624d272a066e26667fbb859fb5a3d3dd82517a2c068858',
-    de: 'd9420f388f885150e3df76c1597601b6435acbfc8ffdc83c128827963e407ed5',
-    ja: 'bffbbc5efd393e4b873fc208a0aa4038d9ab75869b8543a4c97cc43e48654c30',
-    it: '8165f23095a4a58bf1b410e2eca1cc91bb59f4b8f0ca99f3bbccc2a3fa05207a',
-    uk: '4a6925cca362bf20d58130fc1a218189538f5b2e52f6ae348dad54b1b1885346',
-  },
-  email: {
-    en: '2a1dadc5296c81ee14cd0b2a58e8e280c26ed8f2cd7493102c53116740a2a2bf',
-    zh: '2735767dd613eb85c190bddbd80b8fa0ae4c2ceabb5d2d822faa91c48d31234c',
-    es: '594917fbf59569cc1545a83d7bc4f15a77b879d651b53e10e0e0975eb971723d',
-    fr: 'eeeb7b9f8b45aa1eae66218b72f09321ee1fa925371a590a176d816e743bb4a3',
-    pt: 'bf79711e4f52bd81835479f95171570b337defe83a1ea66c17665b2bb642e448',
-    ru: '8a0c5499bf6d37d129eb93d3a949cd312f4d95a8594b3c68cdf9b9aedd94c0c6',
-    de: '07aa95600cec982e7d8ed52eb6acb5482f25479f3cbff994b415df860bb6f3ad',
-    ja: 'ef7f658796873357ad876d65560a2ce490082896a6c4198bedafa1d549688d65',
-    it: 'efdb52572de568ed98c8a189b9aa1bf426c04743f3a01efb663d80e4bbda9f7e',
-    uk: '0b808135036d518ab73fa47a0b9faf6604ca702bf71c01488c0ae9db361940bf',
-  },
-};
-
-function canonicalDigest(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
-function sortRecord(record: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
-}
-
 function placeholders(text: string): string[] {
   return [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!).sort();
 }
@@ -203,6 +153,20 @@ function flattenText(node: ComponentChildren): string {
 }
 
 describe('i18n engine, snapshots, rich-text helper, and error normalization', () => {
+  test('prefers stable application codes over changed server wording', () => {
+    assert.equal(
+      responseError({ code: 'INVALID_CREDENTIALS', error: 'New backend diagnostic' }, 'fallback'),
+      'Email or password is incorrect.',
+    );
+    assert.equal(
+      responseError({ code: 'UNKNOWN', error: 'unexpected diagnostic' }, 'fallback'),
+      'fallback',
+    );
+    assert.equal(
+      responseError({ code: '__proto__', error: 'Email is invalid.' }, 'fallback'),
+      'Enter a valid email address.',
+    );
+  });
   test('maintains language ordering, bootstrap copy, locale metadata, and normalization', () => {
     for (const language of SUPPORTED_LANGUAGES) {
       assert.deepEqual(Object.keys(bootstrapCopy[language]), Object.keys(bootstrapCopy.en));
@@ -251,12 +215,13 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     assert.equal(scopeReply('Klingon'), scopeReply('en'));
   });
 
-  test('preserves exact catalog digests across UI, bot, and email copy for all 10 locales', async () => {
+  test('preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales', async () => {
     const clientForSnapshot = await createClientI18n();
     const enKeyOrder = Object.keys(catalogs.en);
     const enKeys = [...enKeyOrder].sort();
-    assert.equal(enKeys.length, 326);
-    assert.equal(Object.keys(catalogs).length, 10);
+    assert.equal(Object.keys(catalogs).length, SUPPORTED_LANGUAGES.length);
+    assert.ok(!catalogs.ja['Points for the week']!.includes('今週'));
+    assert.ok(!catalogs.zh['Points for the month']!.includes('本月'));
 
     for (const code of EXPECTED_ORDER) {
       clientForSnapshot.setLanguage(code);
@@ -264,13 +229,12 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       assert.equal(clientForSnapshot.getLocale(), EXPECTED_LOCALES[code]);
 
       const catalog = catalogs[code];
-      assert.deepEqual(Object.keys(catalog), enKeyOrder, `UI key order mismatch for ${code}`);
       assert.deepEqual(Object.keys(catalog).sort(), enKeys, `UI key mismatch for ${code}`);
 
       const renderedUi: Record<string, string> = {};
       for (const key of enKeys) {
         const value = clientForSnapshot.t(key);
-        assert.ok(value.length > 0, `Empty UI value for ${code}:${key}`);
+        assert.ok(value.trim().length > 0, `Empty UI value for ${code}:${key}`);
         assert.equal(value, catalog[key], `Runtime mismatch for ${code}:${key}`);
         assert.deepEqual(
           placeholders(value),
@@ -279,7 +243,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
         );
         renderedUi[key] = value;
       }
-      assert.equal(canonicalDigest(sortRecord(renderedUi)), SNAPSHOT_DIGESTS.ui[code]);
+      expect(renderedUi).toMatchSnapshot(`ui-${code}`);
 
       const renderedBot: Record<string, string> = {};
       for (const key of BOT_KEYS) {
@@ -292,7 +256,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       renderedBot.scopeReply = scopeReply(code);
       renderedBot.linkConsentSample = telegramLinkConsent(code, '{email}');
       assert.deepEqual(placeholders(renderedBot.linkConsentSample), ['email']);
-      assert.equal(canonicalDigest(sortRecord(renderedBot)), SNAPSHOT_DIGESTS.bot[code]);
+      expect(renderedBot).toMatchSnapshot(`bot-${code}`);
 
       const verify = emailCopy(code, false);
       const reset = emailCopy(code, true);
@@ -307,7 +271,8 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
         assert.deepEqual(placeholders(part), [], `Unexpected email placeholder in ${code}`);
       }
       assert.equal(verify.footer, reset.footer);
-      assert.equal(canonicalDigest({ verify, reset }), SNAPSHOT_DIGESTS.email[code]);
+      assert.deepEqual(Object.keys(identityCopy[code]).sort(), Object.keys(identityCopy.en).sort());
+      expect({ verify, reset, identity: identityCopy[code] }).toMatchSnapshot(`email-${code}`);
     }
 
     // Verify frontend catalog does not pull in backend-only keys.

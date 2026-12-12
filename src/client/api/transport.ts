@@ -1,3 +1,5 @@
+import { promptForApproval, promptSchema } from './approval.js';
+import { applicationErrors, isApplicationCode } from '../../shared/api-errors.js';
 import { z } from 'zod';
 import { ACCOUNT_PRECONDITION_HEADER } from '../../shared/config.js';
 
@@ -8,6 +10,7 @@ const REQUEST_ERROR = 'Could not process the request.';
 const CONNECTION_REQUEST_INVALID = 'This connection request is invalid or has expired.';
 const errorBodySchema = z.object({
   error: z.string(),
+  code: z.string().optional(),
   error_description: z.string().optional(),
 });
 
@@ -87,7 +90,12 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly retryAfterSeconds: number | undefined;
 
-  constructor(message: string, status: number, retryAfterSeconds?: number) {
+  constructor(
+    message: string,
+    status: number,
+    retryAfterSeconds?: number,
+    readonly applicationCode?: string,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -115,7 +123,12 @@ function classifyStatus(status: number): ApiErrorCode {
 }
 
 export function isUnauthorizedError(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
+  return (
+    error instanceof ApiError &&
+    error.code === 'unauthorized' &&
+    error.applicationCode !== 'TELEGRAM_AUTH_REQUIRED' &&
+    error.applicationCode !== 'RECENT_AUTH_REQUIRED'
+  );
 }
 
 export function isConflictError(error: unknown): boolean {
@@ -166,11 +179,28 @@ export function responseError(data: unknown, fallback: string): string {
   if (!parsed.success) {
     return fallback;
   }
+  if (
+    parsed.data.code === 'GUIDE_CHANGED' ||
+    parsed.data.code === 'EVENT_CHANGED' ||
+    parsed.data.code === 'EVENT_MISSING'
+  ) {
+    return applicationErrors.CALENDAR_CHANGED;
+  }
+  if (isApplicationCode(parsed.data.code)) {
+    return applicationErrors[parsed.data.code];
+  }
   const code = parsed.data.error.trim();
   const description = parsed.data.error_description?.trim();
   if (Object.hasOwn(OAUTH_ERROR_FALLBACKS, code)) {
     const codeFallback = OAUTH_ERROR_FALLBACKS[code] ?? fallback;
     return description ? normalizeApiError(description, codeFallback) : codeFallback;
+  }
+  if (
+    parsed.data.code &&
+    !Object.hasOwn(API_ERROR_ALIASES, code) &&
+    !Object.values<string>(applicationErrors).includes(code)
+  ) {
+    return fallback;
   }
   return normalizeApiError(code, fallback);
 }
@@ -210,7 +240,91 @@ async function readJsonBody(response: Response, signal: AbortSignal): Promise<un
   }
 }
 
+function responseFailure(response: Response, data: unknown, fallbackError: string): ApiError {
+  return new ApiError(
+    responseError(data, fallbackError),
+    response.status,
+    parseRetryAfterSeconds(response.headers.get('Retry-After')),
+    errorBodySchema.safeParse(data).data?.code,
+  );
+}
+
+const renewalSchema = z.object({
+  code: z.enum(['RECENT_AUTH_REQUIRED', 'TELEGRAM_AUTH_REQUIRED']),
+});
+const pendingSchema = z.object({ status: z.literal('approval_required') });
+
 export async function fetchRawJson(
+  path: string,
+  options: TransportOptions = {},
+): Promise<{ response: Response; data: unknown }> {
+  let result = await sendJson(path, options);
+  if (path === '/api/account/reauth') {
+    return result;
+  }
+  const headers = new Headers(options.headers);
+  let expectedAccount = options.expectedAccount;
+  // A stale session and a separate channel approval may both be required.
+  // Never replay an operation unless the server explicitly deferred it.
+  for (let step = 0; step < 3; step++) {
+    const renewal = renewalSchema.safeParse(result.data);
+    const reauth = result.response.status === 401 && renewal.success;
+    if (
+      !reauth &&
+      !(result.response.status === 202 && pendingSchema.safeParse(result.data).success)
+    ) {
+      break;
+    }
+    if (reauth) {
+      result = await sendJson('/api/account/reauth', {
+        method: 'POST',
+        data: { method: renewal.data.code === 'TELEGRAM_AUTH_REQUIRED' ? 'telegram' : 'default' },
+        expectedAccount,
+        signal: options.signal,
+      });
+      if (!result.response.ok) {
+        return result;
+      }
+    }
+    const challenge = promptSchema.parse(result.data);
+    if (expectedAccount && expectedAccount !== challenge.account) {
+      throw new ApiError('The signed-in account changed. Refresh and try again.', 409);
+    }
+    expectedAccount = challenge.account;
+    if (challenge.channel === 'email') {
+      headers.set('Daymerit-Approval', challenge.challenge);
+      await promptForApproval(challenge, options.signal, async (code, signal) => {
+        headers.set('Daymerit-Code', code);
+        result = await sendJson(path, { ...options, headers, expectedAccount, signal });
+        if (result.response.ok) {
+          return true;
+        }
+        const failure = responseFailure(result.response, result.data, SAVE_ERROR);
+        if (failure.status === 429 && failure.applicationCode === 'RATE_LIMITED') {
+          // Only offer another attempt with this code while it will still be valid.
+          const retryAt = Date.now() + (failure.retryAfterSeconds ?? 0) * 1000;
+          if (!challenge.expiresAt || retryAt < challenge.expiresAt) {
+            throw failure;
+          }
+        }
+        return failure.applicationCode !== 'INVALID_APPROVAL_CODE';
+      });
+      continue;
+    }
+    await promptForApproval(challenge, options.signal);
+    options.signal?.throwIfAborted();
+    if (!reauth && challenge.channel === 'telegram') {
+      headers.set('Daymerit-Approval', challenge.challenge);
+    }
+    result = await sendJson(path, { ...options, headers, expectedAccount });
+  }
+  if (result.response.status === 202 && pendingSchema.safeParse(result.data).success) {
+    throw new ApiError(REQUEST_ERROR, 409);
+  }
+  return result;
+}
+
+async function sendJson(
   path: string,
   {
     method = 'GET',
@@ -259,11 +373,7 @@ export async function requestJson(
 ): Promise<unknown> {
   const { response, data } = await fetchRawJson(path, transport);
   if (!response.ok) {
-    throw new ApiError(
-      responseError(data, fallbackError),
-      response.status,
-      parseRetryAfterSeconds(response.headers.get('Retry-After')),
-    );
+    throw responseFailure(response, data, fallbackError);
   }
   return schema ? schema.parse(data) : data;
 }
@@ -281,11 +391,7 @@ export async function requestConditionalJson<T>(
     return { changed: false };
   }
   if (!response.ok) {
-    throw new ApiError(
-      responseError(data, fallbackError),
-      response.status,
-      parseRetryAfterSeconds(response.headers.get('Retry-After')),
-    );
+    throw responseFailure(response, data, fallbackError);
   }
   return {
     changed: true,

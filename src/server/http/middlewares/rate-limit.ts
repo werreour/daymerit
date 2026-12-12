@@ -1,6 +1,6 @@
 import ipaddr from 'ipaddr.js';
 import type { Context, MiddlewareHandler } from 'hono';
-import { fail } from '../../../shared/errors.js';
+import { failCode } from '../../../shared/errors.js';
 import type { AppContext } from '../../core/context.js';
 import type { Env } from '../../core/types.js';
 import {
@@ -14,7 +14,6 @@ const NATIVE_KEY_PREFIX = 'daymerit';
 const NATIVE_PERIOD_SECONDS = 60;
 const FALLBACK_IP_BUCKET = 'missing-ip';
 const MAX_IP_HEADER_LENGTH = 100;
-const RATE_LIMIT_MESSAGE = 'Too many requests. Try again later.';
 
 type NativeBindingName = 'RL_BURST_20M' | 'RL_BURST_60M' | 'RL_BURST_120M';
 type ScopeKind = 'ip' | 'user' | 'mcpUser' | 'shortcutUser';
@@ -117,13 +116,24 @@ export const ROUTE_POLICIES = {
   shortcutUser: {
     scope: 'shortcutUser',
     native: { binding: 'RL_BURST_20M', policyKey: 'shortcutUser' },
-    d1: [
-      { prefix: 'shortcut-user-min', limit: 12, seconds: 60 },
-      { prefix: 'shortcut-user-hour', limit: 60, seconds: 3600 },
-      { prefix: 'shortcut-user-day', limit: 240, seconds: 86_400 },
-    ],
   },
 } as const satisfies Record<string, RoutePolicySpec>;
+
+const SHORTCUT_USAGE = [
+  { prefix: 'shortcut-user-min', limit: 12, seconds: 60 },
+  { prefix: 'shortcut-user-hour', limit: 60, seconds: 3600 },
+  { prefix: 'shortcut-user-day', limit: 240, seconds: 86_400 },
+];
+export async function reserveShortcutUsage(env: Env, userId: string) {
+  await enforceD1Entries(
+    env,
+    SHORTCUT_USAGE.map(({ prefix, limit, seconds }) => ({
+      key: `${prefix}:${userId}`,
+      limit,
+      seconds,
+    })),
+  );
+}
 
 export type RoutePolicyName = keyof typeof ROUTE_POLICIES;
 
@@ -157,7 +167,7 @@ export function clientIpKey(request: Request): string {
 }
 
 function throwRateLimited(retryAfter: number): never {
-  fail(RATE_LIMIT_MESSAGE, 429, { 'Retry-After': String(Math.max(1, retryAfter)) });
+  failCode('RATE_LIMITED', 429, { 'Retry-After': String(Math.max(1, retryAfter)) });
 }
 
 async function enforceNativeBurst(
@@ -228,7 +238,8 @@ export async function enforceAuthLoginLimits(
   const ip = clientIpKey(request);
   await enforceD1Entries(env, [
     { key: `auth-ip:${ip}`, limit: 40, seconds: 900 },
-    { key: `auth-email:${email}`, limit: 10, seconds: 900 },
+    { key: `auth-pair:${ip}:${email}`, limit: 10, seconds: 900 },
+    { key: `auth-email:${email}`, limit: 30, seconds: 900 },
   ]);
 }
 
@@ -236,10 +247,12 @@ export async function enforceMailSendLimits(
   request: Request,
   env: Pick<Env, 'DB'>,
   email: string,
+  reset = false,
 ): Promise<void> {
   const ip = clientIpKey(request);
   await enforceD1Entries(env, [
     { key: `mail-ip:${ip}`, limit: 20, seconds: 3600 },
+    ...(reset ? [{ key: `reset-cooldown:${email}`, limit: 1, seconds: 180 }] : []),
     { key: `mail-minute:${email}`, limit: 1, seconds: 60 },
     { key: `mail-hour:${email}`, limit: 5, seconds: 3600 },
   ]);
@@ -260,6 +273,11 @@ export async function enforceEmailAttachLimits(
   ]);
 }
 
+export function botLimitEntry(kind: BotRateLimitKind, senderId: string): D1RateLimitEntry {
+  const policy = BOT_POLICIES[kind];
+  return { key: `${policy.prefix}:${senderId}`, limit: policy.limit, seconds: policy.seconds };
+}
+
 export async function admitBotUpdateRateLimit(
   env: Pick<Env, 'DB'>,
   updateId: number,
@@ -267,13 +285,10 @@ export async function admitBotUpdateRateLimit(
   kind: BotRateLimitKind,
   senderId: string,
 ): Promise<TelegramAdmissionResult> {
-  const policy = BOT_POLICIES[kind];
   return admitTelegramDeliveryRateLimit(env, {
     updateId,
     attempt,
-    key: `${policy.prefix}:${senderId}`,
-    limit: policy.limit,
-    seconds: policy.seconds,
+    ...botLimitEntry(kind, senderId),
   });
 }
 

@@ -1,47 +1,21 @@
-import { matchAppPath, type AppPathMatch } from '../../shared/app-routes.js';
+import { isCivilMonth, parseCivilDate } from '../../shared/civil-date.js';
+import {
+  dayReviewPath,
+  RUBRIC_PATH,
+  SETTINGS_PATH,
+  matchAppPath,
+  type AppPathMatch,
+} from '../../shared/app-routes.js';
 import type { Activity } from '../api/calendar.js';
 import { assistantIds } from '../assistant/agents.js';
-import {
-  iso,
-  scoreLabels,
-  today,
-  weekStart,
-  type ConnectChannel,
-  type Route,
-  type Screen,
-  type SiriPlatform,
-  type View,
-} from './model.js';
-
-const PANEL_SCREENS = new Set<string>(['journal', 'stats', 'period', 'rubric']);
-const ROUTE_QUERY_PARAMS = [
-  'date',
-  'month',
-  'screen',
-  'view',
-  'event',
-  'channel',
-  'agent',
-  'platform',
-] as const;
-
-function parseConnectChannel(value: string | null): ConnectChannel {
-  if (value === 'messengers' || value === 'siri' || value === 'mcp') {
-    return value;
-  }
-  return 'mcp';
-}
-
-function parseSiriPlatform(value: string | null): SiriPlatform {
-  return value === 'mac' ? 'mac' : 'ios';
-}
+import { iso, today, weekStart, type Route, type View } from './model.js';
 
 export function hasExplicitRoute(url: URL): boolean {
   const matched = matchAppPath(url.pathname);
   if (matched && matched.kind !== 'home') {
     return true;
   }
-  return ROUTE_QUERY_PARAMS.some((param) => url.searchParams.has(param));
+  return parseMonthAnchor(url.searchParams.get('month')) !== undefined;
 }
 
 export interface ParseRouteOptions {
@@ -49,22 +23,12 @@ export interface ParseRouteOptions {
   missingEventIds?: ReadonlySet<string> | undefined;
 }
 
-function parseDateAnchor(value: string | null, fallback: Date): Date {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return fallback;
-  }
-  const candidate = new Date(`${value}T00:00:00Z`);
-  if (!Number.isFinite(+candidate) || candidate.getUTCFullYear() <= 0 || iso(candidate) !== value) {
-    return fallback;
-  }
-  return candidate;
+function parseDateAnchor(value: string, fallback: Date): Date {
+  return parseCivilDate(value) ?? fallback;
 }
 
 function parseMonthAnchor(value: string | null): Date | undefined {
-  if (!value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value.startsWith('0000')) {
-    return undefined;
-  }
-  return new Date(`${value}-01T00:00:00Z`);
+  return value && isCivilMonth(value) ? new Date(`${value}-01T00:00:00Z`) : undefined;
 }
 
 function resolveAnchorForMonth(monthAnchor: Date | undefined, current: Date): Date {
@@ -121,6 +85,20 @@ function parsePathRoute(
       const monthDate = parseMonthAnchor(match.month)!;
       return { view: 'month', anchor: monthDate, screen: 'period' };
     }
+    case 'day-view':
+      return {
+        view: 'day',
+        anchor: parseDateAnchor(match.date, current),
+        monthAnchor: queryMonth,
+        screen: match.screen,
+      };
+    case 'stats':
+      return {
+        view: match.view,
+        anchor: parseDateAnchor(match.date, current),
+        monthAnchor: queryMonth,
+        screen: 'stats',
+      };
     case 'day': {
       const anchor = parseDateAnchor(match.date, current);
       return { view: 'month', anchor, monthAnchor: queryMonth, screen: 'journal' };
@@ -146,20 +124,13 @@ function parsePathRoute(
     case 'rubric':
       return { view: 'month', anchor: defaultAnchor, monthAnchor: queryMonth, screen: 'rubric' };
     case 'settings':
-      return {
-        view: 'month',
-        anchor: defaultAnchor,
-        monthAnchor: queryMonth,
-        screen: 'calendar',
-        modal: 'settings',
-      };
     case 'connections':
       return {
         view: 'month',
         anchor: defaultAnchor,
         monthAnchor: queryMonth,
         screen: 'calendar',
-        modal: 'connections',
+        modal: match.kind,
       };
     case 'connect': {
       const base = {
@@ -183,66 +154,6 @@ function parsePathRoute(
   }
 }
 
-function parseLegacyQueryRoute(
-  query: URLSearchParams,
-  current: Date,
-  eventsById: ReadonlyMap<string, Activity>,
-  options: ParseRouteOptions,
-): Route {
-  const period = query.get('view');
-  const view: View = period && Object.hasOwn(scoreLabels, period) ? (period as View) : 'month';
-  const monthAnchor = parseMonthAnchor(query.get('month'));
-  const rawDate = query.get('date');
-  const anchor = rawDate
-    ? parseDateAnchor(rawDate, current)
-    : resolveAnchorForMonth(monthAnchor, current);
-  const screen = query.get('screen');
-
-  if (screen === 'connect') {
-    const channel = parseConnectChannel(query.get('channel'));
-    if (channel === 'messengers') {
-      return { view, anchor, monthAnchor, screen, channel };
-    }
-    if (channel === 'siri') {
-      return {
-        view,
-        anchor,
-        monthAnchor,
-        screen,
-        channel,
-        platform: parseSiriPlatform(query.get('platform')),
-      };
-    }
-    const agent = query.get('agent') || '';
-    return {
-      view,
-      anchor,
-      monthAnchor,
-      screen,
-      channel,
-      assistant: assistantIds.includes(agent) ? agent : 'chatgpt',
-    };
-  }
-
-  if (screen === 'event') {
-    return parseEventRoute(
-      query.get('event') || '',
-      view,
-      anchor,
-      monthAnchor,
-      eventsById,
-      options,
-    );
-  }
-
-  return {
-    view,
-    anchor,
-    monthAnchor,
-    screen: screen && PANEL_SCREENS.has(screen) ? (screen as Screen) : 'calendar',
-  };
-}
-
 export function parseRoute(
   url: URL,
   eventsById: ReadonlyMap<string, Activity>,
@@ -253,7 +164,13 @@ export function parseRoute(
   if (matched && matched.kind !== 'home') {
     return parsePathRoute(matched, url.searchParams, current, eventsById, options);
   }
-  return parseLegacyQueryRoute(url.searchParams, current, eventsById, options);
+  const monthAnchor = parseMonthAnchor(url.searchParams.get('month'));
+  return {
+    view: 'month',
+    anchor: resolveAnchorForMonth(monthAnchor, current),
+    monthAnchor,
+    screen: 'calendar',
+  };
 }
 
 function withMonthQuery(pathname: string, month: string | undefined, defaultMonth: string): string {
@@ -284,7 +201,7 @@ export function formatRouteHref(route: Route): string {
   }
 
   if (screen === 'rubric') {
-    return withMonthQuery('/rubric', visibleMonth, currentMonth);
+    return withMonthQuery(RUBRIC_PATH, visibleMonth, currentMonth);
   }
 
   if (screen === 'event') {
@@ -301,19 +218,13 @@ export function formatRouteHref(route: Route): string {
     return withMonthQuery(`/day/${dayIso}/event/${encoded}`, visibleMonth, dayIso.slice(0, 7));
   }
 
-  if (screen === 'stats' || view === 'day') {
-    const params = new URLSearchParams();
-    if (view !== 'month') {
-      params.set('view', view);
-    }
-    params.set('date', anchorIso);
-    if (monthAnchor && visibleMonth !== anchorMonth) {
-      params.set('month', visibleMonth);
-    }
-    if (screen !== 'calendar') {
-      params.set('screen', screen);
-    }
-    return `/?${params.toString()}`;
+  if (screen === 'stats') {
+    return withMonthQuery(`/stats/${view}/${anchorIso}`, visibleMonth, anchorMonth);
+  }
+
+  if (view === 'day' && !modal) {
+    const path = screen === 'period' ? dayReviewPath(anchorIso) : `/day/${anchorIso}/${screen}`;
+    return withMonthQuery(path, visibleMonth, anchorMonth);
   }
 
   if (screen === 'journal') {
@@ -333,7 +244,7 @@ export function formatRouteHref(route: Route): string {
   }
 
   if (modal === 'settings') {
-    return withMonthQuery('/settings', visibleMonth, currentMonth);
+    return withMonthQuery(SETTINGS_PATH, visibleMonth, currentMonth);
   }
 
   if (modal === 'connections') {

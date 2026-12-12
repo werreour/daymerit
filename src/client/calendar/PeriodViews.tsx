@@ -8,7 +8,7 @@ import { getLanguage, getLocale, t } from '../i18n/register.js';
 import { actionButton } from '../ui/controls.styles.js';
 import { DEFAULT_TARGET, dailyTarget, periodTarget } from '../../shared/targets.js';
 import { sessionStore } from '../stores/index.js';
-import { RouteLink } from '../ui/RouteLink.js';
+import { RouteLink, type RouteLinkProps } from '../ui/RouteLink.js';
 import {
   capitalize,
   format,
@@ -129,6 +129,51 @@ function EventLoadSentinel({ pagination }: { pagination: EventPagination }) {
   );
 }
 
+function PeriodLink({ example, ...props }: RouteLinkProps & { example: boolean }) {
+  if (example) {
+    return (
+      <span class={props.className} aria-label={props.ariaLabel}>
+        {props.children}
+      </span>
+    );
+  }
+  return <RouteLink {...props} />;
+}
+
+function EventRows({ route, list, example }: { route: Route; list: Activity[]; example: boolean }) {
+  const showDateHeading = panelKind(route) !== 'journal';
+  return (
+    <>
+      {' '}
+      {groupByDate(list).map((group) => (
+        <div key={group.date} style={{ display: 'contents' }}>
+          {showDateHeading && <h4 class={styles.eventDate}>{shortDate(new Date(group.date))}</h4>}
+          <ul class={cx(styles.eventList, !showDateHeading && styles.eventListNoTopBorder)}>
+            {group.items.map((event) => (
+              <li key={event.id}>
+                <PeriodLink
+                  example={example}
+                  route={{ ...route, anchor: new Date(event.date), screen: 'event', event }}
+                  className={cx(styles.eventRow, 'event-row')}
+                  dataEvent={event.id}
+                >
+                  <time class={styles.eventTime}>{event.time}</time>
+                  <span class={styles.eventTitle}>{event.title}</span>
+                  <span
+                    class={cx(styles.eventPoints, event.points < 0 && styles.eventPointsNegative)}
+                  >
+                    {signed(event.points)}
+                  </span>
+                </PeriodLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function EventGroups({
   route,
   list,
@@ -175,36 +220,12 @@ function EventGroups({
       </p>
     );
   }
-  const showDateHeading = panelKind(route) !== 'journal';
   return (
     <div
       key={pagination.windowKey ?? 'events'}
       class={revealAsync ? styles.panelReveal : undefined}
     >
-      {groupByDate(list).map((group) => (
-        <div key={group.date} style={{ display: 'contents' }}>
-          {showDateHeading && <h4 class={styles.eventDate}>{shortDate(new Date(group.date))}</h4>}
-          <ul class={cx(styles.eventList, !showDateHeading && styles.eventListNoTopBorder)}>
-            {group.items.map((event) => (
-              <li key={event.id}>
-                <RouteLink
-                  route={{ ...route, anchor: new Date(event.date), screen: 'event', event }}
-                  className={cx(styles.eventRow, 'event-row')}
-                  dataEvent={event.id}
-                >
-                  <time class={styles.eventTime}>{event.time}</time>
-                  <span class={styles.eventTitle}>{event.title}</span>
-                  <span
-                    class={cx(styles.eventPoints, event.points < 0 && styles.eventPointsNegative)}
-                  >
-                    {signed(event.points)}
-                  </span>
-                </RouteLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      <EventRows route={route} list={list} example={false} />
       <EventLoadSentinel pagination={pagination} />
     </div>
   );
@@ -218,7 +239,7 @@ export function JournalPanel({
 }: {
   route: Route;
   events: Activity[];
-  pagination: EventPagination;
+  pagination: EventPagination | 'example';
   hideHeading?: boolean | undefined;
 }) {
   const date = iso(route.anchor);
@@ -231,7 +252,11 @@ export function JournalPanel({
           <h2 class={panelTitle}>{t('Activity log')}</h2>
         </>
       )}
-      <EventGroups route={route} list={filtered} pagination={pagination} />
+      {pagination === 'example' ? (
+        <EventRows route={route} list={filtered} example />
+      ) : (
+        <EventGroups route={route} list={filtered} pagination={pagination} />
+      )}
     </>
   );
 }
@@ -312,6 +337,7 @@ export const StatsPanel = memo(function StatsPanel({
   endIso,
   language,
   totals,
+  example = false,
   title = 'Statistics',
   hideHeading = false,
 }: {
@@ -320,6 +346,7 @@ export const StatsPanel = memo(function StatsPanel({
   endIso: string;
   language: string;
   totals: ReadonlyMap<string, number>;
+  example?: boolean;
   title?: string;
   hideHeading?: boolean | undefined;
 }) {
@@ -333,7 +360,11 @@ export const StatsPanel = memo(function StatsPanel({
     }
   }
   const locale = getLocale();
-  const target = periodTarget(sessionStore.profile.value?.target ?? DEFAULT_TARGET, start, end);
+  const target = periodTarget(
+    example ? DEFAULT_TARGET : (sessionStore.profile.value?.target ?? DEFAULT_TARGET),
+    start,
+    end,
+  );
   const targetLabel = decimalFormatter(locale).format(target);
   const eyebrow =
     view === 'month'
@@ -360,12 +391,14 @@ export const StatsPanel = memo(function StatsPanel({
 const WeekChart = memo(function WeekChart({
   view,
   monthAnchorIso,
+  example,
   startIso,
   language,
   totals,
 }: {
   view: Route['view'];
   monthAnchorIso: string | undefined;
+  example: boolean;
   startIso: string;
   language: string;
   totals: ReadonlyMap<string, number>;
@@ -377,7 +410,7 @@ const WeekChart = memo(function WeekChart({
   const weekdays = weekdayNames();
   const dates = weekdays.map((_, offset) => shift(start, offset));
   const values = dates.map((date) => totals.get(iso(date)));
-  const target = sessionStore.profile.value?.target ?? DEFAULT_TARGET;
+  const target = example ? DEFAULT_TARGET : (sessionStore.profile.value?.target ?? DEFAULT_TARGET);
   const targets = dates.map((date) => dailyTarget(target, date));
   const minimum = Math.min(0, ...values.map((value) => value ?? 0));
   const maximum = Math.max(
@@ -403,7 +436,8 @@ const WeekChart = memo(function WeekChart({
             ? { view, anchor: date, monthAnchor, screen: 'journal' }
             : { view, anchor: date, screen: 'journal' };
           return (
-            <RouteLink
+            <PeriodLink
+              example={example}
               key={iso(date)}
               route={dayRoute}
               className={styles.chartDay}
@@ -425,7 +459,7 @@ const WeekChart = memo(function WeekChart({
               </span>
               <span class={styles.chartWeekday}>{weekdays[offset] ?? ''}</span>
               <span class={styles.chartValue}>{value === undefined ? '—' : signed(value)}</span>
-            </RouteLink>
+            </PeriodLink>
           );
         })}
       </div>
@@ -457,9 +491,10 @@ export function PeriodPanel({
   totals: ReadonlyMap<string, number>;
   start: Date;
   end: Date;
-  pagination: EventPagination;
+  pagination: EventPagination | 'example';
   hideHeading?: boolean | undefined;
 }) {
+  const example = pagination === 'example';
   const language = getLanguage();
   const lower = iso(start);
   const upper = iso(end);
@@ -468,6 +503,7 @@ export function PeriodPanel({
   return (
     <>
       <StatsPanel
+        example={example}
         view={route.view}
         startIso={lower}
         endIso={upper}
@@ -478,6 +514,7 @@ export function PeriodPanel({
       />
       {route.view === 'week' && (
         <WeekChart
+          example={example}
           view={route.view}
           monthAnchorIso={monthAnchorIso}
           startIso={lower}
@@ -486,7 +523,11 @@ export function PeriodPanel({
         />
       )}
       <h3 class={styles.periodEventsTitle}>{t('Activities')}</h3>
-      <EventGroups route={route} list={filtered} pagination={pagination} />
+      {example ? (
+        <EventRows route={route} list={filtered} example />
+      ) : (
+        <EventGroups route={route} list={filtered} pagination={pagination} />
+      )}
     </>
   );
 }

@@ -1,3 +1,6 @@
+import { recordProofDecision } from '../../models/identity-approvals.js';
+import { allowPreviewTelegram } from '../../core/preview.js';
+import { z } from 'zod';
 import { fail } from '../../../shared/errors.js';
 import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
@@ -27,7 +30,7 @@ export interface TelegramAuthInspectResult {
 
 export interface TelegramAuthDecisionResult {
   status: 'approved' | 'denied';
-  purpose?: 'login' | 'link';
+  purpose?: 'login' | 'link' | 'reauth' | 'unlink';
   uiLanguage?: string;
 }
 
@@ -39,7 +42,7 @@ async function loadChallengeSession(
   if (!/^[\w-]{43}$/.test(challenge)) {
     fail('Route not found.', 404);
   }
-  if (!/^[1-9]\d{0,19}$/.test(userId)) {
+  if (!allowPreviewTelegram(env, userId) || !/^[1-9]\d{0,19}$/.test(userId)) {
     fail('Invalid Telegram identity.', 403);
   }
   const requestHash = await hash(challenge);
@@ -49,6 +52,14 @@ async function loadChallengeSession(
     fail('This sign-in request has expired. Create a new request on the website.', 410);
   }
   return { requestHash, session };
+}
+
+function readMetadata(session: Session) {
+  try {
+    return z.record(z.string(), z.string()).parse(JSON.parse(session.metadata));
+  } catch {
+    fail('The decision is already final or this request is unavailable.', 409);
+  }
 }
 
 export async function inspectTelegramAuth(
@@ -62,11 +73,13 @@ export async function inspectTelegramAuth(
   if (!session || session.telegram_user_id !== userId) {
     fail('This request belongs to a different Telegram account.', 409);
   }
+  const metadata = readMetadata(session);
+  delete metadata.session;
   return {
     purpose: session.purpose,
     status: sessionStatus(session),
     createdAt: session.created_at * 1000,
-    metadata: JSON.parse(session.metadata) as Record<string, string>,
+    metadata,
   };
 }
 
@@ -90,6 +103,7 @@ async function completeLoginDecision(
   requestHash: string,
   userId: string,
   status: 'approved' | 'denied',
+  uiLanguage: string | undefined,
 ): Promise<TelegramAuthDecisionResult> {
   if (session.status !== 'pending') {
     if (session.status === status) {
@@ -97,9 +111,7 @@ async function completeLoginDecision(
     }
     fail('The decision is already final or this request is unavailable.', 409);
   }
-  const metadata = JSON.parse(session.metadata) as { uiLanguage?: string };
-  const user =
-    status === 'approved' ? await telegramAccount(env, userId, metadata.uiLanguage) : null;
+  const user = status === 'approved' ? await telegramAccount(env, userId, uiLanguage) : null;
   const now = timestamp();
   await recordLoginDecision(env, {
     requestHash,
@@ -120,6 +132,33 @@ async function completeLoginDecision(
   return { status };
 }
 
+async function decideProof(
+  env: Env,
+  session: Session,
+  userId: string,
+  status: 'approved' | 'denied',
+): Promise<TelegramAuthDecisionResult> {
+  const metadata = readMetadata(session);
+  const owner = session.target_user_id;
+  if (!owner || !metadata.session || !metadata.uiLanguage || session.status !== 'pending') {
+    fail('The decision is already final or this request is unavailable.', 409);
+  }
+  const recorded = await recordProofDecision(env, session, {
+    owner,
+    userId,
+    cookieHash: metadata.session,
+    status,
+  });
+  if (!recorded) {
+    fail('The account changed. Start linking again.', 409);
+  }
+  return {
+    status,
+    purpose: session.purpose === 'reauth' ? 'reauth' : 'unlink',
+    uiLanguage: metadata.uiLanguage,
+  };
+}
+
 export async function decideTelegramAuth(
   env: Env,
   challenge: string,
@@ -134,14 +173,17 @@ export async function decideTelegramAuth(
     fail('Invalid decision.');
   }
   const status = decision === 'approve' ? 'approved' : 'denied';
+  if (session.purpose === 'reauth' || session.purpose === 'unlink') {
+    return decideProof(env, session, userId, status);
+  }
+  const { uiLanguage } = readMetadata(session);
   const result =
     session.purpose === 'link' && status === 'approved'
       ? await completeLinkApproval(env, session, requestHash, userId)
-      : await completeLoginDecision(env, session, requestHash, userId, status);
-  const metadata = JSON.parse(session.metadata) as Record<string, unknown>;
+      : await completeLoginDecision(env, session, requestHash, userId, status, uiLanguage);
   return {
     ...result,
     purpose: session.purpose === 'link' ? 'link' : 'login',
-    ...(typeof metadata.uiLanguage === 'string' ? { uiLanguage: metadata.uiLanguage } : {}),
+    ...(uiLanguage ? { uiLanguage } : {}),
   };
 }

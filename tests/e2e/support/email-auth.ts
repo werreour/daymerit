@@ -13,10 +13,20 @@ export async function emailLink(request: APIRequestContext, email: string): Prom
   }
   return link;
 }
+
+export async function completeFirstDayTour(page: Page) {
+  const advance = page.locator('#first-day-spotlight-next');
+  await advance.click();
+  await advance.click();
+  await advance.click();
+  await advance.or(page.locator('#first-day-replay')).click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+}
+
 export async function signup(
   page: Page,
   request: APIRequestContext,
-  options?: { dismissTour?: boolean },
+  options?: { completeTour?: boolean },
 ) {
   const email = `browser-${crypto.randomUUID()}@example.test`;
   await page.goto('/');
@@ -37,11 +47,8 @@ export async function signup(
     page.getByRole('button', { name: 'Save password', exact: true }).click(),
   ]);
   await expect(page.locator('#calendar-screen')).toBeVisible();
-  if (options?.dismissTour !== false) {
-    const closeTour = page.locator('#first-day-spotlight-close');
-    await expect(closeTour).toBeVisible();
-    await closeTour.click();
-    await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  if (options?.completeTour !== false) {
+    await completeFirstDayTour(page);
   }
   return email;
 }

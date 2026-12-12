@@ -114,7 +114,7 @@ export const periods = css`
     color: var(--muted);
   }
 
-  button[aria-checked='true'] {
+  button[aria-pressed='true'] {
     background: white;
     color: var(--ink);
     box-shadow: 0 1px 4px #20332116;

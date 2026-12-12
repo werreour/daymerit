@@ -1,4 +1,5 @@
 // In-memory local preview. Never load .env, send email, call AI, or connect to production.
+import '../node-crypto.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { serve } from '@hono/node-server';
@@ -14,7 +15,7 @@ import { isAppShellRoute } from '../../src/shared/app-routes.js';
 import { deriveClientHash } from '../../src/shared/password-kdf.js';
 import {
   CANONICAL_PAGES,
-  STARTUP,
+  PUBLIC_SHELL_FILES,
   canonicalPagePath,
   optionalAsset,
 } from '../../src/sw/shared/cache-policy.js';
@@ -99,12 +100,41 @@ const SAMPLE_EVENTS = [
   ],
 ] as const;
 
+// The demonstration login has activity. Keep the mobile login empty for First day.
+const demoActivities = [
+  [1, '08:15', 'Morning run', 6, 'Ran 5 km along the river before work.'],
+  [1, '10:00', 'Finished a project proposal', 12, 'Reworked the budget and sent the final draft.'],
+  [
+    1,
+    '19:30',
+    'Portuguese conversation practice',
+    4,
+    'Practiced ordering food and giving directions.',
+  ],
+  [2, '12:40', 'Walk without a phone', 2, 'Took a quiet lunch break in the park.'],
+  [2, '16:15', 'Cleared the repair backlog', 9, 'Fixed the loose shelf and the kitchen drawer.'],
+  [3, '09:30', 'Focused work', 10, 'Wrote the first chapter of a new guide.'],
+  [3, '18:30', 'Climbing session', 8, 'Finished two routes that had been giving me trouble.'],
+  [4, '21:45', 'Stayed up scrolling', -3, 'Lost track of time after dinner.'],
+  [5, '11:00', 'Saturday hike', 14, 'Walked the coastal trail with friends.'],
+  [5, '17:00', 'Cooked for the week', 7, 'Made lentil soup and roasted vegetables.'],
+  [7, '09:00', 'Planned the week', 3, 'Picked three priorities and blocked time for them.'],
+  [7, '13:30', 'Reviewed a teammate’s draft', 6, 'Left comments on the examples and structure.'],
+  [8, '07:30', 'Strength training', 8, 'Completed a full-body workout.'],
+  [8, '15:00', 'Finished the first prototype', 13, 'Tested the main flow on a phone and laptop.'],
+  [9, '18:15', 'Guitar practice', 4, 'Practiced chord changes for half an hour.'],
+  [10, '09:45', 'Deep work session', 10, 'Finished a long-delayed report.'],
+  [10, '19:00', 'Dinner with friends', 6, 'Hosted a small dinner at home.'],
+  [11, '08:30', 'Bike ride', 7, 'Took the longer route along the waterfront.'],
+  [11, '20:00', 'Read two chapters', 4, 'Finished the last part of a novel.'],
+  [12, '11:00', 'Weekend market walk', 3, 'Picked up fresh fruit and bread.'],
+] as const;
+
 const previewFiles: Record<string, string> = {
   ...Object.fromEntries(
-    [...STARTUP, '/sw.js', '/version.json', '/sw-update.html', '/sw-update.js'].map((path) => [
-      path,
-      path.slice(1),
-    ]),
+    [...PUBLIC_SHELL_FILES, '/sw.js', '/version.json', '/sw-update.html', '/sw-update.js'].map(
+      (path) => [path, path.slice(1)],
+    ),
   ),
   ...Object.fromEntries(
     Object.entries(CANONICAL_PAGES).map(([route, html]) => [route, html.slice(1)]),
@@ -212,6 +242,20 @@ async function seedPreviewDatabase(
   for (const [id, date, time, title, points, context, description] of SAMPLE_EVENTS) {
     insertEvent.run(id, date, time, title, points, context, description, '123');
   }
+  const month = new Date().toISOString().slice(0, 7);
+  for (const [day, time, title, points, description] of demoActivities) {
+    const date = `${month}-${String(day).padStart(2, '0')}`;
+    insertEvent.run(
+      `demo-${date}-${time.replace(':', '')}`,
+      date,
+      time,
+      title,
+      points,
+      'Sample activity',
+      description,
+      'preview-email',
+    );
+  }
   return previewSessionCookie;
 }
 
@@ -261,6 +305,22 @@ const env: Env = {
 const previewSessionCookie = await seedPreviewDatabase(env, sqlite);
 
 async function handlePreviewRequest(request: Request): Promise<Response> {
+  if (
+    request.method === 'POST' &&
+    ['recovery', 'verified'].includes(request.headers.get('x-preview-fixture') ?? '') &&
+    new URL(request.url).pathname === '/__fixtures/recovery'
+  ) {
+    const id = crypto.randomUUID();
+    const email = `recovery-${id}@daymerit.test`;
+    const proof = await deriveClientHash(
+      request.headers.get('x-preview-fixture') === 'verified'
+        ? 'Daymerit-preview-123'
+        : randomSecret(),
+      PREVIEW_SALT,
+    );
+    await seedPreviewEmailAccount(env, sqlite, id, email, await wrapClientHash(env, proof));
+    return new Response(email);
+  }
   const headers = new Headers(request.headers);
   const previewCookie = assignPreviewClient(headers);
   // Synthetic review data is opt-in and exists only inside this local preview process.

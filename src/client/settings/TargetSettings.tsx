@@ -6,11 +6,11 @@ import {
   pointTargetSchema,
   type PointTarget,
 } from '../../shared/targets.js';
-import { updateProfile, type Profile } from '../api/account.js';
+import { type Profile } from '../api/account.js';
 import { bounds } from '../calendar/model.js';
 import { decimalFormatter } from '../i18n/formatters.js';
 import { getLocale, t } from '../i18n/register.js';
-import { navigationStore, type ProfileSetter } from '../stores/index.js';
+import { navigationStore, sessionStore } from '../stores/index.js';
 import { icon } from '../ui/controls.styles.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { settingsSection } from './SettingsDialog.styles.js';
@@ -19,16 +19,14 @@ import * as styles from './TargetSettings.styles.js';
 const periods = ['day', 'week', 'month'] as const;
 const periodLabels = { day: 'Day', week: 'Week', month: 'Month' };
 const number = (value: number) => decimalFormatter(getLocale()).format(value);
-const latestSaveSeqByAccount = new Map<string, number>();
 
 interface TargetProps {
   profile: Profile;
   open: boolean;
-  onProfileChange: ProfileSetter;
   onError: (error: unknown) => void;
 }
 
-function useTargetDraft({ profile, open, onProfileChange, onError }: TargetProps) {
+function useTargetDraft({ profile, open, onError }: TargetProps) {
   const saved = profile.target ?? DEFAULT_TARGET;
   const [period, setPeriod] = useState<PointTarget['period']>(saved.period);
   const [points, setPoints] = useState(String(saved.points));
@@ -63,21 +61,11 @@ function useTargetDraft({ profile, open, onProfileChange, onError }: TargetProps
     if (!parsed.success || saving || signal.aborted) {
       return;
     }
-    const seq = (latestSaveSeqByAccount.get(profile.id) ?? 0) + 1;
-    latestSaveSeqByAccount.set(profile.id, seq);
     setSaving(true);
     try {
-      const updated = await updateProfile({
-        target: parsed.data,
-        expectedAccount: profile.id,
-      });
-      if (latestSaveSeqByAccount.get(profile.id) === seq) {
-        onProfileChange((current) =>
-          current.id === profile.id ? { ...current, target: updated.target } : current,
-        );
-      }
+      await sessionStore.saveProfile({ target: parsed.data, expectedAccount: profile.id });
     } catch (error) {
-      if (!signal.aborted && latestSaveSeqByAccount.get(profile.id) === seq) {
+      if (!signal.aborted) {
         onError(error);
       }
     } finally {
@@ -115,13 +103,12 @@ function TargetForm({
           void save();
         }}
       >
-        <div class={styles.periods} role="radiogroup" aria-label={t('Target period')}>
+        <div class={styles.periods} role="group" aria-label={t('Target period')}>
           {periods.map((option) => (
             <button
               key={option}
               type="button"
-              role="radio"
-              aria-checked={period === option}
+              aria-pressed={period === option}
               disabled={saving}
               onClick={() => choosePeriod(option)}
             >

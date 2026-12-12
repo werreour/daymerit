@@ -146,8 +146,8 @@ describe('Telegram delivery leases and rate-limit admission', () => {
     };
     const renewRaceClaim = await claimDeliveryLease(renewRaceDb, 3001);
     assert.equal(racedRenew, true);
-    assert.ok('response' in renewRaceClaim);
-    assert.equal(renewRaceClaim.response.status, 503);
+    assert.ok('outcome' in renewRaceClaim);
+    assert.equal(renewRaceClaim.outcome, 'busy');
     assert.equal(
       sqlite.prepare('SELECT status FROM telegram_deliveries WHERE update_id=3001').get()?.status,
       'processing',
@@ -178,8 +178,8 @@ describe('Telegram delivery leases and rate-limit admission', () => {
     };
     const doneRaceClaim = await claimDeliveryLease(doneRaceDb, 3002);
     assert.equal(racedDone, true);
-    assert.ok('response' in doneRaceClaim);
-    assert.equal(doneRaceClaim.response.status, 200);
+    assert.ok('outcome' in doneRaceClaim);
+    assert.equal(doneRaceClaim.outcome, 'settled');
   });
 
   test('post-commit rate-limit cleanup failures do not turn admitted reservations or deliveries into errors', async () => {

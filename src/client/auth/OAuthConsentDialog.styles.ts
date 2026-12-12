@@ -52,3 +52,24 @@ export const oauthApprove = css`
     cursor: not-allowed;
   }
 `;
+
+export const telegramPrompt = css`
+  margin-top: 16px;
+  & > div {
+    flex-wrap: wrap;
+  }
+`;
+
+export const approvalForm = css`
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  & input {
+    min-width: 0;
+    width: 100%;
+    padding: 12px;
+    font: inherit;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+  }
+`;

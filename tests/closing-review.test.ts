@@ -121,9 +121,6 @@ function createClientFixture(
       language: 'en',
     }),
     logoutSession: async () => ({ ok: true }),
-    getCalendarOverview: defaultCalendarApi.getCalendarOverview,
-    getEventsPage: defaultCalendarApi.getEventsPage,
-    getEventById: defaultCalendarApi.getEventById,
     getScoringGuide: async () => ({
       changed: true,
       data: makeGuide(1),
@@ -326,7 +323,7 @@ describe('R2: SessionStore email bootstrap clearing and passive signed-out resil
     let raceProfileCalls = 0;
 
     const fx = createClientFixture({
-      url: `${ORIGIN}/?view=day&date=2026-12-08&screen=period&month=2026-12`,
+      url: `${ORIGIN}/day/2026-12-08/review`,
       api: {
         getProfile: async () => {
           if (phase === 'boot') {
@@ -335,6 +332,8 @@ describe('R2: SessionStore email bootstrap clearing and passive signed-out resil
           raceProfileCalls += 1;
           return raceProfileCalls === 1 ? profileA : profileB;
         },
+      },
+      calendarApi: {
         getCalendarOverview: async ({ month }) => ({
           changed: true,
           data: makeOverview(month, phase === 'boot' ? 1 : 2),
@@ -377,15 +376,17 @@ describe('R3: NavigationStore direct account switch during leaveConnectGuide tra
       url: `${ORIGIN}/?month=2026-12`,
       api: {
         getProfile: async () => activeProfile,
-        getCalendarOverview: async ({ month }) => ({
-          changed: true,
-          data: makeOverview(month, activeProfile.id === 'acct-a' ? 1 : 2),
-          etag: `"${activeProfile.id}-${month}"`,
-        }),
         getScoringGuide: async () => ({
           changed: true,
           data: makeGuide(activeProfile.id === 'acct-a' ? 1 : 2),
           etag: `"guide-${activeProfile.id}"`,
+        }),
+      },
+      calendarApi: {
+        getCalendarOverview: async ({ month }) => ({
+          changed: true,
+          data: makeOverview(month, activeProfile.id === 'acct-a' ? 1 : 2),
+          etag: `"${activeProfile.id}-${month}"`,
         }),
       },
     });

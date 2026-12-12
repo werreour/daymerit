@@ -1,6 +1,5 @@
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { flushSync } from 'preact/compat';
-import { navigate as wouterNavigate } from 'wouter-preact/use-browser-location';
 import {
   calendarDate,
   panelKind,
@@ -75,10 +74,17 @@ interface DeferredPush {
 const URL_SYNC_DELAY_MS = 380;
 const BACK_SYNC_DELAY_MS = 280;
 
+function writeHistory(url: string, replace: boolean) {
+  if (replace) {
+    history.replaceState(history.state, '', url);
+  } else {
+    history.pushState({ ritm: true }, '', url);
+  }
+}
+
 function applyDeferredOps(ops: readonly DeferredPush[]) {
   for (const op of ops) {
-    const nextState: unknown = op.replace ? history.state : { ritm: true };
-    wouterNavigate(op.url, { replace: op.replace, state: nextState });
+    writeHistory(op.url, op.replace);
   }
 }
 
@@ -103,8 +109,7 @@ class DeferredHistorySync {
     if (this.pendingBacks > 0) {
       this.pendingBacks = 0;
       this.pendingOps.length = 0;
-      const currentState: unknown = history.state;
-      wouterNavigate(this.getLogicalUrl(), { replace: true, state: currentState });
+      writeHistory(this.getLogicalUrl(), true);
       return;
     }
     applyDeferredOps(this.pendingOps.splice(0));
@@ -221,7 +226,22 @@ class DeferredHistorySync {
   }
 }
 
-class WouterHistoryRouter implements NavigationRouter {
+function formatBrowserUrl(href: string) {
+  const path = new URL(href, location.href);
+  const current = new URL(location.href);
+  for (const key of ['lang', 'oauth', 'reset-sw', '__dm_bust']) {
+    const value = current.searchParams.get(key);
+    if (value !== null) {
+      path.searchParams.set(key, value);
+    }
+  }
+  if (!new URLSearchParams(current.hash.slice(1)).has('email')) {
+    path.hash = current.hash;
+  }
+  return `${path.pathname}${path.search}${path.hash}`;
+}
+
+class BrowserHistoryRouter implements NavigationRouter {
   private renderedHref = location.href;
   private renderedUrl = currentLocationUrl();
   // Store only URL strings (never Route objects with event payloads) so account switches cannot leak data.
@@ -284,8 +304,7 @@ class WouterHistoryRouter implements NavigationRouter {
     }
     if (!isMobileSheetTransition(route) || (route.screen === 'calendar' && !route.modal)) {
       this.sync.flushImmediate();
-      const nextState: unknown = replace ? history.state : { ritm: true };
-      wouterNavigate(url, { replace, state: nextState });
+      writeHistory(url, replace);
       this.emitRoute(this.parse(new URL(location.href)));
       return;
     }
@@ -331,17 +350,17 @@ class WouterHistoryRouter implements NavigationRouter {
   }
 }
 
-export function createWouterRouter(
+export function createHistoryRouter(
   parse: (url: URL) => Route,
   format: (route: Route) => string,
   onRoute: (route: Route) => void,
 ): NavigationRouter {
-  return new WouterHistoryRouter(parse, format, onRoute);
+  return new BrowserHistoryRouter(parse, (route) => formatBrowserUrl(format(route)), onRoute);
 }
 
 const defaultEnv: NavigationEnvironment = {
   getUrl: () => new URL(location.href),
-  createRouter: createWouterRouter,
+  createRouter: createHistoryRouter,
   startViewTransition: (callback) => document.startViewTransition(callback),
   prefersReducedMotion: () =>
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -414,6 +433,7 @@ export class NavigationStore {
   private activeTransition: ActiveTransition | null = null;
   private guideReturnRoute: Route | undefined;
   private guideReturnConnections = false;
+  readonly firstDayReplay = signal(false);
   readonly guideReturnMode = signal<'connections' | 'calendar'>('connections');
   private syncedVersion = 0;
   private authAccountId: string | null = null;
@@ -467,7 +487,17 @@ export class NavigationStore {
     if (accountId === this.authAccountId) {
       return;
     }
+    if (this.authAccountId !== null) {
+      this.navState.value = {
+        route: { screen: 'calendar', view: 'month', anchor: new Date() },
+        previous: undefined,
+        animate: false,
+        restoreFocus: false,
+        seq: this.navState.peek().seq + 1,
+      };
+    }
     this.authAccountId = accountId;
+    this.firstDayReplay.value = false;
     this.guideReturnRoute = undefined;
     this.guideReturnConnections = false;
     this.guideReturnMode.value = 'connections';
@@ -500,9 +530,13 @@ export class NavigationStore {
 
     const applyUpdate = () => {
       const prev = this.navState.peek();
+      const { event, ...context } = prev.route;
       this.navState.value = {
         route: nextRoute,
-        previous: prev.route.screen === 'connect' ? undefined : prev.route,
+        previous:
+          prev.route.screen === 'connect'
+            ? undefined
+            : { ...context, eventId: event?.id ?? context.eventId },
         animate: options.animate,
         restoreFocus: options.restoreFocus,
         seq: prev.seq + 1,
@@ -581,6 +615,16 @@ export class NavigationStore {
     if (current.modal === modal) {
       this.triggerBack(calendarBaseRoute(current));
     }
+  };
+
+  restartFirstDay = () => {
+    if (!this.session.isAuthenticated.peek()) {
+      return;
+    }
+    const current = this.navState.peek().route;
+    this.session.setSettingsOpen(false);
+    this.navigate(calendarBaseRoute(current), { replace: current.modal === 'settings' });
+    this.firstDayReplay.value = true;
   };
 
   changeMonth = (step: number) => {

@@ -4,6 +4,9 @@ import { icon, iconButton, sourceLink } from '../ui/controls.styles.js';
 
 export const settingsDialog = css`
   width: min(520px, calc(100vw - 32px));
+  &:lang(ja) {
+    word-break: auto-phrase;
+  }
   max-height: calc(100dvh - 40px);
   padding: 28px;
   overflow: auto;
@@ -172,6 +175,7 @@ export const connectionsLinkCard = css`
 `;
 
 export const connectionsLinkCopy = css`
+  flex: 1;
   display: grid;
   gap: 2px;
   min-width: 0;

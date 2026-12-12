@@ -1,3 +1,4 @@
+import { sessionStore } from '../stores/index.js';
 import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -231,10 +232,12 @@ function useTelegramLinkAction({
     const signal = AbortSignal.any([openLifetime.getSignal(), controller.signal]);
     try {
       if (profile.telegram) {
-        const updated = await disconnectTelegram({ expectedAccount: profile.id, signal });
-        if (!signal.aborted) {
-          onProfileChange(updated);
-        }
+        await sessionStore.runProfileOperation(profile.id, signal, async (signal) => {
+          const updated = await disconnectTelegram({ expectedAccount: profile.id, signal });
+          if (!signal.aborted) {
+            onProfileChange(updated);
+          }
+        });
         return;
       }
       const result = await startTelegramLink({ expectedAccount: profile.id, signal });

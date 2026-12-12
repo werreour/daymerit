@@ -1,20 +1,6 @@
-import { test, expect, type Route } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { encodeEventCursor } from '../../src/shared/calendar-api.js';
-import { ACCOUNT_PRECONDITION_HEADER } from '../../src/shared/config.js';
-
-const accountHeader = ACCOUNT_PRECONDITION_HEADER.toLowerCase();
-
-async function rejectMismatchedAccount(route: Route, currentId: string): Promise<boolean> {
-  const expected = route.request().headers()[accountHeader];
-  if (expected !== undefined && expected !== currentId) {
-    await route.fulfill({
-      status: 409,
-      json: { error: 'Calendar changed. Refresh and try again.' },
-    });
-    return true;
-  }
-  return false;
-}
+import { accountHeader, rejectMismatchedAccount, heldRequest } from './support/api.js';
 
 const profile = {
   id: '123',
@@ -116,7 +102,7 @@ test('one snapshot conflict retries pagination without showing the sign-in card'
       },
     });
   });
-  await page.goto('/?month=2026-12&screen=period');
+  await page.goto('/month/2026-12/review');
   await expect(page.locator('#calendar-widget')).toBeVisible();
   await expect(page.locator('.event-row')).toHaveCount(50);
   await expect(page.locator('.event-row').first()).toContainText('Snapshot 1 activity 0');
@@ -172,37 +158,37 @@ test('explicit deep links survive refresh when the current month has no entries'
   await expect(page.locator('#range-year')).toHaveText('2027');
 
   // An explicit empty date URL also survives refresh.
-  await page.goto('/?date=2027-01-01');
+  await page.goto('/day/2027-01-01/calendar');
   await expect(page.locator('#range')).toHaveText('January');
   await page.reload();
-  await expect(page).toHaveURL(/date=2027-01-01/);
+  await expect(page).toHaveURL(/day\/2027-01-01\/calendar/);
   await expect(page.locator('#range')).toHaveText('January');
 
   // Scoring guide deep links (with or without month) survive refresh without jumping to December.
-  await page.goto('/?screen=rubric&month=2027-01');
+  await page.goto('/rubric?month=2027-01');
   await expect(page.locator('.rubric-notes')).toBeVisible();
   await expect(page.locator('#range')).toHaveText('January');
   await page.reload();
-  await expect(page).toHaveURL(/screen=rubric/);
+  await expect(page).toHaveURL(/rubric/);
   await expect(page.locator('.rubric-notes')).toBeVisible();
   await expect(page.locator('#range')).toHaveText('January');
 
-  await page.goto('/?screen=rubric');
+  await page.goto('/rubric');
   await expect(page.locator('.rubric-notes')).toBeVisible();
   await page.reload();
-  await expect(page).toHaveURL(/screen=rubric/);
+  await expect(page).toHaveURL(/rubric/);
   await expect(page.locator('.rubric-notes')).toBeVisible();
   await expect(page.locator('#range')).toHaveText('February');
 
   // Connect guide deep links survive refresh as well.
-  await page.goto('/?screen=connect&agent=claude');
+  await page.goto('/connections/mcp/claude');
   await expect(page.getByRole('heading', { name: 'Connect your assistant' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Claude', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await page.reload();
-  await expect(page).toHaveURL(/screen=connect&agent=claude/);
+  await expect(page).toHaveURL(/connections\/mcp\/claude/);
   await expect(page.getByRole('tab', { name: 'Claude', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -259,21 +245,7 @@ test('delayed refresh from a previous account does not commit data, language, or
 
   let activeAccount: 'a' | 'b' = 'a';
   let delayNextProfile = false;
-  let releaseDelayedProfile!: () => void;
-  const delayedProfileReached = new Promise<void>((resolve) => {
-    let settled = false;
-    releaseDelayedProfile = () => {
-      if (!settled) {
-        settled = true;
-        resolve();
-      }
-    };
-  });
-  let finishDelayedProfile!: () => void;
-  const allowDelayedProfile = new Promise<void>((resolve) => {
-    finishDelayedProfile = resolve;
-  });
-
+  const delayed = heldRequest(page);
   await page.route('**/api/calendar**', async (route) => {
     const rejected = await rejectMismatchedAccount(
       route,
@@ -314,9 +286,7 @@ test('delayed refresh from a previous account does not commit data, language, or
     }
     if (delayNextProfile) {
       delayNextProfile = false;
-      releaseDelayedProfile();
-      await allowDelayedProfile;
-      await route.fulfill({ json: accountAProfile }).catch(() => {});
+      await delayed.hold(route, accountAProfile);
       return;
     }
     await route.fulfill({ json: activeAccount === 'a' ? accountAProfile : accountBProfile });
@@ -362,7 +332,7 @@ test('delayed refresh from a previous account does not commit data, language, or
   delayNextProfile = true;
   await page.clock.setFixedTime(new Date('2026-12-08T07:59:02Z'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await delayedProfileReached;
+  await delayed.reached;
 
   // Switch accounts in-page via an email verification link while Account A's refresh is still pending.
   activeAccount = 'b';
@@ -379,8 +349,7 @@ test('delayed refresh from a previous account does not commit data, language, or
   await expect(page.locator('[data-date="2026-12-05"] .date-points')).toHaveCount(0);
 
   // Release Account A's stale delayed response and verify it commits nothing.
-  finishDelayedProfile();
-  await page.waitForTimeout(100);
+  await delayed.release();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   expect(await page.evaluate(() => localStorage.getItem('ritm-language'))).toBe('en');
   await expect(page.locator('[data-date="2026-12-07"]')).toHaveAttribute('aria-current', 'date');
@@ -402,14 +371,7 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
   };
   let signedOut = false;
   let holdProfile = false;
-  let markProfileHeld!: () => void;
-  const profileHeld = new Promise<void>((resolve) => {
-    markProfileHeld = resolve;
-  });
-  let releaseProfile!: () => void;
-  const allowProfile = new Promise<void>((resolve) => {
-    releaseProfile = resolve;
-  });
+  const delayed = heldRequest(page);
   let markLogoutStarted!: () => void;
   const logoutStarted = new Promise<void>((resolve) => {
     markLogoutStarted = resolve;
@@ -456,9 +418,7 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
     }
     if (holdProfile) {
       holdProfile = false;
-      markProfileHeld();
-      await allowProfile;
-      await route.fulfill({ json: { ...accountAProfile, language: 'de' } }).catch(() => {});
+      await delayed.hold(route, { ...accountAProfile, language: 'de' });
       return;
     }
     await route.fulfill({ json: accountAProfile });
@@ -493,7 +453,7 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
   holdProfile = true;
   await page.clock.setFixedTime(new Date(Date.now() + 2000));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await profileHeld;
+  await delayed.reached;
 
   // Click Sign out while the refresh is still pending.
   await page.locator('#settings-trigger').click();
@@ -501,8 +461,7 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
   await logoutStarted;
 
   // Release the stale refresh response before logout reloads the page.
-  releaseProfile();
-  await page.waitForTimeout(100);
+  await delayed.release();
   expect(await page.evaluate(() => localStorage.getItem('ritm-language'))).not.toBe('de');
 
   releaseLogout();
@@ -928,11 +887,14 @@ test('sign-out disables button, ignores concurrent refreshes, and recovers after
 
   // Neither passive focus nor explicit #email hashchange may abort or bypass in-flight sign-out.
   await page.clock.setFixedTime(new Date(Date.now() + 2000));
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('focus'));
-    location.hash = `#email=${'a'.repeat(43)}`;
-  });
-  await page.waitForTimeout(100);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.dispatchEvent(new Event('focus'));
+        window.addEventListener('hashchange', () => resolve(), { once: true });
+        location.hash = `#email=${'a'.repeat(43)}`;
+      }),
+  );
   expect(logoutCalls).toBe(1);
   expect(logoutAborted).toBe(false);
   expect(inspectCalls).toBe(0);

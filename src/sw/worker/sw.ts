@@ -1,17 +1,18 @@
+import { currentBuild } from '../shared/version.js';
 /// <reference lib="webworker" />
 import {
   CACHE_PREFIX,
   RESET_CACHE,
   RESET_KEY,
   SHELL_STATUS,
-  STARTUP,
+  SHELL_RESET_LOCK,
   cacheKey,
   canonicalPagePath,
-  optionalAsset,
   isShellPage,
 } from '../shared/cache-policy.js';
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD_ID: string;
+declare const ASSET_HASHES: Record<string, string>;
 const name = CACHE_PREFIX + BUILD_ID;
 self.addEventListener('message', (event) => {
   if (event.data === SHELL_STATUS) {
@@ -33,24 +34,17 @@ self.addEventListener('install', (event) => {
         await self.skipWaiting();
         return;
       }
-      const responses = await Promise.all(
-        STARTUP.map(async (path) => {
-          // Cloudflare canonicalizes .html URLs. Fetch the canonical page directly;
-          // keep stable cache aliases so all calendar routes share the same shell.
-          const source = canonicalPagePath(path) ?? path;
-          const response = await fetch(source, { cache: 'no-store', credentials: 'omit' });
-          if (!response.ok || response.redirected) {
-            throw Error('Incomplete app shell');
-          }
-          return new Response(await response.arrayBuffer(), {
-            status: response.status,
-            headers: response.headers,
-          });
-        }),
-      );
+      const index = await verifiedAsset('/index.html');
+      if (!index) {
+        throw Error('Missing index shell');
+      }
       try {
         const cache = await caches.open(name);
-        await Promise.all(STARTUP.map((path, i) => cache.put(path, responses[i]!)));
+        await cache.put('/index.html', index);
+        const installed = await currentBuild();
+        if (installed !== BUILD_ID) {
+          throw Error('App generation changed during installation');
+        }
         await caches.delete(RESET_CACHE);
         await self.skipWaiting();
       } catch (error) {
@@ -86,91 +80,124 @@ self.addEventListener('activate', (event) => {
     })(),
   );
 });
-let versionCheck: Promise<boolean> | undefined;
-async function changed(): Promise<boolean> {
-  try {
-    const response = await fetch('/version.json', {
-      cache: 'no-store',
-      credentials: 'omit',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) {
-      return false;
-    }
-    const data: unknown = await response.json();
-    return (
-      !!data &&
-      typeof data === 'object' &&
-      'buildId' in data &&
-      typeof data.buildId === 'string' &&
-      /^[a-f0-9]{64}$/.test(data.buildId) &&
-      data.buildId !== BUILD_ID
-    );
-  } catch {
-    return false;
-  }
-}
 function resettableWindow(client: Client): boolean {
   const current = new URL(client.url);
   // Private query/fragment state bypasses caching, but still needs shell recovery.
   return current.origin === self.location.origin && isShellPage(current.pathname);
 }
-async function resetWindow(client: WindowClient): Promise<boolean> {
+async function resetWindow(client: WindowClient, failed = ''): Promise<boolean> {
   const current = new URL(client.url);
   if (!resettableWindow(client)) {
     return false;
   }
   return !!(await client.navigate(
-    `/sw-update.html#next=${encodeURIComponent(current.pathname + current.search + current.hash)}`,
+    `/sw-update.html#next=${encodeURIComponent(current.pathname + current.search + current.hash)}&failed=${failed}`,
   ));
 }
-// A fast fingerprint response can arrive before Chromium exposes the newly
-// navigating window through clients.matchAll(). Wait for that window to commit;
-// otherwise the update notification is silently lost on mobile/slow machines.
-async function retireNavigation(event: FetchEvent): Promise<void> {
-  const navigation = event.request.mode === 'navigate';
-  const id = navigation ? event.resultingClientId : event.clientId;
-  const destination = new URL(
-    navigation ? event.request.url : event.request.referrer || self.location.origin,
+// Subresource recovery runs in the owning window. A lost client ID may
+// occur during navigation, in which case recover only managed windows.
+async function retireNavigation(event: FetchEvent, failed: string) {
+  const windows = await self.clients.matchAll({ type: 'window' });
+  const client = windows.find((item) => item.id === event.clientId);
+  await Promise.allSettled(
+    (client ? [client] : windows).map((window) => resetWindow(window, failed)),
   );
-  for (let attempt = 0; attempt < 40; attempt++) {
-    // Chromium can retire the resultingClientId while committing a navigation.
-    // Recover the committed same-route window instead of losing the update.
-    const windows = await self.clients.matchAll({ type: 'window' });
-    // An obsolete worker must not redirect a window already claimed by its replacement.
-    const direct = windows.find((client) => client.id === id);
-    const matching = windows.filter((candidate) => {
-      const current = new URL(candidate.url);
-      return (
-        current.origin === destination.origin &&
-        current.pathname === destination.pathname &&
-        current.search === destination.search
-      );
-    });
-    // Subresource referrers identify their window. If Chromium has lost both
-    // identifiers, recover every managed window rather than an arbitrary tab.
-    const candidates = direct
-      ? [direct]
-      : matching.length > 0
-        ? matching
-        : navigation
-          ? []
-          : windows;
-    let retiring = false;
-    for (const client of candidates) {
-      if (!('navigate' in client) || !resettableWindow(client)) {
-        continue;
+}
+
+class GenerationMismatch extends Error {
+  constructor(readonly failed = '') {
+    super();
+  }
+}
+
+async function verifiedAsset(key: string): Promise<Response | undefined> {
+  const expected = ASSET_HASHES[key];
+  if (!expected) {
+    return undefined;
+  }
+  const response = await fetch(canonicalPagePath(key) ?? key, {
+    cache: 'no-store',
+    credentials: 'omit',
+  });
+  if (response.status !== 200 || response.redirected) {
+    if (response.status === 404 || response.redirected) {
+      throw new GenerationMismatch(BUILD_ID);
+    }
+    throw Error('Asset fetch failed');
+  }
+  const bytes = await response.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actual = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  if (actual !== expected) {
+    throw new GenerationMismatch(BUILD_ID);
+  }
+  const headers = new Headers(response.headers);
+  headers.delete('Content-Encoding');
+  headers.delete('Content-Length');
+  return new Response(bytes, { headers });
+}
+
+async function activeCache() {
+  // Capture a handle BEFORE fetching. Writes to a detached handle cannot
+  // recreate a retired named cache. Resets hold the exclusive form of this lock.
+  const open = async () => {
+    const ready = await caches.match('/index.html', { cacheName: name });
+    return ready ? caches.open(name) : undefined;
+  };
+  return navigator.locks
+    ? navigator.locks.request(SHELL_RESET_LOCK, { mode: 'shared' }, open)
+    : open();
+}
+const pending = new Map<string, Promise<Response>>();
+async function download(key: string) {
+  const cache = await activeCache();
+  if (!cache) {
+    throw new GenerationMismatch();
+  }
+  const hit = await cache.match(key);
+  if (hit) {
+    return hit;
+  }
+  const response = await verifiedAsset(key);
+  if (!response) {
+    throw new GenerationMismatch();
+  }
+  await cache.put(key, response.clone());
+  return response;
+}
+async function serve(event: FetchEvent, key: string) {
+  const hit = await caches.match(key, { cacheName: name });
+  if (hit) {
+    return hit;
+  }
+  try {
+    if (key === '/index.html') {
+      throw new GenerationMismatch();
+    }
+    let work = pending.get(key);
+    if (!work) {
+      work = download(key).finally(() => pending.delete(key));
+      pending.set(key, work);
+    }
+    return (await work).clone();
+  } catch (error) {
+    if (error instanceof GenerationMismatch) {
+      if (event.request.mode === 'navigate') {
+        return new Response(
+          `<!doctype html><html data-failed="${error.failed}"><title>Daymerit</title><script type="module" src="/sw-update.js"></script>`,
+          {
+            headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' },
+          },
+        );
       }
-      // Awaiting navigate here can deadlock the original fetch and updater.
-      void resetWindow(client).catch(() => {
-        /* A superseded or closed tab recovers on its next navigation. */
-      });
-      retiring = true;
+      event.waitUntil(retireNavigation(event, error.failed));
     }
-    if (retiring) {
-      return;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    return new Response('Public asset unavailable', {
+      status: 503,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 }
 self.addEventListener('fetch', (event) => {
@@ -179,67 +206,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin) {
     return;
   }
-  const navigation = request.mode === 'navigate';
-  const key = cacheKey(url, navigation);
-  if (!key) {
-    return;
-  } // API, OAuth, MCP, webhook, update files, and unknown routes stay network-only; fingerprinted landing/connect media are lazily cached as optional assets.
-  event.respondWith(
-    (async () => {
-      const hit = await caches.match(key, { cacheName: name });
-      if (hit) {
-        if (navigation) {
-          const check = (versionCheck ??= changed());
-          event.waitUntil(
-            (async () => {
-              try {
-                const versionChanged = await check;
-                if (!versionChanged) {
-                  return;
-                }
-                await retireNavigation(event);
-              } finally {
-                if (versionCheck === check) {
-                  versionCheck = undefined;
-                }
-              }
-            })(),
-          );
-        }
-        return hit;
-      }
-      const shellReady = await caches.has(name);
-      if (!optionalAsset(key) || !shellReady) {
-        // Missing required files mean this generation is incomplete. Never repair
-        // it from the network: unregister and clear everything before refetching.
-        event.waitUntil(retireNavigation(event));
-        return new Response(
-          navigation
-            ? '<!doctype html><html><head><title>Daymerit</title></head><body></body></html>'
-            : 'App cache is incomplete. Updating.',
-          {
-            status: navigation ? 200 : 503,
-            headers: {
-              'Content-Type': navigation ? 'text/html' : 'text/plain',
-              'Cache-Control': 'no-store',
-            },
-          },
-        );
-      }
-      // Optional content-addressed modules and fingerprinted media are downloaded once, when first used.
-      const response = await fetch(key, { cache: 'no-store', credentials: 'omit' });
-      if (response.status === 200 && !response.redirected && shellReady) {
-        const copy = response.clone();
-        event.waitUntil(
-          (async () => {
-            const stillReady = await caches.has(name);
-            if (stillReady) {
-              await (await caches.open(name)).put(key, copy);
-            }
-          })(),
-        );
-      }
-      return response;
-    })(),
-  );
+  const key = cacheKey(url, request.mode === 'navigate');
+  if (key && (key === '/index.html' || Object.hasOwn(ASSET_HASHES, key))) {
+    event.respondWith(serve(event, key));
+  }
 });

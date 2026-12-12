@@ -1,50 +1,17 @@
-import { existsSync } from 'node:fs';
-import { DEFAULT_PUBLIC_URL, publicOrigin } from '../../src/shared/config.js';
-import { checkWorkerConfig } from './worker-config.js';
-
-const REQUIRED_PRODUCTION_KEYS = [
-  'TELEGRAM_BOT_TOKEN',
-  'TELEGRAM_BOT_USERNAME',
-  'XAI_API_KEY',
-  'PASSWORD_PEPPER',
-] as const;
-
-function runConfigOnlyCheck(): void {
-  checkWorkerConfig(DEFAULT_PUBLIC_URL);
-  console.log(
-    'Worker custom domain, disabled preview URLs, and native rate-limit bindings checked.',
-  );
-}
-
-function runFullPreflight(): void {
-  if (existsSync('.env.production')) {
-    process.loadEnvFile('.env.production');
-  }
-  for (const key of REQUIRED_PRODUCTION_KEYS) {
-    if (!process.env[key]?.trim()) {
-      throw Error(`Missing production configuration: ${key}`);
-    }
-  }
-  const origin = publicOrigin(process.env.PUBLIC_URL);
-  checkWorkerConfig(origin);
-  if (process.env.EMAIL_PREVIEW === 'true') {
-    throw Error('Email preview must never be enabled in production.');
-  }
-  const pepper = process.env.PASSWORD_PEPPER || '';
-  if (pepper.length < 32 || /^(replace-|change-me)/i.test(pepper)) {
-    throw Error('PASSWORD_PEPPER must contain at least 32 random characters.');
-  }
-  console.log('Local production configuration checks passed. No remote changes made.');
-  console.log(
-    'Before activation: verify the sender domain and configured email provider, take a database backup, and test delivery.',
-  );
-}
+import { runtimeValues } from './configuration.js';
+import { targetConfig, targetSchema } from './worker-config.js';
 
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--config-only') {
-  runConfigOnlyCheck();
-} else if (args.length === 0) {
-  runFullPreflight();
+  targetConfig('production');
+  console.log('Checked Worker routes, assets, D1, migrations, queues, cron and rate limits.');
+} else if (!args.length) {
+  const target = targetSchema.parse(process.env.DEPLOY_TARGET || 'production');
+  const config = targetConfig(target, process.env.PREVIEW_DATABASE_ID);
+  runtimeValues(config, target, { ...process.env, PREVIEW_GENERATION: 'preflight' });
+  console.log(
+    'Release settings checked locally. Verify delivery, backups and migration compatibility before deployment.',
+  );
 } else {
   throw Error('Usage: npm run preflight -- [--config-only]');
 }

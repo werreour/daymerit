@@ -131,6 +131,16 @@ function inspectNode(
   dependencies: string[],
   problems: string[],
 ): void {
+  if (
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === 'prepare' &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === 'DB' &&
+    layerOf(file) === 'server' &&
+    path.relative(SRC_ROOT, file).split(path.sep)[1] !== 'models'
+  ) {
+    problems.push(`${path.relative(SRC_ROOT, file)} must prepare D1 statements in server/models`);
+  }
   if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
     resolveDependency(
       file,

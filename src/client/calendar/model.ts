@@ -1,3 +1,11 @@
+import {
+  civilIso as iso,
+  addDays as shift,
+  monday as weekStart,
+  monthBounds,
+} from '../../shared/civil-date.js';
+export { civilDate as calendarDate, DAY_MS as oneDay } from '../../shared/civil-date.js';
+export { iso, shift, weekStart };
 import { isValidTimeZone } from '../../shared/time-zone.js';
 import {
   cachedDateFormatter,
@@ -9,7 +17,6 @@ import {
 } from '../i18n/formatters.js';
 import { getLanguage, getLocale, t } from '../i18n/register.js';
 import type { Activity } from '../api/calendar.js';
-export const oneDay = 86_400_000;
 
 export const weekdayNames = () => cachedWeekdayNames(getLanguage(), getLocale());
 export const scoreLabels = {
@@ -40,9 +47,6 @@ export function todayInTimeZone(tz: string, now = new Date()): Date {
     : dayFormatter;
   return new Date(`${formatter.format(now)}T00:00:00Z`);
 }
-export const iso = (date: Date) => date.toISOString().slice(0, 10);
-export const shift = (date: Date, days: number) => new Date(+date + days * oneDay);
-export const weekStart = (date: Date) => shift(date, -((date.getUTCDay() + 6) % 7));
 export const format = (date: Date, options: DateFormatOptions) =>
   cachedDateFormatter(getLocale(), options).format(date);
 export const capitalize = (value: string) => (value[0] || '').toUpperCase() + value.slice(1);
@@ -79,12 +83,6 @@ export function monthYearParts(date: Date): MonthYearPart[] {
 export const signed = (points: number) =>
   points > 0 ? `+${points}` : String(points).replace('-', '−');
 export const shortDate = (date: Date) => shortDayFormatter(getLocale()).format(date);
-export function calendarDate(year: number, month: number, day: number) {
-  const date = new Date(0);
-  date.setUTCFullYear(year, month, day);
-  return date;
-}
-
 export function bounds({ view, anchor }: Pick<Route, 'view' | 'anchor'>): [Date, Date] {
   if (view === 'day') {
     return [anchor, anchor];
@@ -93,9 +91,7 @@ export function bounds({ view, anchor }: Pick<Route, 'view' | 'anchor'>): [Date,
     const start = weekStart(anchor);
     return [start, shift(start, 6)];
   }
-  const year = anchor.getUTCFullYear();
-  const month = anchor.getUTCMonth();
-  return [calendarDate(year, month, 1), calendarDate(year, month + 1, 0)];
+  return monthBounds(anchor);
 }
 
 export function rangeTitle(view: View, start: Date, end: Date) {

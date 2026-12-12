@@ -13,7 +13,7 @@ test('Settings saves a monthly target and day/week/month totals stay proportiona
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const section = page.locator('#target-settings');
   await page.locator('#target-toggle').click();
-  await section.getByRole('radio', { name: 'Month', exact: true }).click();
+  await section.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(page.locator('#target-points')).toHaveValue('620');
   await page.locator('#target-points').fill('310');
   const response = page.waitForResponse(
@@ -30,9 +30,9 @@ test('Settings saves a monthly target and day/week/month totals stay proportiona
   expect(profile.target).toEqual({ period: 'month', points: 310, usesDefaultTarget: false });
   await page.locator('#settings-close').click();
   await expect(page.locator('#settings-dialog')).toBeHidden();
-  await page.goto('/?view=month&month=2026-12&screen=period');
+  await page.goto('/month/2026-12/review');
   await expect(page.locator('#panel-content').getByText('/ 310', { exact: true })).toBeVisible();
-  await page.goto('/?view=day&date=2026-12-05&screen=period&month=2026-12');
+  await page.goto('/day/2026-12-05/review');
   await expect(page.locator('#panel-content').getByText('/ 10', { exact: true })).toBeVisible();
   if (testInfo.project.name === 'desktop') {
     await expect(
@@ -43,7 +43,7 @@ test('Settings saves a monthly target and day/week/month totals stay proportiona
       page.locator('#side-panel').getByRole('heading', { name: '5 December', exact: true }),
     ).toBeVisible();
   }
-  await page.goto('/?view=week&date=2026-12-07&screen=period&month=2026-12');
+  await page.goto('/week/2026-12-07');
   await expect(page.locator('#panel-content').getByText('/ 70', { exact: true })).toBeVisible();
 });
 
@@ -78,7 +78,7 @@ test('target settings fit and translate in every language', async ({ page }, tes
       await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);
     await page.locator('#target-toggle').click();
-    await expect(section.getByRole('radio')).toHaveCount(3);
+    await expect(section.locator('button[aria-pressed]')).toHaveCount(3);
     expect(
       await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);
@@ -98,11 +98,11 @@ test('extreme target drafts stay editable and closing Settings does not lose a c
   await page.locator('#target-toggle').click();
   const input = page.locator('#target-points');
   await input.fill('100000');
-  await section.getByRole('radio', { name: 'Week', exact: true }).click();
+  await section.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(input).toHaveValue('100000');
-  await section.getByRole('radio', { name: 'Month', exact: true }).click();
+  await section.getByRole('button', { name: 'Month', exact: true }).click();
   await input.fill('0.01');
-  await section.getByRole('radio', { name: 'Day', exact: true }).click();
+  await section.getByRole('button', { name: 'Day', exact: true }).click();
   await expect(input).toHaveValue('0.01');
   await input.fill('30');
   let release = () => {};
@@ -145,7 +145,7 @@ test('a failed target save preserves the draft for retry', async ({ page, reques
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const section = page.locator('#target-settings');
   await page.locator('#target-toggle').click();
-  await section.getByRole('radio', { name: 'Month', exact: true }).click();
+  await section.getByRole('button', { name: 'Month', exact: true }).click();
   await page.locator('#target-points').fill('500');
   await page.route('**/api/profile', async (route) => {
     if (route.request().method() === 'PATCH') {
@@ -158,8 +158,8 @@ test('a failed target save preserves the draft for retry', async ({ page, reques
   await expect(page.locator('#settings-error')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Save target' })).toBeEnabled();
   await expect(page.locator('#target-points')).toHaveValue('500');
-  await expect(section.getByRole('radio', { name: 'Month', exact: true })).toHaveAttribute(
-    'aria-checked',
+  await expect(section.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute(
+    'aria-pressed',
     'true',
   );
 });

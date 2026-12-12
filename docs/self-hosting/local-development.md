@@ -19,9 +19,16 @@ npm run dev:test
 - Uses an isolated in-memory SQLite database migrated through all `migrations/*.sql` files.
 - Uses in-memory rate-limit bindings matching the three Cloudflare native burst bindings.
 - Enables `EMAIL_PREVIEW=true`, storing verification/reset emails in memory at `GET /api/auth/email-preview`.
-- Seeds two demo email accounts (`demo@daymerit.test` and `mobile@daymerit.test`, password `Daymerit-preview-123`) plus an opt-in synthetic Telegram fixture account (`x-preview-fixture: true` header) with sample activities and scoring rules.
+- Provides an opt-in synthetic Telegram fixture account (`x-preview-fixture: true` header) with sample activities and scoring rules.
 - Replicates Cloudflare Workers Assets canonical HTML redirects (`308` from `/index.html` to `/`, `/terms.html` to `/terms`, etc.) and `public/_headers`.
 - Leaves `XAI_API_KEY` unset, so creating, regenerating, and revoking Apple Shortcuts tokens work in Connections while `POST /shortcuts/message` with a valid token returns `503`. The full message turn (with mocked xAI) is covered by `tests/shortcuts.test.ts`, or you can test against real xAI using `npm run dev` with `XAI_API_KEY` in `.env`.
+
+Both test accounts use the password `Daymerit-preview-123`.
+
+- `demo@daymerit.test` has 20 sample activities in the current UTC month.
+- `mobile@daymerit.test` starts with no activities or connections for testing First day.
+
+Restarting the server recreates both accounts. First day preferences stay in browser storage, so use Settings to replay the tour.
 
 Playwright E2E tests (`npm run test:e2e`) automatically start `npm run build && npm run dev:test` on port `8770`.
 
@@ -44,10 +51,12 @@ npm run build \
 
 Key behaviors of `npm run dev`:
 
-- Builds `dist/` and `docs-site/dist/` via `tsx scripts/build/app.ts` first (assets are not hot-reloaded; rerun `npm run build` or restart `npm run dev` after client edits).
+- Builds the application in `dist/` via `tsx scripts/build/app.ts`. Restart `npm run dev` after client edits. Build `docs-site/dist/` separately with `npm run docs:build`.
 - Applies all D1 migrations locally to `.wrangler/state/`.
 - Forces `EMAIL_PREVIEW=true` and `PUBLIC_URL=http://127.0.0.1:8766` so local testing never sends real emails.
 - Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.
+
+Wrangler uses the configured queue bindings locally. The isolated `npm run dev:test` HTTP harness omits both queue bindings and the deployment environment, so mail and Telegram scoring run inline with test doubles. This harness cannot reproduce delayed delivery. Use `tests/background-delivery.test.ts`, `tests/mail-recovery.test.ts` and `tests/identity-workflows.test.ts` to exercise queue handoff, redelivery and recovery.
 
 ### Minimal Local `.env`
 
@@ -102,5 +111,5 @@ Built-in safety checks in `scripts/dev/telegram.ts`:
 2. Bundles `app.tsx`, `landing/index.tsx`, `connect-page.ts`, `sw-update.ts`, and `password-strength.ts` with esbuild + `@wyw-in-js/esbuild` (Linaria).
 3. Content-hashes `password-strength.js` to `password-strength-<16-hex>.js` and rewrites its dynamic import inside `dist/app.js`.
 4. Inlines the extracted Linaria CSS directly into `dist/index.html` and `dist/connect.html` (`<style id="app-styles">`), injects favicon links and `<!-- connect-preloads -->` (for the default walkthrough WebP cover), prerenders `dist/landing.html` via `src/client/landing/prerender.tsx`, verifies SHA-256 filename hashes and copies fingerprinted `public/landing-media/` and `public/connect-media/` assets, and copies `terms.html`, `privacy.html`, `_headers`, `sw-update.html`, and `PUBLIC_ASSETS`.
-5. Computes a SHA-256 `buildId` across all startup assets, the fingerprinted password-strength module, update files, service worker source, and `_headers`.
-6. Writes `dist/version.json` and bundles `dist/sw.js` with `BUILD_ID` baked in.
+5. Hashes the public files in `dist/`, then bundles the service worker with a sorted SHA-256 manifest and a placeholder for the generation.
+6. Hashes that bundle to obtain `buildId`, substitutes it into `dist/sw.js` and writes it to `dist/version.json`.

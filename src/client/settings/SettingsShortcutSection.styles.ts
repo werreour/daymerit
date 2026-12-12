@@ -3,6 +3,9 @@ import { cleanSummary, tapTransition } from '../styles/mixins/controls.js';
 import { icon } from '../ui/controls.styles.js';
 
 export const shortcutEmbedded = css`
+  &:lang(ja) {
+    word-break: auto-phrase;
+  }
   display: grid;
   gap: 10px;
 `;

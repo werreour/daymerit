@@ -19,6 +19,8 @@
     "quality": "npm run check:commit && npm test && npm run test:e2e",
     "scan:publication": "tsx scripts/checks/publication.ts",
     "preflight": "tsx scripts/release/preflight.ts",
+    "release:package": "tsx scripts/release/deploy.ts package",
+    "release:dry-run": "tsx scripts/release/deploy.ts dry-run",
     "deploy": "tsx scripts/release/deploy.ts deploy",
     "webhook:setup": "tsx scripts/release/deploy.ts webhook",
     "lint:docs": "markdownlint-cli2",
@@ -69,7 +71,6 @@
     "ipaddr.js": "^2.5.0",
     "marked": "^18.4.0",
     "preact": "^11.3.0",
-    "wouter-preact": "^3.13.0",
     "zod": "^4.6.7"
   },
   "license": "MIT",

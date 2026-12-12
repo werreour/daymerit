@@ -2,15 +2,9 @@ import { batch, computed, signal } from '@preact/signals';
 import { isSupportedLanguage } from '../../shared/i18n/languages.js';
 import type { Guide } from '../../shared/schemas.js';
 import { getProfile, updateProfile, type Profile } from '../api/account.js';
+import { pendingApproval } from '../api/approval.js';
 import { getAuthOptions, inspectEmailChallenge, logoutSession } from '../api/auth.js';
-import {
-  getCalendarOverview,
-  getEventById,
-  getEventsPage,
-  type Activity,
-  type ActivityPage,
-  type CalendarOverview,
-} from '../api/calendar.js';
+import { CalendarChanged } from './calendar-snapshot.js';
 import { getScoringGuide } from '../api/guide.js';
 import {
   ApiError,
@@ -19,16 +13,7 @@ import {
   isUnauthorizedError,
   type ConditionalResult,
 } from '../api/transport.js';
-import {
-  eventWindowForRoute,
-  iso,
-  setCalendarTimeZone,
-  today,
-  todayInTimeZone,
-  visibleMonthForRoute,
-  type EventWindow,
-} from '../calendar/model.js';
-import { hasExplicitRoute, parseRoute } from '../calendar/route-url.js';
+import { iso, setCalendarTimeZone, today } from '../calendar/model.js';
 import { getLanguage, setLanguage } from '../i18n/register.js';
 import type { CalendarStore } from './calendar-store.js';
 
@@ -60,9 +45,6 @@ export interface SessionApiDeps {
   getAuthOptions: typeof getAuthOptions;
   inspectEmailChallenge: typeof inspectEmailChallenge;
   logoutSession: typeof logoutSession;
-  getCalendarOverview: typeof getCalendarOverview;
-  getEventsPage: typeof getEventsPage;
-  getEventById: typeof getEventById;
   getScoringGuide: typeof getScoringGuide;
 }
 
@@ -75,22 +57,18 @@ export interface SessionEnvironment {
 }
 
 class AccountChanged extends Error {}
-class CalendarChanged extends Error {}
+type ReadProfile = (
+  expected: string | null,
+  signal: AbortSignal,
+) => ReturnType<typeof persistDefaultTimeZone>;
 
 interface AuthenticatedSnapshot {
   kind: 'authenticated';
   profile: Profile;
   timeZone: string;
-  language: string;
-  previewLanguage: boolean;
-  overviewMonth: string;
-  overviewResult: ConditionalResult<CalendarOverview>;
-  redirectMonth: string | null;
+  previewLanguage: string | null;
+  calendar: Awaited<ReturnType<CalendarStore['prepareSessionLoad']>>;
   guideResult: ConditionalResult<Guide>;
-  eventWindow: EventWindow | null;
-  eventWindowResult: ConditionalResult<ActivityPage> | null;
-  resolvedEvent: Activity | null;
-  missingEventId: string | null;
 }
 
 type SessionLoadResult =
@@ -104,9 +82,6 @@ const defaultApi: SessionApiDeps = {
   getAuthOptions,
   inspectEmailChallenge,
   logoutSession,
-  getCalendarOverview,
-  getEventsPage,
-  getEventById,
   getScoringGuide,
 };
 
@@ -148,13 +123,15 @@ async function loadSignedOutBootstrap(
   let inspectError: string | null = null;
   let language: string | undefined;
 
-  if (token) {
+  if (token === '') {
+    inspectError = 'This link is invalid or has expired.';
+  } else if (token) {
     try {
       const info = await api.inspectEmailChallenge({ token, signal });
-      proofSalt = info.salt ?? '';
-      settingPassword = info.settingPassword !== false;
+      proofSalt = info.salt;
+      settingPassword = info.settingPassword;
       requiresPassword = info.requiresPassword !== false;
-      purpose = info.purpose ?? 'register';
+      purpose = info.purpose;
       language = info.language;
       mode = 'complete';
     } catch (error) {
@@ -210,187 +187,31 @@ async function persistDefaultTimeZone(
   }
 }
 
-interface DeepLinkResolution {
-  resolvedEvent: Activity | null;
-  missingEventId: string | null;
-  fromCache: boolean;
-}
-
-async function resolveDeepLinkEvent(
-  url: URL,
-  profileId: string,
-  sameAccount: boolean,
-  cachedEventsById: ReadonlyMap<string, Activity>,
-  api: SessionApiDeps,
-  signal: AbortSignal,
-): Promise<DeepLinkResolution> {
-  if (url.searchParams.get('screen') !== 'event') {
-    return { resolvedEvent: null, missingEventId: null, fromCache: false };
-  }
-  const id = url.searchParams.get('event') || '';
-  if (!id) {
-    return { resolvedEvent: null, missingEventId: null, fromCache: false };
-  }
-  if (sameAccount) {
-    const cached = cachedEventsById.get(id);
-    if (cached && cached.user_id === profileId) {
-      return { resolvedEvent: cached, missingEventId: null, fromCache: true };
-    }
-  }
-  const fetched = await api.getEventById({ id, expectedAccount: profileId, signal });
-  return fetched
-    ? { resolvedEvent: fetched, missingEventId: null, fromCache: false }
-    : { resolvedEvent: null, missingEventId: id, fromCache: false };
-}
-
-async function reconcileDeepLinkEvent(
-  initial: DeepLinkResolution,
-  overviewChanged: boolean,
-  profileId: string,
-  api: SessionApiDeps,
-  signal: AbortSignal,
-): Promise<{ resolvedEvent: Activity | null; missingEventId: string | null }> {
-  if (!initial.fromCache || !initial.resolvedEvent || !overviewChanged) {
-    return { resolvedEvent: initial.resolvedEvent, missingEventId: initial.missingEventId };
-  }
-  const refreshed = await api.getEventById({
-    id: initial.resolvedEvent.id,
-    expectedAccount: profileId,
-    signal,
-  });
-  return refreshed
-    ? { resolvedEvent: refreshed, missingEventId: null }
-    : { resolvedEvent: null, missingEventId: initial.resolvedEvent.id };
-}
-
-async function resolveOverviewForUrl(params: {
-  url: URL;
-  targetMonth: string;
-  profileId: string;
-  overviewTag: string | null;
-  isInitialBoot: boolean;
-  api: SessionApiDeps;
-  signal: AbortSignal;
-}) {
-  const first = await params.api.getCalendarOverview({
-    month: params.targetMonth,
-    expectedAccount: params.profileId,
-    etag: params.overviewTag,
-    signal: params.signal,
-  });
-  if (!params.isInitialBoot || hasExplicitRoute(params.url) || !first.changed) {
-    return { overviewMonth: params.targetMonth, overviewResult: first, redirectMonth: null };
-  }
-  const lastMonth = first.data.months.at(-1);
-  if (!lastMonth || first.data.months.includes(params.targetMonth)) {
-    return { overviewMonth: params.targetMonth, overviewResult: first, redirectMonth: null };
-  }
-  const latest = await params.api.getCalendarOverview({
-    month: lastMonth,
-    expectedAccount: params.profileId,
-    signal: params.signal,
-  });
-  return { overviewMonth: lastMonth, overviewResult: latest, redirectMonth: lastMonth };
-}
-
-async function loadInitialWindowEvents(params: {
-  eventWindow: EventWindow | null;
-  sameAccount: boolean;
-  eventsWindowKey: string | null;
-  eventsTag: string | null;
-  overviewResult: ConditionalResult<CalendarOverview>;
-  overviewSnapshot: number | null;
-  profileId: string;
-  api: SessionApiDeps;
-  signal: AbortSignal;
-}): Promise<ConditionalResult<ActivityPage> | null> {
-  if (!params.eventWindow) {
-    return null;
-  }
-  const canUseEventsTag =
-    params.sameAccount &&
-    params.eventsWindowKey === params.eventWindow.key &&
-    !params.overviewResult.changed
-      ? params.eventsTag
-      : null;
-  const pageResult = await params.api.getEventsPage({
-    from: params.eventWindow.from,
-    to: params.eventWindow.to,
-    expectedAccount: params.profileId,
-    etag: canUseEventsTag,
-    signal: params.signal,
-  });
-  const overviewSnap = params.overviewResult.changed
-    ? params.overviewResult.data.snapshot
-    : params.overviewSnapshot;
-  if (pageResult.changed && overviewSnap !== null && pageResult.data.snapshot !== overviewSnap) {
-    throw new CalendarChanged();
-  }
-  return pageResult;
-}
-
 function resolvePreviewLanguage(url: URL): string | null {
   const raw = url.searchParams.get('lang');
   return raw && isSupportedLanguage(raw) ? raw : null;
 }
 
-function parseInitialRoute(
-  url: URL,
-  deepLink: DeepLinkResolution,
-  timeZone: string,
-  nowMs: number,
-) {
-  const lookup = deepLink.resolvedEvent
-    ? new Map([[deepLink.resolvedEvent.id, deepLink.resolvedEvent]])
-    : new Map();
-  const missing = deepLink.missingEventId ? new Set([deepLink.missingEventId]) : undefined;
-  return parseRoute(url, lookup, {
-    now: todayInTimeZone(timeZone, new Date(nowMs)),
-    missingEventIds: missing,
-  });
-}
-
 async function loadAuthenticatedSnapshot(params: {
   calendar: CalendarStore;
   expectedUserId: string | null;
+  readProfile: ReadProfile;
   guideTag: string | null;
   isInitialBoot: boolean;
   api: SessionApiDeps;
   env: SessionEnvironment;
   signal: AbortSignal;
 }): Promise<AuthenticatedSnapshot> {
-  const fetchedProfile = await params.api.getProfile({ signal: params.signal });
-  if (params.expectedUserId !== null && fetchedProfile.id !== params.expectedUserId) {
-    throw new AccountChanged();
-  }
-  const { profile, timeZone } = await persistDefaultTimeZone(
-    fetchedProfile,
-    params.api,
-    params.signal,
-  );
+  const { profile, timeZone } = await params.readProfile(params.expectedUserId, params.signal);
   const sameAccount = params.expectedUserId === profile.id;
-  const cache = params.calendar.getCacheSnapshot();
   const url = params.env.getUrl();
-  const initialDeepLink = await resolveDeepLinkEvent(
-    url,
-    profile.id,
-    sameAccount,
-    cache.eventsById,
-    params.api,
-    params.signal,
-  );
-  const route = parseInitialRoute(url, initialDeepLink, timeZone, params.env.now());
-  const requestedMonth = visibleMonthForRoute(route);
-  const overviewTag =
-    sameAccount && cache.overviewMonth === requestedMonth ? cache.overviewTag : null;
-  const [overviewData, guideResult] = await Promise.all([
-    resolveOverviewForUrl({
+  const [calendar, guideResult] = await Promise.all([
+    params.calendar.prepareSessionLoad({
       url,
-      targetMonth: requestedMonth,
       profileId: profile.id,
-      overviewTag,
+      timeZone,
+      nowMs: params.env.now(),
       isInitialBoot: params.isInitialBoot,
-      api: params.api,
       signal: params.signal,
     }),
     params.api.getScoringGuide({
@@ -399,57 +220,40 @@ async function loadAuthenticatedSnapshot(params: {
       signal: params.signal,
     }),
   ]);
-  const { resolvedEvent, missingEventId } = await reconcileDeepLinkEvent(
-    initialDeepLink,
-    overviewData.overviewResult.changed,
-    profile.id,
-    params.api,
-    params.signal,
-  );
-  const eventWindow = overviewData.redirectMonth ? null : eventWindowForRoute(route);
-  const eventWindowResult = await loadInitialWindowEvents({
-    eventWindow,
-    sameAccount,
-    eventsWindowKey: cache.eventsWindowKey,
-    eventsTag: cache.eventsTag,
-    overviewResult: overviewData.overviewResult,
-    overviewSnapshot: cache.overviewSnapshot,
-    profileId: profile.id,
-    api: params.api,
-    signal: params.signal,
-  });
   const preview = resolvePreviewLanguage(url);
   return {
     kind: 'authenticated',
     profile,
     timeZone,
-    language: preview ?? profile.language,
-    previewLanguage: Boolean(preview),
-    overviewMonth: overviewData.overviewMonth,
-    overviewResult: overviewData.overviewResult,
-    redirectMonth: overviewData.redirectMonth,
+    previewLanguage: preview,
+    calendar,
     guideResult,
-    eventWindow,
-    eventWindowResult,
-    resolvedEvent,
-    missingEventId,
   };
 }
 
 async function fetchSessionSnapshot(params: {
   calendar: CalendarStore;
   expectedUserId: string | null;
+  readProfile: ReadProfile;
   guideTag: string | null;
   isInitialBoot: boolean;
   api: SessionApiDeps;
   env: SessionEnvironment;
   signal: AbortSignal;
 }): Promise<SessionLoadResult> {
-  if (readEmailHash(params.env.getHash()) !== null) {
-    return {
-      kind: 'signed_out',
-      bootstrap: await loadSignedOutBootstrap(params.env.getHash(), params.api, params.signal),
-    };
+  const originalHash = params.env.getHash();
+  let emailBootstrap: AuthBootstrap | undefined;
+  if (readEmailHash(originalHash) !== null) {
+    const target = params.env.getUrl();
+    const fragment = new URLSearchParams(originalHash.slice(1));
+    fragment.delete('email');
+    target.hash = fragment.toString();
+    params.env.replaceUrl(`${target.pathname}${target.search}${target.hash}`);
+    emailBootstrap = await loadSignedOutBootstrap(originalHash, params.api, params.signal);
+    if (!emailBootstrap.inspectError) {
+      return { kind: 'signed_out', bootstrap: emailBootstrap };
+    }
+    emailBootstrap.token = null;
   }
   try {
     return await loadAuthenticatedSnapshot(params);
@@ -457,7 +261,7 @@ async function fetchSessionSnapshot(params: {
     if (isUnauthorizedError(error)) {
       return {
         kind: 'signed_out',
-        bootstrap: await loadSignedOutBootstrap(params.env.getHash(), params.api, params.signal),
+        bootstrap: emailBootstrap ?? (await loadSignedOutBootstrap('', params.api, params.signal)),
       };
     }
     if (isConflictError(error)) {
@@ -530,8 +334,96 @@ export class SessionStore {
     return this.refreshing.peek() || this.signingOut.peek();
   }
 
+  private profileScope = new AbortController();
+  private profileTail: Promise<void> | null = null;
+
+  private enqueueProfile<T>(task: () => Promise<T>): Promise<T> {
+    const scope = this.profileScope.signal;
+    const run = async () => {
+      scope.throwIfAborted();
+      const value = await task();
+      scope.throwIfAborted();
+      return value;
+    };
+    const result = this.profileTail ? this.profileTail.then(run) : run();
+    const tail = result.then(
+      () => {},
+      () => {},
+    );
+    this.profileTail = tail;
+    void tail.then(() => {
+      if (this.profileTail === tail) {
+        this.profileTail = null;
+      }
+    });
+    return result;
+  }
+
+  runProfileOperation = <T>(
+    accountId: string,
+    signal: AbortSignal | undefined,
+    task: (signal: AbortSignal) => Promise<T>,
+  ) => {
+    const scope = this.profileScope.signal;
+    return this.enqueueProfile(() => {
+      const active = signal ? AbortSignal.any([signal, scope]) : scope;
+      active.throwIfAborted();
+      if (this.userId !== accountId || this.signingOut.peek()) {
+        throw new DOMException('Session changed.', 'AbortError');
+      }
+      return task(active);
+    });
+  };
+
+  saveProfile = (params: Parameters<typeof updateProfile>[0]) =>
+    this.runProfileOperation(params.expectedAccount, params.signal, async (signal) => {
+      const updated = await this.api.updateProfile({ ...params, signal });
+      signal.throwIfAborted();
+      if (updated.id !== params.expectedAccount) {
+        throw new AccountChanged();
+      }
+      this.setProfile((current) => ({
+        ...current,
+        ...(params.target ? { target: updated.target } : {}),
+        ...(params.language ? { language: updated.language } : {}),
+        ...(params.timeZone ? { time_zone: updated.time_zone } : {}),
+      }));
+      if (params.language && getLanguage() !== updated.language) {
+        setLanguage(updated.language);
+      }
+    });
+
+  private readProfile: ReadProfile = (expected, signal) =>
+    this.enqueueProfile(async () => {
+      signal.throwIfAborted();
+      const fetched = await this.api.getProfile({ signal }).catch((error: unknown) => {
+        if (!signal.aborted && (isUnauthorizedError(error) || isConflictError(error))) {
+          this.resetProfileQueue();
+        }
+        throw error;
+      });
+      signal.throwIfAborted();
+      if (expected !== null && fetched.id !== expected) {
+        this.resetProfileQueue();
+        throw new AccountChanged();
+      }
+      const result = await persistDefaultTimeZone(fetched, this.api, signal);
+      signal.throwIfAborted();
+      if (expected !== null) {
+        this.setProfile(result.profile);
+      }
+      return result;
+    });
+
+  private resetProfileQueue() {
+    this.profileScope.abort();
+    this.profileScope = new AbortController();
+    this.profileTail = null;
+  }
+
   private clearSessionCache() {
-    this.calendar.clearTags();
+    pendingApproval.peek()?.cancel();
+    this.resetProfileQueue();
     this.guideTag = null;
     this.userId = null;
     this.oauthShown = false;
@@ -555,7 +447,7 @@ export class SessionStore {
       this.phase.peek() === 'signed_out' &&
       currentBootstrap !== null &&
       currentBootstrap.token === bootstrap.token;
-    if (stayingSignedOut) {
+    if (stayingSignedOut && !bootstrap.inspectError) {
       this.connectionError.value = '';
       if (currentBootstrap.telegramAvailable !== bootstrap.telegramAvailable) {
         this.authBootstrap.value = {
@@ -607,27 +499,29 @@ export class SessionStore {
   }
 
   private commitAuthenticated(result: AuthenticatedSnapshot) {
+    // A queued mutation may already have committed while calendar data was loading.
+    const currentProfile = this.profile.peek();
+    const profile =
+      this.userId === result.profile.id && currentProfile ? currentProfile : result.profile;
+    const language = result.previewLanguage ?? profile.language;
     setCalendarTimeZone(result.timeZone);
-    if (result.language !== getLanguage()) {
-      setLanguage(result.language, { persist: !result.previewLanguage });
+    if (language !== getLanguage()) {
+      setLanguage(language, { persist: !result.previewLanguage });
     }
     const wasAuthenticated = this.phase.peek() === 'authenticated';
-    const currentProfile = this.profile.peek();
-    const switchedAccount = currentProfile !== null && currentProfile.id !== result.profile.id;
+    const switchedAccount = currentProfile !== null && currentProfile.id !== profile.id;
     if (result.guideResult.changed) {
       this.guideTag = result.guideResult.etag;
     }
-    this.userId = result.profile.id;
+    this.userId = profile.id;
     this.lastRefreshAt = this.env.now();
 
-    let nextOAuth = switchedAccount
-      ? null
-      : syncOAuthProfile(this.oauthRequest.peek(), result.profile);
+    let nextOAuth = switchedAccount ? null : syncOAuthProfile(this.oauthRequest.peek(), profile);
     if (!this.oauthShown) {
       const rawOAuth = this.env.getUrl().searchParams.get('oauth');
       if (rawOAuth) {
         this.oauthShown = true;
-        nextOAuth = { raw: rawOAuth, profile: result.profile };
+        nextOAuth = { raw: rawOAuth, profile };
       }
     }
 
@@ -636,38 +530,21 @@ export class SessionStore {
     const shouldSyncRoute =
       !wasAuthenticated ||
       switchedAccount ||
-      result.overviewResult.changed ||
+      result.calendar.changed ||
       result.guideResult.changed ||
-      Boolean(result.eventWindowResult?.changed) ||
-      Boolean(result.resolvedEvent) ||
-      Boolean(result.missingEventId) ||
       dayChanged;
 
-    if (!wasAuthenticated && result.redirectMonth) {
+    if (!wasAuthenticated && result.calendar.redirectMonth) {
       const currentUrl = this.env.getUrl();
-      const target = new URL(`/month/${result.redirectMonth}`, currentUrl);
-      const rawLang = currentUrl.searchParams.get('lang');
-      if (rawLang && isSupportedLanguage(rawLang)) {
-        target.searchParams.set('lang', rawLang);
-      }
-      this.env.replaceUrl(`${target.pathname}${target.search}${target.hash}`);
+      currentUrl.pathname = `/month/${result.calendar.redirectMonth}`;
+      this.env.replaceUrl(`${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
     }
 
     batch(() => {
-      this.calendar.applySessionLoad({
-        accountId: result.profile.id,
-        switchedAccount,
-        overviewMonth: result.overviewMonth,
-        overviewResult: result.overviewResult,
-        redirectMonth: result.redirectMonth,
-        eventWindow: result.eventWindow,
-        eventWindowResult: result.eventWindowResult,
-        resolvedEvent: result.resolvedEvent,
-        missingEventId: result.missingEventId,
-      });
+      result.calendar.apply();
       this.phase.value = 'authenticated';
       this.syncError.value = null;
-      this.profile.value = result.profile;
+      this.profile.value = profile;
       this.authBootstrap.value = null;
       if (result.guideResult.changed) {
         this.scoringGuide.value = result.guideResult.data;
@@ -687,11 +564,12 @@ export class SessionStore {
     isCurrent: () => boolean,
     accountChanged: boolean,
     passive: boolean,
-  ): Promise<'done' | 'retry-account' | 'retry-calendar'> {
+  ): Promise<'done' | 'retry-account' | 'retry-snapshot'> {
     try {
       const result = await fetchSessionSnapshot({
         calendar: this.calendar,
         expectedUserId: this.userId,
+        readProfile: this.readProfile,
         guideTag: this.guideTag,
         isInitialBoot: this.phase.peek() !== 'authenticated',
         api: this.api,
@@ -715,13 +593,14 @@ export class SessionStore {
       if (!isCurrent()) {
         return 'done';
       }
+      if (error instanceof CalendarChanged && attempt === 0) {
+        // Reconfirm the account before restarting the entire interrupted snapshot.
+        return 'retry-snapshot';
+      }
       if (error instanceof AccountChanged && attempt === 0) {
         this.clearSessionCache();
+        this.calendar.invalidateScope();
         return 'retry-account';
-      }
-      if (error instanceof CalendarChanged && attempt === 0) {
-        this.calendar.clearTags();
-        return 'retry-calendar';
       }
       this.commitError(
         'Could not connect to the server.',
@@ -736,7 +615,7 @@ export class SessionStore {
     if (this.signOutPromise) {
       return;
     }
-    if (passive && this.controller) {
+    if (passive && (this.controller || this.authBootstrap.peek()?.token)) {
       return;
     }
     this.controller?.abort();
@@ -805,6 +684,7 @@ export class SessionStore {
     this.calendar.abortPending();
     const activeController = new AbortController();
     this.signOutController = activeController;
+    this.resetProfileQueue();
     this.signingOut.value = true;
     const activePromise = this.performSignOut(currentGen, activeController);
     if (this.signOutController === activeController) {
@@ -886,6 +766,7 @@ export class SessionStore {
       window.removeEventListener('hashchange', onHashChange);
       query.removeEventListener('change', onMediaChange);
       this.generation += 1;
+      this.resetProfileQueue();
       this.controller?.abort();
       this.controller = null;
       this.refreshing.value = false;

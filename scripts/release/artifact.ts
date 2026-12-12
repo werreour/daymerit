@@ -1,0 +1,172 @@
+import { ReleaseError } from './configuration.js';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  cpSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
+import { z } from 'zod';
+import { type WorkerConfig, type Target, targetConfig } from './worker-config.js';
+
+export const artifact = 'output/release';
+export const configPath = 'output/release-wrangler.json';
+export const shaSchema = z.string().regex(/^[a-f0-9]{40}$/);
+
+export function releaseEnvironment(env: NodeJS.ProcessEnv) {
+  return {
+    PATH: env.PATH,
+    HOME: env.HOME,
+    TMPDIR: env.TMPDIR,
+    PLAYWRIGHT_BROWSERS_PATH: env.PLAYWRIGHT_BROWSERS_PATH,
+    WRANGLER_SEND_METRICS: 'false',
+    CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false',
+    HUSKY: '0',
+    CI: 'true',
+  };
+}
+
+export function wrangler(args: string[], live = false) {
+  const env = releaseEnvironment(process.env);
+  execFileSync(
+    process.execPath,
+    [
+      resolve('node_modules/wrangler/bin/wrangler.js'),
+      '--config',
+      'release-wrangler.json',
+      ...args,
+    ],
+    {
+      cwd: 'output',
+      env: live
+        ? {
+            ...env,
+            CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
+            CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
+          }
+        : env,
+      stdio: ['ignore', 'inherit', 'inherit'],
+    },
+  );
+}
+
+function writeConfig(config: WorkerConfig, packaged: boolean) {
+  const base = packaged ? 'release' : '..';
+  const database = config.d1_databases[0];
+  const mapped = {
+    ...config,
+    main: packaged ? 'release/server/worker.mjs' : `../${config.main}`,
+    assets: { ...config.assets, directory: `${base}/dist` },
+    d1_databases: [{ ...database, migrations_dir: `${base}/migrations` }],
+  };
+  writeFileSync(configPath, JSON.stringify(mapped));
+}
+
+export function contentsDigest(root: string) {
+  const hash = createHash('sha256');
+  for (const name of readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()) {
+    const file = join(root, name);
+    const stat = lstatSync(file);
+    if (stat.isDirectory()) {
+      continue;
+    }
+    if (!stat.isFile() || name.split('/').some((part) => part.startsWith('.'))) {
+      throw new ReleaseError('Unsupported file in release package.');
+    }
+    const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
+    hash.update(JSON.stringify([name, digest]));
+  }
+  return hash.digest('hex');
+}
+
+function manifest(root: string, sha: string, target: Target, config: WorkerConfig) {
+  const version = z
+    .object({ buildId: z.string().regex(/^[a-f0-9]{64}$/) })
+    .parse(JSON.parse(readFileSync(join(root, 'dist/version.json'), 'utf8')));
+  for (const path of [
+    'dist/index.html',
+    'dist/app.js',
+    'dist/sw.js',
+    'server/worker.mjs',
+    'migrations/0001_events.sql',
+  ]) {
+    if (!lstatSync(join(root, path)).isFile()) {
+      throw new ReleaseError('Missing release file');
+    }
+  }
+  return { sha: shaSchema.parse(sha), target, buildId: version.buildId, config };
+}
+
+export function verifyPackage(
+  root: string,
+  sha: string,
+  target: Target,
+  config: WorkerConfig,
+  expected: string,
+) {
+  if (contentsDigest(root) !== expected) {
+    throw new ReleaseError('Release digest mismatch');
+  }
+  const files = readdirSync(root).sort().join(',');
+  if (
+    files !== 'dist,manifest.json,migrations,server' ||
+    readdirSync(join(root, 'server')).join(',') !== 'worker.mjs' ||
+    readdirSync(join(root, 'migrations')).some((path) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(path))
+  ) {
+    throw new ReleaseError('Unexpected artifact content.');
+  }
+  const metadata = manifest(root, sha, target, config);
+  if (JSON.stringify(metadata) !== readFileSync(join(root, 'manifest.json'), 'utf8')) {
+    throw new ReleaseError('Release source, environment or configuration mismatch');
+  }
+  return metadata;
+}
+
+export function preflightPackage(sha: string, target: Target, digest: string) {
+  const config = targetConfig(target, process.env.PREVIEW_DATABASE_ID);
+  const metadata = verifyPackage(artifact, sha, target, config, digest);
+  writeConfig(config, true);
+  wrangler(['deploy', '--dry-run', '--no-bundle']);
+  return metadata;
+}
+
+// Build outside the secret-bearing job. Reject changes to tested bytes before packaging.
+export function checkAndBundle(sha: string, target: Target) {
+  const config = targetConfig(target, process.env.PREVIEW_DATABASE_ID);
+  const env = releaseEnvironment(process.env);
+  const npm = (script: string, releaseTests = false) =>
+    execFileSync('npm', ['run', script], {
+      env: releaseTests ? { ...env, DAYMERIT_RELEASE_TESTS: '1' } : env,
+      stdio: 'inherit',
+    });
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  if (shaSchema.parse(sha) !== head) {
+    throw new ReleaseError('Checkout is not the selected release commit');
+  }
+  for (const path of [artifact, 'output/release-bundle']) {
+    rmSync(path, { recursive: true, force: true });
+  }
+  mkdirSync(join(artifact, 'server'), { recursive: true });
+  npm('check:commit');
+  npm('test', true);
+  npm('build');
+  writeConfig(config, false);
+  wrangler(['deploy', '--dry-run', '--outdir', 'release-bundle']);
+  cpSync('output/release-bundle/worker.js', join(artifact, 'server/worker.mjs'));
+  cpSync('migrations', join(artifact, 'migrations'), { recursive: true });
+  const assets = contentsDigest('dist');
+  npm('test:e2e', true);
+  npm('scan:publication');
+  cpSync('dist', join(artifact, 'dist'), { recursive: true });
+  if (assets !== contentsDigest(join(artifact, 'dist'))) {
+    throw new ReleaseError('Public files changed during release checks');
+  }
+  const metadata = manifest(artifact, sha, target, config);
+  writeFileSync(join(artifact, 'manifest.json'), JSON.stringify(metadata));
+  return contentsDigest(artifact);
+}

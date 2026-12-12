@@ -14,7 +14,8 @@ export interface DeliveryLease {
   release(terminal: boolean): Promise<boolean>;
 }
 
-export type LeaseClaimResult = { lease: DeliveryLease } | { response: Response };
+export type LeaseClaimResult =
+  { lease: DeliveryLease; rateAdmitted: boolean } | { outcome: 'settled' | 'busy' };
 
 function activeLeaseGuard(updateId: number, attempt: number, now: number) {
   return and(
@@ -131,10 +132,16 @@ export async function claimDeliveryLease(
       },
       setWhere: reclaimCondition,
     })
-    .returning({ attempts: telegramDeliveries.attempts })
+    .returning({
+      attempts: telegramDeliveries.attempts,
+      rateAdmitted: telegramDeliveries.rate_admitted,
+    })
     .get();
   if (claimed) {
-    return { lease: createLeaseHandle(db, updateId, claimed.attempts) };
+    return {
+      lease: createLeaseHandle(db, updateId, claimed.attempts),
+      rateAdmitted: claimed.rateAdmitted > 0,
+    };
   }
   const existing = await orm
     .select({
@@ -146,10 +153,10 @@ export async function claimDeliveryLease(
     .where(eq(telegramDeliveries.update_id, updateId))
     .get();
   if (existing && existing.status !== 'processing') {
-    return { response: new Response('OK') };
+    return { outcome: 'settled' };
   }
   if (existing && existing.lease_until > now) {
-    return { response: new Response('Busy', { status: 503 }) };
+    return { outcome: 'busy' };
   }
   if (existing && existing.attempts >= MAX_DELIVERY_ATTEMPTS) {
     const result = await orm
@@ -167,7 +174,7 @@ export async function claimDeliveryLease(
     const changed = result.meta.changes > 0;
     await tryPruneSettledDeliveries(db, changed);
     if (changed) {
-      return { response: new Response('OK') };
+      return { outcome: 'settled' };
     }
     const latest = await orm
       .select({ status: telegramDeliveries.status })
@@ -175,7 +182,7 @@ export async function claimDeliveryLease(
       .where(eq(telegramDeliveries.update_id, updateId))
       .get();
     const settled = latest?.status === 'done' || latest?.status === 'failed';
-    return { response: new Response(settled ? 'OK' : 'Busy', { status: settled ? 200 : 503 }) };
+    return { outcome: settled ? 'settled' : 'busy' };
   }
-  return { response: new Response('Busy', { status: 503 }) };
+  return { outcome: 'busy' };
 }

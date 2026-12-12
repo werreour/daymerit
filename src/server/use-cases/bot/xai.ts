@@ -1,3 +1,4 @@
+import { readBoundedBytes } from '../../core/bytes.js';
 import { guideHasContent, rubricMarkdown } from '../../../shared/rubric.js';
 import { DEFAULT_TARGET, type TargetSettings } from '../../../shared/targets.js';
 import { sliceSafe } from '../../../shared/text.js';
@@ -132,26 +133,7 @@ async function readJsonResponse(response: Response, maxBytes: number): Promise<u
   if (!reader) {
     throw Error('AI response body is empty.');
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const part = await reader.read();
-    if (part.done) {
-      break;
-    }
-    size += part.value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw Error('AI response is too large.');
-    }
-    chunks.push(part.value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const bytes = await readBoundedBytes(reader, maxBytes, () => Error('AI response is too large.'));
   return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 

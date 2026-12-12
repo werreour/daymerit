@@ -24,6 +24,15 @@ export const topbar = css`
     border-bottom: 1px solid var(--line);
   }
 
+  @media (max-width: 460px) {
+    &:has(#first-day-replay) {
+      width: calc(100% - 32px);
+      .${iconButton} {
+        width: clamp(30px, calc((100vw - 158px) / 6), 42px);
+      }
+    }
+  }
+
   @media (max-width: 350px) {
     width: calc(100% - 46px);
 
@@ -319,5 +328,61 @@ export const dates = css`
 
   @media (max-width: 350px) {
     padding-inline: 8px;
+  }
+`;
+
+export const previewCalendar = css`
+  display: contents;
+
+  &::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    background: rgba(20, 31, 22, 0.48);
+    pointer-events: none;
+  }
+
+  &:is([data-preview='month'], [data-preview='week'], [data-preview='day']) {
+    /* Two veils keep the calendar lighter than the surrounding page. */
+    &::before {
+      background: rgb(20 31 22 / 35%);
+    }
+
+    .${calendarWidget} {
+      z-index: 4;
+
+      &::after {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        background: rgb(20 31 22 / 20%);
+        backdrop-filter: blur(0.6px);
+        pointer-events: none;
+      }
+    }
+  }
+
+  &[data-preview='week'] .week-bookmark[aria-current],
+  &[data-preview='month'] .planner-bookmark[aria-current],
+  &[data-preview='day'] [aria-current='date'] {
+    z-index: 2;
+    background: #fff;
+    outline: 1px solid #819478;
+    box-shadow: none;
+    animation: none;
+  }
+
+  @media (max-width: 760px) {
+    .${topbar} {
+      display: none;
+    }
+    &:is([data-preview='rubric'], [data-preview='connections']) .${calendarArea} {
+      display: none;
+    }
+    .${calendarArea} {
+      padding-block: 22px 10px;
+    }
   }
 `;

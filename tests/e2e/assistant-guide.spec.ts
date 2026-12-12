@@ -411,7 +411,7 @@ test('in-app connect guide language selector persists to the signed-in profile',
   request,
 }) => {
   await signup(page, request);
-  await page.goto('/?screen=connect');
+  await page.goto('/connections/mcp');
 
   const picker = page.locator('[data-connect-language-picker="true"]');
   await expect(picker).toBeVisible();
@@ -438,7 +438,7 @@ test('in-app connect guide language failure reverts language and shows an error'
   request,
 }) => {
   await signup(page, request);
-  await page.goto('/?screen=connect');
+  await page.goto('/connections/mcp');
 
   await page.route('**/api/profile', (route) => {
     if (route.request().method() === 'PATCH') {

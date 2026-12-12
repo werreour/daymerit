@@ -1,3 +1,6 @@
+import { userBrowserSessionsWhere } from '../../models/sessions.js';
+import { allowPreviewEmail } from '../../core/preview.js';
+import { notificationStatement } from '../../models/mail.js';
 import {
   and,
   asc,
@@ -9,7 +12,6 @@ import {
   isNull,
   lte,
   ne,
-  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -18,7 +20,7 @@ import {
   type EmailChallengePurpose,
 } from '../../../shared/account-api.js';
 import { publicOrigin } from '../../../shared/config.js';
-import { fail, HttpError } from '../../../shared/errors.js';
+import { failCode } from '../../../shared/errors.js';
 import { text } from '../../../shared/schemas.js';
 import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
@@ -31,7 +33,6 @@ import {
   accountEmails,
   browserSessions,
   emailChallenges,
-  linkedAccounts,
   oauthCodes,
   oauthGrants,
   shortcutTokens,
@@ -47,6 +48,7 @@ const VERIFY_CHALLENGE_SECONDS = 86400;
 const PRUNE_BATCH_SIZE = 100;
 
 export interface Challenge {
+  source_email?: string | null;
   hash: string;
   purpose: EmailChallengePurpose;
   email: string;
@@ -116,10 +118,13 @@ function isChallengePurpose(value: string): value is Challenge['purpose'] {
   return challengePurposes.has(value);
 }
 
-export function emailValue(value: unknown): string {
+export function emailValue(value: unknown, env?: Env): string {
   const email = text(value, 254, 'Email').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    fail('Enter a valid email address.');
+    failCode('INVALID_EMAIL');
+  }
+  if (env && !allowPreviewEmail(env, email)) {
+    failCode('INVALID_EMAIL');
   }
   return email;
 }
@@ -142,25 +147,41 @@ export async function deliver(
   purpose: Challenge['purpose'],
   language: string,
   userId: string | null,
+  job?: { token: string; created_at: number; source_email: string | null },
 ): Promise<void> {
-  const token = randomSecret();
+  const token = job?.token ?? randomSecret();
   const now = timestamp();
   const digest = await hash(token);
   const ttl = purpose === 'reset' ? RESET_CHALLENGE_SECONDS : VERIFY_CHALLENGE_SECONDS;
   const db = database(env);
   await db.batch([
     buildPruneExpiredChallengesQuery(db, now),
-    db.insert(emailChallenges).values({
-      hash: digest,
-      purpose,
-      email,
-      user_id: userId,
-      language,
-      expires_at: now + ttl,
-      created_at: now,
-      password_salt: passwordSalt(),
-    }),
+    db
+      .insert(emailChallenges)
+      .values({
+        hash: digest,
+        source_email: job?.source_email ?? null,
+        purpose,
+        email,
+        user_id: userId,
+        language,
+        expires_at: (job?.created_at ?? now) + ttl,
+        created_at: now,
+        password_salt: passwordSalt(),
+      })
+      .onConflictDoNothing(),
   ]);
+  if (job) {
+    const active = await findActiveChallenge(env, token);
+    if (
+      !active ||
+      active.email !== email ||
+      active.user_id !== userId ||
+      active.purpose !== purpose
+    ) {
+      return;
+    }
+  }
   const origin = localMail(request, env)
     ? new URL(request.url).origin
     : publicOrigin(env.PUBLIC_URL);
@@ -193,6 +214,7 @@ export async function findActiveChallenge(env: Env, token: string): Promise<Chal
   }
   return {
     hash: row.hash,
+    source_email: row.source_email,
     purpose: row.purpose,
     email: row.email,
     user_id: row.user_id,
@@ -319,22 +341,6 @@ export function verificationStatements(
   ];
 }
 
-function recoverySessionPredicate(db: ReturnType<typeof database>, userId: string): SQL {
-  const linkedTelegramIds = db
-    .select({ provider_id: linkedAccounts.provider_id })
-    .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
-  return or(
-    eq(browserSessions.user_id, userId),
-    eq(browserSessions.target_user_id, userId),
-    and(
-      isNull(browserSessions.user_id),
-      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
-    ),
-    and(isNull(browserSessions.user_id), eq(browserSessions.telegram_user_id, userId)),
-  )!;
-}
-
 export function recoveryStatements(
   env: Env,
   challenge: Challenge,
@@ -374,7 +380,7 @@ export function recoveryStatements(
       env,
       db
         .delete(browserSessions)
-        .where(and(recoverySessionPredicate(db, userId), userExists, owned, active)),
+        .where(and(userBrowserSessionsWhere(db, userId), userExists, owned, active)),
     ),
     prepareSql(
       env,
@@ -434,6 +440,7 @@ export function changeEmailStatements(
   salt: string,
   now: number,
   preservePassword: boolean,
+  noticeId: string,
 ): D1PreparedStatement[] {
   const db = database(env);
   const active = activeChallengeGuard(db, challenge.hash, now);
@@ -476,6 +483,13 @@ export function changeEmailStatements(
         );
   return [
     prepareSql(env, update),
+    notificationStatement(
+      env,
+      noticeId,
+      userId,
+      { changedFrom: currentEmail.email },
+      sql`changes()=1 AND ${active} AND ${owned}`,
+    ),
     prepareSql(
       env,
       db
@@ -543,24 +557,4 @@ export function consumeOwnedChallengeStatement(
       )
       .returning({ hash: emailChallenges.hash }),
   );
-}
-
-export async function completeChallengeBatch(
-  env: Env,
-  statements: D1PreparedStatement[],
-): Promise<void> {
-  try {
-    const results = await env.DB.batch(statements);
-    if (!results.at(-1)?.results.length) {
-      fail('This link is invalid or has expired.', 410);
-    }
-  } catch (error) {
-    if (error instanceof HttpError) {
-      throw error;
-    }
-    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
-      fail('This email is already linked. Sign in instead.', 409);
-    }
-    throw error;
-  }
 }

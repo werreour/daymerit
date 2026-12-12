@@ -5,12 +5,10 @@ import {
   isTopModalSheet,
   registerModalSheet,
   unregisterModalSheet,
-  updateModalSheetEscape,
 } from '../ui/modal-stack.js';
-import { RouteLink } from '../ui/RouteLink.js';
+import { ExampleButtons, type TourExample } from './FirstDayExamples.js';
 import { HIGHLIGHT_OPTIONS, type OnboardingHighlight } from './FirstDayGuide.js';
 import * as styles from './FirstDaySpotlight.styles.js';
-import type { Route } from './model.js';
 
 interface SpotlightRect {
   x: number;
@@ -45,6 +43,11 @@ function targetElements(
     }
     return targets;
   }
+  if (highlight === 'finish') {
+    const target =
+      document.getElementById('first-day-replay') ?? document.getElementById('settings-trigger');
+    return target ? [target] : [];
+  }
   const id = highlight === 'rubric' ? 'rubric-link' : 'connections-trigger';
   const node = document.getElementById(id);
   return node ? [node] : [];
@@ -75,10 +78,20 @@ function computeCardPosition(
       top: Math.max(VIEWPORT_MARGIN, (vh - CARD_HEIGHT_ESTIMATE) / 2),
     };
   }
-  const preferredLeft =
+  const calendarEdge =
     highlight === 'review'
-      ? primary.x + primary.width + 18
-      : primary.x + primary.width - CARD_WIDTH;
+      ? document.getElementById('calendar-widget')?.getBoundingClientRect().right
+      : undefined;
+  const rightEdge =
+    calendarEdge && calendarEdge + 18 + CARD_WIDTH + VIEWPORT_MARGIN <= vw
+      ? calendarEdge
+      : Math.max(...rects.map((rect) => rect.x + rect.width));
+  const leftEdge = Math.min(...rects.map((rect) => rect.x));
+  const beside =
+    rightEdge + 18 + CARD_WIDTH + VIEWPORT_MARGIN <= vw
+      ? rightEdge + 18
+      : leftEdge - CARD_WIDTH - 18;
+  const preferredLeft = highlight === 'review' ? beside : primary.x + primary.width - CARD_WIDTH;
   const left = Math.max(
     VIEWPORT_MARGIN,
     Math.min(preferredLeft, vw - CARD_WIDTH - VIEWPORT_MARGIN),
@@ -103,16 +116,26 @@ function useSpotlightTracking(
       setRects([]);
       return undefined;
     }
-    const primary = targetElements(activeHighlight, spotlightWeekIso)[0];
-    if (primary) {
-      const box = primary.getBoundingClientRect();
-      if (box.top < 20 || box.bottom > window.innerHeight - 230) {
-        const reduced =
-          typeof matchMedia === 'function' &&
-          matchMedia('(prefers-reduced-motion: reduce)').matches;
-        primary.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+    const targets = targetElements(activeHighlight, spotlightWeekIso);
+    const card = document.getElementById('first-day-spotlight-card');
+    const reveal = () => {
+      const first = targets.at(0)?.getBoundingClientRect();
+      if (!first || !card) {
+        return;
       }
+      const top = first.top - VIEWPORT_MARGIN;
+      const bottom = targets.at(-1)?.getBoundingClientRect().bottom ?? first.bottom;
+      const available = window.innerWidth <= 760 ? card.offsetTop : window.innerHeight;
+      const overflow = bottom + VIEWPORT_MARGIN - available;
+      if (top < 0 || overflow > 0) {
+        window.scrollBy({ top: Math.min(top, Math.max(0, overflow)), behavior: 'instant' });
+      }
+    };
+    const observer = new ResizeObserver(reveal);
+    if (card) {
+      observer.observe(card);
     }
+    reveal();
     const sameRects = (a: SpotlightRect[], b: SpotlightRect[]): boolean =>
       a.length === b.length &&
       a.every(
@@ -139,6 +162,7 @@ function useSpotlightTracking(
     window.addEventListener('resize', update, { passive: true });
     window.addEventListener('scroll', update, { passive: true, capture: true });
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
@@ -148,15 +172,9 @@ function useSpotlightTracking(
   return rects;
 }
 
-function SpotlightMask({
-  rects,
-  onClose,
-}: {
-  rects: readonly SpotlightRect[];
-  onClose: () => void;
-}) {
+function SpotlightMask({ rects }: { rects: readonly SpotlightRect[] }) {
   return (
-    <svg class={styles.spotlightSvg} aria-hidden="true" onClick={onClose}>
+    <svg class={styles.spotlightSvg} aria-hidden="true">
       <defs>
         <mask id="first-day-spotlight-mask">
           <rect width="100%" height="100%" fill="white" />
@@ -196,91 +214,24 @@ function SpotlightMask({
   );
 }
 
-function SpotlightPreviewLinks({
-  highlight,
-  monthRoute,
-  weekRoute,
-  rubricRoute,
-  onOpenConnections,
-  onClose,
-}: {
-  highlight: OnboardingHighlight;
-  monthRoute: Route;
-  weekRoute: Route;
-  rubricRoute: Route;
-  onOpenConnections: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div class={styles.spotlightPreviewGroup}>
-      {highlight === 'review' && (
-        <>
-          <RouteLink route={monthRoute} className={styles.spotlightSecondaryButton}>
-            {t('Month')}
-          </RouteLink>
-          <RouteLink route={weekRoute} className={styles.spotlightSecondaryButton}>
-            {t('Week')}
-          </RouteLink>
-        </>
-      )}
-      {highlight === 'rubric' && (
-        <RouteLink route={rubricRoute} className={styles.spotlightSecondaryButton}>
-          {t('Scoring guide')}
-        </RouteLink>
-      )}
-      {highlight === 'connections' && (
-        <button
-          type="button"
-          class={styles.spotlightSecondaryButton}
-          onClick={() => {
-            onClose();
-            onOpenConnections();
-          }}
-        >
-          {t('Connections')}
-        </button>
-      )}
-    </div>
-  );
-}
-
 export interface FirstDaySpotlightProps {
   open: boolean;
+  hasReplayButton: boolean;
+  example: TourExample | null;
+  onExample: (example: TourExample | null) => void;
   activeHighlight: OnboardingHighlight;
   spotlightWeekIso: string | null;
-  monthRoute: Route;
-  weekRoute: Route;
-  rubricRoute: Route;
   onSelectHighlight: (highlight: OnboardingHighlight) => void;
-  onOpenConnections: () => void;
-  onClose: () => void;
+  onDone: () => void;
 }
 
-const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function trapSpotlightTab(event: KeyboardEvent, card: HTMLDivElement | null) {
-  if (!card) {
-    return;
-  }
-  const focusable = [...card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)];
-  if (!focusable.length) {
-    event.preventDefault();
-    card.focus({ preventScroll: true });
-    return;
-  }
-  const first = focusable[0]!;
-  const last = focusable[focusable.length - 1]!;
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || !card.contains(active))) {
-    event.preventDefault();
-    last.focus({ preventScroll: true });
-  } else if (!event.shiftKey && (active === last || !card.contains(active))) {
-    event.preventDefault();
-    first.focus({ preventScroll: true });
-  }
-}
-
-function useSpotlightModalFocus(open: boolean, cardRef: { current: HTMLDivElement | null }) {
+function useSpotlightModalFocus(
+  open: boolean,
+  example: TourExample | null,
+  finishWithIcon: boolean,
+  cardRef: { current: HTMLDivElement | null },
+) {
+  const previousExample = useRef<TourExample | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -289,9 +240,6 @@ function useSpotlightModalFocus(open: boolean, cardRef: { current: HTMLDivElemen
     }
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const target =
-      cardRef.current?.querySelector<HTMLElement>('#first-day-spotlight-next') ?? cardRef.current;
-    target?.focus({ preventScroll: true });
     return () => {
       const previous = previousFocusRef.current;
       previousFocusRef.current = null;
@@ -300,6 +248,22 @@ function useSpotlightModalFocus(open: boolean, cardRef: { current: HTMLDivElemen
       }
     };
   }, [open, cardRef]);
+
+  useEffect(() => {
+    const last = previousExample.current;
+    previousExample.current = open ? example : null;
+    if (!open || example || !cardRef.current) {
+      return;
+    }
+    const card = cardRef.current;
+    if (finishWithIcon) {
+      document.getElementById('first-day-replay')?.focus({ preventScroll: true });
+      return;
+    }
+    const stepTarget = last ? `#tour-preview-${last}` : '#first-day-spotlight-next';
+    const target = card.querySelector<HTMLElement>(stepTarget);
+    (target ?? card).focus({ preventScroll: true });
+  }, [open, example, finishWithIcon, cardRef]);
 }
 
 const SPOTLIGHT_MODAL_ID = 'first-day-spotlight';
@@ -310,11 +274,7 @@ function useSpotlightKeyboard(
   prevStep: (typeof HIGHLIGHT_OPTIONS)[number] | undefined,
   nextStep: (typeof HIGHLIGHT_OPTIONS)[number] | undefined,
   onSelectHighlight: (highlight: OnboardingHighlight) => void,
-  onClose: () => void,
 ) {
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
   useEffect(() => {
     if (!open) {
       return undefined;
@@ -324,16 +284,13 @@ function useSpotlightKeyboard(
       layer: 'default',
       inertBackground: false,
       ownsBackdrop: false,
-      onEscape: () => onCloseRef.current(),
+      sheet: cardRef.current,
+      onEscape: () => {
+        // The tour requires explicit completion on the last step.
+      },
     });
     return () => unregisterModalSheet(SPOTLIGHT_MODAL_ID);
-  }, [open]);
-
-  useEffect(() => {
-    if (open) {
-      updateModalSheetEscape(SPOTLIGHT_MODAL_ID, () => onCloseRef.current());
-    }
-  });
+  }, [open, cardRef]);
 
   useEffect(() => {
     if (!open) {
@@ -343,8 +300,12 @@ function useSpotlightKeyboard(
       if (hasOpenModalSheet() || !isTopModalSheet(SPOTLIGHT_MODAL_ID)) {
         return;
       }
-      if (event.key === 'Tab') {
-        trapSpotlightTab(event, cardRef.current);
+      // The final dialog owns the top-bar button, which sits outside its DOM subtree.
+      if (event.key === 'Tab' && !nextStep && cardRef.current?.hasAttribute('aria-owns')) {
+        const replay = document.getElementById('first-day-replay');
+        const back = document.getElementById('first-day-spotlight-prev');
+        event.preventDefault();
+        (document.activeElement === replay ? back : replay)?.focus();
       } else if (event.key === 'ArrowRight' && nextStep) {
         event.preventDefault();
         onSelectHighlight(nextStep.id);
@@ -355,19 +316,19 @@ function useSpotlightKeyboard(
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [open, cardRef, prevStep, nextStep, onSelectHighlight]);
+  }, [open, prevStep, nextStep, onSelectHighlight, cardRef]);
 }
 
 function SpotlightNavButtons({
   prevStep,
   nextStep,
   onSelectHighlight,
-  onClose,
+  onDone,
 }: {
   prevStep: (typeof HIGHLIGHT_OPTIONS)[number] | undefined;
   nextStep: (typeof HIGHLIGHT_OPTIONS)[number] | undefined;
   onSelectHighlight: (highlight: OnboardingHighlight) => void;
-  onClose: () => void;
+  onDone: (() => void) | undefined;
 }) {
   return (
     <div class={styles.spotlightNavGroup}>
@@ -381,14 +342,16 @@ function SpotlightNavButtons({
           {t('Back')}
         </button>
       )}
-      <button
-        id="first-day-spotlight-next"
-        type="button"
-        class={styles.spotlightPrimaryButton}
-        onClick={() => (nextStep ? onSelectHighlight(nextStep.id) : onClose())}
-      >
-        {nextStep ? t('Next') : t('Done')}
-      </button>
+      {(nextStep || onDone) && (
+        <button
+          id="first-day-spotlight-next"
+          type="button"
+          class={styles.spotlightPrimaryButton}
+          onClick={nextStep ? () => onSelectHighlight(nextStep.id) : onDone}
+        >
+          {nextStep ? t('Next') : t('Done')}
+        </button>
+      )}
     </div>
   );
 }
@@ -513,13 +476,10 @@ function useSpotlightVisibility(
     const card = cardRef.current;
     const reduced =
       typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!overlay || !card) {
-      return;
-    }
-    if (reduced || typeof overlay.animate !== 'function') {
+    if (!overlay || !card || reduced || typeof overlay.animate !== 'function') {
       animCleanupRef.current?.();
       animCleanupRef.current = null;
-      animatedOpenRef.current = open;
+      animatedOpenRef.current = Boolean(open && overlay && card);
       if (!open) {
         setRendered(false);
       }
@@ -542,33 +502,52 @@ function useSpotlightVisibility(
   return rendered;
 }
 
+function tourSteps(hasReplay: boolean): typeof HIGHLIGHT_OPTIONS {
+  return [
+    ...HIGHLIGHT_OPTIONS,
+    {
+      id: 'finish',
+      label: 'Replay tour',
+      examples: [],
+      body: hasReplay
+        ? 'Click the replay icon in the top bar to close the tour. Click it again to start over.'
+        : 'Click Done to close the tour. You can replay it in Settings.',
+    },
+  ];
+}
+
 export function FirstDaySpotlight({
   open,
+  hasReplayButton,
+  example,
+  onExample,
   activeHighlight,
   spotlightWeekIso,
-  monthRoute,
-  weekRoute,
-  rubricRoute,
   onSelectHighlight,
-  onOpenConnections,
-  onClose,
+  onDone,
 }: FirstDaySpotlightProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  const rendered = useSpotlightVisibility(open, overlayRef, cardRef);
-  const rects = useSpotlightTracking(open || rendered, activeHighlight, spotlightWeekIso);
+  const rendered = useSpotlightVisibility(open && !example, overlayRef, cardRef);
+  const rects = useSpotlightTracking(
+    !example && (open || rendered),
+    activeHighlight,
+    spotlightWeekIso,
+  );
+  const steps = tourSteps(hasReplayButton);
+  const finishWithIcon = activeHighlight === 'finish' && hasReplayButton;
   const stepIndex = Math.max(
     0,
-    HIGHLIGHT_OPTIONS.findIndex((item) => item.id === activeHighlight),
+    steps.findIndex((item) => item.id === activeHighlight),
   );
-  const current = HIGHLIGHT_OPTIONS[stepIndex] ?? HIGHLIGHT_OPTIONS[0];
-  const prevStep = stepIndex > 0 ? HIGHLIGHT_OPTIONS[stepIndex - 1] : undefined;
-  const nextStep = HIGHLIGHT_OPTIONS[stepIndex + 1];
+  const current = steps[stepIndex] ?? steps[0];
+  const prevStep = stepIndex > 0 ? steps[stepIndex - 1] : undefined;
+  const nextStep = steps[stepIndex + 1];
 
-  useSpotlightModalFocus(open, cardRef);
-  useSpotlightKeyboard(open, cardRef, prevStep, nextStep, onSelectHighlight, onClose);
+  useSpotlightModalFocus(open, example, finishWithIcon, cardRef);
+  useSpotlightKeyboard(open && !example, cardRef, prevStep, nextStep, onSelectHighlight);
 
-  if ((!open && !rendered) || !current) {
+  if (example || (!open && !rendered) || !current) {
     return null;
   }
 
@@ -581,49 +560,46 @@ export function FirstDaySpotlight({
       class={styles.spotlightOverlay}
       data-closing={!open ? 'true' : undefined}
     >
-      <SpotlightMask rects={rects} onClose={onClose} />
+      <SpotlightMask rects={rects} />
       <div
         ref={cardRef}
         id="first-day-spotlight-card"
         class={styles.spotlightCard}
         role="dialog"
         aria-modal="true"
+        aria-owns={finishWithIcon ? 'first-day-replay' : undefined}
         aria-labelledby="first-day-spotlight-title"
+        aria-describedby="first-day-spotlight-description"
         tabIndex={-1}
-        style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
+        style={{ left: `${pos.left}px`, '--card-top': `${pos.top}px` }}
       >
-        <div class={styles.spotlightHeader}>
-          <div class={styles.spotlightTitleGroup}>
-            <span class={styles.spotlightStepBadge}>
-              {stepIndex + 1} / {HIGHLIGHT_OPTIONS.length}
-            </span>
-            <h3 id="first-day-spotlight-title">{t(current.label)}</h3>
-          </div>
-          <button
-            id="first-day-spotlight-close"
-            type="button"
-            class={styles.spotlightClose}
-            aria-label={t('Close')}
-            onClick={onClose}
-          >
-            ×
-          </button>
+        <div class={styles.spotlightTitleGroup}>
+          <span class={styles.spotlightStepBadge}>
+            {stepIndex + 1} / {steps.length}
+          </span>
+          <h3 id="first-day-spotlight-title">{t(current.label)}</h3>
         </div>
-        <p class={styles.spotlightBody}>{t(current.body)}</p>
+        <p
+          id="first-day-spotlight-description"
+          class={styles.spotlightBody}
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {t(current.body)}
+        </p>
         <div class={styles.spotlightFooter}>
-          <SpotlightPreviewLinks
-            highlight={current.id}
-            monthRoute={monthRoute}
-            weekRoute={weekRoute}
-            rubricRoute={rubricRoute}
-            onOpenConnections={onOpenConnections}
-            onClose={onClose}
-          />
+          <div class={styles.spotlightPreviewGroup}>
+            <ExampleButtons
+              examples={current.examples}
+              buttonClass={styles.spotlightSecondaryButton}
+              onSelect={onExample}
+            />
+          </div>
           <SpotlightNavButtons
             prevStep={prevStep}
             nextStep={nextStep}
             onSelectHighlight={onSelectHighlight}
-            onClose={onClose}
+            onDone={finishWithIcon ? undefined : onDone}
           />
         </div>
       </div>

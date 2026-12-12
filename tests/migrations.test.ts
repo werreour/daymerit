@@ -78,9 +78,28 @@ describe('additive SQLite migrations and backup/restore', () => {
       .prepare('SELECT created_at, updated_at, version FROM events WHERE id = ?')
       .get('kept');
 
+    original.exec(`INSERT INTO browser_sessions(cookie_hash,request_hash,pending_until,expires_at,created_at,metadata,purpose,target_user_id)
+      VALUES ('pending','pending-request',500,500,1,'{}','link','legacy-email')`);
     for (const name of migrations.filter((name) => name >= '0018')) {
       original.exec(readFileSync(`migrations/${name}`, 'utf8'));
     }
+    assert.equal(original.prepare('SELECT * FROM browser_sessions').get(), undefined);
+    assert.ok(
+      original
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='trigger' AND name='protect_telegram_link'",
+        )
+        .get(),
+    );
+    original.exec(`INSERT INTO users(id) VALUES ('temporary');
+      INSERT INTO browser_sessions(cookie_hash,request_hash,pending_until,expires_at,created_at,metadata,user_id,status,approved_at)
+      VALUES ('temporary','delete-owner',500,500,1,'{}','temporary','approved',1);
+      DELETE FROM users WHERE id='temporary';`);
+    assert.equal(original.prepare('SELECT * FROM browser_sessions').get(), undefined);
+    assert.equal(
+      original.prepare('SELECT email FROM account_emails').get()?.email,
+      'synthetic@example.test',
+    );
     // Migration 0018 rebuilds events with composite PK (user_id, id) without altering rows, revisions, or rollups.
     assert.equal(original.prepare('SELECT title FROM events').get()?.title, 'Synthetic activity');
     assert.deepEqual(

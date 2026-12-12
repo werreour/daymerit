@@ -1,3 +1,5 @@
+import { userBrowserSessionsWhere } from './sessions.js';
+import { notificationStatement } from './mail.js';
 import { and, eq, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { database, prepareSql } from './orm/client.js';
 import { emptyGuide as initialGuide } from './orm/initial-guide.js';
@@ -315,7 +317,7 @@ export async function setUserTimeZoneIfUnset(
   return current?.time_zone ?? null;
 }
 
-export async function deleteAccount(env: Env, userId: string): Promise<void> {
+export async function deleteAccount(env: Env, userId: string, noticeId?: string): Promise<void> {
   const db = database(env);
   const userGrantIds = db
     .select({ id: oauthGrants.id })
@@ -325,21 +327,14 @@ export async function deleteAccount(env: Env, userId: string): Promise<void> {
     .select({ email: accountEmails.email })
     .from(accountEmails)
     .where(eq(accountEmails.user_id, userId));
-  const linkedTelegramIds = db
-    .select({ provider_id: linkedAccounts.provider_id })
-    .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
-  const sessionFilter = or(
-    eq(browserSessions.user_id, userId),
-    eq(browserSessions.target_user_id, userId),
-    and(
-      isNull(browserSessions.user_id),
-      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
-    ),
-    and(isNull(browserSessions.user_id), eq(browserSessions.telegram_user_id, userId)),
-  )!;
+  const sessionFilter = userBrowserSessionsWhere(db, userId);
   // Delete events before user_revisions/summaries so event delete triggers do not recreate rows.
   await env.DB.batch([
+    prepareSql(
+      env,
+      sql`DELETE FROM mail_jobs WHERE user_id=${userId} OR (email IN (SELECT email FROM account_emails WHERE user_id=${userId}) AND kind IN ('register','reset'))`,
+    ),
+    ...(noticeId ? [notificationStatement(env, noticeId, userId, 'deleted')] : []),
     prepareSql(env, db.delete(events).where(eq(events.user_id, userId))),
     prepareSql(env, db.delete(userDailySummaries).where(eq(userDailySummaries.user_id, userId))),
     prepareSql(

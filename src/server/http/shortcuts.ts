@@ -1,3 +1,4 @@
+import { reserveShortcutUsage } from './middlewares/rate-limit.js';
 import type { Context } from 'hono';
 import { fail } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
@@ -7,8 +8,7 @@ import {
   type ShortcutMessageRequest,
 } from '../../shared/shortcut-api.js';
 import { hash } from '../core/crypto.js';
-import { isRecentSession } from '../core/session.js';
-import type { Env, Session, User } from '../core/types.js';
+import type { Env, User } from '../core/types.js';
 import { BotStore } from '../models/bot.js';
 import {
   claimShortcutTurnLease,
@@ -33,14 +33,7 @@ import { json, readBody } from './responses.js';
 const SHORTCUT_BODY_MAX_BYTES = 12_000;
 const SHORTCUT_LEASE_SECONDS = 95;
 
-export async function rotateShortcutToken(
-  env: Env,
-  userId: string,
-  session: Session,
-): Promise<Response> {
-  if (!isRecentSession(session, userId)) {
-    fail('Sign in again before changing linked accounts.', 401);
-  }
+export async function rotateShortcutToken(env: Env, userId: string): Promise<Response> {
   const issued = await issueShortcutToken(env, userId);
   return json(issued);
 }
@@ -159,6 +152,7 @@ export async function postShortcutMessage(
       }
     : undefined;
   try {
+    await reserveShortcutUsage(env, principal.user.id);
     const profile = await resolveShortcutProfile(env, principal.user, payload.timeZone);
     const outcome = await runShortcutTurn(
       env,

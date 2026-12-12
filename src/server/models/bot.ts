@@ -1,3 +1,11 @@
+import {
+  addDays,
+  clippedCivilIso,
+  civilIso,
+  parseCivilDate,
+  DAY_MS,
+} from '../../shared/civil-date.js';
+import { guideUpdate, eventInsert, eventUpdate, eventDelete } from './calendar-writes.js';
 import { and, desc, eq, exists, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   decodeEventCursor,
@@ -25,8 +33,6 @@ export const BOT_FIND_EVENTS_RANGE_MAX_LIMIT = 200;
 export const BOT_FIND_EVENTS_RANGE_MAX_DAYS = 36;
 export const BOT_TEXT_SEARCH_CANDIDATE_LIMIT = 200;
 export const BOT_TEXT_SEARCH_DEFAULT_DAYS = 90;
-
-const ONE_DAY_MS = 86_400_000;
 
 export interface BotOperationRecord {
   arguments: string;
@@ -86,40 +92,13 @@ export interface TurnStateUpdate {
   memorySaved?: boolean | undefined;
 }
 
-function formatUtcIsoDate(ms: number): string {
-  const date = new Date(ms);
-  const year = date.getUTCFullYear();
-  if (year < 1) {
-    return '0001-01-01';
-  }
-  if (year > 9999) {
-    return '9999-12-31';
-  }
-  return date.toISOString().slice(0, 10);
-}
-
-function parseUtcIsoDateMs(isoDate: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
-    return null;
-  }
-  const year = Number(isoDate.slice(0, 4));
-  const month = Number(isoDate.slice(5, 7)) - 1;
-  const day = Number(isoDate.slice(8, 10));
-  const date = new Date(0);
-  date.setUTCFullYear(year, month, day);
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month || date.getUTCDate() !== day) {
-    return null;
-  }
-  return date.getTime();
-}
-
 function inclusiveDaySpan(from: string, to: string): number | null {
-  const fromMs = parseUtcIsoDateMs(from);
-  const toMs = parseUtcIsoDateMs(to);
-  if (fromMs === null || toMs === null || toMs < fromMs) {
+  const start = parseCivilDate(from);
+  const end = parseCivilDate(to);
+  if (!start || !end || end < start) {
     return null;
   }
-  return Math.round((toMs - fromMs) / ONE_DAY_MS) + 1;
+  return (+end - +start) / DAY_MS + 1;
 }
 
 function resolveFindEventsLimit(
@@ -143,12 +122,11 @@ function resolveFindEventsLimit(
 }
 
 function shiftIsoDate(isoDate: string, days: number): string {
-  const year = Number(isoDate.slice(0, 4));
-  const month = Number(isoDate.slice(5, 7)) - 1;
-  const day = Number(isoDate.slice(8, 10));
-  const date = new Date(0);
-  date.setUTCFullYear(year, month, day);
-  return formatUtcIsoDate(date.getTime() + days * ONE_DAY_MS);
+  const date = parseCivilDate(isoDate);
+  if (!date) {
+    fail('Invalid date.', 400);
+  }
+  return clippedCivilIso(addDays(date, days));
 }
 
 interface ScannedActivityRow {
@@ -216,7 +194,7 @@ function resolveTextSearchRange(
   if (from !== undefined) {
     return { from, to };
   }
-  const effectiveTo = to ?? shiftIsoDate(new Date().toISOString().slice(0, 10), 1);
+  const effectiveTo = to ?? shiftIsoDate(civilIso(new Date()), 1);
   return {
     from: shiftIsoDate(effectiveTo, -BOT_TEXT_SEARCH_DEFAULT_DAYS),
     to: effectiveTo,
@@ -267,11 +245,20 @@ export class BotStore {
         SELECT ${id}, ${chatId}, ${this.userId}, ${text}
         FROM users
         WHERE id = ${this.userId}
+        AND NOT EXISTS (SELECT 1 FROM expired_shortcut_keys WHERE id=${id} AND user_id=${this.userId})
         ON CONFLICT(id) DO NOTHING
       `,
     ).run();
     const turn = await this.orm.select().from(botTurns).where(eq(botTurns.id, id)).get();
     if (!turn) {
+      const expired = await this.env.DB.prepare(
+        'SELECT 1 FROM expired_shortcut_keys WHERE id=? AND user_id=?',
+      )
+        .bind(id, this.userId)
+        .first();
+      if (expired) {
+        fail('The replay window for this request has expired.', 410);
+      }
       fail('Account is not available.', 403);
     }
     if (turn.user_id !== this.userId || turn.chat_id !== chatId || turn.user_text !== text) {
@@ -643,80 +630,17 @@ export class BotStore {
     return activity ?? null;
   }
 
-  updateGuideStatement(document: Guide, version: number): D1PreparedStatement {
-    const userExists = exists(
-      this.orm
-        .select({ one: sql`1` })
-        .from(users)
-        .where(eq(users.id, this.userId)),
-    );
-    return prepareSql(
-      this.env,
-      this.orm
-        .update(userRubrics)
-        .set({
-          document: JSON.stringify(document),
-          version: sql`${userRubrics.version} + 1`,
-          updated_at: sql`CURRENT_TIMESTAMP`,
-        })
-        .where(
-          and(eq(userRubrics.user_id, this.userId), eq(userRubrics.version, version), userExists),
-        ),
-    );
+  updateGuideStatement(document: Guide, version: number) {
+    return prepareSql(this.env, guideUpdate(this.orm, this.userId, document, version));
   }
-
-  insertActivityForGuideStatement(
-    id: string,
-    activity: EventInput,
-    guideVersion: number,
-  ): D1PreparedStatement {
-    return prepareSql(
-      this.env,
-      sql`
-        INSERT INTO events(id, date, time, title, points, context, description, user_id)
-        SELECT
-          ${id}, ${activity.date}, ${activity.time}, ${activity.title},
-          ${activity.points}, ${activity.context}, ${activity.description}, ${this.userId}
-        WHERE EXISTS(
-          SELECT 1 FROM users WHERE id = ${this.userId}
-        ) AND EXISTS(
-          SELECT 1 FROM user_rubrics
-          WHERE user_id = ${this.userId} AND version = ${guideVersion}
-        )
-      `,
-    );
+  insertActivityForGuideStatement(id: string, activity: EventInput, guideVersion: number) {
+    return prepareSql(this.env, eventInsert(this.userId, id, activity, guideVersion));
   }
-
-  updateActivityStatement(id: string, version: number, activity: EventInput): D1PreparedStatement {
-    return prepareSql(
-      this.env,
-      this.orm
-        .update(events)
-        .set({
-          date: activity.date,
-          time: activity.time,
-          title: activity.title,
-          points: activity.points,
-          context: activity.context,
-          description: activity.description,
-          version: sql`${events.version} + 1`,
-          updated_at: sql`CURRENT_TIMESTAMP`,
-        })
-        .where(
-          and(eq(events.id, id), eq(events.version, version), eq(events.user_id, this.userId)),
-        ),
-    );
+  updateActivityStatement(id: string, version: number, activity: EventInput) {
+    return prepareSql(this.env, eventUpdate(this.orm, this.userId, id, version, activity));
   }
-
-  deleteActivityStatement(id: string, version: number): D1PreparedStatement {
-    return prepareSql(
-      this.env,
-      this.orm
-        .delete(events)
-        .where(
-          and(eq(events.id, id), eq(events.version, version), eq(events.user_id, this.userId)),
-        ),
-    );
+  deleteActivityStatement(id: string, version: number) {
+    return prepareSql(this.env, eventDelete(this.orm, this.userId, id, version));
   }
 
   updateTimeZoneStatement(timeZone: string): D1PreparedStatement {
@@ -737,14 +661,15 @@ export class BotStore {
     operationId: string,
     argumentsText: string,
     plan: WritePlan,
+    turnId?: string,
   ): Promise<unknown> {
     // Mutation and receipt share a transaction, so retrying cannot apply it twice.
     const resultJson = JSON.stringify(plan.result);
     const receipt = prepareSql(
       this.env,
       sql`
-        INSERT INTO bot_operations(id, arguments, result)
-        SELECT ${operationId}, ${argumentsText}, ${resultJson}
+        INSERT INTO bot_operations(id, arguments, result,turn_id)
+        SELECT ${operationId}, ${argumentsText}, ${resultJson},${turnId ?? null}
         WHERE changes() > 0
       `,
     );

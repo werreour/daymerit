@@ -1,17 +1,31 @@
+import { z } from 'zod';
 import { expect, test } from '@playwright/test';
-import { signup } from './support/email-auth.js';
+import { completeFirstDayTour, signup } from './support/email-auth.js';
 
-test('empty first-day account auto-opens spotlight on first load, steps through highlights, connects a channel, and persists dismissal', async ({
+test('empty first-day account auto-opens spotlight on first load, steps through highlights, and hides the guide after connection', async ({
   page,
   request,
 }, testInfo) => {
-  await signup(page, request, { dismissTour: false });
+  await signup(page, request, { completeTour: false });
   await expect(page.locator('#first-day-guide')).toBeVisible();
   await expect(page.locator('#first-day-title')).toHaveText('Nothing logged yet');
-  // Spotlight tour auto-opens on first page load at Step 1 (Month & week review).
+  // Spotlight tour auto-opens on first page load at Step 1 (Calendar overview).
   await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
-  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Month & week review');
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
 
+  await expect(page.locator('#first-day-replay')).toHaveAccessibleName('Replay tour');
+  await expect(page.locator('#first-day-spotlight-card')).toHaveAccessibleDescription(
+    'Choose Month, Week or Day to explore a calendar with sample activities.',
+  );
+
+  await page.mouse.click(8, 8);
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const tour = page.locator('#first-day-spotlight-card');
+  await expect(tour.getByRole('button', { name: 'Close' })).toHaveCount(0);
+  await expect(page.locator('#first-day-dismiss')).toBeHidden();
+  await expect(tour.getByRole('button', { name: 'Next' })).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
   // Default highlight spotlights Month and a week bookmark on the calendar without shifting week bookmark geometry.
   await expect(page.locator('#first-day-highlight-review')).toHaveAttribute('aria-pressed', 'true');
   const monthClasses = (await page.locator('#month-link').getAttribute('class')) ?? '';
@@ -37,9 +51,20 @@ test('empty first-day account auto-opens spotlight on first load, steps through 
   expect(highlightedBox?.rect.width ?? 999).toBeLessThan(80);
   expect(highlightedBox?.rect.height ?? 999).toBeLessThan(80);
 
-  // Step through Spotlight Tour with Next (Scoring guide -> Connections -> Done) and keep week geometry stable.
+  if (testInfo.project.name === 'desktop') {
+    await expect
+      .poll(async () => {
+        const card = await page.locator('#first-day-spotlight-card').boundingBox();
+        const calendar = await page.locator('#calendar-widget').boundingBox();
+        return !!card && !!calendar && card.x >= calendar.x + calendar.width;
+      })
+      .toBe(true);
+  }
+
+  // Step through Spotlight Tour with Next (Scoring guide -> Connections -> Replay tour) and keep week geometry stable.
   await page.locator('#first-day-spotlight-next').click();
   await expect(page.locator('#first-day-spotlight-title')).toHaveText('Scoring guide');
+  await expect(tour.getByRole('button', { name: 'Next' })).toBeVisible();
   await expect(page.locator('#first-day-highlight-rubric')).toHaveAttribute('aria-pressed', 'true');
   const unhighlightedRect = await page
     .locator(`#dates .week-bookmark[data-week="${highlightedBox?.week ?? ''}"]`)
@@ -56,8 +81,23 @@ test('empty first-day account auto-opens spotlight on first load, steps through 
     'aria-pressed',
     'true',
   );
-  await page.locator('#first-day-spotlight-next').click();
+  await expect(tour.getByRole('button', { name: 'Done' })).toHaveCount(0);
+  await tour.getByRole('button', { name: 'Next' }).click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Replay tour');
+  await expect(tour).toContainText('4 / 4');
+  await expect(tour.getByRole('button', { name: 'Done' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(tour).toHaveAccessibleDescription(
+    /Click the replay icon .* Click it again to start over\./,
+  );
+  const replay = page.locator('#first-day-replay');
+  await expect(replay).toHaveAccessibleName('Close tour');
+  await replay.click();
   await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await expect(replay).toHaveAccessibleName('Replay tour');
+  await replay.click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
+  await completeFirstDayTour(page);
 
   // Reloading does not auto-open the spotlight tour a second time for the same account.
   await page.reload();
@@ -76,16 +116,14 @@ test('empty first-day account auto-opens spotlight on first load, steps through 
   }
   await expect(page.locator('#first-day-guide')).toBeVisible();
 
-  // Switch back to Month & week review and verify preview link opens Month panel cleanly without overlap.
+  // The guide also opens examples without routing to the real calendar.
+  await page.locator('#first-day-preview-month').click();
+  await expect(page.locator('#first-day-example')).toContainText('480 / 600');
+  await page.locator('#first-day-example-return').click();
+  await completeFirstDayTour(page);
+
   await page.locator('#first-day-highlight-review').click();
-  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
-  await page.locator('#first-day-spotlight-card a', { hasText: 'Month' }).click();
-  await expect(page.locator('#side-panel')).toBeVisible();
-  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
-  await expect(page.locator('#first-day-guide')).toBeHidden();
-  await expect(page).toHaveURL(/\/month\/\d{4}-\d{2}\/review/);
-  await page.goBack();
-  await expect(page.locator('#first-day-guide')).toBeVisible();
+  await completeFirstDayTour(page);
 
   // Connect a channel (Apple Shortcuts & Siri) directly from FirstDayGuide and return straight to calendar.
   await page.locator('#first-day-connect-siri').click();
@@ -95,17 +133,134 @@ test('empty first-day account auto-opens spotlight on first load, steps through 
   await expect(page.locator('#shortcut-token-reveal')).toBeVisible();
   await page.locator('#assistant-screen button').first().click();
 
-  // Back on calendar (not Connections dialog): FirstDayGuide celebrates connected channel.
+  // The first configured channel ends automatic onboarding.
   await expect(page.locator('#connections-dialog')).toBeHidden();
-  await expect(page.locator('#first-day-guide')).toBeVisible();
-  await expect(page.locator('#first-day-connected-banner')).toBeVisible();
+  await expect(page.locator('#first-day-guide')).toBeHidden();
+  await expect(page.locator('#first-day-replay')).toBeHidden();
+  await page.locator('#settings-trigger').click();
+  await page.getByRole('button', { name: /^Replay tour/ }).click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
+  await completeFirstDayTour(page);
+  await expect(page.locator('#first-day-guide')).toBeHidden();
+});
 
-  // Dismissing persists across reload for this account.
+test('all five examples stay in the tour without opening live views or changing data', async ({
+  page,
+  request,
+}) => {
+  await signup(page, request, { completeTour: false });
+  const tour = page.locator('#first-day-spotlight-card');
+  const example = page.locator('#first-day-example');
+  const back = page.locator('#first-day-example-return');
+  const button = (name: string) => tour.getByRole('button', { name, exact: true });
+  const calendarUrl = page.url();
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'GET' && req.url().includes('/api/')) {
+      writes.push(req.url());
+    }
+  });
+
+  const returnToTour = async (label: string) => {
+    await expect(page).toHaveURL(calendarUrl);
+    await expect(example.getByRole('link')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(back).toHaveAccessibleName('Back');
+    await expect(back).toBeInViewport();
+    await back.click();
+    await expect(example).toBeHidden();
+    await expect(button(label)).toBeFocused();
+  };
+
+  await button('Month').click();
+  await expect(example).toHaveAccessibleName('Example · Month');
+  await expect(page.locator('#dates .date-points')).toHaveCount(30);
+  await expect(page.locator('#calendar-widget')).toBeInViewport();
+  await expect(example).toContainText('June 2026');
+  await expect(example).toContainText('480 / 600');
+  await expect(example.locator('h4')).toHaveCount(30);
+  await expect(example.locator('.event-row').first()).toContainText('30-minute walk');
+  await expect(page.locator('#side-panel')).toBeHidden();
+  await expect(example).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await example.locator('.event-row').last().scrollIntoViewIfNeeded();
+  await expect(example.locator('.event-row').last()).toBeInViewport();
+  await returnToTour('Month');
+  await expect(page.locator('#dates .date-points')).toHaveCount(0);
+
+  await button('Week').click();
+  await expect(example).toContainText('126 / 140');
+  await expect(page.locator('[data-week="2026-06-01"]')).toHaveAttribute('aria-current', 'true');
+  await expect(example).toHaveAccessibleDescription(/dashed line/);
+  await expect(example.locator('h4')).toHaveCount(7);
+  await expect(example.locator('.week-chart')).toBeVisible();
+  await returnToTour('Week');
+
+  await button('Day').click();
+  await expect(example).toHaveAccessibleDescription(/21 points/);
+  await expect(page.locator('[data-date="2026-06-10"]')).toContainText('+21');
+  await expect(example.locator('.event-row')).toHaveCount(3);
+  await expect(example).toContainText('Morning run');
+  await expect(example).toContainText('Focused work');
+  await expect(example).toContainText('30-minute walk');
+  await returnToTour('Day');
+  await button('Next').click();
+
+  await button('Scoring guide').click();
+  await expect(example.locator('.rubric-rule')).toHaveCount(2);
+  await expect(example).toContainText('30-minute walk');
+  await expect(example).toContainText('+5');
+  await returnToTour('Scoring guide');
+  await button('Next').click();
+
+  await button('Connections').click();
+  await expect(example).toContainText('Telegram: Connected');
+  await expect(example).toContainText('Apple Shortcuts & Siri');
+  await expect(example.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('#connections-dialog')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(example).toBeVisible();
+  await returnToTour('Connections');
+  await button('Next').click();
+  const finish = page.locator('#first-day-replay');
+  await expect(finish).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button('Back')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button('Connections')).toBeVisible();
+  await expect(button('Next')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(finish).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tour).toBeHidden();
+  await expect(page.locator('#first-day-replay')).toBeVisible();
+  expect(writes).toEqual([]);
+
+  await page.locator('#first-day-replay').click();
+  await expect(tour).toBeVisible();
+  await expect(example).toBeHidden();
+  await expect(button('Next')).toBeVisible();
+});
+
+test('the replay button restores a dismissed guide only on an empty unconnected account', async ({
+  page,
+  request,
+}) => {
+  await signup(page, request);
   await page.locator('#first-day-dismiss').click();
-  await expect(page.locator('#first-day-guide')).toBeHidden();
   await page.reload();
-  await expect(page.locator('#calendar-screen')).toBeVisible();
+  await expect(page.locator('#first-day-replay')).toBeVisible();
   await expect(page.locator('#first-day-guide')).toBeHidden();
+  await page.locator('#first-day-replay').click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
+  await completeFirstDayTour(page);
+  await expect(page.locator('#first-day-guide')).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#first-day-guide')).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await page.locator('#first-day-replay').click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
 });
 
 test('populated account never shows first-day onboarding even on an empty month', async ({
@@ -116,6 +271,23 @@ test('populated account never shows first-day onboarding even on an empty month'
   await expect(page.locator('#calendar-screen')).toBeVisible();
   await expect(page.locator('#first-day-guide')).toBeHidden();
 
+  await expect(page.locator('#first-day-replay')).toBeHidden();
+  await page.locator('#settings-trigger').click();
+  await page.getByRole('button', { name: /^Replay tour/ }).click();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
+  await expect(page.locator('#first-day-guide')).toBeHidden();
+  const next = page.locator('#first-day-spotlight-next');
+  await next.click();
+  await next.click();
+  await next.click();
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Replay tour');
+  await expect(page.locator('#first-day-spotlight-description')).toHaveText(
+    'Click Done to close the tour. You can replay it in Settings.',
+  );
+  await expect(page.locator('#first-day-replay')).toBeHidden();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
   // Navigate to an empty future month: populated account still must not show first-day onboarding.
   await page.locator('#next').click();
   await expect(page.locator('#calendar-month-label')).toContainText('2027');
@@ -164,7 +336,9 @@ test('disconnecting the last MCP app updates first-day onboarding state on retur
   });
 
   await page.reload();
-  await expect(page.locator('#first-day-connected-banner')).toBeVisible();
+  await expect(page.locator('#calendar-month-label')).toBeVisible();
+  await expect(page.locator('#first-day-guide')).toBeHidden();
+  await expect(page.locator('#first-day-replay')).toBeHidden();
 
   // Open AI connections from the connected state via Connections hub and disconnect the last app.
   await page.locator('#connections-trigger').click();
@@ -177,6 +351,51 @@ test('disconnecting the last MCP app updates first-day onboarding state on retur
   await page.locator('#assistant-screen button').first().click();
   await expect(page.locator('#connections-dialog')).toBeVisible();
   await page.locator('#connections-close').click();
-  await expect(page.locator('#first-day-connected-banner')).toBeHidden();
+  await expect(page.locator('#first-day-replay')).toBeVisible();
   await expect(page.locator('#first-day-connect-mcp')).toBeVisible();
+});
+
+for (const name of ['demo', 'mobile']) {
+  test(`preview login ${name} has the expected first-day state`, async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#auth-email').fill(`${name}@daymerit.test`);
+    await page.locator('#auth-password').fill('Daymerit-preview-123');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.locator('#calendar-month-label')).toBeVisible();
+    const events = await page.request.get('/api/events');
+    expect(events.ok()).toBe(true);
+    const { events: activities } = z
+      .object({ events: z.array(z.object({ id: z.string() })) })
+      .parse(await events.json());
+    const firstDay = name === 'mobile';
+    expect(activities).toHaveLength(firstDay ? 0 : 20);
+    await expect(page.locator('#first-day-replay')).toBeVisible({ visible: firstDay });
+    await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible({ visible: firstDay });
+  });
+}
+
+test('both calendar spotlight targets stay above the German tour card on a short phone', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await signup(page, request, { completeTour: false });
+  await page.goto('/?lang=de');
+  const card = page.locator('#first-day-spotlight-card');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(card).toBeVisible();
+  const rings = page.locator('#first-day-spotlight-overlay svg > rect[rx]');
+  await expect(rings).toHaveCount(2);
+  await expect
+    .poll(async () => {
+      const box = await card.boundingBox();
+      const bounds = await rings.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { top, bottom } = node.getBoundingClientRect();
+          return { top, bottom };
+        }),
+      );
+      return box && bounds.length === 2 && bounds.every((r) => r.top >= 0 && r.bottom < box.y);
+    })
+    .toBe(true);
 });

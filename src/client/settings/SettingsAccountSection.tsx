@@ -1,3 +1,4 @@
+import { sessionStore } from '../stores/index.js';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   attachAccountEmail,
@@ -103,13 +104,15 @@ function useEmailChangeAndRemove(
     }
     const accountId = profile.id;
     await runScopedTask(openLifetime, setRemovingEmail, onError, async (signal) => {
-      const updated = await removeAccountEmail({ expectedAccount: accountId, signal });
-      if (!signal.aborted) {
-        setConfirmingRemove(false);
-        onStatus(null);
-        onEmailSubmitted();
-        onProfileChange(updated);
-      }
+      await sessionStore.runProfileOperation(accountId, signal, async (signal) => {
+        const updated = await removeAccountEmail({ expectedAccount: accountId, signal });
+        if (!signal.aborted) {
+          setConfirmingRemove(false);
+          onStatus(null);
+          onEmailSubmitted();
+          onProfileChange(updated);
+        }
+      });
     });
   };
 

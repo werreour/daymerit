@@ -1,6 +1,6 @@
 import { SOURCE_URL } from '../../src/shared/config.js';
 import { test, expect } from '@playwright/test';
-import { emailLink, signup } from './support/email-auth.js';
+import { completeFirstDayTour, emailLink, signup } from './support/email-auth.js';
 import { z } from 'zod';
 test('email-first signup, Settings source link, logout and password recovery', async ({
   page,
@@ -26,7 +26,7 @@ test('calendar navigation, week chart, event detail, guide Markdown and settings
   page,
 }) => {
   await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
-  await page.goto('/?month=2026-12&date=2026-12-05');
+  await page.goto('/month/2026-12');
   await expect(page.locator('#range')).toHaveText('December');
   const before = await page.locator('#calendar-widget').boundingBox();
   await page.locator('.week-bookmark').nth(0).click();
@@ -38,13 +38,13 @@ test('calendar navigation, week chart, event detail, guide Markdown and settings
   if (backVisible) {
     await page.locator('#back').click();
   } else {
-    await page.goto('/?month=2026-12&date=2026-12-05');
+    await page.goto('/month/2026-12');
   }
   await page.locator('[data-date="2026-12-05"]').click();
   await expect(page.locator('.event-row')).toBeVisible();
   await page.locator('.event-row').click();
   await expect(page.locator('.event-field')).toHaveCount(2);
-  await page.goto('/?screen=rubric&month=2026-12');
+  await page.goto('/rubric?month=2026-12');
   await expect(page.locator('.rubric-notes h2')).toHaveText('General instruction');
   await page.goto('/?month=2026-12');
   await page.getByRole('button', { name: 'Next month' }).click();
@@ -83,6 +83,7 @@ test('MCP authorization uses signed-in identity and explicit permission consent'
   await page.goto(`/oauth/authorize?${query.toString()}`);
   await expect(page.locator('#oauth-dialog')).toBeVisible();
   await expect(page.locator('#oauth-app-name')).toHaveText('Demo assistant');
+  await expect(page.locator('#oauth-return-host')).toContainText('assistant.example');
   await expect(page.locator('#oauth-permissions')).toContainText('Read your calendar');
   await page.route('https://assistant.example/**', (route) =>
     route.fulfill({ body: 'Authorized' }),
@@ -93,7 +94,7 @@ test('MCP authorization uses signed-in identity and explicit permission consent'
 for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh']) {
   test(`language layout ${lang}`, async ({ page }, info) => {
     await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
-    await page.goto(`/?screen=rubric&month=2026-12&lang=${lang}`);
+    await page.goto(`/rubric?month=2026-12&lang=${lang}`);
     await expect(page.locator('.rubric-rule')).toHaveCount(2);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -146,7 +147,9 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
       animations: 'disabled',
     });
     await page.route('**/api/auth/email/inspect', (route) =>
-      route.fulfill({ json: { purpose: 'register', language: lang } }),
+      route.fulfill({
+        json: { purpose: 'register', language: lang, settingPassword: true, salt: 'aa'.repeat(16) },
+      }),
     );
     await page.goto(`/#email=${'v'.repeat(43)}`);
     await expect(page.locator('#auth-password')).toBeVisible();
@@ -162,8 +165,12 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
   });
 }
 
-test('password recovery completes and the new password works', async ({ page, request }, info) => {
-  const demo = info.project.name === 'mobile' ? 'mobile@daymerit.test' : 'demo@daymerit.test';
+test('password recovery completes and the new password works', async ({ page, request }) => {
+  const seeded = await request.post('/__fixtures/recovery', {
+    headers: { 'x-preview-fixture': 'recovery' },
+  });
+  expect(seeded.ok()).toBe(true);
+  const demo = await seeded.text();
   await page.goto('/');
   await page.getByRole('button', { name: 'Forgot password?', exact: true }).click();
   await page.locator('#auth-email').fill(demo);
@@ -179,8 +186,7 @@ test('password recovery completes and the new password works', async ({ page, re
     page.getByRole('button', { name: 'Save password', exact: true }).click(),
   ]);
   await expect(page.locator('#calendar-screen')).toBeVisible();
-  await page.locator('#first-day-spotlight-close').click();
-  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await completeFirstDayTour(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.locator('#auth-email').fill(demo);
@@ -243,7 +249,7 @@ test('scoring guide Markdown rejects executable links and isolates external navi
       },
     }),
   );
-  await page.goto('/?screen=rubric&month=2026-12');
+  await page.goto('/rubric?month=2026-12');
   const safe = page.locator('.rubric-notes').getByRole('link', { name: 'Safe link' });
   await expect(safe).toHaveAttribute('target', '_blank');
   await expect(safe).toHaveAttribute('rel', 'noopener noreferrer');

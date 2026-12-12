@@ -43,7 +43,7 @@ for (const language of SUPPORTED_LANGUAGES) {
     );
     await page.locator('summary').click();
     await expect(page.locator(`button[lang="${language}"]`)).toHaveAttribute(
-      'aria-pressed',
+      'aria-checked',
       'true',
     );
     await page.keyboard.press('Escape');

@@ -10,11 +10,24 @@ import {
   MAX_FIND_EVENTS_OUTPUT_BYTES,
   MAX_TURN_STATE_BYTES,
   serializeToolOutput,
+  jsonUtf8Bytes,
+  WRITE_RECEIPT_BYTES,
   utf8Bytes,
 } from '../src/server/use-cases/bot/state-budget.js';
 import { botToolCallSchema } from '../src/server/use-cases/bot/tool-definitions.js';
 import { parse } from '../src/shared/schemas.js';
 import { createTestBotService, fixture, sqlRow, type TestReply } from './support.js';
+
+test('large event confirmations fit the reserved state space and retain link data', () => {
+  const event = { id: 'tg-1', date: '2026-03-05', points: 2, version: 1 };
+  const output = serializeToolOutput('add_event', {
+    event: { ...event, title: '星'.repeat(300) },
+    rule: '星'.repeat(2000),
+    quantity: 1,
+  });
+  assert.ok(jsonUtf8Bytes(output) <= WRITE_RECEIPT_BYTES);
+  assert.deepEqual(JSON.parse(output), { event, quantity: 1 });
+});
 
 describe('bot store', () => {
   const { env: config, sqlite } = fixture();

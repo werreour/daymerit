@@ -23,7 +23,6 @@ import {
 import { ensureUser } from '../src/server/models/users.js';
 import {
   type Challenge,
-  completeChallengeBatch,
   consumeOwnedChallengeStatement,
   deliver,
   recoveryStatements,
@@ -374,7 +373,7 @@ async function testEmailSignInAndLoginRequestSessionPruning(): Promise<void> {
     for (let i = 0; i < SESSION_CLEANUP_BATCH + 15; i++) {
       sqlite
         .prepare(
-          "INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, metadata) VALUES(?, ?, 'approved', ?, ?, ?, '{}')",
+          "INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, metadata,user_id,approved_at) SELECT ?, ?, 'approved', ?, ?, ?, '{}',user_id,1 FROM account_emails WHERE email='prune-email@example.test'",
         )
         .run(`expired-sess-${i}`, `expired-req-${i}`, past, past - i, past - 100);
       sqlite
@@ -644,7 +643,7 @@ async function testRevokedGrantsBoundingAndZeroRewrites(): Promise<void> {
       );
 
     const beforeRecovery = readTotalChanges(sqlite);
-    await completeChallengeBatch(env, [
+    await env.DB.batch([
       ...recoveryStatements(env, challenge, 'grants-u1', 'new-dig', 'new-slt', now, false),
       consumeOwnedChallengeStatement(env, challenge, 'grants-u1', 'new-dig', 'new-slt', now),
     ]);
@@ -829,6 +828,10 @@ async function testConnectionsKeysetPaginationEndToEnd(): Promise<void> {
       '?limit=101',
       '?limit=abc',
       '?limit=10&limit=20',
+      '?limit=0x10',
+      '?limit=9007199254740992',
+      '?typo=1',
+      '?__proto__=x',
       '?cursor=not-valid',
       `?cursor=${encodeURIComponent(nonCanonical)}`,
       '?userId=conn-other',

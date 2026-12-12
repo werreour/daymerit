@@ -17,7 +17,7 @@ export const CANONICAL_PAGES: Readonly<Record<string, string>> = {
 const PAGE_SOURCES: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(CANONICAL_PAGES).map(([canonical, html]) => [html, canonical]),
 );
-export const STARTUP = [
+export const PUBLIC_SHELL_FILES = [
   ...Object.values(CANONICAL_PAGES),
   '/app.js',
   '/connect-page.js',
@@ -58,7 +58,7 @@ export function cacheKey(url: URL, navigation: boolean): string | null {
     return isAppShellRoute(url.pathname) ? '/index.html' : null;
   }
   return !url.search &&
-    (STARTUP.includes(url.pathname) || optionalAsset(url.pathname)) &&
+    (PUBLIC_SHELL_FILES.includes(url.pathname) || optionalAsset(url.pathname)) &&
     !url.pathname.endsWith('.html')
     ? url.pathname
     : null;

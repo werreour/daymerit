@@ -61,7 +61,11 @@ function useOAuthSubmission(
           location.assign(data.redirect);
         }
       } catch (error) {
-        if (!controller.signal.aborted && sessionStore.oauthRequest.peek() === request) {
+        if (
+          !controller.signal.aborted &&
+          !isAbortError(error) &&
+          sessionStore.oauthRequest.peek() === request
+        ) {
           if (decision === 'deny') {
             close();
           } else {
@@ -138,10 +142,16 @@ function OAuthConsentDetails({
   accountLabel: string;
 }) {
   const scopes = [...new Set(info.scope.trim().split(/\s+/).filter(Boolean))];
+
+  const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(info.returnHost);
   return (
     <>
-      <p id="oauth-app-name" class={styles.oauthAppName}>
-        {info.name}
+      <p id="oauth-return-host" class={styles.oauthAppName}>
+        {local && <>{t('Local application')} · </>}
+        {t('Return to {host}', { host: info.returnHost })}
+      </p>
+      <p class={settingsNote}>
+        {t('Name supplied by the app')} · <bdi id="oauth-app-name">{info.name}</bdi>
       </p>
       <p id="oauth-account" class={cx(settingsNote, styles.oauthAccount)}>
         {accountLabel}
@@ -153,9 +163,6 @@ function OAuthConsentDetails({
       </ul>
       <div class={styles.oauthMeta}>
         <p class={settingsNote}>{t('You can disconnect this app at any time in Connections.')}</p>
-        <p id="oauth-return-host" class={settingsNote}>
-          {t('Return to {host}', { host: info.returnHost })}
-        </p>
       </div>
     </>
   );

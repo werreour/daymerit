@@ -1,3 +1,4 @@
+import { identityCopy } from '../auth/identity-copy.js';
 import { HttpError } from '../../../shared/errors.js';
 import { Composer, InlineKeyboard, type Context } from 'grammy/web';
 import type {
@@ -9,7 +10,6 @@ import {
   telegramLinkConsent,
   telegramAuthCopy,
   telegramAuthErrorText,
-  type BotMessageKey,
 } from './language.js';
 
 export interface TelegramAuthService {
@@ -31,24 +31,18 @@ function isClientAuthError(error: unknown): error is HttpError {
 
 function formatBrowserDetails(result: TelegramAuthInspectResult, language: string): string {
   const info = result.metadata;
-  const fields: [BotMessageKey, string | undefined][] = [
-    ['siteLabel', info.host],
-    ['requestedAtLabel', new Date(result.createdAt || 0).toISOString()],
-    ['locationLabel', [info.city, info.region, info.country].filter(Boolean).join(', ')],
-    ['ipLabel', info.ip],
-    ['networkLabel', info.network],
-    ['deviceLabel', info.userAgent],
-    ['platformLabel', info.platform],
-    ['browserTimezoneLabel', info.browserTimezone],
-    ['networkTimezoneLabel', info.timezone],
-    ['languageLabel', info.language],
-    ['screenLabel', info.screen],
+
+  const fields: [string, string | undefined][] = [
+    [
+      botText(language, 'locationLabel'),
+      [info.city, info.region, info.country].filter(Boolean).join(', '),
+    ],
+    [botText(language, 'ipLabel'), info.ip],
+    [identityCopy(language, 'browser'), info.browser],
+    [identityCopy(language, 'os'), info.os],
   ];
   const unavailable = botText(language, 'unavailable');
-  return fields
-    .filter(([, value]) => result.purpose !== 'link' || Boolean(value))
-    .map(([label, value]) => `${botText(language, label)} · ${value || unavailable}`)
-    .join('\n');
+  return fields.map(([label, value]) => `${label} · ${value || unavailable}`).join('\n');
 }
 
 function formatAuthPrompt(result: TelegramAuthInspectResult, language: string): string {

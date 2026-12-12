@@ -1,5 +1,4 @@
-export const APP_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-export const APP_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+import { isCivilMonth, parseCivilDate } from './civil-date.js';
 
 export const APP_ASSISTANTS = ['chatgpt', 'grok', 'claude', 'agents', 'other'] as const;
 export const APP_SIRI_PLATFORMS = ['ios', 'mac'] as const;
@@ -34,11 +33,19 @@ function decodeEventSegment(raw: string | undefined): string | null {
   }
 }
 
+export const RUBRIC_PATH = '/rubric';
+export const SETTINGS_PATH = '/settings';
+export function dayReviewPath(date: string): string {
+  return `/day/${date}/review`;
+}
+
 export type AppPathMatch =
   | { kind: 'home' }
   | { kind: 'month'; month: string }
   | { kind: 'month-review'; month: string }
   | { kind: 'day'; date: string }
+  | { kind: 'day-view'; date: string; screen: 'period' | 'calendar' | 'journal' }
+  | { kind: 'stats'; date: string; view: 'month' | 'week' | 'day' }
   | { kind: 'week'; date: string }
   | { kind: 'week-day'; week: string; date: string }
   | { kind: 'event'; eventId: string; scope?: 'day' | 'week' | 'month'; anchor?: string }
@@ -49,21 +56,9 @@ export type AppPathMatch =
   | { kind: 'connect'; channel: 'siri'; platform: 'ios' | 'mac' }
   | { kind: 'connect'; channel: 'mcp'; assistant: string };
 
-function isValidMonth(value: string): boolean {
-  return APP_MONTH_RE.test(value) && !value.startsWith('0000');
-}
-
-function isValidDate(value: string): boolean {
-  if (!APP_DATE_RE.test(value) || value.startsWith('0000')) {
-    return false;
-  }
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
-}
-
 function matchMonthPath(parts: readonly string[]): AppPathMatch | null {
   const month = parts[1];
-  if (!month || !isValidMonth(month)) {
+  if (!month || !isCivilMonth(month)) {
     return null;
   }
   if (parts.length === 2) {
@@ -83,11 +78,18 @@ function matchMonthPath(parts: readonly string[]): AppPathMatch | null {
 
 function matchDayPath(parts: readonly string[]): AppPathMatch | null {
   const date = parts[1];
-  if (!date || !isValidDate(date)) {
+  if (!date || !parseCivilDate(date)) {
     return null;
   }
   if (parts.length === 2) {
     return { kind: 'day', date };
+  }
+  const screen = parts[2];
+  if (
+    parts.length === 3 &&
+    (screen === 'review' || screen === 'calendar' || screen === 'journal')
+  ) {
+    return { kind: 'day-view', date, screen: screen === 'review' ? 'period' : screen };
   }
   if (parts.length === 4 && parts[2] === 'event') {
     const eventId = decodeEventSegment(parts[3]);
@@ -100,13 +102,13 @@ function matchDayPath(parts: readonly string[]): AppPathMatch | null {
 
 function matchWeekPath(parts: readonly string[]): AppPathMatch | null {
   const week = parts[1];
-  if (!week || !isValidDate(week)) {
+  if (!week || !parseCivilDate(week)) {
     return null;
   }
   if (parts.length === 2) {
     return { kind: 'week', date: week };
   }
-  if (parts.length === 4 && parts[2] === 'day' && parts[3] && isValidDate(parts[3])) {
+  if (parts.length === 4 && parts[2] === 'day' && parts[3] && parseCivilDate(parts[3])) {
     return { kind: 'week-day', week, date: parts[3] };
   }
   if (parts.length === 4 && parts[2] === 'event') {
@@ -163,6 +165,14 @@ export function matchAppPath(pathname: string): AppPathMatch | null {
   if (head === 'day') {
     return matchDayPath(parts);
   }
+  if (head === 'stats' && parts.length === 3) {
+    const view = parts[1];
+    const date = parts[2];
+    if ((view === 'month' || view === 'week' || view === 'day') && date && parseCivilDate(date)) {
+      return { kind: 'stats', view, date };
+    }
+    return null;
+  }
   if (head === 'week') {
     return matchWeekPath(parts);
   }
@@ -172,10 +182,10 @@ export function matchAppPath(pathname: string): AppPathMatch | null {
       return { kind: 'event', eventId };
     }
   }
-  if (head === 'rubric' && parts.length === 1) {
+  if (pathname === RUBRIC_PATH) {
     return { kind: 'rubric' };
   }
-  if (head === 'settings' && parts.length === 1) {
+  if (pathname === SETTINGS_PATH) {
     return { kind: 'settings' };
   }
   if (head === 'connections') {

@@ -1,3 +1,4 @@
+import { hasOpenModalSheet } from '../ui/modal-stack.js';
 import type { RefObject } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { getLanguage, t } from '../i18n/register.js';
@@ -5,7 +6,7 @@ import { calendarStore, navigationStore, sessionStore, type RouteState } from '.
 import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
 import { isTouchInputMode } from '../ui/interactions.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
-import { isFirstDayDismissed } from './FirstDayGuide.js';
+import { isFirstDayDismissed, qualifiesForFirstDay } from './FirstDayGuide.js';
 import {
   bounds,
   capitalize,
@@ -252,7 +253,7 @@ function useSidePanelEffects(
     if (!restoreFocus || !page || isTouchInputMode()) {
       return;
     }
-    const oldEventLink = previous?.event ? findEventLink(page, previous.event.id) : null;
+    const oldEventLink = previous?.eventId ? findEventLink(page, previous.eventId) : null;
     const heading = page.querySelector('h2');
     if (heading) {
       heading.tabIndex = -1;
@@ -263,29 +264,25 @@ function useSidePanelEffects(
 }
 
 function usePanelEscape(panelOpen: boolean) {
-  const monthPickerOpen = sessionStore.monthPickerOpen.value;
-  const settingsOpen =
-    sessionStore.settingsOpen.value || navigationStore.activeModal.value === 'settings';
-  const connectionsOpen =
-    sessionStore.connectionsOpen.value || navigationStore.activeModal.value === 'connections';
-  const oauthRequest = sessionStore.oauthRequest.value;
-
   useEffect(() => {
+    if (!panelOpen) {
+      return;
+    }
+    // Menus and comboboxes consume Escape at the target or document before this window fallback.
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
-        !monthPickerOpen &&
-        !settingsOpen &&
-        !connectionsOpen &&
-        !oauthRequest &&
-        panelOpen
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !hasOpenModalSheet()
       ) {
+        event.preventDefault();
         navigationStore.goBack();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [monthPickerOpen, settingsOpen, connectionsOpen, oauthRequest, panelOpen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [panelOpen]);
 }
 
 function panelMobileTitle(route: Route, kind: Screen): string {
@@ -512,7 +509,7 @@ export function SidePanel() {
   const showFirstDayReturn =
     panelOpen &&
     overviewMonth !== null &&
-    availableMonths.length === 0 &&
+    qualifiesForFirstDay(profile, availableMonths.length) &&
     !isFirstDayDismissed(profile?.id);
 
   const routeRef = useRef(navState.route);

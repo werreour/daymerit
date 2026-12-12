@@ -1,18 +1,16 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { updateProfile, type Profile } from '../api/account.js';
+import { sessionStore } from '../stores/index.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
 import { getLanguage, setLanguage, subscribeLanguage } from './register.js';
 
 export interface UseLanguagePersistenceOptions {
   accountId: string | null;
-  setProfile: (updater: (current: Profile) => Profile) => void;
   onError?: ((error: unknown) => void) | undefined;
   onSelectStart?: (() => void) | undefined;
 }
 
 export function useLanguagePersistence({
   accountId,
-  setProfile,
   onError,
   onSelectStart,
 }: UseLanguagePersistenceOptions) {
@@ -64,13 +62,7 @@ export function useLanguagePersistence({
       setLanguage(code);
       const expectedVersion = versionRef.current;
       try {
-        await updateProfile({ language: code, expectedAccount: accountId, signal });
-        if (signal.aborted || token !== tokenRef.current) {
-          return;
-        }
-        setProfile((current) =>
-          current.id === accountId ? { ...current, language: code } : current,
-        );
+        await sessionStore.saveProfile({ language: code, expectedAccount: accountId, signal });
       } catch (error) {
         if (
           !signal.aborted &&
@@ -89,7 +81,7 @@ export function useLanguagePersistence({
         }
       }
     },
-    [accountId, onError, onSelectStart, setProfile],
+    [accountId, onError, onSelectStart],
   );
 
   return { languageSaving, selectLanguage };

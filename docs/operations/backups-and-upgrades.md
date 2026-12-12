@@ -16,7 +16,7 @@ umask 077
 npx wrangler d1 export DB --remote --output=".private-backups/daymerit-$(date -u +%Y%m%dT%H%M%SZ).sql"
 ```
 
-Keep a secure copy of your `.env.production` secrets (especially `PASSWORD_PEPPER`) separately from the database export. Without the original `PASSWORD_PEPPER`, restored `account_emails.password_hash` values cannot verify logins until users complete password recovery.
+Keep a secure copy of your deployment secrets (especially `PASSWORD_PEPPER`) separately from the database export. Without the original `PASSWORD_PEPPER`, restored `account_emails.password_hash` values cannot verify logins until users complete password recovery.
 
 > Never commit backup SQL files or place them under `dist/` or `public/`. Confirm backups stay ignored and verify with `npm run scan:publication` before pushing repository changes.
 
@@ -39,6 +39,7 @@ When testing an upcoming schema migration locally, apply the new SQL migration f
 - Never edit an already-applied migration in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations). Always add a new numbered forward migration.
 - Check whether the migration is backward-compatible with the currently deployed Worker before running `npx wrangler d1 migrations apply DB --remote`.
 - Remember that `npm run deploy` ([scripts/release/deploy.ts](https://github.com/werreour/daymerit/blob/main/scripts/release/deploy.ts)) runs `wrangler d1 migrations apply DB --remote` **before** `wrangler deploy`, and it **does not** take a backup or pause writes automatically.
+- When production has pending migrations, the helper stops unless you selected `backup_ready` at dispatch or supplied `BACKUP_READY=true` for local deployment. Set it only after verifying the backup, compatibility and any required write pause. The helper relies on your confirmation and cannot check whether traffic has stopped.
 
 ## Upgrading Across Migration `0018`
 
@@ -69,10 +70,22 @@ Migration [0020_email_change_challenge.sql](https://github.com/werreour/daymerit
 
 Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/main/migrations/0021_shortcut_tokens.sql) is strictly additive: it creates the `shortcut_tokens` table (`user_id` PK with `ON DELETE CASCADE` to `users(id)`, unique `token_hash`, `created_at`, nullable `last_used_at`) with **no backfill** and no table rebuild. Apply `0021_shortcut_tokens.sql` **before** deploying the new Worker because `profileForUser()` queries `shortcut_tokens` in its batched profile read. The previous Worker build remains compatible after `0021` is applied, and no write pause is required (take a normal remote D1 backup before production upgrades).
 
+## Upgrading across migrations 0022–0026
+
+These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) require a coordinated cutover. Verify the backup and rehearse a restore. Provision both queues and their dead-letter queues in the correct environment. Pause writes, including webhook traffic, and drain old work before applying migrations. All browser sessions and pending logins will be invalidated. Pending email changes must restart. Resume traffic only after verifying the matching Worker, bindings and generation. An older Worker lacks the new approval checks. For rollback, keep writes paused and restore the compatible database and Worker together.
+
+Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup saturation logs indicate that eligible rows remain for later passes. Keep any preview restore isolated from production. Preview deployment intentionally clears application rows and changes the generation after verification.
+
 ## Routine Operator Procedures (Manual)
 
 - **User data export**: Users can self-serve Markdown ZIP downloads (`README.md`, `account.md` including point target settings, `scoring-guide.md`, `days/*.md`) from **Settings → Your data** ([src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)). Bot conversation history (`bot_threads`, `bot_turns`, `bot_operations`) and security/session records are intentionally excluded from the browser download.
-- **Account deletion**: Signed-in users can permanently delete their own accounts from **Settings** (`DELETE /api/account`, requiring a recent session and the localized confirmation phrase), which atomically purges all 19 tenant-scoped tables (including `shortcut_tokens` and `bot_operations` via `json_extract(arguments, '$.userId')`) in a single D1 batch (`deleteAccount()` in [src/server/models/users.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts)). Signing out, removing an email, or disconnecting Telegram does **not** delete an account. If an operator must fulfill a manual deletion request (for example, when an owner has lost access), verify ownership first and delete the account's rows across all active tables (`users`, `user_targets`, `shortcut_tokens`, `account_emails`, `linked_accounts`, `browser_sessions`, `email_challenges`, `events`, `user_rubrics`, `user_revisions`, `user_daily_summaries`, `user_monthly_summaries`, `oauth_codes`, `oauth_grants`, `oauth_tokens`, `bot_turns`, `bot_threads`, and any related `bot_operations`/`mcp_tokens`).
+- **Account deletion** requires recent authentication and the localized confirmation phrase in Settings. One D1 batch removes account data and pending mail, including Shortcuts credentials and bot operations. Cascades and triggers clear related approvals and cancel queued scoring. A final deletion notice can survive without an account reference for up to 48 hours. See [account management](../architecture/auth-and-accounts.md).
 - **Advance shutdown or inactivity notices**: Notice delivery before a planned shutdown or inactivity cleanup is a manual operator workflow using the account's available email or Telegram contact; no automated scheduler sends inactivity warnings or deletes inactive accounts.
 
-For manual deletion, preserve referential and trigger order: remove `oauth_tokens` by the account's grant IDs before removing `oauth_grants`; remove `events` before revisions and summaries, because event-delete triggers recreate rollup/revision rows. Browser-session ownership can appear in `user_id`, `target_user_id`, or `telegram_user_id`; operation receipts encode `userId` inside their `arguments` JSON. Inspect those relationships in an isolated restore and verify no account-owned rows remain before completing a deletion. A blind `DELETE ... WHERE user_id = ...` across all tables is incorrect.
+For manual deletion, verify the requester’s ownership first. Rehearse the current [account deletion logic](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts) in an isolated restore. Record the account ID, email, linked Telegram ID and grant IDs before removing relationships. Check the following data in the same transaction.
+
+- Remove account-bound `mail_jobs` and registration and reset jobs for the address. Check `email_challenges`, `identity_approvals` and active and pending `browser_sessions` by owner and link target. Preserve only the intended final deletion notice.
+- Delete `events` before `user_revisions`, `user_daily_summaries` and `user_monthly_summaries` because triggers update those rows. Include `user_rubrics`, `user_targets` and `shortcut_tokens`.
+- Remove `oauth_tokens` by grant ID before `oauth_grants`. Include `oauth_codes` and legacy `mcp_tokens`.
+- Remove `account_emails` and `linked_accounts` through the normal triggers. Verify matching `scoring_work` rows have no remaining payload, sender or owner. Remove `bot_operations` by the `userId` in their arguments, then `bot_turns` and `bot_threads`.
+- Delete the `users` row last and confirm the account’s `expired_shortcut_keys` were cleared. Verify the result against the restore, including isolation of other accounts.

@@ -34,7 +34,7 @@ function handleSelectKey(
     choose: (index: number) => void;
   },
 ) {
-  if (event.key === 'Escape' && listOpen) {
+  if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && listOpen) {
     event.preventDefault();
     event.stopPropagation();
     actions.closeList();

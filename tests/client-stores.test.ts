@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pendingApproval, promptForApproval } from '../src/client/api/approval.js';
 import { afterEach, describe, test, vi } from 'vitest';
 import {
   ApiError,
@@ -27,11 +28,13 @@ import {
 } from '../src/client/stores/index.js';
 import { calendarDate, iso, type Route } from '../src/client/calendar/model.js';
 import { formatRouteHref, parseRoute } from '../src/client/calendar/route-url.js';
-import { createWouterRouter } from '../src/client/stores/navigation-store.js';
+import { createHistoryRouter } from '../src/client/stores/navigation-store.js';
 import { encodeEventCursor } from '../src/shared/calendar-api.js';
 import { encodeConnectionCursor } from '../src/shared/connections-api.js';
 import { ACCOUNT_PRECONDITION_HEADER } from '../src/shared/config.js';
 import { z } from 'zod';
+import { getLanguage } from '../src/client/i18n/register.js';
+import { matchAppPath } from '../src/shared/app-routes.js';
 
 function makeProfile(id: string, overrides: Partial<Profile> = {}): Profile {
   return {
@@ -622,7 +625,7 @@ describe('client API transport and Preact signal stores', () => {
       now: () => Date.parse('2027-02-15T12:00:00Z'),
     };
 
-    const api: SessionApiDeps = {
+    const api: SessionApiDeps & CalendarApiDeps = {
       async getProfile() {
         if (switchMidFlight) {
           switchMidFlight = false;
@@ -641,7 +644,7 @@ describe('client API transport and Preact signal stores', () => {
         return { telegram: false };
       },
       async inspectEmailChallenge() {
-        return {};
+        return { purpose: 'verify', settingPassword: false, salt: 'aa'.repeat(16), language: 'en' };
       },
       async logoutSession() {
         return { ok: true };
@@ -772,7 +775,7 @@ describe('client API transport and Preact signal stores', () => {
       now: () => Date.parse('2026-12-08T12:00:00Z'),
     };
 
-    const api: SessionApiDeps = {
+    const api: SessionApiDeps & CalendarApiDeps = {
       async getProfile({ signal } = {}) {
         profileCalls += 1;
         if (holdProfile) {
@@ -792,7 +795,7 @@ describe('client API transport and Preact signal stores', () => {
         return { telegram: false };
       },
       async inspectEmailChallenge() {
-        return {};
+        return { purpose: 'verify', settingPassword: false, salt: 'aa'.repeat(16), language: 'en' };
       },
       async logoutSession({ signal } = {}) {
         logoutCalls += 1;
@@ -944,7 +947,7 @@ describe('client API transport and Preact signal stores', () => {
 
   // 5. SessionStore deep-link freshness (A7.3) & NavigationStore date boundaries/transitions (A24, A21, B2.3).
   test('SessionStore deep-link freshness and NavigationStore date boundaries and transition cancellation', async () => {
-    let currentUrl = 'https://daymerit.test/?month=2026-12&screen=event&event=evt-deep';
+    let currentUrl = 'https://daymerit.test/event/evt-deep';
     let overviewChanged = true;
     let snapshot = 1;
     let serverDeepEvent: Activity | null = makeEvent('evt-deep', '2026-12-05', 'user-a', 2);
@@ -960,7 +963,7 @@ describe('client API transport and Preact signal stores', () => {
       now: () => Date.parse('2026-12-08T12:00:00Z'),
     };
 
-    const api: SessionApiDeps = {
+    const api: SessionApiDeps & CalendarApiDeps = {
       async getProfile() {
         return makeProfile('user-a');
       },
@@ -974,7 +977,7 @@ describe('client API transport and Preact signal stores', () => {
         return { telegram: false };
       },
       async inspectEmailChallenge() {
-        return {};
+        return { purpose: 'verify', settingPassword: false, salt: 'aa'.repeat(16), language: 'en' };
       },
       async logoutSession() {
         return { ok: true };
@@ -1056,12 +1059,13 @@ describe('client API transport and Preact signal stores', () => {
         return {
           go: (route) => {
             navigatedRoutes.push(route);
-            navUrl = `https://daymerit.test/?date=${iso(route.anchor)}${route.screen === 'connect' ? '&screen=connect' : ''}`;
+            navUrl = new URL(formatRouteHref(route), navUrl).href;
             onRoute(route);
           },
           back: (fallback) => {
             navigatedRoutes.push(fallback);
-            navUrl = `https://daymerit.test/?date=${iso(fallback.anchor)}`;
+            // Simulate history back to a plain calendar entry without URL-owned modal state.
+            navUrl = new URL(formatRouteHref({ ...fallback, modal: undefined }), navUrl).href;
             onRoute(fallback);
           },
           destroy: () => {
@@ -1151,7 +1155,7 @@ describe('client API transport and Preact signal stores', () => {
       now: () => nowMs,
     };
 
-    const api: SessionApiDeps = {
+    const api: SessionApiDeps & CalendarApiDeps = {
       async getProfile() {
         profileAttempt += 1;
         if (signedOutAuthMode === 'signed_out') {
@@ -1260,7 +1264,7 @@ describe('client API transport and Preact signal stores', () => {
       getUrl: () => new URL(navUrl),
       createRouter: (_parse, _format, onRoute) => ({
         go: (route) => {
-          navUrl = `https://daymerit.test/?date=${iso(route.anchor)}${route.screen === 'connect' ? '&screen=connect' : ''}`;
+          navUrl = new URL(formatRouteHref(route), navUrl).href;
           onRoute(route);
         },
         back: (fallback) => {
@@ -1715,7 +1719,7 @@ describe('client API transport and Preact signal stores', () => {
   });
 
   test('syncs clean path URLs for sheets and modals with full back/forward history support', async () => {
-    const mobileApi: SessionApiDeps = {
+    const mobileApi: SessionApiDeps & CalendarApiDeps = {
       async getProfile() {
         return makeProfile('mobile-user');
       },
@@ -1726,7 +1730,7 @@ describe('client API transport and Preact signal stores', () => {
         return { telegram: false };
       },
       async inspectEmailChallenge() {
-        return {};
+        return { purpose: 'verify', settingPassword: false, salt: 'aa'.repeat(16), language: 'en' };
       },
       async logoutSession() {
         return { ok: true };
@@ -1856,7 +1860,7 @@ describe('client API transport and Preact signal stores', () => {
     unmount();
   });
 
-  test('production createWouterRouter handles direct mobile sheets, deferred back+push, pagehide, and account switches', async () => {
+  test('production createHistoryRouter handles direct mobile sheets, deferred back+push, pagehide, and account switches', async () => {
     vi.useFakeTimers();
     const listeners = new Map<string, Set<() => void>>();
     const stack: Array<{ href: string; state: unknown }> = [
@@ -1929,7 +1933,7 @@ describe('client API transport and Preact signal stores', () => {
 
     try {
       const emitted: Route[] = [];
-      const router = createWouterRouter(
+      const router = createHistoryRouter(
         (url) => parseRoute(url, new Map()),
         formatRouteHref,
         (route) => emitted.push(route),
@@ -2002,4 +2006,187 @@ describe('client API transport and Preact signal stores', () => {
       vi.useRealTimers();
     }
   });
+});
+
+function sessionFixture(path = '/') {
+  const account = { profile: makeProfile('a') };
+  const url = new URL(path, 'https://daymerit.test');
+  const env: SessionEnvironment = {
+    getUrl: () => new URL(url),
+    getHash: () => url.hash,
+    replaceUrl: (href) => {
+      url.href = new URL(href, url).href;
+    },
+    reloadPage: () => {},
+    now: () => Date.parse('2026-12-05T00:00:00Z'),
+  };
+  const api: SessionApiDeps & CalendarApiDeps = {
+    async getProfile() {
+      return account.profile;
+    },
+    async updateProfile({ language, target }) {
+      account.profile = {
+        ...account.profile,
+        ...(language ? { language } : {}),
+        ...(target ? { target: { ...target, usesDefaultTarget: false } } : {}),
+      };
+      return account.profile;
+    },
+    async getAuthOptions() {
+      return { telegram: false };
+    },
+    async inspectEmailChallenge() {
+      throw Error('Unexpected challenge');
+    },
+    async logoutSession() {
+      return { ok: true };
+    },
+    async getCalendarOverview({ month }) {
+      return { changed: true, etag: null, data: { month, months: [month], days: [], snapshot: 1 } };
+    },
+    async getEventsPage() {
+      throw Error('Unexpected page');
+    },
+    async getScoringGuide() {
+      return { changed: false };
+    },
+    async getEventById({ id, expectedAccount }) {
+      return makeEvent(id, '2025-02-01', expectedAccount);
+    },
+  };
+  const calendar = createCalendarStore(api);
+  const session = createSessionStore(calendar, api, env);
+  return { account, api, calendar, session, env };
+}
+
+test('profile queue releases calendar latency and keeps later committed settings until a fresh read', async () => {
+  const { account, api, session } = sessionFixture();
+  await session.refresh();
+  const started = deferred();
+  const finish = deferred();
+  const overview = api.getCalendarOverview;
+  api.getCalendarOverview = async (params) => {
+    started.resolve();
+    await finish.promise;
+    return overview(params);
+  };
+  const refresh = session.refresh();
+  await started.promise;
+  await session.saveProfile({ expectedAccount: 'a', language: 'fr' });
+  await session.saveProfile({ expectedAccount: 'a', target: { period: 'day', points: 45 } });
+  finish.resolve();
+  await refresh;
+  assert.equal(session.profile.peek()?.language, 'fr');
+  assert.equal(session.profile.peek()?.target?.points, 45);
+  assert.equal(getLanguage(), 'fr');
+  account.profile = makeProfile('a', { language: 'de' });
+  await session.refresh();
+  assert.equal(session.profile.peek()?.language, 'de');
+  assert.equal(getLanguage(), 'de');
+});
+
+test('switching accounts cancels an outstanding approval even without a parent signal', async () => {
+  const { account, session } = sessionFixture();
+  await session.refresh();
+  const result = promptForApproval({ channel: 'password', account: 'a', salt: '0'.repeat(32) });
+  const aborted = assert.rejects(result, { name: 'AbortError' });
+  const prompt = pendingApproval.peek();
+  assert.ok(prompt);
+  account.profile = makeProfile('b');
+  await session.refresh();
+  assert.equal(pendingApproval.peek(), null);
+  assert.equal(prompt.signal.aborted, true);
+  await aborted;
+});
+
+test('profile operations serialize through failure and discard queued work on a changed account', async () => {
+  const { account, api, session } = sessionFixture();
+  await session.refresh();
+  const gate = deferred();
+  const updates: string[] = [];
+  api.updateProfile = async ({ language }) => {
+    updates.push(language ?? '');
+    await gate.promise;
+    if (language === 'fr') {
+      throw Error('Save failed');
+    }
+    return makeProfile('a', { language: language ?? 'en' });
+  };
+  const first = session.saveProfile({ expectedAccount: 'a', language: 'fr' });
+  const second = session.saveProfile({ expectedAccount: 'a', language: 'de' });
+  assert.deepEqual(updates, ['fr']);
+  gate.resolve();
+  await assert.rejects(first, /Save failed/);
+  await second;
+  assert.equal(session.profile.peek()?.language, 'de');
+  account.profile = makeProfile('b');
+  const switched = session.refresh();
+  const stale = session.saveProfile({ expectedAccount: 'a', language: 'es' });
+  await assert.rejects(stale, { name: 'AbortError' });
+  await switched;
+  assert.equal(session.profile.peek()?.id, 'b');
+  assert.deepEqual(updates, ['fr', 'de']);
+});
+
+test('an abort-insensitive overview cannot commit after a newer account reuses the event ID', async () => {
+  const { account, api, calendar, session, env } = sessionFixture('/event/same');
+  const nav = createNavigationStore(session, calendar, {
+    getUrl: env.getUrl,
+    createRouter: () => ({ go() {}, back() {}, destroy() {} }),
+    prefersReducedMotion: () => true,
+  });
+  const unmount = nav.mount();
+  try {
+    await session.refresh();
+    assert.equal(calendar.overviewMonth.peek(), '2025-02');
+    assert.equal(nav.route.peek().event?.user_id, 'a');
+    const started = deferred();
+    const gate = deferred();
+    const overview = api.getCalendarOverview;
+    api.getCalendarOverview = async (params) => {
+      if (params.expectedAccount === 'a') {
+        started.resolve();
+        await gate.promise;
+      }
+      return overview(params);
+    };
+    const delayed = session.refresh();
+    await started.promise;
+    account.profile = makeProfile('b', { language: 'fr' });
+    await session.refresh();
+    gate.resolve();
+    await delayed;
+    assert.equal(getLanguage(), 'fr');
+    assert.equal(session.profile.peek()?.id, 'b');
+    assert.equal(nav.route.peek().event?.user_id, 'b');
+    assert.equal(nav.navState.peek().previous?.event, undefined);
+    assert.equal(calendar.eventsById.peek().get('same')?.user_id, 'b');
+    await session.signOut();
+    assert.equal(nav.route.peek().event, undefined);
+    assert.equal(nav.navState.peek().previous, undefined);
+    assert.equal(calendar.eventsById.peek().size, 0);
+  } finally {
+    unmount();
+  }
+});
+
+test('review, journal and statistics links round-trip as validated paths', () => {
+  for (const path of [
+    '/day/2024-02-29',
+    '/day/2024-02-29/review',
+    '/day/2024-02-29/calendar',
+    '/stats/month/2024-02-29',
+    '/stats/week/2024-02-29',
+    '/stats/day/2024-02-29',
+  ]) {
+    assert.ok(matchAppPath(path));
+    const route = parseRoute(new URL(path, 'https://daymerit.test'), new Map());
+    assert.equal(formatRouteHref(route), path);
+  }
+  assert.equal(matchAppPath('/day/2023-02-29/review'), null);
+  assert.equal(matchAppPath('/stats/all/2024-02-29'), null);
+  assert.equal(
+    parseRoute(new URL('https://daymerit.test/?screen=event&event=old'), new Map()).screen,
+    'calendar',
+  );
 });

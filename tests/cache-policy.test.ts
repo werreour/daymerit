@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
-import { cacheKey, localDestination, STARTUP } from '../src/sw/shared/cache-policy.js';
+import { cacheKey, localDestination, PUBLIC_SHELL_FILES } from '../src/sw/shared/cache-policy.js';
 import { formatRouteHref } from '../src/client/calendar/route-url.js';
 import { calendarDate } from '../src/client/calendar/model.js';
 import { matchAppPath } from '../src/shared/app-routes.js';
@@ -61,7 +61,7 @@ describe('service worker cache policy', () => {
       null,
     );
     assert.equal(
-      STARTUP.some((path) => path.startsWith('/connect-media/')),
+      PUBLIC_SHELL_FILES.some((path) => path.startsWith('/connect-media/')),
       false,
       'Connect walkthrough media is lazy, not a startup precache',
     );
@@ -84,7 +84,7 @@ describe('service worker cache policy', () => {
       null,
     );
     assert.equal(
-      STARTUP.some((path) => path.includes('password-strength')),
+      PUBLIC_SHELL_FILES.some((path) => path.includes('password-strength')),
       false,
       'Dictionaries are lazy, not startup downloads',
     );
@@ -117,7 +117,7 @@ describe('service worker cache policy', () => {
       assert.equal(cacheKey(new URL(invalid, origin), true), null, invalid);
     }
     assert.equal(
-      STARTUP.filter((entry) => entry.endsWith('.html')).length,
+      PUBLIC_SHELL_FILES.filter((entry) => entry.endsWith('.html')).length,
       5,
       'Startup precache keeps only the 5 canonical HTML shells, never per-route HTML',
     );

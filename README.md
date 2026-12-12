@@ -57,6 +57,7 @@ Save the **new** database ID from Wrangler's output. Edit `wrangler.jsonc`:
 
 - Give the Worker a unique `name` for your installation.
 - Replace `database_name` and `database_id` with your new database, keeping the binding named `DB`.
+- Rename the scoring and mail queues in both producer and consumer bindings, including the dead-letter destinations. Follow the [queue setup instructions](docs/self-hosting/quickstart.md#4-provision-queues-and-configure-secrets).
 - Replace the custom-domain route with your hostname, such as `daymerit.example.net`.
 - Keep `workers_dev: false`, `preview_urls: false`, the `ASSETS` binding, `assets.run_worker_first`, and all three native rate-limit bindings.
 - If using Resend only, remove the `send_email` block. If using Cloudflare email, replace its sender with your verified sender.
@@ -77,20 +78,16 @@ Do not change internal cookie or database identifiers on an existing installatio
 
 ## 4. Configure private production values
 
-```sh
-cp .env.production.example .env.production
-chmod 600 .env.production
-```
+Routine releases use the [manual GitHub Deploy workflow](docs/contributing/testing-and-ci.md#application-releases). Create the scoring and mail queues and their dead-letter queues before deploying. For self-hosting or emergency local releases, inject the following values into a clean process environment through your secret manager. The helper does not load or create production env files.
 
-Fill the private file:
-
-- `PUBLIC_URL`: your exact HTTPS origin, matching the custom domain and `DEFAULT_PUBLIC_URL`.
+- The release helper derives `PUBLIC_URL` from the target route. If supplied, it must match that exact HTTPS origin.
 - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`: your production bot's token and username.
 - `XAI_API_KEY`, and optionally your available scoring/router model IDs.
 - `PASSWORD_PEPPER`: at least 32 cryptographically random characters. Keep this value stable and backed up; changing it invalidates existing email password credentials until recovery.
 - `EMAIL_FROM`: your verified sender, for example `Daymerit <noreply@automation.example.net>`.
 - `RESEND_API_KEY`: a sending-only key for that sender domain if using Resend. Otherwise configure the `EMAIL` binding.
-- `TELEGRAM_WEBHOOK_SECRET`: a separate random secret, or leave it empty so the helper generates and saves one.
+- `TELEGRAM_WEBHOOK_SECRET`: a separate stable secret of 32–256 random base64url characters.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for the intended installation.
 
 Generate secrets in a password manager or a secure local terminal. Never paste production credentials into issues, docs, screenshots, commits, or chat logs. Do not set `EMAIL_PREVIEW=true` in production.
 
@@ -102,18 +99,20 @@ Verify the sending domain's DNS and inbox delivery before inviting email users. 
 npm run quality
 npm run scan:publication
 npm run preflight
-npx wrangler deploy --dry-run
+npm run release:dry-run
 ```
 
 Review the target Worker, D1 database, custom domain, and sender. For a **new, empty installation**, deploy:
 
 ```sh
-npm run deploy
+BACKUP_READY=true npm run deploy
 ```
 
-The helper validates the Telegram bot, prepares the webhook secret, reruns quality/build/preflight/publication checks, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
+The helper builds once, runs quality/preflight/publication checks, verifies the Telegram bot and D1 identity, applies remote migrations, uploads configuration through Worker secrets, deploys the app/assets, verifies webhook authentication, and registers the Telegram webhook.
 
 It does **not** create your database, take backups, pause writes, or publish your repository. For an existing installation, use the [backup and upgrade procedure](docs/operations/backups-and-upgrades.md) first. Migration `0018` changes the events primary key; an older event writer is not a compatible rollback after that change. Migration `0019` is additive (`user_targets`, no backfill). Migration `0020` rebuilds `email_challenges` in place to allow `change_email` challenges (preserving existing rows and indexes) and adds the `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` indexes. Migration `0021` is additive (`shortcut_tokens`, no backfill).
+
+For [migrations 0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), pause writes and drain background work before upgrading. All browsers must sign in again and pending email changes must restart. Provision the queues first. Confirm the backup and write pause with `backup_ready` on GitHub or `BACKUP_READY=true` locally.
 
 ## 6. Verify your installation
 
@@ -144,4 +143,4 @@ Scoring guides and new activities follow the account's preferred language when s
 
 ## Fork configuration checklist
 
-Public-origin and source-link assertions derive from `DEFAULT_PUBLIC_URL` and `SOURCE_URL` automatically. Review legal and mail assertions if changing support or sender wording, and update source references in `tests/documentation.test.ts` when moving documentation links. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Before deployment, use a clean shell: exported environment variables take precedence over `.env.production`. The helper applies migrations non-interactively and does not guarantee email delivery configuration.
+Public-origin and source-link assertions derive from `DEFAULT_PUBLIC_URL` and `SOURCE_URL` automatically. Review legal and mail assertions if changing support or sender wording, and update source references in `tests/documentation.test.ts` when moving documentation links. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. Inject deployment credentials only when needed. The helper applies migrations non-interactively and does not guarantee email delivery configuration.

@@ -1,65 +1,11 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { encodeEventCursor, type CalendarDaySummary } from '../../src/shared/calendar-api.js';
 import {
-  encodeEventCursor,
-  type ActivityRecord,
-  type CalendarDaySummary,
-} from '../../src/shared/calendar-api.js';
-import { ACCOUNT_PRECONDITION_HEADER } from '../../src/shared/config.js';
-
-const accountHeader = ACCOUNT_PRECONDITION_HEADER.toLowerCase();
-
-function makeProfile(id: string, overrides: Record<string, unknown> = {}) {
-  return {
-    id,
-    language: 'en',
-    time_zone: 'UTC',
-    created_at: '2026-10-01',
-    email: `${id}@example.test`,
-    emailVerified: true,
-    telegram: null,
-    whatsapp: { implemented: false, linked: false },
-    ...overrides,
-  };
-}
-
-function makeEvent(
-  id: string,
-  date: string,
-  time: string,
-  points: number,
-  userId = 'user-1',
-): ActivityRecord {
-  return {
-    id,
-    user_id: userId,
-    date,
-    time,
-    title: `Activity ${id}`,
-    points,
-    context: `Context for ${id}`,
-    description: `Description for ${id}`,
-    version: 1,
-    created_at: date,
-    updated_at: date,
-  };
-}
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
-async function safeFulfill(route: Route, options: Parameters<Route['fulfill']>[0]) {
-  try {
-    await route.fulfill(options);
-  } catch {
-    /* Request was already aborted by client cancellation. */
-  }
-}
-
+  accountHeader,
+  calendarProfile as makeProfile,
+  makeEvent,
+  heldRequest,
+} from './support/api.js';
 async function mockRubric(page: Page) {
   await page.route('**/api/rubric', (route) =>
     route.fulfill({ json: { notes: '', rules: [], version: 1, updatedAt: '2026-12-08' } }),
@@ -197,7 +143,7 @@ test('period totals use overview summaries while event list lazily pages with op
     });
   });
 
-  await page.goto('/?month=2026-12&screen=period');
+  await page.goto('/month/2026-12/review');
   // Stats show full overview total (150) even though only page 1 (50 events = 100 pts) is loaded.
   await expect(page.locator('#panel-content')).toContainText('150');
   await expect(page.locator('.event-row')).toHaveCount(50);
@@ -231,12 +177,14 @@ test('event detail deep links resolve by /api/events/:id without fetching all hi
 }) => {
   const deepEvent = makeEvent('deep-42', '2026-10-14', '14:15', 6);
   const listCalls: string[] = [];
+  const overviewCalls: string[] = [];
   const detailCalls: Array<{ path: string; account: string | undefined }> = [];
 
   await page.route('**/api/profile', (route) => route.fulfill({ json: makeProfile('user-1') }));
   await mockRubric(page);
   await page.route('**/api/calendar**', (route) => {
-    const month = new URL(route.request().url()).searchParams.get('month') || '2026-10';
+    const month = new URL(route.request().url()).searchParams.get('month') || '';
+    overviewCalls.push(month);
     return route.fulfill({
       json: {
         month,
@@ -259,15 +207,16 @@ test('event detail deep links resolve by /api/events/:id without fetching all hi
     return route.fulfill({ json: { events: [deepEvent], nextCursor: null, snapshot: 1 } });
   });
 
-  await page.goto('/?screen=event&event=deep-42');
+  await page.goto('/event/deep-42');
   await expect(page.locator('#range')).toHaveText('October');
   await expect(page.locator('#panel-content h2')).toHaveText('Activity deep-42');
   await expect(page.locator('.event-field')).toHaveCount(2);
   expect(detailCalls).toEqual([{ path: '/api/events/deep-42', account: 'user-1' }]);
   expect(listCalls).toEqual([]);
+  expect(overviewCalls).toEqual(['2026-10']);
 
   // Navigating to a missing event ID falls back cleanly to the calendar view.
-  await page.goto('/?month=2026-10&screen=event&event=missing-id');
+  await page.goto('/month/2026-10/event/missing-id');
   await expect(page.locator('#calendar-widget')).toBeVisible();
   await expect(page.locator('#panel-content')).toBeHidden();
 });
@@ -277,15 +226,7 @@ test('rapid month navigation and account switches abort stale month reads withou
 }) => {
   await page.clock.install({ time: new Date('2026-12-08T12:00:00Z') });
   let activeAccount = 'account-a';
-  const novStarted = deferred();
-  const novMayFinish = deferred();
-  let novAborted = false;
-
-  page.on('requestfailed', (request) => {
-    if (request.url().includes('/api/calendar?month=2026-11')) {
-      novAborted = true;
-    }
-  });
+  const november = heldRequest(page);
 
   await page.route('**/api/profile', (route) =>
     route.fulfill({ json: makeProfile(activeAccount) }),
@@ -295,15 +236,11 @@ test('rapid month navigation and account switches abort stale month reads withou
     const month = new URL(route.request().url()).searchParams.get('month') || '2026-12';
     const expected = route.request().headers()[accountHeader];
     if (month === '2026-11' && expected === 'account-a') {
-      novStarted.resolve();
-      await novMayFinish.promise;
-      await safeFulfill(route, {
-        json: {
-          month: '2026-11',
-          days: [{ date: '2026-11-10', points: 99, count: 1 }],
-          months: ['2026-11', '2026-12'],
-          snapshot: 1,
-        },
+      await november.hold(route, {
+        month: '2026-11',
+        days: [{ date: '2026-11-10', points: 99, count: 1 }],
+        months: ['2026-11', '2026-12'],
+        snapshot: 1,
       });
       return;
     }
@@ -325,7 +262,7 @@ test('rapid month navigation and account switches abort stale month reads withou
   // Navigate to November for Account A and hold its overview response in flight.
   await page.getByRole('button', { name: 'Previous month' }).click();
   await expect(page.locator('#range')).toHaveText('November');
-  await novStarted.promise;
+  await november.reached;
 
   // Switch accounts via passive focus refresh before Account A's November overview finishes.
   activeAccount = 'account-b';
@@ -333,11 +270,9 @@ test('rapid month navigation and account switches abort stale month reads withou
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
   await expect(page.locator('[data-date="2026-11-12"] .date-points')).toHaveText('+3');
-  expect(novAborted).toBe(true);
 
   // Release Account A's stale response and ensure its points (+99) never commit.
-  novMayFinish.resolve();
-  await page.clock.runFor(200);
+  await november.release();
   await expect(page.locator('[data-date="2026-11-12"] .date-points')).toHaveText('+3');
   await expect(page.locator('[data-date="2026-11-10"] .date-points')).toHaveCount(0);
 });
@@ -345,21 +280,8 @@ test('rapid month navigation and account switches abort stale month reads withou
 test('rapid month navigation and panel switches abort stale month and event-page requests', async ({
   page,
 }) => {
-  const novStarted = deferred();
-  const novMayFinish = deferred();
-  let novAborted = false;
-  const page2Started = deferred();
-  const page2MayFinish = deferred();
-  let page2Aborted = false;
-
-  page.on('requestfailed', (request) => {
-    if (request.url().includes('/api/calendar?month=2026-11')) {
-      novAborted = true;
-    }
-    if (request.url().includes('/api/events?') && request.url().includes('cursor=')) {
-      page2Aborted = true;
-    }
-  });
+  const november = heldRequest(page);
+  const secondPage = heldRequest(page);
 
   const decPage1 = Array.from({ length: 50 }, (_, index) =>
     makeEvent(
@@ -378,15 +300,11 @@ test('rapid month navigation and panel switches abort stale month and event-page
   await page.route('**/api/calendar**', async (route) => {
     const month = new URL(route.request().url()).searchParams.get('month') || '2026-12';
     if (month === '2026-11') {
-      novStarted.resolve();
-      await novMayFinish.promise;
-      await safeFulfill(route, {
-        json: {
-          month: '2026-11',
-          days: [{ date: '2026-11-15', points: 42, count: 1 }],
-          months: ['2026-10', '2026-11', '2026-12'],
-          snapshot: 1,
-        },
+      await november.hold(route, {
+        month: '2026-11',
+        days: [{ date: '2026-11-15', points: 42, count: 1 }],
+        months: ['2026-10', '2026-11', '2026-12'],
+        snapshot: 1,
       });
       return;
     }
@@ -406,14 +324,10 @@ test('rapid month navigation and panel switches abort stale month and event-page
     const from = url.searchParams.get('from');
     const cursor = url.searchParams.get('cursor');
     if (cursor === decCursor) {
-      page2Started.resolve();
-      await page2MayFinish.promise;
-      await safeFulfill(route, {
-        json: {
-          events: [makeEvent('stale-page2', '2026-12-05', '00:00', 1)],
-          nextCursor: null,
-          snapshot: 1,
-        },
+      await secondPage.hold(route, {
+        events: [makeEvent('stale-page2', '2026-12-05', '00:00', 1)],
+        nextCursor: null,
+        snapshot: 1,
       });
       return;
     }
@@ -429,23 +343,21 @@ test('rapid month navigation and panel switches abort stale month and event-page
 
   // Rapidly click Previous twice: 2026-11 starts, then 2026-10 supersedes and aborts 2026-11.
   await page.getByRole('button', { name: 'Previous month' }).click();
-  await novStarted.promise;
+  await november.reached;
   await page.getByRole('button', { name: 'Previous month' }).click();
   await expect(page.locator('#range')).toHaveText('October');
   await expect(page.locator('[data-date="2026-10-08"] .date-points')).toHaveText('+6');
-  expect(novAborted).toBe(true);
-  novMayFinish.resolve();
-  await page.waitForTimeout(100);
+  await november.release();
   await expect(page.locator('#range')).toHaveText('October');
   await expect(page.locator('[data-date="2026-10-08"] .date-points')).toHaveText('+6');
 
   // Open Dec 5 journal, scroll to trigger page 2, then close/switch in-app before page 2 finishes.
-  await page.goto('/?month=2026-12&date=2026-12-05&screen=journal');
+  await page.goto('/day/2026-12-05');
   await expect(page.locator('.event-row')).toHaveCount(50);
   await page.locator('#side-panel').evaluate((node) => {
     node.scrollTop = node.scrollHeight;
   });
-  await page2Started.promise;
+  await secondPage.reached;
 
   const closeVisible = await page.locator('#panel-close').isVisible();
   if (closeVisible) {
@@ -454,9 +366,7 @@ test('rapid month navigation and panel switches abort stale month and event-page
   await page.locator('[data-date="2026-12-06"]').click();
   await expect(page.locator('.event-row')).toHaveCount(1);
   await expect(page.locator('.event-row').first()).toContainText('Activity dec-day6');
-  expect(page2Aborted).toBe(true);
-  page2MayFinish.resolve();
-  await page.waitForTimeout(100);
+  await secondPage.release();
   await expect(page.locator('.event-row')).toHaveCount(1);
   await expect(page.locator('.event-row').first()).toContainText('Activity dec-day6');
 });

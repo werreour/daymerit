@@ -20,6 +20,10 @@ export const assistantScreen = css`
 `;
 
 export const assistantShell = css`
+  &:lang(ja) {
+    word-break: auto-phrase;
+  }
+
   width: min(620px, 100%);
   margin: 0 auto;
 `;

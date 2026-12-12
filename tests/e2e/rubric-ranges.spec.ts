@@ -55,7 +55,7 @@ test('scoring ranges distinguish endpoints, preserve criteria and fit narrow pan
     zh: { separator: '至', neutralAria: '−2至+2积分' },
   };
   for (const [language, { separator, neutralAria }] of Object.entries(languages)) {
-    await page.goto(`/?screen=rubric&month=2026-12&lang=${language}`);
+    await page.goto(`/rubric?month=2026-12&lang=${language}`);
     const ranges = page.locator('.rubric-score-range');
     await expect(ranges).toHaveCount(3);
     await expect(ranges.nth(0)).toHaveText(`+5${separator}+10`);

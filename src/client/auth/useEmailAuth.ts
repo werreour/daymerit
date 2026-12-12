@@ -37,20 +37,6 @@ interface EmailRequestState {
   resending: boolean;
 }
 
-function clearEmailHash() {
-  if (typeof location === 'undefined' || !location.hash) {
-    return;
-  }
-  const params = new URLSearchParams(location.hash.slice(1));
-  if (!params.has('email')) {
-    return;
-  }
-  params.delete('email');
-  const remaining = params.toString();
-  const nextUrl = `${location.pathname}${location.search}${remaining ? `#${remaining}` : ''}`;
-  history.replaceState(history.state, '', nextUrl);
-}
-
 export function usePasswordStrength(
   choosing: boolean,
   password: string,
@@ -330,7 +316,6 @@ async function runEmailSubmit(
     }
     state.setPassword('');
     if (outcome === 'approved') {
-      clearEmailHash();
       clearInspectedChallengeEmail();
       onApproved();
       return;
@@ -419,7 +404,6 @@ export function useEmailAuth(
     (nextMode: AuthMode) => {
       cancelRequests();
       if (nextMode !== 'complete') {
-        clearEmailHash();
         clearInspectedChallengeEmail();
         onClearEmailToken();
         setToken(null);

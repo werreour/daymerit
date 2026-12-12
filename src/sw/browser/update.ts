@@ -20,14 +20,31 @@ if (message) {
 }
 
 async function update() {
-  const requested = new URLSearchParams(location.hash.slice(1)).get('next');
+  // An empty index cache serves this script at the original navigation URL.
+  // Only the window can reliably preserve the full fragment during recovery.
+  if (location.pathname !== '/sw-update.html' && location.pathname !== '/sw-update') {
+    const next = location.pathname + location.search + location.hash;
+    const failed = document.documentElement.dataset.failed ?? '';
+    location.replace(
+      `/sw-update.html#next=${encodeURIComponent(next)}&failed=${encodeURIComponent(failed)}`,
+    );
+    return;
+  }
+  const params = new URLSearchParams(location.hash.slice(1));
+  const requested = params.get('next');
+  const failed = params.get('failed');
+  if (failed) {
+    // A user-initiated reload may retry once the edge has converged.
+    params.delete('failed');
+    history.replaceState(null, '', `#${params.toString()}`);
+  }
   const next = localDestination(requested);
   const safePath = requested && /^\/(?![/\\])/.test(requested) && !/[\\\r\n]/.test(requested);
   const force = Boolean(
     safePath && new URL(requested, location.origin).searchParams.has('reset-sw'),
   );
   if ('serviceWorker' in navigator) {
-    await recoverShell(force);
+    await recoverShell(force, failed);
   }
   location.replace(next);
 }

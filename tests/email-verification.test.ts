@@ -1,42 +1,29 @@
 import assert from 'node:assert/strict';
-import { afterAll, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
 import { ensureUser } from '../src/server/models/users.js';
-import {
-  passwordRequest,
-  cookie,
-  fixture,
-  sqlRow,
-  tokenFrom,
-  type RequestOptions,
-} from './support.js';
+import { createHarness } from './auth-harness.js';
+import { cookie, sqlRow, tokenFrom, type RequestOptions } from './support.js';
 
 describe('email verification, recovery, legacy migration, and delivery failure', () => {
-  const { env, fetch, sqlite, emails, resetRateLimits } = fixture();
+  let harness: ReturnType<typeof createHarness>;
   const origin = 'https://ritm.test';
 
-  afterAll(() => {
-    sqlite.close();
+  beforeEach(() => {
+    harness = createHarness();
+  });
+  afterEach(() => {
+    harness.sqlite.close();
   });
 
-  const request = async (
-    path: string,
-    { method = 'POST', data = {}, cookie: session }: RequestOptions = {},
-  ) =>
-    fetch(origin + path, {
-      method,
-      headers: {
-        Origin: origin,
-        'Content-Type': 'application/json',
-        ...(session ? { Cookie: session } : {}),
-      },
-      ...(method === 'GET' ? {} : { body: JSON.stringify(await passwordRequest(env, path, data)) }),
-    });
+  const request = (path: string, options: RequestOptions = {}) =>
+    harness.request(path, { method: 'POST', ...options });
 
   const send = (email: string) =>
     request('/api/auth/register', { data: { email, language: 'en' } });
 
   test('verifies registration ownership, rejects GET scanner/replay, and revokes sessions and grants on recovery', async () => {
+    const { sqlite, emails, resetRateLimits } = harness;
     assert.equal((await send('first@example.test')).status, 202);
     assert.equal(
       sqlite.prepare('SELECT * FROM users').all().length,
@@ -121,6 +108,7 @@ describe('email verification, recovery, legacy migration, and delivery failure',
   });
 
   test('rejects expired tokens, upgrades legacy unverified accounts with preserved language, and rolls back on delivery failure', async () => {
+    const { env, sqlite, emails, resetRateLimits } = harness;
     const createdAt = Math.floor(Date.now() / 1000);
     resetRateLimits();
     await send('expired@example.test');

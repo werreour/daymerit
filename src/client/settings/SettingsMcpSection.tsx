@@ -1,3 +1,4 @@
+import { sessionStore } from '../stores/index.js';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { isValidTimeZone } from '../../shared/time-zone.js';
 import { type Profile } from '../api/account.js';
@@ -87,29 +88,31 @@ async function loadConnectionsPage(
     setters.setLoadingMore(true);
   }
   try {
-    const page = await listConnections({ expectedAccount: accountId, cursor, signal });
-    if (!isCurrent()) {
-      return;
-    }
-    if (
-      cursor !== undefined &&
-      page.nextCursor !== null &&
-      (page.nextCursor === cursor || refs.seenCursors.has(page.nextCursor))
-    ) {
-      throw Error('Could not process the request.');
-    }
-    if (cursor !== undefined) {
-      refs.seenCursors.add(cursor);
-      for (const item of page.connections) {
-        refs.connectionIds.add(item.id);
+    await sessionStore.runProfileOperation(accountId, signal, async (signal) => {
+      const page = await listConnections({ expectedAccount: accountId, cursor, signal });
+      if (signal.aborted || !isCurrent()) {
+        return;
       }
-      setters.setConnections((current) => appendUniqueConnections(current, page.connections));
-    } else {
-      refs.connectionIds = new Set(page.connections.map((item) => item.id));
-      setters.setConnections(page.connections);
-      setters.onHasConnectionsChange?.(accountId, page.connections.length > 0);
-    }
-    setters.setNextCursor(page.nextCursor);
+      if (
+        cursor !== undefined &&
+        page.nextCursor !== null &&
+        (page.nextCursor === cursor || refs.seenCursors.has(page.nextCursor))
+      ) {
+        throw Error('Could not process the request.');
+      }
+      if (cursor !== undefined) {
+        refs.seenCursors.add(cursor);
+        for (const item of page.connections) {
+          refs.connectionIds.add(item.id);
+        }
+        setters.setConnections((current) => appendUniqueConnections(current, page.connections));
+      } else {
+        refs.connectionIds = new Set(page.connections.map((item) => item.id));
+        setters.setConnections(page.connections);
+        setters.onHasConnectionsChange?.(accountId, page.connections.length > 0);
+      }
+      setters.setNextCursor(page.nextCursor);
+    });
   } catch (error) {
     if (isCurrent() && !isAbortError(error)) {
       setters.onError(error);
@@ -153,7 +156,11 @@ async function disconnectConnection(
     if (remainingCount === 0 && nextCursor !== null) {
       await loadConnectionsPage(accountId, undefined, lifetime, refs, setters);
     } else if (remainingCount === 0) {
-      setters.onHasConnectionsChange?.(accountId, false);
+      // A disconnect may be cancelled by an account switch. Never delay account
+      // detection on that network operation. Serialize only its derived flag.
+      await sessionStore.runProfileOperation(accountId, signal, async () => {
+        setters.onHasConnectionsChange?.(accountId, false);
+      });
     }
   } catch (error) {
     if (!signal.aborted && !isAbortError(error) && refs.accountId === accountId) {

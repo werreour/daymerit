@@ -1,3 +1,4 @@
+import { currentBuild } from '../shared/version.js';
 import { RESET_CACHE, SHELL_RESET_LOCK } from '../shared/cache-policy.js';
 import { shellBuild } from './worker-status.js';
 
@@ -13,6 +14,7 @@ export function registerAppShell() {
     );
     return;
   }
+  watchForeground();
   const url = new URL(location.href);
   const resetId = url.searchParams.get('__dm_bust');
   if (url.searchParams.has('__dm_bust')) {
@@ -30,7 +32,16 @@ export function registerAppShell() {
 async function ensureRegistration(resetId: string | null): Promise<void> {
   const existing = await navigator.serviceWorker.getRegistration('/');
   const resetting = await caches.has(RESET_CACHE);
-  if (resetting || existing?.installing || existing?.waiting) {
+  if (existing?.installing || existing?.waiting) {
+    return;
+  }
+  if (resetting) {
+    // With a shared lock held, the exclusive updater cannot still own this marker.
+    // A previous tab closed during reset. Let recovery take the exclusive lock again.
+    if (navigator.locks) {
+      const next = location.pathname + location.search + location.hash;
+      location.replace(`/sw-update.html#next=${encodeURIComponent(next)}`);
+    }
     return;
   }
   if (
@@ -50,4 +61,40 @@ async function ensureRegistration(resetId: string | null): Promise<void> {
     // Upgrade legacy workers that cannot check version.json themselves.
     await registration.update();
   }
+}
+
+let watching = false;
+function watchForeground() {
+  if (watching) {
+    return;
+  }
+  watching = true;
+  let checking = false;
+  let lastCheck = -Infinity;
+  function onForeground() {
+    if (document.visibilityState !== 'visible' || checking || performance.now() - lastCheck < 500) {
+      return;
+    }
+    const controller = navigator.serviceWorker.controller;
+    if (!controller) {
+      return;
+    }
+    checking = true;
+    lastCheck = performance.now();
+    void Promise.all([shellBuild(controller), currentBuild()])
+      .then(([active, latest]) => {
+        if (active && active !== latest && navigator.serviceWorker.controller === controller) {
+          const next = location.pathname + location.search + location.hash;
+          location.replace(`/sw-update.html#next=${encodeURIComponent(next)}`);
+        }
+      })
+      .catch(() => {
+        /* Stay on the working generation when offline. */
+      })
+      .finally(() => {
+        checking = false;
+      });
+  }
+  window.addEventListener('focus', onForeground);
+  document.addEventListener('visibilitychange', onForeground);
 }

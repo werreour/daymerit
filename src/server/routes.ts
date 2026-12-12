@@ -1,3 +1,6 @@
+import { isCurrentGeneration } from './models/preview.js';
+import { renewSession, readProofStatus } from './http/auth/reauth.js';
+import { previewConfigured, queueGeneration } from './core/preview.js';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { isAppShellRoute } from '../shared/app-routes.js';
 import { fail, HttpError } from '../shared/errors.js';
@@ -38,7 +41,11 @@ import {
   deleteActivity,
 } from './http/calendar.js';
 import { mcpRoute } from './http/mcp/endpoint.js';
-import { accountSession, verifiedEmailSession } from './http/middlewares/access-gate.js';
+import {
+  accountSession,
+  verifiedEmailSession,
+  recentAccountSession,
+} from './http/middlewares/access-gate.js';
 import { mcpOAuth } from './http/middlewares/oauth.js';
 import { rateLimitPolicy } from './http/middlewares/rate-limit.js';
 import { apiOrigin, optionalSameOrigin } from './http/middlewares/same-origin.js';
@@ -67,6 +74,16 @@ import { telegramWebhook } from './http/telegram/webhook.js';
 import { formatOAuthError } from './http/oauth-errors.js';
 
 export const app = new Hono<AppContext>();
+app.use('*', async (c, next) => {
+  if (c.env.DEPLOY_ENV === 'preview' && c.req.path !== '/webhook') {
+    const ready =
+      previewConfigured(c.env) && (await isCurrentGeneration(c.env, queueGeneration(c.env)));
+    if (!ready) {
+      return json({ error: 'Preview is unavailable.' }, 503);
+    }
+  }
+  await next();
+});
 
 app.onError((error, c) => {
   if (c.req.path.startsWith('/oauth/') || c.req.path.startsWith('/.well-known/')) {
@@ -76,7 +93,12 @@ app.onError((error, c) => {
     console.error('Request failed', { kind: error.name });
   }
   return json(
-    { error: error instanceof HttpError ? error.message : 'Could not process the request.' },
+    {
+      error: error instanceof HttpError ? error.message : 'Could not process the request.',
+      ...(c.req.path.startsWith('/api/')
+        ? { code: error instanceof HttpError ? error.applicationCode : 'REQUEST_FAILED' }
+        : {}),
+    },
     error instanceof HttpError ? error.status : 500,
     error instanceof HttpError ? error.headers : undefined,
   );
@@ -93,6 +115,7 @@ app.post(
   '/shortcuts/message',
   rateLimitPolicy('shortcutPreAuth'),
   shortcutBearer,
+  // Burst protection only. Reserve usage after acquiring the account lease.
   rateLimitPolicy('shortcutUser'),
   (c) => postShortcutMessage(c.req.raw, c.env, c.get('shortcutPrincipal'), optionalWaitUntil(c)),
 );
@@ -167,11 +190,21 @@ app.patch('/api/profile', ...accountCookie, rateLimitPolicy('browserWrite'), (c)
   profileRoute(c.req.raw, c.env, c.get('user')),
 );
 app.all('/api/profile', accountSession, (c) => profileRoute(c.req.raw, c.env, c.get('user')));
+
+// Renewal reserves login limits only when checking a password proof.
+// The initial challenge and Telegram-only flows have no password attempt.
+app.post('/api/account/reauth', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
+  renewSession(c.req.raw, c.env, c.get('user'), c.get('session')),
+);
+app.get('/api/account/reauth/status', ...accountCookie, rateLimitPolicy('authStatusPoll'), (c) =>
+  readProofStatus(c.req.raw, c.env, c.get('user'), c.get('session')),
+);
 app.get('/api/oauth/consent', ...accountCookie, (c) =>
   readConsent(c.req.raw, c.env, c.get('user').id),
 );
+// submitConsent requires recent authentication on approval. Denial remains available.
 app.post('/api/oauth/consent', ...accountCookie, rateLimitPolicy('oauthConsent'), (c) =>
-  submitConsent(c.req.raw, c.env, c.get('user').id),
+  submitConsent(c.req.raw, c.env, c.get('user').id, c.get('session')),
 );
 app.all('/api/oauth/consent', ...accountCookie, () => fail('Method not allowed.', 405));
 app.get('/api/oauth/connections', ...accountCookie, (c) =>
@@ -180,32 +213,62 @@ app.get('/api/oauth/connections', ...accountCookie, (c) =>
 app.delete('/api/oauth/connections/:id', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   deleteConnection(c.env, c.get('user').id, c.req.param('id')),
 );
-app.post('/api/account/email', ...accountCookie, rateLimitPolicy('emailAttachBurst'), (c) =>
-  startEmailAttachment(c.req.raw, c.env, c.get('user'), c.get('session')),
+// The address-specific mail and attachment limits use validated addresses in the
+// handlers. For changes, the destination reservation follows old-address approval.
+app.post(
+  '/api/account/email',
+  ...accountCookie,
+  rateLimitPolicy('emailAttachBurst'),
+  recentAccountSession(),
+  (c) => startEmailAttachment(c.req.raw, c.env, c.get('user')),
 );
-app.delete('/api/account/email', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
-  removeEmail(c.env, c.get('user'), c.get('session')),
+app.delete(
+  '/api/account/email',
+  ...accountCookie,
+  rateLimitPolicy('browserWrite'),
+  recentAccountSession(),
+  (c) => removeEmail(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
-app.post('/api/account/email/change', ...accountCookie, rateLimitPolicy('emailAttachBurst'), (c) =>
-  startEmailChange(c.req.raw, c.env, c.get('user'), c.get('session')),
+app.post(
+  '/api/account/email/change',
+  ...accountCookie,
+  rateLimitPolicy('emailAttachBurst'),
+  recentAccountSession(),
+  (c) => startEmailChange(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
-app.post('/api/account/telegram', ...accountCookie, rateLimitPolicy('telegramLink'), (c) =>
-  startTelegramLink(c.req.raw, c.env, c.get('user'), c.get('session')),
+app.post(
+  '/api/account/telegram',
+  ...accountCookie,
+  rateLimitPolicy('telegramLink'),
+  recentAccountSession(),
+  (c) => startTelegramLink(c.req.raw, c.env, c.get('user')),
 );
 app.get('/api/account/telegram/status', ...accountCookie, (c) =>
   readTelegramLinkStatus(c.req.raw, c.env, c.get('user').id),
 );
-app.delete('/api/account/telegram', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
-  disconnectTelegram(c.env, c.get('user'), c.get('session')),
+app.delete(
+  '/api/account/telegram',
+  ...accountCookie,
+  rateLimitPolicy('browserWrite'),
+  recentAccountSession(),
+  (c) => disconnectTelegram(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
-app.post('/api/account/shortcut', ...accountCookie, rateLimitPolicy('shortcutTokenManage'), (c) =>
-  rotateShortcutToken(c.env, c.get('user').id, c.get('session')),
+app.post(
+  '/api/account/shortcut',
+  ...accountCookie,
+  rateLimitPolicy('shortcutTokenManage'),
+  recentAccountSession(),
+  (c) => rotateShortcutToken(c.env, c.get('user').id),
 );
 app.delete('/api/account/shortcut', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   deleteShortcutToken(c.env, c.get('user').id),
 );
-app.delete('/api/account', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
-  deleteCurrentAccount(c.req.raw, c.env, c.get('user'), c.get('session')),
+app.delete(
+  '/api/account',
+  ...accountCookie,
+  rateLimitPolicy('browserWrite'),
+  recentAccountSession('Sign in again before deleting your account.'),
+  (c) => deleteCurrentAccount(c.req.raw, c.env, c.get('user')),
 );
 app.get('/api/calendar', ...accountCookie, (c) =>
   readCalendarOverview(c.req.raw, c.get('calendar')),

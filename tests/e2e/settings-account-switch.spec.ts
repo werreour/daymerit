@@ -1,19 +1,5 @@
-import { test, expect, type Route } from '@playwright/test';
-import { ACCOUNT_PRECONDITION_HEADER } from '../../src/shared/config.js';
-
-const accountHeader = ACCOUNT_PRECONDITION_HEADER.toLowerCase();
-
-async function rejectMismatchedAccount(route: Route, expectedId: string): Promise<boolean> {
-  const expected = route.request().headers()[accountHeader];
-  if (expected !== undefined && expected !== expectedId) {
-    await route.fulfill({
-      status: 409,
-      json: { error: 'Calendar changed. Refresh and try again.' },
-    });
-    return true;
-  }
-  return false;
-}
+import { test, expect } from '@playwright/test';
+import { accountHeader, makeProfile, mockBaseRoutes, heldRequest } from './support/api.js';
 
 for (const saveStatus of [200, 500]) {
   test(`delayed Settings save (${saveStatus}) cannot overwrite a new account`, async ({ page }) => {
@@ -22,115 +8,25 @@ for (const saveStatus of [200, 500]) {
       b: { id: 'account-b', language: 'en', email: 'b@example.test' },
     };
     let active: keyof typeof accounts = 'a';
-    let markSaveStarted!: () => void;
-    const saveStarted = new Promise<void>((resolve) => {
-      markSaveStarted = resolve;
-    });
-    let finishSave!: () => void;
-    const saveMayFinish = new Promise<void>((resolve) => {
-      finishSave = resolve;
-    });
-    let saveAborted = false;
-    page.on('requestfailed', (request) => {
-      if (request.url().includes('/api/profile') && request.method() === 'PATCH') {
-        saveAborted = true;
-      }
-    });
+    const save = heldRequest(page);
 
-    await page.route('**/api/profile', async (route) => {
-      const rejected = await rejectMismatchedAccount(route, accounts[active].id);
-      if (rejected) {
-        return;
-      }
-      if (route.request().method() === 'PATCH') {
+    await mockBaseRoutes(page, () => makeProfile(accounts[active]), {
+      seenAccounts: [accounts.b.id],
+      onPatchProfile: async (route) => {
         expect(route.request().headers()[accountHeader]).toBe('account-a');
-        markSaveStarted();
-        await saveMayFinish;
-        try {
-          await route.fulfill({
-            status: saveStatus,
-            json:
-              saveStatus === 200
-                ? {
-                    ...accounts[active],
-                    language: 'fr',
-                    time_zone: 'UTC',
-                    created_at: '2026-12-01',
-                    emailVerified: true,
-                    telegram: null,
-                    whatsapp: { implemented: false, linked: false },
-                  }
-                : { error: 'Could not save.' },
-          });
-        } catch {
-          /* Client already aborted the stale account save on unmount. */
-        }
-        return;
-      }
-      await route.fulfill({
-        json: {
-          ...accounts[active],
-          time_zone: 'UTC',
-          created_at: '2026-12-01',
-          emailVerified: true,
-          telegram: null,
-          whatsapp: { implemented: false, linked: false },
-        },
-      });
+        await save.hold(
+          route,
+          saveStatus === 200
+            ? makeProfile({ ...accounts.a, language: 'fr' })
+            : { error: 'Could not save.' },
+          saveStatus,
+        );
+      },
     });
-    await page.addInitScript(() => {
-      localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify(['account-a', 'account-b']));
-    });
-    await page.route('**/api/calendar**', async (route) => {
-      const rejected = await rejectMismatchedAccount(route, accounts[active].id);
-      if (rejected) {
-        return;
-      }
-      const month = new URL(route.request().url()).searchParams.get('month') || '2026-12';
-      await route.fulfill({ json: { month, days: [], months: [], snapshot: 1 } });
-    });
-    await page.route('**/api/events**', async (route) => {
-      const rejected = await rejectMismatchedAccount(route, accounts[active].id);
-      if (rejected) {
-        return;
-      }
-      await route.fulfill({ json: { events: [], snapshot: 1, nextCursor: null } });
-    });
-    await page.route('**/api/rubric', async (route) => {
-      const rejected = await rejectMismatchedAccount(route, accounts[active].id);
-      if (rejected) {
-        return;
-      }
-      await route.fulfill({ json: { notes: '', rules: [], version: 1, updatedAt: '2026-12-08' } });
-    });
-    await page.route('**/api/oauth/connections', async (route) => {
-      const rejected = await rejectMismatchedAccount(route, accounts[active].id);
-      if (rejected) {
-        return;
-      }
-      await route.fulfill({ json: { connections: [], nextCursor: null } });
-    });
-    await page.route('**/api/auth/options', (route) =>
-      route.fulfill({ json: { telegram: false } }),
-    );
-    await page.route('**/api/auth/email/inspect', (route) =>
-      route.fulfill({
-        json: {
-          purpose: 'verify',
-          settingPassword: false,
-          salt: '00112233445566778899aabbccddeeff',
-          language: 'en',
-        },
-      }),
-    );
-    await page.route('**/api/auth/email/complete', (route) =>
-      route.fulfill({ json: { status: 'approved' } }),
-    );
-
     await page.goto('/?month=2026-12');
     await page.locator('#calendar-language').click();
     await page.locator('#calendar-language-options button[lang="fr"]').click();
-    await saveStarted;
+    await save.reached;
 
     active = 'b';
     await page.evaluate(() => {
@@ -146,9 +42,7 @@ for (const saveStatus of [200, 500]) {
     // New account controls must already be enabled BEFORE the old response resolves.
     await expect(page.locator('#calendar-language-options button[lang="fr"]')).toBeEnabled();
     await expect(page.locator('#calendar-language-error')).toBeHidden();
-    expect(saveAborted).toBe(true);
-
-    finishSave();
+    await save.release();
     await expect(page.locator('#calendar-language-options button[lang="fr"]')).toBeEnabled();
     await expect(page.locator('#calendar-language-error')).toBeHidden();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');

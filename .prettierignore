@@ -6,6 +6,7 @@ tutorial-videos/
 .wrangler/
 .playwright/
 .playwright-cli/
+.playwright-mcp/
 .env*
 !.env.example
 !.env.production.example

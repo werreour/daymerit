@@ -75,7 +75,14 @@ export async function pruneExpiredRateLimits(
     .run();
 }
 
-async function tryPruneExpiredRateLimits(env: Pick<Env, 'DB'>, now: number): Promise<void> {
+export async function maybePruneRateLimits(
+  env: Pick<Env, 'DB'>,
+  now: number,
+  cleanup?: boolean,
+): Promise<void> {
+  if (!shouldRunCleanup(cleanup)) {
+    return;
+  }
   try {
     await pruneExpiredRateLimits(env, now);
   } catch {
@@ -165,9 +172,7 @@ export async function reserveD1Limits(
     `,
   ).all<LimitRow>();
   if (reserved.results.length === hashed.length) {
-    if (shouldRunCleanup(options.cleanup)) {
-      await tryPruneExpiredRateLimits(env, now);
-    }
+    await maybePruneRateLimits(env, now, options.cleanup);
     return { allowed: true };
   }
   const retryAfter = await computeRetryAfter(env, hashed, now);
@@ -279,8 +284,8 @@ export async function admitTelegramDeliveryRateLimit(
   }
   const charged = results[1].length > 0;
   if (state.rate_admitted > 0) {
-    if (charged && shouldRunCleanup(params.cleanup)) {
-      await tryPruneExpiredRateLimits(env, now);
+    if (charged) {
+      await maybePruneRateLimits(env, now, params.cleanup);
     }
     return { status: 'admitted', charged };
   }

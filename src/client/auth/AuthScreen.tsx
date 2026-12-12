@@ -24,7 +24,7 @@ function AuthHeader({
   const activeName = languages[language]?.[0] ?? '';
   return (
     <div class={styles.authHeader}>
-      <a class={cx(wordmark, styles.authBrand)} href="./">
+      <a class={cx(wordmark, styles.authBrand)} href="/">
         <img
           class={brandMark}
           src="/favicon.svg"

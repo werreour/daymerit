@@ -1,3 +1,4 @@
+import type { Queue } from '@cloudflare/workers-types';
 import type {
   users,
   events,
@@ -17,6 +18,12 @@ export interface EmailBinding {
   }): Promise<{ messageId: string }>;
 }
 export interface Env {
+  DEPLOY_ENV?: 'preview' | 'production';
+  PREVIEW_GENERATION?: string;
+  PREVIEW_ALLOWED_EMAIL_DOMAIN?: string;
+  PREVIEW_TELEGRAM_USER_ID?: string;
+  MAIL_QUEUE?: Pick<Queue<{ id: string; generation: string }>, 'send'>;
+  SCORING_QUEUE?: Pick<Queue<{ id: string; generation: string }>, 'send'>;
   DB: D1Database;
   ASSETS: { fetch(request: Request): Promise<Response> | Response };
   RL_BURST_20M: RateLimit;

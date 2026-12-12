@@ -6,23 +6,50 @@ export interface ModalStackEntry {
   inertBackground?: boolean | undefined;
   ownsBackdrop?: boolean | undefined;
   onEscape: () => void;
+  sheet?: HTMLElement | null;
 }
 
 const entries: ModalStackEntry[] = [];
 export const modalStackVersion = signal(0);
 
-let escapeListenerAttached = false;
+let keyListenerAttached = false;
 
-function handleDocumentKeyDown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
-    return;
-  }
-  const top = entries.at(-1);
-  if (!top) {
+function containTab(event: KeyboardEvent, sheet: HTMLElement) {
+  const controls = Array.from(
+    sheet.querySelectorAll<HTMLElement>(
+      'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]',
+    ),
+  ).filter(
+    (control) =>
+      control.tabIndex >= 0 &&
+      !control.matches(':disabled') &&
+      !control.closest('[hidden],[inert]') &&
+      control.getClientRects().length > 0 &&
+      getComputedStyle(control).visibility === 'visible',
+  );
+  const first = controls.at(0);
+  const last = controls.at(-1);
+  const active = document.activeElement;
+  const edge = event.shiftKey ? first : last;
+  if (active instanceof HTMLElement && controls.includes(active) && edge !== active) {
     return;
   }
   event.preventDefault();
-  top.onEscape();
+  ((event.shiftKey ? last : first) ?? sheet).focus();
+}
+
+function handleDocumentKeyDown(event: KeyboardEvent) {
+  const top = entries.at(-1);
+  if (!top || event.defaultPrevented || event.isComposing) {
+    return;
+  }
+  if (event.key === 'Tab' && top.sheet) {
+    containTab(event, top.sheet);
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    top.onEscape();
+  }
 }
 
 function syncDocumentModality() {
@@ -45,13 +72,13 @@ function syncDocumentModality() {
     delete document.documentElement.dataset.modalOpen;
   }
   if (hasAny) {
-    if (!escapeListenerAttached) {
+    if (!keyListenerAttached) {
       document.addEventListener('keydown', handleDocumentKeyDown);
-      escapeListenerAttached = true;
+      keyListenerAttached = true;
     }
-  } else if (escapeListenerAttached) {
+  } else if (keyListenerAttached) {
     document.removeEventListener('keydown', handleDocumentKeyDown);
-    escapeListenerAttached = false;
+    keyListenerAttached = false;
   }
 }
 

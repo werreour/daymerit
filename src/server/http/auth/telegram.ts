@@ -27,22 +27,40 @@ function trimText(value: unknown, limit = 250): string {
   return typeof value === 'string' ? sliceSafe(value, limit) : '';
 }
 
-function requestMetadata(request: Request, client: Record<string, unknown>) {
+export function requestMetadata(request: Request, client: Record<string, unknown>) {
   const cf = (request as Request & { cf?: Record<string, unknown> }).cf ?? {};
+  const ua = trimText(request.headers.get('User-Agent'), 500);
+  // Report only a coarse client family. Keep unrecognized agents unavailable.
+  const browser = /Edg[A-Za-z]*\//.test(ua)
+    ? 'Edge'
+    : /Firefox|FxiOS/.test(ua)
+      ? 'Firefox'
+      : /OPR\//.test(ua)
+        ? 'Opera'
+        : /Chrome|CriOS/.test(ua)
+          ? 'Chrome'
+          : /Safari/.test(ua)
+            ? 'Safari'
+            : '';
+  const os = /iPhone|iPad|iPod/.test(ua)
+    ? 'iOS'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /Windows/.test(ua)
+        ? 'Windows'
+        : /Mac OS/.test(ua)
+          ? 'macOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : '';
   return {
     uiLanguage: trimText(client.language, 10),
-    userAgent: trimText(request.headers.get('User-Agent'), 500),
-    language: trimText(request.headers.get('Accept-Language'), 150),
     ip: trimText(request.headers.get('CF-Connecting-IP'), 100),
     country: trimText(cf.country),
     region: trimText(cf.region),
     city: trimText(cf.city),
-    timezone: trimText(cf.timezone),
-    network: trimText(cf.asOrganization),
-    browserTimezone: trimText(client.timezone, 100),
-    screen: trimText(client.screen, 50),
-    platform: trimText(client.platform, 150),
-    host: new URL(request.url).host,
+    browser,
+    os,
   };
 }
 

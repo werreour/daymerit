@@ -1,3 +1,4 @@
+import { readBoundedBytes } from '../core/bytes.js';
 import { HttpError, fail } from '../../shared/errors.js';
 export function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -29,26 +30,11 @@ export async function readText(request: Request, maximum = 150_000): Promise<str
   if (!reader) {
     fail('Request body required.');
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const part = await reader.read();
-    if (part.done) {
-      break;
-    }
-    size += part.value.byteLength;
-    if (size > maximum) {
-      await reader.cancel();
-      fail('Request is too large.', 413);
-    }
-    chunks.push(part.value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
+  const bytes = await readBoundedBytes(
+    reader,
+    maximum,
+    () => new HttpError('Request is too large.', 413),
+  );
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {

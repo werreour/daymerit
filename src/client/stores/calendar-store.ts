@@ -1,3 +1,4 @@
+import { CalendarChanged, prepareCalendar, type CalendarLoad } from './calendar-snapshot.js';
 import { batch, computed, signal } from '@preact/signals';
 import {
   getCalendarOverview,
@@ -180,7 +181,31 @@ export class CalendarStore {
     this.bridge = bridge;
   }
 
-  getCacheSnapshot() {
+  async prepareSessionLoad(load: CalendarLoad) {
+    const commit = await prepareCalendar(
+      load,
+      this.api,
+      this.getCacheSnapshot(),
+      this.accountId === load.profileId,
+    ).catch((error: unknown) => {
+      if (error instanceof CalendarChanged && !load.signal.aborted) {
+        this.clearTags();
+      }
+      throw error;
+    });
+    return {
+      redirectMonth: commit.redirectMonth,
+      changed: Boolean(
+        commit.overviewResult.changed ||
+        commit.eventWindowResult?.changed ||
+        commit.resolvedEvent ||
+        commit.missingEventId,
+      ),
+      apply: () => this.applySessionLoad(commit),
+    };
+  }
+
+  private getCacheSnapshot() {
     return {
       overviewTag: this.overviewTag,
       overviewMonth: this.overviewTag ? this.overviewMonth.peek() : null,
@@ -207,7 +232,7 @@ export class CalendarStore {
     this.detailLane.abort();
   };
 
-  clearTags = () => {
+  private clearTags = () => {
     this.overviewTag = null;
     this.eventsTag = null;
     this.seenCursors.clear();
@@ -278,11 +303,16 @@ export class CalendarStore {
     this.eventWindow.value = cached.window;
   }
 
-  reset = () => {
+  invalidateScope = () => {
     this.scopeGeneration += 1;
     this.accountId = null;
+    this.activeRoute = null;
     this.abortPending();
     this.clearTags();
+  };
+
+  reset = () => {
+    this.invalidateScope();
     batch(() => {
       this.overviewMonth.value = null;
       this.overviewDays.value = [];
@@ -335,77 +365,59 @@ export class CalendarStore {
     });
   }
 
+  private commitFirstPage(win: EventWindow, data: ActivityPage, etag: string | null) {
+    this.eventsTag = etag;
+    this.seenCursors.clear();
+    const nextWindow: EventWindowState = {
+      key: win.key,
+      from: win.from,
+      to: win.to,
+      events: data.events,
+      nextCursor: data.nextCursor,
+      snapshot: data.snapshot,
+      loading: false,
+      loadingMore: false,
+      error: null,
+    };
+    this.eventWindow.value = nextWindow;
+    this.cacheEventWindow(nextWindow, etag);
+  }
+
+  private commitDetail(event: Activity | null, missingId: string | null) {
+    if (event) {
+      this.resolvedEvents.value = new Map(this.resolvedEvents.peek()).set(event.id, event);
+      if (this.missingEventIds.peek().has(event.id)) {
+        const missing = new Set(this.missingEventIds.peek());
+        missing.delete(event.id);
+        this.missingEventIds.value = missing;
+      }
+    } else if (missingId) {
+      this.missingEventIds.value = new Set(this.missingEventIds.peek()).add(missingId);
+      if (this.resolvedEvents.peek().has(missingId)) {
+        const events = new Map(this.resolvedEvents.peek());
+        events.delete(missingId);
+        this.resolvedEvents.value = events;
+      }
+    }
+  }
+
   applySessionLoad(commit: SessionCalendarCommit) {
-    this.abortPending();
-    this.scopeGeneration += 1;
+    if (commit.switchedAccount) {
+      this.reset();
+    } else {
+      this.abortPending();
+      this.scopeGeneration += 1;
+    }
     this.accountId = commit.accountId;
     this.detailError.value = null;
-    const prevSnapshot = this.overviewSnapshot.peek();
-    const nextSnapshot = commit.overviewResult.changed
-      ? commit.overviewResult.data.snapshot
-      : commit.switchedAccount
-        ? null
-        : prevSnapshot;
-    const snapshotChanged =
-      !commit.switchedAccount &&
-      prevSnapshot !== null &&
-      nextSnapshot !== null &&
-      prevSnapshot !== nextSnapshot;
-    const resetCachedItems = commit.switchedAccount || snapshotChanged;
-    if (resetCachedItems) {
-      this.cachedWindows.clear();
+    const { overviewResult, eventWindow, eventWindowResult } = commit;
+    if (overviewResult.changed) {
+      this.commitOverview(commit.overviewMonth, overviewResult.data, overviewResult.etag);
     }
-
-    if (commit.overviewResult.changed) {
-      this.overviewTag = commit.overviewResult.etag;
-      this.overviewMonth.value = commit.overviewMonth;
-      this.overviewDays.value = commit.overviewResult.data.days;
-      this.availableMonths.value = commit.overviewResult.data.months;
-      this.overviewSnapshot.value = commit.overviewResult.data.snapshot;
-    } else if (commit.switchedAccount) {
-      this.overviewTag = null;
-      this.overviewMonth.value = null;
-      this.overviewDays.value = [];
-      this.availableMonths.value = [];
-      this.overviewSnapshot.value = null;
-    }
-
-    const nextResolved = new Map<string, Activity>(
-      resetCachedItems ? [] : this.resolvedEvents.peek(),
-    );
-    if (commit.resolvedEvent) {
-      nextResolved.set(commit.resolvedEvent.id, commit.resolvedEvent);
-    }
-    this.resolvedEvents.value = nextResolved;
-
-    const nextMissing = new Set<string>(resetCachedItems ? [] : this.missingEventIds.peek());
-    if (commit.missingEventId) {
-      nextMissing.add(commit.missingEventId);
-    }
-    this.missingEventIds.value = nextMissing;
-
-    const currentWin = this.eventWindow.peek();
-    if (commit.eventWindow && commit.eventWindowResult?.changed) {
-      this.eventsTag = commit.eventWindowResult.etag;
-      this.seenCursors.clear();
-      const nextWindow: EventWindowState = {
-        key: commit.eventWindow.key,
-        from: commit.eventWindow.from,
-        to: commit.eventWindow.to,
-        events: commit.eventWindowResult.data.events,
-        nextCursor: commit.eventWindowResult.data.nextCursor,
-        snapshot: commit.eventWindowResult.data.snapshot,
-        loading: false,
-        loadingMore: false,
-        error: null,
-      };
-      this.eventWindow.value = nextWindow;
-      this.cacheEventWindow(nextWindow, commit.eventWindowResult.etag);
-    } else if (
-      commit.switchedAccount ||
-      commit.redirectMonth ||
-      (snapshotChanged && currentWin.snapshot !== null && currentWin.snapshot !== nextSnapshot)
-    ) {
+    this.commitDetail(commit.resolvedEvent, commit.missingEventId);
+    if (eventWindow && eventWindowResult?.changed) {
+      this.commitFirstPage(eventWindow, eventWindowResult.data, eventWindowResult.etag);
+    } else if (commit.redirectMonth) {
       this.eventsTag = null;
       this.seenCursors.clear();
       this.eventWindow.value = createEmptyEventWindow();
@@ -514,21 +526,10 @@ export class CalendarStore {
         if (!matched && attempt === 0) {
           continue;
         }
-        this.eventsTag = result.etag;
-        this.seenCursors.clear();
-        const nextWindow: EventWindowState = {
-          key: win.key,
-          from: win.from,
-          to: win.to,
-          events: result.data.events,
-          nextCursor: result.data.nextCursor,
-          snapshot: result.data.snapshot,
-          loading: false,
-          loadingMore: false,
-          error: null,
-        };
-        this.eventWindow.value = nextWindow;
-        this.cacheEventWindow(nextWindow, result.etag);
+        if (!matched) {
+          throw new CalendarChanged();
+        }
+        this.commitFirstPage(win, result.data, result.etag);
         return;
       }
     } catch (error) {
@@ -654,15 +655,7 @@ export class CalendarStore {
       }
       batch(() => {
         this.detailError.value = null;
-        if (event) {
-          const next = new Map(this.resolvedEvents.peek());
-          next.set(event.id, event);
-          this.resolvedEvents.value = next;
-        } else {
-          const next = new Set(this.missingEventIds.peek());
-          next.add(eventId);
-          this.missingEventIds.value = next;
-        }
+        this.commitDetail(event, event ? null : eventId);
         this.bridge.onEventResolved();
       });
     } catch (error) {
@@ -703,10 +696,11 @@ export class CalendarStore {
   }
 
   syncRoute = (route: Route, accountId: string | null = this.accountId) => {
-    this.activeRoute = route;
     if (!accountId || this.accountId !== accountId || this.bridge.isSessionBusy?.()) {
       return;
     }
+    const { event: _event, ...context } = route;
+    this.activeRoute = context;
     const targetMonth = visibleMonthForRoute(route);
     if (this.overviewMonth.peek() === targetMonth) {
       this.monthLane.abort();

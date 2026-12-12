@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { afterAll, beforeAll, describe, test } from 'vitest';
-import { catalogs } from '../src/client/i18n/index.js';
-import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
 import { hash } from '../src/server/core/crypto.js';
 import { BotStore } from '../src/server/models/bot.js';
 import { ensureUser } from '../src/server/models/users.js';
@@ -17,7 +15,7 @@ import worker, {
   type TestReply,
 } from './support.js';
 
-describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog parity', () => {
+describe('multi-user isolation, MCP CRUD, and range scoring', () => {
   const { DB, sqlite } = database();
   const env = {
     DB,
@@ -235,7 +233,9 @@ describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog pari
     });
     const recorded = (await bot123.runTool(add)) as TestReply;
     assert.equal(recorded.event.points, 5);
-    assert.match(recorded.event.context, /Scoring:/);
+    assert.equal('context' in recorded.event, false);
+    const stored = await new BotStore(env, '123').readActivity(recorded.event.id);
+    assert.match(stored?.context ?? '', /Scoring:/);
     assert.deepEqual(await bot123.runTool(add), recorded, 'Retry does not create another record');
     assert.equal((await api('456', `/api/events/${recorded.event.id}`)).status, 404);
     await bot123.routeTurn({ id: 'range-turn', threadId: null, language: 'English' });
@@ -270,7 +270,7 @@ describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog pari
     const timestamp = Math.floor(Date.now() / 1000);
     sqlite
       .prepare(
-        'INSERT INTO browser_sessions(cookie_hash,request_hash,status,pending_until,expires_at,created_at,metadata,telegram_user_id) VALUES(?,?,?,?,?,?,?,?)',
+        'INSERT INTO browser_sessions(cookie_hash,request_hash,status,pending_until,expires_at,created_at,metadata,user_id,approved_at) VALUES(?,?,?,?,?,?,?,?,?)',
       )
       .run(
         await hash(rawCookie),
@@ -281,6 +281,7 @@ describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog pari
         timestamp,
         '{}',
         '123',
+        timestamp,
       );
     const browser = await worker.fetch(
       new Request('https://ritm.test/api/events', {
@@ -295,14 +296,5 @@ describe('multi-user isolation, MCP CRUD, range scoring, and locale catalog pari
       env,
     );
     assert.equal(stranger.status, 401);
-  });
-
-  test('keeps all 10 UI catalogs aligned on keys and wording invariants', () => {
-    assert.ok(!catalogs.ja['Points for the week']!.includes('今週'));
-    assert.ok(!catalogs.zh['Points for the month']!.includes('本月'));
-    assert.equal(Object.keys(catalogs).length, 10);
-    for (const code of SUPPORTED_LANGUAGES) {
-      assert.deepEqual(Object.keys(catalogs[code]), Object.keys(catalogs.en));
-    }
   });
 });

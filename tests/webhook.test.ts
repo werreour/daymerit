@@ -1,6 +1,6 @@
 import { DEFAULT_PUBLIC_URL } from '../src/shared/config.js';
 import assert from 'node:assert/strict';
-import { afterAll, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
 import { admitBotUpdateRateLimit } from '../src/server/http/middlewares/rate-limit.js';
 import { telegramWebhook } from '../src/server/http/telegram/webhook.js';
@@ -14,17 +14,22 @@ import worker, { createMemoryRateLimits, issueBrowserSession } from './support.j
 describe('Telegram webhook security, delivery leases, quotas, and bot resilience', () => {
   let dbCalls = 0;
   let telegramCalls = 0;
-  const { DB, sqlite } = database(() => {
-    dbCalls++;
-  });
-  const env = {
-    DB,
-    ...createMemoryRateLimits().bindings,
-    TELEGRAM_WEBHOOK_SECRET: 'secret'.repeat(10),
-    TELEGRAM_BOT_TOKEN: 'test-token',
-    XAI_API_KEY: 'test-key',
-    ASSETS: { fetch: () => new Response('asset') },
-  };
+  function newFixture() {
+    const { DB, sqlite } = database(() => {
+      dbCalls++;
+    });
+    const env = {
+      DB,
+      ...createMemoryRateLimits().bindings,
+      TELEGRAM_WEBHOOK_SECRET: 'secret'.repeat(10),
+      TELEGRAM_BOT_TOKEN: 'test-token',
+      XAI_API_KEY: 'test-key',
+      ASSETS: { fetch: () => new Response('asset') },
+    };
+    return { env, sqlite };
+  }
+  let env: ReturnType<typeof newFixture>['env'];
+  let sqlite: ReturnType<typeof newFixture>['sqlite'];
   const update = {
     update_id: 100,
     message: {
@@ -86,7 +91,13 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     return Response.json({ ok: true, result: { message_id: 1 } });
   };
 
-  afterAll(() => {
+  beforeEach(() => {
+    ({ env, sqlite } = newFixture());
+    dbCalls = 0;
+    telegramCalls = 0;
+    fail = false;
+  });
+  afterEach(() => {
     sqlite.close();
   });
 
@@ -165,8 +176,8 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     ];
     const links = changeLinks(state);
     assert.equal(links.length, 4);
-    assert.ok(links.includes(`${DEFAULT_PUBLIC_URL}/?screen=rubric`));
-    assert.ok(links.some((x) => x.includes('date=2026-12-04')));
+    assert.ok(links.includes(`${DEFAULT_PUBLIC_URL}/rubric`));
+    assert.ok(links.some((x) => x.includes('/day/2026-12-04/review')));
     assert.ok(
       changeLinks(state, 'http://127.0.0.1:8766').every((x) =>
         x.startsWith('http://127.0.0.1:8766/'),
@@ -223,7 +234,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       },
       bot: checkpointBot,
     });
-    assert.ok(delivered.includes(`${DEFAULT_PUBLIC_URL}/?view=day&date=2026-12-05`));
+    assert.ok(delivered.includes(`${DEFAULT_PUBLIC_URL}/day/2026-12-05/review`));
     assert.equal(delivered, savedReply);
   });
 
@@ -1115,6 +1126,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
               output: [
                 {
                   type: 'function_call',
+                  padding: 'x'.repeat(53000),
                   call_id: `wh-huge-call-${hugeXaiCalls}`,
                   name: 'edit_event',
                   arguments: JSON.stringify({
@@ -1134,11 +1146,11 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       },
     );
     assert.equal(hugeOverflowRes.status, 200);
-    assert.equal(hugeXaiCalls, 3, 'Router + 2 tool steps, then terminal on uncompactable state');
+    assert.equal(hugeXaiCalls, 5, 'Router + two writes + overflow + final summary');
     assert.equal(
       sqlite.prepare('SELECT status,attempts FROM telegram_deliveries WHERE update_id=907').get()
         ?.status,
-      'failed',
+      'done',
     );
     assert.equal(
       sqlite.prepare('SELECT attempts FROM telegram_deliveries WHERE update_id=907').get()
@@ -1146,6 +1158,8 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       1,
     );
     assert.equal(hugeNotices.length, 1);
+    assert.match(hugeNotices[0] ?? '', /link_preview_options/);
+    assert.match(hugeNotices[0] ?? '', /2026-12-08/);
     assert.ok(hugeNotices[0]?.includes(botText('ru', 'requestFailed')));
     assert.ok(!hugeNotices[0]?.includes('Turn context exceeded'));
     assert.equal(

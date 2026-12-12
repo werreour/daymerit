@@ -4,7 +4,7 @@ import {
   isValidAccountDeleteConfirmation,
 } from '../../../shared/account-api.js';
 import { telegramAuthUrl } from '../../../shared/config.js';
-import { fail } from '../../../shared/errors.js';
+import { failCode, fail, HttpError } from '../../../shared/errors.js';
 import { parse } from '../../../shared/schemas.js';
 import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
@@ -16,7 +16,6 @@ import {
   findTelegramIdForUser,
   hasAccountEmail,
   hasVerifiedEmail,
-  isEmailTaken,
 } from '../../models/linking.js';
 import {
   findLinkSessionStatus,
@@ -24,70 +23,56 @@ import {
   PENDING_SECONDS,
   pruneExpiredSessions,
 } from '../../models/sessions.js';
+import { refundApprovedAttempt } from '../../models/identity-approvals.js';
 import { deleteAccount, languageCode, profileForUser } from '../../models/users.js';
-import {
-  deliver,
-  emailValue,
-  findAccountEmailByUserId,
-} from '../../use-cases/auth/email-challenges.js';
+import { emailValue, findAccountEmailByUserId } from '../../use-cases/auth/email-challenges.js';
 import { enforceEmailAttachLimits } from '../middlewares/rate-limit.js';
 import { sessionCookie } from '../middlewares/session.js';
-import { isRecentSession } from '../../core/session.js';
+import { beginTelegramProof, requireEmailApproval } from './reauth.js';
+import { requestMetadata } from './telegram.js';
+import {
+  queueMail,
+  dispatchNotice,
+  enqueueApprovedChange,
+} from '../../use-cases/auth/mail-queue.js';
 import { json, readBody } from '../responses.js';
-
-function requireRecentAccountSession(
-  session: Session,
-  userId: string,
-  message = 'Sign in again before changing linked accounts.',
-): void {
-  if (!isRecentSession(session, userId)) {
-    fail(message, 401);
-  }
-}
 
 export async function startEmailAttachment(
   request: Request,
   env: Env,
   user: User,
-  session: Session,
 ): Promise<Response> {
-  requireRecentAccountSession(session, user.id);
   const input = await readBody(request);
-  const email = emailValue(input.email);
+  const email = emailValue(input.email, env);
   const alreadyLinked = await hasAccountEmail(env, user.id);
   if (alreadyLinked) {
-    fail('An email is already linked. Sign in with that email instead.', 409);
+    failCode('EMAIL_LINKED', 409);
   }
   await enforceEmailAttachLimits(request, env, user.id, email);
-  const taken = await isEmailTaken(env, email);
-  if (!taken) {
-    await deliver(request, env, email, 'attach', languageCode(input.language), user.id);
-  }
+  await queueMail(env, {
+    kind: 'attach',
+    email,
+    language: languageCode(input.language),
+    user_id: user.id,
+  });
   return json({ status: 'check_email' }, 202);
 }
 
-export async function startTelegramLink(
-  request: Request,
-  env: Env,
-  user: User,
-  session: Session,
-): Promise<Response> {
-  requireRecentAccountSession(session, user.id);
+export async function startTelegramLink(request: Request, env: Env, user: User): Promise<Response> {
   if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
-    fail('Telegram is not configured.', 503);
+    failCode('TELEGRAM_UNAVAILABLE', 503);
   }
   const profile = await profileForUser(env, user);
   const challenge = randomSecret();
   const now = timestamp();
-  const url = new URL(request.url);
+
   await pruneExpiredSessions(env, now);
   await insertPendingLinkSession(env, {
     cookieHash: await hash(randomSecret()),
     requestHash: await hash(challenge),
     now,
     metadata: JSON.stringify({
-      host: url.host,
-      uiLanguage: profile.language,
+      ...requestMetadata(request, { language: profile.language }),
       targetEmail: profile.email || '',
     }),
     targetUserId: user.id,
@@ -113,32 +98,67 @@ export async function readTelegramLinkStatus(
 }
 
 export async function disconnectTelegram(
+  request: Request,
   env: Env,
   user: User,
   session: Session,
 ): Promise<Response> {
-  requireRecentAccountSession(session, user.id);
   const verified = await hasVerifiedEmail(env, user.id);
   if (!verified) {
-    fail('Verify an email before disconnecting Telegram.');
+    failCode('EMAIL_REQUIRED');
   }
-  const unlinked = await deleteTelegramLink(env, user.id);
+  const challenge = request.headers.get('Daymerit-Approval');
+  if (!challenge) {
+    return beginTelegramProof(request, env, user, session, 'unlink');
+  }
+  const unlinked = await deleteTelegramLink(
+    env,
+    user.id,
+    session.cookie_hash,
+    await hash(challenge),
+  );
   if (!unlinked) {
-    fail('Verify an email before disconnecting Telegram.', 409);
+    const stillVerified = await hasVerifiedEmail(env, user.id);
+    if (!stillVerified) {
+      failCode('EMAIL_REQUIRED', 409);
+    }
+    failCode('APPROVAL_EXPIRED', 410);
   }
   return json(await profileForUser(env, user));
 }
 
-export async function removeEmail(env: Env, user: User, session: Session): Promise<Response> {
-  requireRecentAccountSession(session, user.id);
+export async function removeEmail(
+  request: Request,
+  env: Env,
+  user: User,
+  session: Session,
+): Promise<Response> {
   const telegramId = await findTelegramIdForUser(env, user.id);
   if (!telegramId) {
-    fail('Link Telegram before removing your email.', 409);
+    failCode('TELEGRAM_MISSING', 409);
   }
-  const removed = await deleteAccountEmail(env, user.id, session.cookie_hash);
+  const current = await findAccountEmailByUserId(env, user.id);
+  if (!current) {
+    fail('Email is not linked.', 409);
+  }
+  const approval = await requireEmailApproval(request, env, user, session, current.email, null);
+  if (approval instanceof Response) {
+    return approval;
+  }
+  const noticeId = crypto.randomUUID();
+  const removed = await deleteAccountEmail(env, user.id, session.cookie_hash, {
+    email: current.email,
+    noticeId,
+    challenge: approval.challenge,
+  });
   if (!removed) {
-    fail('Link Telegram before removing your email.', 409);
+    const linked = await findTelegramIdForUser(env, user.id);
+    if (!linked) {
+      failCode('TELEGRAM_MISSING', 409);
+    }
+    failCode('APPROVAL_EXPIRED', 410);
   }
+  await dispatchNotice(env, noticeId);
   return json(await profileForUser(env, user));
 }
 
@@ -148,28 +168,36 @@ export async function startEmailChange(
   user: User,
   session: Session,
 ): Promise<Response> {
-  requireRecentAccountSession(session, user.id);
   const input = parse(emailChangeRequestSchema, await readBody(request));
-  const email = emailValue(input.email);
+  const email = emailValue(input.email, env);
   const current = await findAccountEmailByUserId(env, user.id);
   if (!current || !current.verified_at) {
-    fail('Verify an email before changing it.', 409);
+    failCode('EMAIL_CHANGE_UNVERIFIED', 409);
   }
   if (current.email === email) {
-    fail('Enter a different email address.');
+    failCode('EMAIL_UNCHANGED');
   }
-  await enforceEmailAttachLimits(request, env, user.id, email);
-  const taken = await isEmailTaken(env, email);
-  if (!taken) {
-    await deliver(
-      request,
-      env,
-      email,
-      'change_email',
-      languageCode(input.language ?? user.language),
-      user.id,
-    );
+
+  const approval = await requireEmailApproval(request, env, user, session, current.email, email);
+  if (approval instanceof Response) {
+    return approval;
   }
+  try {
+    await enforceEmailAttachLimits(request, env, user.id, email);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 429) {
+      await refundApprovedAttempt(env, approval.challenge, session.cookie_hash);
+    }
+    throw error;
+  }
+  await enqueueApprovedChange(env, {
+    challenge: approval.challenge,
+    cookieHash: session.cookie_hash,
+    userId: user.id,
+    email,
+    source: current.email,
+    language: languageCode(input.language ?? user.language),
+  });
   return json({ status: 'check_email' }, 202);
 }
 
@@ -177,14 +205,14 @@ export async function deleteCurrentAccount(
   request: Request,
   env: Env,
   user: User,
-  session: Session,
 ): Promise<Response> {
-  requireRecentAccountSession(session, user.id, 'Sign in again before deleting your account.');
   const input = parse(deleteAccountRequestSchema, await readBody(request));
   if (!isValidAccountDeleteConfirmation(input.confirmation)) {
-    fail('Type the confirmation phrase to delete your account.');
+    failCode('DELETE_CONFIRMATION_REQUIRED');
   }
-  await deleteAccount(env, user.id);
+  const noticeId = crypto.randomUUID();
+  await deleteAccount(env, user.id, noticeId);
+  await dispatchNotice(env, noticeId);
   return json({ ok: true }, 200, {
     'Set-Cookie': sessionCookie(request, '', 0),
   });

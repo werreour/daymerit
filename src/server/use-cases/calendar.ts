@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { guideUpdate, eventInsert, eventUpdate, eventDelete } from '../models/calendar-writes.js';
+import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import {
   CALENDAR_PAGE_DEFAULT_LIMIT,
   calendarMonthRange,
@@ -7,7 +8,7 @@ import {
   type CalendarOverview,
   type EventsPage,
 } from '../../shared/calendar-api.js';
-import { fail } from '../../shared/errors.js';
+import { failCode, fail } from '../../shared/errors.js';
 import { validateDocument } from '../../shared/rubric.js';
 import { storedGuide, parse, type EventInput, type Guide } from '../../shared/schemas.js';
 import {
@@ -77,7 +78,7 @@ export class Calendar {
     validateDocument(input.document);
     const updated = await this.writeGuide(input.document, input.version);
     if (!updated) {
-      fail('Guide has changed. Read it again.', 409);
+      failCode('GUIDE_CHANGED', 409);
     }
     return { ...input.document, version: input.version + 1 };
   }
@@ -85,7 +86,7 @@ export class Calendar {
   async getActivity(id: string): Promise<Activity> {
     const activity = await this.storedActivity(id);
     if (!activity) {
-      fail('Activity not found.', 404);
+      failCode('EVENT_MISSING', 404);
     }
     return activity;
   }
@@ -101,7 +102,7 @@ export class Calendar {
     if (!saved) {
       const account = await this.storedAccount();
       if (!account) {
-        fail('Account is not available.', 403);
+        failCode('ACCOUNT_UNAVAILABLE', 403);
       }
       fail('ID already belongs to a different activity.', 409);
     }
@@ -116,7 +117,7 @@ export class Calendar {
     const activity = validateActivity({ ...existing, ...input.changes });
     const updated = await this.writeActivity(input.id, input.version, activity);
     if (!updated) {
-      fail('Activity has changed. Read it again.', 409);
+      failCode('EVENT_CHANGED', 409);
     }
     return updated;
   }
@@ -128,7 +129,7 @@ export class Calendar {
     }
     const deleted = await this.removeActivity(id, version);
     if (!deleted) {
-      fail('Activity has changed. Read it again.', 409);
+      failCode('EVENT_CHANGED', 409);
     }
     return { ok: true, date: existing.date };
   }
@@ -207,7 +208,7 @@ export class Calendar {
       fail('Account is unavailable.', 404);
     }
     if (query.snapshot !== undefined && query.snapshot !== snapshot) {
-      fail('Calendar changed. Refresh and try again.', 409);
+      failCode('CALENDAR_CHANGED', 409);
     }
     const pageEvents = rows.slice(0, query.limit);
     const last = pageEvents.at(-1);
@@ -251,15 +252,7 @@ export class Calendar {
   }
 
   private async writeGuide(document: Guide, version: number): Promise<boolean> {
-    const result = await this.db
-      .update(userRubrics)
-      .set({
-        document: JSON.stringify(document),
-        version: sql`${userRubrics.version} + 1`,
-        updated_at: sql`CURRENT_TIMESTAMP`,
-      })
-      .where(and(eq(userRubrics.user_id, this.userId), eq(userRubrics.version, version)))
-      .run();
+    const result = await guideUpdate(this.db, this.userId, document, version).run();
     return result.meta.changes > 0;
   }
 
@@ -275,41 +268,17 @@ export class Calendar {
     // Gate insertion on an existing users row so an adopted/deleted account cannot receive ghost events.
     const row = await prepareSql(
       this.env,
-      sql`
-        INSERT INTO events(id, date, time, title, points, context, description, user_id)
-        SELECT
-          ${id}, ${activity.date}, ${activity.time}, ${activity.title},
-          ${activity.points}, ${activity.context}, ${activity.description}, ${this.userId}
-        FROM users
-        WHERE id = ${this.userId}
-        ON CONFLICT(user_id, id) DO NOTHING
-        RETURNING *
-      `,
+      eventInsert(this.userId, id, activity),
     ).first<Activity>();
     return row ?? undefined;
   }
-
   private writeActivity(id: string, version: number, activity: EventInput) {
-    return this.db
-      .update(events)
-      .set({
-        ...activity,
-        version: sql`${events.version} + 1`,
-        updated_at: sql`CURRENT_TIMESTAMP`,
-      })
-      .where(and(this.ownedActivity(id), eq(events.version, version)))
-      .returning()
-      .get();
+    return eventUpdate(this.db, this.userId, id, version, activity).returning().get();
   }
-
-  private async removeActivity(id: string, version: number): Promise<boolean> {
-    const result = await this.db
-      .delete(events)
-      .where(and(this.ownedActivity(id), eq(events.version, version)))
-      .run();
+  private async removeActivity(id: string, version: number) {
+    const result = await eventDelete(this.db, this.userId, id, version).run();
     return result.meta.changes > 0;
   }
-
   private ownedActivity(id: string) {
     return and(eq(events.user_id, this.userId), eq(events.id, id));
   }

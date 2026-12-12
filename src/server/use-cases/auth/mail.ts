@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { fail } from '../../../shared/errors.js';
+import { failCode, fail } from '../../../shared/errors.js';
 import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
 import { saveLocalEmailPreview } from '../../models/email-preview.js';
+import type { MailJob } from '../../models/mail.js';
+import { identityCopy } from './identity-copy.js';
 import { emailCopy, type EmailCopyKind } from './email-copy.js';
 
 type AccountMessage = Parameters<NonNullable<Env['EMAIL']>['send']>[0];
@@ -25,11 +27,50 @@ export async function sendAccountEmail(
 ): Promise<void> {
   const copy = emailCopy(language, kind);
   const text = `${copy.intro}\n\n${link}\n\n${copy.footer}`;
+
+  await sendMessage(
+    request,
+    env,
+    to,
+    copy.subject,
+    text,
+    `<p>${copy.intro}</p><p><a href="${link}">${copy.subject}</a></p><p>${copy.footer}</p>`,
+  );
+}
+
+export async function sendIdentityMessage(
+  request: Request,
+  env: Env,
+  job: MailJob,
+  kind: 'approve_change' | 'approve_removal' | 'changed' | 'removed' | 'deleted',
+  code?: string,
+) {
+  const copy = identityCopy(job.language, kind);
+  const target = job.source_email ? `\n${job.source_email}` : '';
+  const text = code ? `${copy}${target}\n\n${code}` : copy;
+  const escaped = text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\n', '<br>');
+  const subject = code ? identityCopy(job.language, 'approval_subject') : copy;
+  await sendMessage(request, env, job.email, subject, text, `<p>${escaped}</p>`, job.id);
+}
+
+async function sendMessage(
+  request: Request,
+  env: Env,
+  to: string,
+  subject: string,
+  text: string,
+  html: string,
+  id?: string,
+) {
   if (localMail(request, env)) {
     await saveLocalEmailPreview(env, {
       id: crypto.randomUUID(),
       recipient: to,
-      subject: copy.subject,
+      subject,
       text,
       createdAt: timestamp(),
     });
@@ -41,18 +82,18 @@ export async function sendAccountEmail(
   const message: AccountMessage = {
     from: configuredSender(env),
     to,
-    subject: copy.subject,
+    subject,
     text,
-    html: `<p>${copy.intro}</p><p><a href="${link}">${copy.subject}</a></p><p>${copy.footer}</p>`,
+    html,
   };
   try {
     if (env.RESEND_API_KEY) {
-      await sendWithResend(env.RESEND_API_KEY, message);
+      await sendWithResend(env.RESEND_API_KEY, message, id);
     } else if (env.EMAIL) {
       await env.EMAIL.send(message);
     }
   } catch {
-    fail('Could not send email. Please try again.', 503);
+    failCode('MAIL_SEND_FAILED', 503);
   }
 }
 
@@ -69,9 +110,9 @@ function configuredSender(env: Env) {
   return from;
 }
 
-async function sendWithResend(apiKey: string, message: AccountMessage) {
+async function sendWithResend(apiKey: string, message: AccountMessage, id?: string) {
   const key = await hash(
-    JSON.stringify([message.from.email, message.to, message.subject, message.text]),
+    JSON.stringify([message.from.email, message.to, message.subject, message.text, id]),
   );
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',

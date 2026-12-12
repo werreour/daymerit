@@ -1,6 +1,7 @@
+import { z } from 'zod';
 import { expect, test } from '@playwright/test';
 import { ACCOUNT_PRECONDITION_HEADER, SOURCE_URL } from '../../src/shared/config.js';
-import { emailLink, signup } from './support/email-auth.js';
+import { completeFirstDayTour, emailLink, signup } from './support/email-auth.js';
 
 const accountHeader = ACCOUNT_PRECONDITION_HEADER.toLowerCase();
 
@@ -84,14 +85,23 @@ test('GitHub source link is visible in headers across Sign-in, Calendar, /connec
   }
 });
 
-test('signed-in user can change email in 1 click without password input and hides Telegram on completion screens', async ({
+test('signed-in user can change email with old address approval without password input and hides Telegram on completion screens', async ({
   page,
   request,
 }) => {
   await page.route('**/api/auth/options', (route) =>
     route.fulfill({ json: { email: true, telegram: true, whatsapp: false } }),
   );
-  const originalEmail = await signup(page, request);
+  const seed = await request.post('/__fixtures/recovery', {
+    headers: { 'x-preview-fixture': 'verified' },
+  });
+  expect(seed.ok()).toBe(true);
+  const originalEmail = await seed.text();
+  await page.goto('/');
+  await page.locator('#auth-email').fill(originalEmail);
+  await page.locator('#auth-password').fill('Daymerit-preview-123');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await completeFirstDayTour(page);
   const nextEmail = `changed-${crypto.randomUUID()}@example.test`;
 
   await page.locator('#settings-trigger').click();
@@ -108,6 +118,40 @@ test('signed-in user can change email in 1 click without password input and hide
     ),
     page.locator('#change-email-submit').click(),
   ]);
+  await expect(page.locator('#approval-proof')).toBeVisible();
+  const outbox = z
+    .object({ messages: z.array(z.object({ recipient: z.string(), text: z.string() })) })
+    .parse(await (await request.get('/api/auth/email-preview')).json());
+  const code = outbox.messages
+    .find(
+      (item: { recipient: string; text: string }) =>
+        item.recipient === originalEmail && item.text.includes(nextEmail),
+    )
+    ?.text.match(/[a-f0-9]{10}$/)?.[0];
+  if (!code) {
+    throw Error('Missing approval code');
+  }
+  await page.locator('#approval-proof').fill('wrong');
+  await page.locator('#approval-dialog button[type=submit]').click();
+  await expect(page.locator('#approval-dialog [role=alert]')).toHaveText(
+    'Incorrect code. Try again.',
+  );
+  await expect(page.locator('#approval-proof')).toBeFocused();
+  await page.route(
+    '**/api/account/email/change',
+    (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '30' },
+        json: { code: 'RATE_LIMITED', error: 'Throttled' },
+      }),
+    { times: 1 },
+  );
+  await page.locator('#approval-proof').fill(code);
+  await page.locator('#approval-dialog button[type=submit]').click();
+  await expect(page.locator('#approval-dialog [role=alert]')).toContainText('Try again at');
+  await expect(page.locator('#approval-proof')).toHaveValue(code);
+  await page.locator('#approval-dialog button[type=submit]').click();
   await expect(page.locator('#account-email-status')).toHaveText('Check your new inbox');
 
   const changeUrl = await emailLink(request, nextEmail);

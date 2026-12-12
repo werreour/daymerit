@@ -9,6 +9,10 @@ export function IconLibrary() {
       <symbol id="icon-next" viewBox="0 0 24 24">
         <path d="m9 6 6 6-6 6" />
       </symbol>
+      <symbol id="icon-replay" viewBox="0 0 24 24">
+        <path d="M3.5 8a9 9 0 1 1 0 8M3.5 3v5h5" />
+        <path d="M10 8.5 16 12l-6 3.5z" fill="currentColor" stroke="none" />
+      </symbol>
       <symbol id="icon-connections" viewBox="0 0 24 24">
         <path d="M12 22v-5" />
         <path d="M9 8V2" />

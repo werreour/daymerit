@@ -348,7 +348,18 @@ async function testKeysetEventsAndMcp(): Promise<void> {
         },
       });
 
-    assert.equal((await getEvents('?offset=0')).status, 400);
+    for (const bad of [
+      '?offset=0',
+      '?limit=1&limit=2',
+      '?snapshot=1&snapshot=1',
+      '?typo=1',
+      '?limit=1e1',
+      '?limit=9007199254740992',
+      '?snapshot=1.5',
+      '?__proto__=x',
+    ]) {
+      assert.equal((await getEvents(bad)).status, 400, bad);
+    }
     assert.equal((await getEvents('?limit=0')).status, 400);
     assert.equal((await getEvents('?limit=101')).status, 400);
     assert.equal((await getEvents('?from=2026-12-10&to=2026-12-01')).status, 400);
@@ -1050,14 +1061,20 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
       rotateRevokeSql[1]!,
     );
 
-    const unlinkSql = await captureCompiledSql(env, () => deleteTelegramLink(env, 'plan-u1'));
+    const unlinkSql = await captureCompiledSql(env, () =>
+      deleteTelegramLink(env, 'plan-u1', 'plan-cookie-hash', 'plan-challenge'),
+    );
     assert.equal(unlinkSql.length, 3);
     for (const [idx, sqlText] of unlinkSql.entries()) {
       assertNoFullTableScan(sqlite, `deleteTelegramLink[${idx}]`, sqlText);
     }
 
     const removeEmailSql = await captureCompiledSql(env, () =>
-      deleteAccountEmail(env, 'plan-u1', 'plan-cookie-hash'),
+      deleteAccountEmail(env, 'plan-u1', 'plan-cookie-hash', {
+        email: 'plan@example.test',
+        noticeId: 'plan-notice',
+        challenge: 'plan-challenge',
+      }),
     );
     assert.equal(removeEmailSql.length, 5);
     for (const [idx, sqlText] of removeEmailSql.entries()) {
@@ -1065,7 +1082,7 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     }
 
     const deleteAccountSql = await captureCompiledSql(env, () => deleteAccount(env, 'plan-u1'));
-    assert.equal(deleteAccountSql.length, 19);
+    assert.equal(deleteAccountSql.length, 20);
     for (const [idx, sqlText] of deleteAccountSql.entries()) {
       assertNoFullTableScan(sqlite, `deleteAccount[${idx}]`, sqlText);
     }

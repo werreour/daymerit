@@ -39,3 +39,12 @@ async function hmac(env: Env, message: string): Promise<string> {
 export const wrapClientHash = (env: Env, proof: string) => hmac(env, `wrap:${proof}`);
 export const decoySalt = async (env: Env, email: string) =>
   (await hmac(env, `salt:${email}`)).slice(0, 32);
+
+// A retry must reproduce the original message without persisting bearer secrets.
+export async function mailSecret(env: Env, id: string, purpose: 'link' | 'approval') {
+  const digest = await hmac(env, `mail:${purpose}:${id}`);
+  if (purpose === 'approval') {
+    return digest.slice(0, 10);
+  }
+  return digest.slice(0, 43);
+}

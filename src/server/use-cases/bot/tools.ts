@@ -31,7 +31,7 @@ function planUpdateRubric(
 ): WritePlan {
   return {
     mutation: store.updateGuideStatement(args.document, args.version),
-    result: { version: args.version + 1, ...args.document },
+    result: { version: args.version + 1, ruleCount: args.document.rules.length },
   };
 }
 
@@ -64,7 +64,14 @@ async function planAddEvent(
   return {
     mutation: store.insertActivityForGuideStatement(id, data, currentGuide.version),
     result: {
-      event: { id, ...data, version: 1 },
+      event: {
+        id,
+        title: data.title,
+        date: data.date,
+        time: data.time,
+        points: data.points,
+        version: 1,
+      },
       rule: rule.title,
       quantity: args.quantity,
     },
@@ -80,7 +87,14 @@ async function planEditEvent(
   return {
     mutation: store.updateActivityStatement(args.id, args.version, data),
     result: {
-      event: { id: existing.id, ...data, version: args.version + 1 },
+      event: {
+        id: existing.id,
+        title: data.title,
+        date: data.date,
+        time: data.time,
+        points: data.points,
+        version: args.version + 1,
+      },
       previousDate: existing.date,
     },
   };
@@ -93,7 +107,14 @@ async function planDeleteEvent(
   const existing = await requireOwnedActivity(store, args.id, args.version);
   return {
     mutation: store.deleteActivityStatement(args.id, args.version),
-    result: { deleted: existing },
+    result: {
+      deleted: {
+        id: existing.id,
+        date: existing.date,
+        title: existing.title,
+        points: existing.points,
+      },
+    },
   };
 }
 
@@ -160,5 +181,5 @@ export async function executeBotTool(store: BotStore, call: BotToolCall): Promis
     return JSON.parse(previous.result) as unknown;
   }
   const plan = await buildWritePlan(store, call, operationId);
-  return store.commitOperation(operationId, argumentsText, plan);
+  return store.commitOperation(operationId, argumentsText, plan, call.turnId);
 }

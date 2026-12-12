@@ -20,10 +20,10 @@ describe('route and authentication boundaries', () => {
     sqlite
       .prepare(
         `INSERT INTO browser_sessions
-      (cookie_hash,request_hash,status,pending_until,expires_at,created_at,metadata,user_id)
-      VALUES(?,?,'approved',?,?,?,'{}','123')`,
+      (cookie_hash,request_hash,status,pending_until,expires_at,created_at,metadata,user_id,approved_at)
+      VALUES(?,?,'approved',?,?,?,'{}','123',?)`,
       )
-      .run(await hash(cookie), 'route-test', now + 600, now + 3600, now);
+      .run(await hash(cookie), 'route-test', now + 600, now + 3600, now, now);
   });
 
   afterAll(() => {

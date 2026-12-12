@@ -1,3 +1,4 @@
+import { listQuery } from './list-query.js';
 import { z } from 'zod';
 import {
   connectionsQuerySchema,
@@ -10,7 +11,8 @@ import { parse } from '../../shared/schemas.js';
 import { timestamp } from '../core/clock.js';
 import { hash } from '../core/crypto.js';
 import { randomSecret } from '../core/passwords.js';
-import type { Env } from '../core/types.js';
+import { requireRecentAccountSession } from '../core/session.js';
+import type { Env, Session } from '../core/types.js';
 import { accountExists, accountVerifiedForConnections } from '../models/users.js';
 import { json, readBody, readText } from './responses.js';
 import {
@@ -266,7 +268,12 @@ export async function readConsent(request: Request, env: Env, userId: string): P
   });
 }
 
-export async function submitConsent(request: Request, env: Env, userId: string): Promise<Response> {
+export async function submitConsent(
+  request: Request,
+  env: Env,
+  userId: string,
+  session: Session,
+): Promise<Response> {
   await requireVerifiedForConnections(env, userId);
   const url = new URL(request.url);
   const input = parse(z.record(z.string(), z.string()), await readBody(request));
@@ -282,6 +289,7 @@ export async function submitConsent(request: Request, env: Env, userId: string):
   if (input.decision !== 'approve') {
     fail('Invalid decision.');
   }
+  requireRecentAccountSession(session, userId);
   const code = randomSecret();
   await insertAuthorizationCode(env, {
     hash: await hash(code),
@@ -297,32 +305,11 @@ export async function submitConsent(request: Request, env: Env, userId: string):
   return json({ redirect: redirect.href });
 }
 
-function parseConnectionLimit(raw: string): number {
-  if (!/^\d+$/.test(raw)) {
-    fail('Invalid limit.');
-  }
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed)) {
-    fail('Invalid limit.');
-  }
-  return parsed;
-}
-
 function parseConnectionsQuery(url: URL): {
   limit: number;
   cursor?: ConnectionCursorKey | undefined;
 } {
-  if (url.searchParams.has('offset')) {
-    fail('Invalid query parameter: offset is not supported.');
-  }
-  const raw: Record<string, unknown> = {};
-  for (const [key, value] of url.searchParams.entries()) {
-    if (key in raw) {
-      fail(`Duplicate query parameter: ${key}.`);
-    }
-    raw[key] = key === 'limit' ? parseConnectionLimit(value) : value;
-  }
-  const query = parse(connectionsQuerySchema, raw);
+  const query = parse(connectionsQuerySchema, listQuery(url));
   const cursor = query.cursor ? decodeConnectionCursor(query.cursor) : null;
   if (query.cursor && !cursor) {
     fail('Invalid cursor.');

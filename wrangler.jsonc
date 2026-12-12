@@ -2,6 +2,32 @@
   "name": "ritm-my-status",
   "main": "src/server/worker.ts",
   "compatibility_date": "2026-12-05",
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "triggers": { "crons": ["0 3 * * *", "*/5 * * * *"] },
+  "queues": {
+    "producers": [
+      { "binding": "SCORING_QUEUE", "queue": "daymerit-scoring" },
+      { "binding": "MAIL_QUEUE", "queue": "daymerit-mail" },
+    ],
+    "consumers": [
+      {
+        "queue": "daymerit-scoring",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_retries": 20,
+        "max_concurrency": 8,
+        "dead_letter_queue": "daymerit-scoring-dead",
+      },
+      {
+        "queue": "daymerit-mail",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_retries": 2,
+        "max_concurrency": 4,
+        "dead_letter_queue": "daymerit-mail-dead",
+      },
+    ],
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

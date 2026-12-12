@@ -13,6 +13,12 @@ export const spotlightTarget = css`
     animation: firstDaySpotlight 1.9s ease-in-out infinite;
   }
 
+  /* Only the final replay control is interactive above the tour mask. */
+  &#first-day-replay {
+    position: relative;
+    z-index: 41;
+  }
+
   @keyframes firstDaySpotlight {
     0%,
     100% {
@@ -100,6 +106,10 @@ export const title = css`
 `;
 
 export const intro = css`
+  &:lang(ja) {
+    word-break: auto-phrase;
+  }
+
   margin: 0;
   font-size: 13.5px;
   line-height: 1.5;
@@ -196,46 +206,6 @@ export const connectorButtonCopy = css`
     font-size: 12px;
     color: var(--muted);
     line-height: 1.3;
-  }
-`;
-
-export const connectedBanner = css`
-  display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid #c6dfb1;
-  border-radius: 12px;
-  background: #f3f9eb;
-
-  p {
-    margin: 0;
-    font-size: 13.5px;
-    line-height: 1.45;
-    color: #2c4a1d;
-    font-weight: 550;
-  }
-`;
-
-export const connectedAction = css`
-  && {
-    justify-self: start;
-    min-height: 36px;
-    padding: 6px 12px;
-    border: 1px solid #bfd7ab;
-    border-radius: 9px;
-    background: #fff;
-    color: var(--ink);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    ${tapTransition}
-  }
-
-  @media (hover: hover) {
-    &&:hover {
-      background: #edf5e4;
-    }
   }
 `;
 

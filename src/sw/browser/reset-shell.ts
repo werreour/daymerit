@@ -1,40 +1,10 @@
-import {
-  CACHE_PREFIX,
-  RESET_CACHE,
-  RESET_KEY,
-  SHELL_RESET_LOCK,
-  STARTUP,
-} from '../shared/cache-policy.js';
+import { currentBuild } from '../shared/version.js';
+import { CACHE_PREFIX, RESET_CACHE, RESET_KEY, SHELL_RESET_LOCK } from '../shared/cache-policy.js';
 import { shellBuild } from './worker-status.js';
-
-async function currentBuild(): Promise<string> {
-  const response = await fetch('/version.json', {
-    cache: 'no-store',
-    credentials: 'omit',
-    signal: AbortSignal.timeout(8000),
-  });
-  const data: unknown = response.ok ? await response.json() : null;
-  if (
-    !data ||
-    typeof data !== 'object' ||
-    !('buildId' in data) ||
-    typeof data.buildId !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(data.buildId)
-  ) {
-    throw new Error('The app version is unavailable.');
-  }
-  return data.buildId;
-}
 
 async function shellComplete(build: string): Promise<boolean> {
   const name = CACHE_PREFIX + build;
-  const exists = await caches.has(name);
-  if (!exists) {
-    return false;
-  }
-  const cache = await caches.open(name);
-  const files = await Promise.all(STARTUP.map((path) => cache.match(path)));
-  return files.every(Boolean);
+  return Boolean(await caches.match('/index.html', { cacheName: name }));
 }
 
 async function prepareReset(): Promise<string> {
@@ -102,8 +72,11 @@ async function installFreshShell(resetId: string, build: string): Promise<void> 
   }
 }
 
-async function resetShell(force: boolean): Promise<void> {
+async function resetShell(force: boolean, failed: string | null): Promise<void> {
   const build = await currentBuild();
+  if (failed === build) {
+    throw Error('Published assets do not match this build.');
+  }
   const registration = await navigator.serviceWorker.getRegistration('/');
   const installed = registration?.active ? await shellBuild(registration.active) : null;
   const complete = await shellComplete(build);
@@ -128,10 +101,10 @@ async function resetShell(force: boolean): Promise<void> {
   }
 }
 
-export async function recoverShell(force = false): Promise<void> {
+export async function recoverShell(force = false, failed: string | null = null): Promise<void> {
   if (navigator.locks) {
-    await navigator.locks.request(SHELL_RESET_LOCK, () => resetShell(force));
+    await navigator.locks.request(SHELL_RESET_LOCK, () => resetShell(force, failed));
     return;
   }
-  await resetShell(force);
+  await resetShell(force, failed);
 }

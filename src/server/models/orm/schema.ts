@@ -85,7 +85,7 @@ export const browserSessions = sqliteTable('browser_sessions', {
   approved_at: integer(),
   telegram_user_id: text(),
   metadata: text().notNull(),
-  user_id: text(),
+  user_id: text().references(() => users.id, { onDelete: 'cascade' }),
   purpose: text().notNull().default('login'),
   target_user_id: text(),
   auth_method: text().notNull().default('telegram'),
@@ -112,6 +112,7 @@ export const linkedAccounts = sqliteTable(
   ],
 );
 export const botTurns = sqliteTable('bot_turns', {
+  completed_at: integer(),
   id: text().primaryKey().notNull(),
   chat_id: text().notNull(),
   user_id: text().notNull(),
@@ -138,6 +139,7 @@ export const requestLimits = sqliteTable('request_limits', {
   reset_at: integer().notNull(),
 });
 export const emailChallenges = sqliteTable('email_challenges', {
+  source_email: text(),
   hash: text().primaryKey().notNull(),
   purpose: text().notNull(),
   email: text().notNull(),
@@ -189,6 +191,7 @@ export const oauthTokens = sqliteTable('oauth_tokens', {
   used: integer().notNull().default(0),
 });
 export const botOperations = sqliteTable('bot_operations', {
+  turn_id: text(),
   id: text().primaryKey().notNull(),
   arguments: text().notNull(),
   result: text().notNull(),
@@ -207,3 +210,43 @@ export const telegramDeliveries = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.update_id] })],
 );
+
+export const mailJobs = sqliteTable('mail_jobs', {
+  id: text().primaryKey().notNull(),
+  kind: text({
+    enum: [
+      'register',
+      'reset',
+      'attach',
+      'change_email',
+      'approve_change',
+      'approve_removal',
+      'changed',
+      'removed',
+      'deleted',
+    ],
+  }).notNull(),
+  email: text().notNull(),
+  language: text().notNull(),
+  user_id: text(),
+  source_email: text(),
+  generation: text().notNull(),
+  created_at: integer().notNull(),
+  expires_at: integer().notNull(),
+  lease_until: integer().notNull().default(0),
+  attempts: integer().notNull().default(0),
+  dispatched: integer().notNull().default(0),
+});
+export const identityApprovals = sqliteTable('identity_approvals', {
+  id: text().primaryKey().notNull(),
+  user_id: text()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  cookie_hash: text()
+    .notNull()
+    .references(() => browserSessions.cookie_hash, { onDelete: 'cascade' }),
+  email: text().notNull(),
+  target: text(),
+  expires_at: integer().notNull(),
+  attempts: integer().notNull().default(0),
+});

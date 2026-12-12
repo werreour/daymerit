@@ -268,8 +268,8 @@
               <strong>Connection and security information:</strong> browser sessions, assistant
               permissions, authorization records, request identifiers and rate-limit records.
               Sign-in information can include your IP address, approximate location derived from it,
-              browser, device, language, timezone and screen information. Telegram sign-in
-              notifications can show this information to you.
+              browser and operating system. Telegram sign-in notifications can show you these
+              details. We also record the interface language to localize the sign-in request.
             </li>
             <li>
               <strong>Support correspondence:</strong> information you send when asking for help.
@@ -295,12 +295,12 @@
           <h2>Who receives information</h2>
           <ul>
             <li>
-              <strong>Cloudflare:</strong> hosts the website, backend and database and processes
-              network and security information.
+              <strong>Cloudflare:</strong> hosts the website, backend, queues and database and
+              processes network and security information.
             </li>
             <li>
-              <strong>Resend:</strong> delivers account verification and recovery emails, receiving
-              the recipient address and email contents.
+              <strong>Resend:</strong> delivers verification, recovery and account-change emails,
+              receiving the recipient address and email contents.
             </li>
             <li>
               <strong>Telegram:</strong> processes messages and account information when you use the
@@ -369,12 +369,16 @@
         <section>
           <h2>How long information stays</h2>
           <p>
-            Activity records, scoring guides and conversation history remain while your account is
-            active unless you delete records or request account deletion. Account and authorization
-            information remains as needed to provide access. Verification and recovery links expire;
-            expiration stops their use and does not mean every related database record is
-            immediately erased. Security records and provider-held data can have separate retention
-            periods.
+            Activity records and scoring guides remain while your account is active unless you
+            delete records or request account deletion. Completed bot conversations and associated
+            write receipts become eligible for daily cleanup after 14 days. Incomplete requests and
+            summaries still needed for follow-ups may stay longer. To prevent duplicate changes, we
+            keep a digest of expired Shortcuts request keys until account deletion. We may retain
+            delivery details temporarily to send a final account notification. Account and
+            authorization information remains as needed to provide access. Verification and recovery
+            links expire; expiration stops their use and does not mean every related database record
+            is immediately erased. Security records and provider-held data can have separate
+            retention periods.
           </p>
           <p>
             Before deleting an account for inactivity, or a planned permanent shutdown, we will give

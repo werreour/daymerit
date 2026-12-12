@@ -221,26 +221,32 @@ function SettingsFooter({
   );
 }
 
-function ConnectionsLinkSection({ onOpenConnections }: { onOpenConnections: () => void }) {
+function SettingsLink({
+  id,
+  symbol,
+  title,
+  subtitle,
+  onClick,
+}: {
+  id: string;
+  symbol: string;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+}) {
   return (
-    <section id="settings-connections-section" class={styles.settingsSection}>
-      <button
-        type="button"
-        id="settings-connections-link"
-        class={styles.connectionsLinkCard}
-        onClick={onOpenConnections}
-      >
-        <span class={styles.connectionsLinkCopy}>
-          <span class={styles.connectionsLinkTitle}>{t('Connections')}</span>
-          <span class={styles.connectionsLinkSubtitle}>
-            {t('Telegram, Apple Shortcuts & Siri, and AI assistants')}
-          </span>
-        </span>
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-next" />
-        </svg>
-      </button>
-    </section>
+    <button type="button" id={id} class={styles.connectionsLinkCard} onClick={onClick}>
+      <svg class={icon} aria-hidden="true">
+        <use href={symbol} />
+      </svg>
+      <span class={styles.connectionsLinkCopy}>
+        <span class={styles.connectionsLinkTitle}>{title}</span>
+        <span class={styles.connectionsLinkSubtitle}>{subtitle}</span>
+      </span>
+      <svg class={icon} aria-hidden="true">
+        <use href="#icon-next" />
+      </svg>
+    </button>
   );
 }
 
@@ -426,7 +432,7 @@ function SettingsHeading({
 }
 
 function useSettingsDialogState(props: SettingsDialogContentProps) {
-  const { profile, open, setProfile, signOut } = props;
+  const { profile, open, signOut } = props;
   const languageDetailsRef = useRef<HTMLDetailsElement>(null);
   const deleteDetailsRef = useRef<HTMLDetailsElement>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -445,7 +451,6 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
   const clearError = useCallback(() => setErrorKey(null), []);
   const languageState = useLanguagePersistence({
     accountId: profile?.id ?? null,
-    setProfile,
     onError: showError,
   });
   const exportState = useDataExportAction(profile, openLifetime);
@@ -500,22 +505,32 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           onSelect={(code) => void languageState.selectLanguage(code)}
         />
       )}
+      {profile && <TargetSettings profile={profile} open={open} onError={showError} />}
       {profile && (
-        <TargetSettings
-          profile={profile}
-          open={open}
-          onProfileChange={setProfile}
-          onError={showError}
-        />
-      )}
-      {profile && (
-        <ConnectionsLinkSection
-          onOpenConnections={() => {
-            if (accountLifetime.isActive()) {
-              onOpenConnections();
-            }
-          }}
-        />
+        <section id="settings-connections-section" class={styles.settingsSection}>
+          <SettingsLink
+            id="settings-connections-link"
+            symbol="#icon-connections"
+            title={t('Connections')}
+            subtitle={t('Telegram, Apple Shortcuts & Siri, and AI assistants')}
+            onClick={() => {
+              if (accountLifetime.isActive()) {
+                onOpenConnections();
+              }
+            }}
+          />
+          <SettingsLink
+            id="settings-replay-first-day"
+            symbol="#icon-replay"
+            title={t('Replay tour')}
+            subtitle={t('Month and week reviews, scoring guide and connections')}
+            onClick={() => {
+              if (accountLifetime.isActive()) {
+                navigationStore.restartFirstDay();
+              }
+            }}
+          />
+        </section>
       )}
       <SettingsAccountSection
         profile={profile}

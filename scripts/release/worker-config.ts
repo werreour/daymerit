@@ -1,80 +1,151 @@
+import { ReleaseError } from './configuration.js';
+import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { z } from 'zod';
-import { readFileSync } from 'node:fs';
+import { DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
 
-export function checkWorkerConfig(origin: string): void {
-  const parsed = ts.parseConfigFileTextToJson(
-    'wrangler.jsonc',
-    readFileSync('wrangler.jsonc', 'utf8'),
-  );
-  if (parsed.error) {
-    throw Error('Invalid Wrangler JSONC configuration.');
-  }
-  const configValue: unknown = parsed.config;
-  const rateLimitBindingSchema = z.object({
-    name: z.string(),
-    namespace_id: z.string(),
-    simple: z.object({
-      limit: z.number().int().positive(),
-      period: z.number().int().positive(),
+export const targetSchema = z.enum(['production', 'preview']);
+export type Target = z.infer<typeof targetSchema>;
+const name = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
+const databaseId = z.string().regex(/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/);
+const worker = z.strictObject({
+  name,
+  main: z.literal('src/server/worker.ts'),
+  compatibility_date: z.iso.date(),
+  workers_dev: z.literal(false),
+  preview_urls: z.literal(false),
+  observability: z.object({
+    enabled: z.literal(true),
+    logs: z.object({ invocation_logs: z.literal(false) }),
+  }),
+  triggers: z.object({ crons: z.tuple([z.literal('0 3 * * *'), z.literal('*/5 * * * *')]) }),
+  assets: z.strictObject({
+    binding: z.literal('ASSETS'),
+    directory: z.literal('./dist'),
+    run_worker_first: z.array(z.string()),
+  }),
+  d1_databases: z.tuple([
+    z.strictObject({
+      binding: z.literal('DB'),
+      database_name: name,
+      database_id: databaseId,
+      migrations_dir: z.literal('migrations'),
     }),
-  });
-  const config = z
-    .object({
-      workers_dev: z.boolean().optional(),
-      preview_urls: z.boolean().optional(),
-      assets: z.object({ run_worker_first: z.array(z.string()) }),
-      routes: z
-        .array(z.object({ pattern: z.string(), custom_domain: z.boolean().optional() }))
-        .optional(),
-      ratelimits: z.array(rateLimitBindingSchema).optional(),
-    })
-    .parse(configValue);
-  const expectedWorkerPaths = [
-    '/api/*',
-    '/oauth/*',
-    '/.well-known/*',
-    '/mcp',
-    '/shortcuts/message',
-    '/webhook',
-  ];
-  if (
-    config.assets.run_worker_first.length !== expectedWorkerPaths.length ||
-    expectedWorkerPaths.some((path) => !config.assets.run_worker_first.includes(path))
-  ) {
-    throw Error('Only API and protocol endpoints may invoke the Worker before static assets.');
-  }
-  if (config.workers_dev !== false || config.preview_urls !== false) {
-    throw Error('workers.dev and preview URLs must remain disabled.');
-  }
-  if (
-    !config.routes?.some(
-      (route) => route.custom_domain && route.pattern === new URL(origin).hostname,
+  ]),
+  routes: z.tuple([z.strictObject({ pattern: z.string(), custom_domain: z.literal(true) })]),
+  send_email: z
+    .tuple([
+      z.object({ name: z.literal('EMAIL'), allowed_sender_addresses: z.array(z.email()).min(1) }),
+    ])
+    .optional(),
+  queues: z.object({
+    producers: z.array(z.object({ binding: z.string(), queue: name })).length(2),
+    consumers: z
+      .array(
+        z.object({
+          queue: name,
+          dead_letter_queue: name,
+          max_batch_size: z.literal(1),
+          max_batch_timeout: z.literal(0),
+          max_retries: z.int(),
+          max_concurrency: z.int().positive(),
+        }),
+      )
+      .length(2),
+  }),
+  ratelimits: z
+    .array(
+      z.object({
+        name: z.string(),
+        namespace_id: z.string(),
+        simple: z.object({ limit: z.int().positive(), period: z.literal(60) }),
+      }),
     )
-  ) {
-    throw Error('Custom domain route must match PUBLIC_URL.');
-  }
-  const expectedRateLimits = [
-    { name: 'RL_BURST_20M', namespaceId: '2001', limit: 20, period: 60 },
-    { name: 'RL_BURST_60M', namespaceId: '2002', limit: 60, period: 60 },
-    { name: 'RL_BURST_120M', namespaceId: '2003', limit: 120, period: 60 },
-  ] as const;
-  const declaredRateLimits = config.ratelimits ?? [];
-  const namespaceIds = declaredRateLimits.map((entry) => entry.namespace_id.trim());
-  if (namespaceIds.some((id) => !id) || new Set(namespaceIds).size !== namespaceIds.length) {
-    throw Error('Wrangler ratelimits bindings must declare unique non-empty namespace_id values.');
-  }
-  for (const expected of expectedRateLimits) {
-    const binding = declaredRateLimits.find((entry) => entry.name === expected.name);
+    .length(3),
+});
+export type WorkerConfig = z.infer<typeof worker>;
+
+function checkQueues(config: WorkerConfig, preview: boolean) {
+  for (const kind of ['mail', 'scoring']) {
+    const binding = config.queues.producers.find(
+      (p) => p.binding === `${kind.toUpperCase()}_QUEUE`,
+    );
+    const queue = binding?.queue;
+    const suffix = `-preview-${kind}`;
+    const consumer = config.queues.consumers.find((c) => c.queue === queue);
     if (
-      !binding ||
-      binding.namespace_id !== expected.namespaceId ||
-      binding.simple.limit !== expected.limit ||
-      binding.simple.period !== expected.period
+      !queue?.endsWith(`-${kind}`) ||
+      queue.endsWith(suffix) !== preview ||
+      consumer?.dead_letter_queue !== `${queue}-dead` ||
+      consumer.max_retries !== (kind === 'mail' ? 2 : 20)
     ) {
-      throw Error(
-        `Wrangler ratelimits must declare ${expected.name} (namespace_id ${expected.namespaceId}, ${expected.limit}/${expected.period}s).`,
-      );
+      throw new ReleaseError(`Invalid ${kind} queue, consumer or dead-letter binding`);
     }
   }
+}
+
+export function validateWorkerConfig(raw: unknown, origin: string, preview = false) {
+  const config = worker.parse(raw);
+  const paths = ['/api/*', '/oauth/*', '/.well-known/*', '/mcp', '/shortcuts/message', '/webhook'];
+  const actual = config.assets.run_worker_first;
+  if (paths.length !== actual.length || paths.some((path) => !actual.includes(path))) {
+    throw new ReleaseError(
+      'Only API and protocol endpoints may invoke the Worker before static assets.',
+    );
+  }
+  if (`https://${config.routes[0].pattern}` !== origin) {
+    throw new ReleaseError('Custom domain route must match PUBLIC_URL.');
+  }
+  for (const [index, limit] of [20, 60, 120].entries()) {
+    const binding = config.ratelimits.find((r) => r.name === `RL_BURST_${limit}M`);
+    if (
+      binding?.simple.limit !== limit ||
+      binding.namespace_id !== String((preview ? 3001 : 2001) + index)
+    ) {
+      throw new ReleaseError(`Invalid rate limit for RL_BURST_${limit}M`);
+    }
+  }
+  checkQueues(config, preview);
+  return config;
+}
+
+export function checkWorkerConfig(origin = DEFAULT_PUBLIC_URL): WorkerConfig {
+  const path = 'wrangler.jsonc';
+  const parsed = ts.parseConfigFileTextToJson(path, readFileSync(path, 'utf8'));
+  if (parsed.error) {
+    throw new ReleaseError('Invalid Wrangler JSONC configuration.');
+  }
+  return validateWorkerConfig(parsed.config, origin);
+}
+
+export function targetConfig(target: Target, previewId?: string) {
+  const config = checkWorkerConfig();
+  if (target === 'production') {
+    return config;
+  }
+  const database = config.d1_databases[0];
+  const parsed = databaseId.safeParse(previewId);
+  if (!parsed.success) {
+    throw new ReleaseError('Set PREVIEW_DATABASE_ID to the dedicated preview D1 database UUID.');
+  }
+  const id = parsed.data;
+  if (id === database.database_id) {
+    throw new ReleaseError('Preview cannot use production D1');
+  }
+  database.database_id = id;
+  database.database_name = `${database.database_name}-preview`;
+  config.name = `${config.name}-preview`;
+  const route = config.routes[0];
+  route.pattern = `preview.${route.pattern}`;
+  delete config.send_email;
+  for (const binding of config.ratelimits) {
+    binding.namespace_id = String(Number(binding.namespace_id) + 1000);
+  }
+  for (const binding of [...config.queues.producers, ...config.queues.consumers]) {
+    binding.queue = binding.queue.replace(/-(scoring|mail)$/, '-preview-$1');
+    if ('dead_letter_queue' in binding) {
+      binding.dead_letter_queue = `${binding.queue}-dead`;
+    }
+  }
+  return validateWorkerConfig(config, `https://${route.pattern}`, true);
 }

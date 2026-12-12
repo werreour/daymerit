@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { deriveClientHash } from '../src/shared/password-kdf.js';
 import { afterAll, describe, test } from 'vitest';
 import { telegramAccount } from '../src/server/models/users.js';
 import {
@@ -191,6 +192,27 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
       (await request(`/api/oauth/consent?${new URLSearchParams(params).toString()}`)).status,
       401,
     );
+    sqlite.exec("UPDATE browser_sessions SET approved_at=approved_at-901 WHERE status='approved'");
+    const decide = (decision: string) =>
+      request('/api/oauth/consent', { method: 'POST', cookie, data: { ...params, decision } });
+    const stale = await decide('approve');
+    assert.equal(stale.status, 401);
+    assert.partialDeepStrictEqual(await stale.json(), { code: 'RECENT_AUTH_REQUIRED' });
+    const denied = await decide('deny');
+    assert.equal(
+      new URL((await denied.json()).redirect).searchParams.get('error'),
+      'access_denied',
+    );
+    assert.equal(sqlite.prepare('SELECT hash FROM oauth_codes').get(), undefined);
+    const renewal = await request('/api/account/reauth', { method: 'POST', cookie, data: {} });
+    assert.equal(renewal.status, 202);
+    const { salt } = await renewal.json();
+    const renewed = await request('/api/account/reauth', {
+      method: 'POST',
+      cookie,
+      data: { clientHash: await deriveClientHash('a-long-test-password-123', salt) },
+    });
+    assert.equal(renewed.status, 200);
     const consent = await request('/api/oauth/consent', {
       method: 'POST',
       cookie,
@@ -303,7 +325,16 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
       401,
       'Refresh replay revokes the grant family',
     );
-    const unlink = await request('/api/account/telegram', { method: 'DELETE', cookie });
+    const pending = await request('/api/account/telegram', { method: 'DELETE', cookie });
+    assert.equal(pending.status, 202);
+    const approval = (await pending.json()).challenge;
+    await inspectTelegramAuth(env, approval, '999');
+    await decideTelegramAuth(env, approval, '999', 'approve');
+    const unlink = await request('/api/account/telegram', {
+      method: 'DELETE',
+      cookie,
+      headers: { 'Daymerit-Approval': approval },
+    });
     assert.equal(unlink.status, 200);
     assert.equal((await unlink.json()).telegram, null);
     await request('/api/auth/logout', { method: 'POST', cookie, data: {} });

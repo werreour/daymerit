@@ -95,6 +95,10 @@ test('a warm landing page loads offline from its hard-cached shell and images', 
       );
     }
   });
+  // The initial uncontrolled navigation installs only the index.
+  // Exercise each asset through the controller before testing offline reuse.
+  await page.reload();
+  await page.locator('picture img').evaluate((image: HTMLImageElement) => image.decode());
   await context.setOffline(true);
   const response = await page.reload();
   expect(response?.fromServiceWorker()).toBe(true);

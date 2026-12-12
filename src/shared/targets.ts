@@ -1,3 +1,4 @@
+import { DAY_MS, monthBounds } from './civil-date.js';
 import { z } from 'zod';
 
 export const pointTargetSchema = z.strictObject({
@@ -19,15 +20,14 @@ export function dailyTarget(target: PointTarget, date: Date): number {
   if (target.period === 'week') {
     return target.points / 7;
   }
-  const monthEnd = new Date(+date);
-  monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
+  const [, monthEnd] = monthBounds(date);
   return target.points / monthEnd.getUTCDate();
 }
 
 // Calendar periods contain at most 31 dates. Split weeks across month boundaries naturally.
 export function periodTarget(target: PointTarget, start: Date, end: Date): number {
   let total = 0;
-  for (let day = +start; day <= +end; day += 86400000) {
+  for (let day = +start; day <= +end; day += DAY_MS) {
     total += dailyTarget(target, new Date(day));
   }
   return Math.round(total * 100000000) / 100000000;

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
-import type { Env } from '../src/server/core/types.js';
 import { RECENT_AUTH_SECONDS } from '../src/server/core/session.js';
 import { ACCOUNT_PRECONDITION_HEADER } from '../src/shared/config.js';
 import { findApprovedAccountSessionByCookieHash } from '../src/server/models/sessions.js';
@@ -11,126 +10,12 @@ import {
   inspectTelegramAuth,
 } from '../src/server/use-cases/auth/telegram-approval.js';
 import { pkceS256Challenge } from '../src/server/use-cases/oauth/validation.js';
-import {
-  cookie,
-  fixture,
-  passwordRequest,
-  type RequestOptions,
-  sqlRow,
-  testJson,
-  tokenFrom,
-} from './support.js';
+import { cookie, fixture, passwordRequest, sqlRow, testJson, tokenFrom } from './support.js';
 
+import { createHarness, interceptNextBatch } from './auth-harness.js';
 const origin = 'https://ritm.test';
-
-function createHarness() {
-  const { env, sqlite, emails, fetch, resetRateLimits } = fixture();
-
-  async function request(
-    path: string,
-    { method = 'GET', data, cookie: sessionCookie, headers = {} }: RequestOptions = {},
-  ) {
-    const body =
-      data === undefined ? undefined : JSON.stringify(await passwordRequest(env, path, data));
-    return fetch(`${origin}${path}`, {
-      method,
-      headers: {
-        Origin: origin,
-        'Content-Type': 'application/json',
-        ...(sessionCookie ? { Cookie: sessionCookie } : {}),
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body }),
-    });
-  }
-
-  async function rawPost(path: string, payload: unknown, sessionCookie?: string) {
-    return fetch(`${origin}${path}`, {
-      method: 'POST',
-      headers: {
-        Origin: origin,
-        'Content-Type': 'application/json',
-        ...(sessionCookie ? { Cookie: sessionCookie } : {}),
-      },
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async function form(path: string, data: Record<string, string>) {
-    return fetch(`${origin}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(data),
-    });
-  }
-
-  async function loginWithTelegram(telegramId: string) {
-    const started = await request('/api/auth/request', { method: 'POST', data: {} });
-    assert.equal(started.status, 201);
-    const sessionCookie = cookie(started);
-    const startedData = await testJson(started);
-    const challenge = new URL(startedData.botUrl).searchParams.get('start')?.slice(5) ?? '';
-    assert.ok(challenge);
-    assert.equal((await inspectTelegramAuth(env, challenge, telegramId)).status, 'pending');
-    assert.equal(
-      (await decideTelegramAuth(env, challenge, telegramId, 'approve')).status,
-      'approved',
-    );
-    const status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
-    assert.equal(status.status, 'approved');
-    return { sessionCookie, user: status.user };
-  }
-
-  async function registerEmailAccount(email: string, password: string) {
-    resetRateLimits();
-    const started = await request('/api/auth/register', {
-      method: 'POST',
-      data: { email, language: 'en' },
-    });
-    assert.equal(started.status, 202);
-    const token = tokenFrom(emails.at(-1)?.text ?? '');
-    const completed = await request('/api/auth/email/complete', {
-      method: 'POST',
-      data: { token, password },
-    });
-    assert.equal(completed.status, 200);
-    const sessionCookie = cookie(completed);
-    const data = await testJson(completed);
-    return { sessionCookie, user: data.user };
-  }
-
-  return {
-    env,
-    sqlite,
-    emails,
-    resetRateLimits,
-    request,
-    rawPost,
-    form,
-    loginWithTelegram,
-    registerEmailAccount,
-  };
-}
-
-function interceptNextBatch(env: Env, onBeforeBatch: () => void): () => boolean {
-  const originalBatch = env.DB.batch.bind(env.DB);
-  let intercepted = false;
-  async function batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
-    if (!intercepted) {
-      intercepted = true;
-      onBeforeBatch();
-    }
-    return originalBatch<T>(statements);
-  }
-  env.DB.batch = batch;
-  return () => {
-    env.DB.batch = originalBatch;
-    return intercepted;
-  };
-}
-
 async function testTelegramUnlinkRevokesSessionsAndPreventsReattach(): Promise<void> {
-  const { env, sqlite, emails, request, loginWithTelegram } = createHarness();
+  const { env, sqlite, emails, request, unlinkApproval, loginWithTelegram } = createHarness();
   try {
     const initial = await loginWithTelegram('301');
     assert.equal(initial.user.id, '301');
@@ -170,6 +55,7 @@ async function testTelegramUnlinkRevokesSessionsAndPreventsReattach(): Promise<v
     assert.equal(beforeUnlink.status, 200);
 
     const unlinked = await request('/api/account/telegram', {
+      headers: await unlinkApproval(emailCookie, '301'),
       method: 'DELETE',
       cookie: emailCookie,
     });
@@ -1543,38 +1429,23 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
       401,
     );
 
-    // 5. Malformed approved session with empty user_id and NULL telegram_user_id -> 401 (not 403).
-    const malformedCookieVal = 'm'.repeat(43);
-    const future = Math.floor(Date.now() / 1000) + 3600;
-    sqlite
-      .prepare(
-        `INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, approved_at, metadata, user_id, telegram_user_id, auth_method)
-         VALUES(?, ?, 'approved', ?, ?, ?, ?, '{}', '', NULL, 'telegram')`,
-      )
-      .run(await hash(malformedCookieVal), await hash('malformed-req'), future, future, past, past);
-    assert.equal(
-      (await request('/api/rubric', { cookie: `ritm_browser=${malformedCookieVal}` })).status,
-      401,
-    );
-
-    // 6. Legacy telegram_user_id fallback (user_id=NULL, TG-only with no email row) -> 200.
+    // Reject malformed sessions at the database boundary, even with a valid Telegram ID.
     await ensureUser(env, '503', 'en');
-    const legacyCookieVal = 'l'.repeat(43);
-    sqlite
-      .prepare(
-        `INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, approved_at, metadata, user_id, telegram_user_id, auth_method)
-         VALUES(?, ?, 'approved', ?, ?, ?, ?, '{}', NULL, '503', 'telegram')`,
-      )
-      .run(await hash(legacyCookieVal), await hash('legacy-req'), future, future, past, past);
-    const legacyRubric = await request('/api/rubric', {
-      cookie: `ritm_browser=${legacyCookieVal}`,
-    });
-    assert.equal(legacyRubric.status, 200);
-    const legacyProfile = await testJson(
-      await request('/api/profile', { cookie: `ritm_browser=${legacyCookieVal}` }),
-    );
-    assert.equal(legacyProfile.id, '503');
-
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    const insert =
+      sqlite.prepare(`INSERT INTO browser_sessions(cookie_hash,request_hash,status,pending_until,expires_at,created_at,approved_at,metadata,user_id,telegram_user_id)
+      VALUES (?,?,'approved',?,?,?,?,'{}',?,'503')`);
+    for (const [account, approved] of [
+      ['', past],
+      [null, past],
+      ['503', null],
+      ['missing', past],
+    ] as const) {
+      assert.throws(
+        () => insert.run('invalid', 'invalid', future, future, past, approved, account),
+        /constraint/i,
+      );
+    }
     // 7. Account precondition header: matching -> 200, mismatched -> 409.
     assert.equal(
       (
@@ -1636,11 +1507,12 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
       200,
     );
 
-    // 9. Deleted user with active approved session -> 403 'Account is not available.' (not 401).
+    // Account deletion cascades sessions. Recreating the ID cannot restore them.
     sqlite.prepare('DELETE FROM users WHERE id=?').run(emailUser.id);
     const deletedRes = await request('/api/rubric', { cookie: emailCookie });
-    assert.equal(deletedRes.status, 403);
-    assert.equal((await testJson(deletedRes)).error, 'Account is not available.');
+    assert.equal(deletedRes.status, 401);
+    await ensureUser(env, emailUser.id);
+    assert.equal((await request('/api/rubric', { cookie: emailCookie })).status, 401);
   } finally {
     sqlite.close();
   }

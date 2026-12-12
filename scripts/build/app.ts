@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import wywInJS from '@wyw-in-js/esbuild';
 import { build } from 'esbuild';
 import { PUBLIC_ASSETS, FAVICON_LINKS } from '../../src/shared/assets.js';
-import { STARTUP } from '../../src/sw/shared/cache-policy.js';
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import landingCopy from '../../src/client/landing/locales/en.json' with { type: 'json' };
 import { DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
 import { connectMedia } from '../../src/shared/connect-media.js';
@@ -14,10 +13,9 @@ const LFS_POINTER_PREFIX = Buffer.from('version https://git-lfs.github.com/spec/
 
 await prepareOutput();
 await bundleClient();
-const strengthName = await fingerprintPasswordStrength();
+await fingerprintPasswordStrength();
 await writePagesAndAssets();
-const buildId = await fingerprintBuild(strengthName);
-await bundleServiceWorker(buildId);
+await bundleServiceWorker();
 
 async function prepareOutput() {
   await rm('dist', { recursive: true, force: true });
@@ -63,7 +61,6 @@ async function fingerprintPasswordStrength() {
     throw Error('Password strength module import was not found in the application bundle.');
   }
   await writeFile('dist/app.js', app.replaceAll('./password-strength.js', `./${strengthName}`));
-  return strengthName;
 }
 
 async function writePagesAndAssets() {
@@ -180,31 +177,42 @@ async function copyFingerprintedMedia(folder: string) {
   }
 }
 
-async function fingerprintBuild(strengthName: string) {
-  const fingerprint = createHash('sha256');
-  for (const path of [
-    ...STARTUP.map((asset) => `dist${asset}`),
-    `dist/${strengthName}`,
-    'dist/sw-update.html',
-    'dist/sw-update.js',
-    'src/sw/worker/sw.ts',
-    'src/sw/shared/cache-policy.ts',
-    'public/_headers',
-  ]) {
-    fingerprint.update(path).update(await readFile(path));
+async function bundleServiceWorker() {
+  const hashes: Record<string, string> = {};
+  for (const entry of (await readdir('dist', { recursive: true, withFileTypes: true })).filter(
+    (file) => file.isFile(),
+  )) {
+    const file = resolve(entry.parentPath, entry.name);
+    const key = `/${relative('dist', file).split(sep).join('/')}`;
+    hashes[key] = createHash('sha256')
+      .update(await readFile(file))
+      .digest('hex');
   }
-  return fingerprint.digest('hex');
-}
-
-async function bundleServiceWorker(buildId: string) {
-  await writeFile('dist/version.json', JSON.stringify({ buildId }));
-  await build({
+  // Include recovery, headers and the compiled worker itself without a circular hash.
+  const marker = '__DAYMERIT_BUILD_ID__';
+  const source = await build({
     entryPoints: ['src/sw/worker/sw.ts'],
     bundle: true,
     format: 'iife',
     target: 'es2022',
-    outfile: 'dist/sw.js',
+    write: false,
     minify: true,
-    define: { BUILD_ID: JSON.stringify(buildId) },
+    define: {
+      BUILD_ID: JSON.stringify(marker),
+      ASSET_HASHES: JSON.stringify(
+        Object.fromEntries(
+          Object.keys(hashes)
+            .sort()
+            .map((key) => [key, hashes[key]]),
+        ),
+      ),
+    },
   });
+  const template = source.outputFiles[0]?.text;
+  if (!template?.includes(marker)) {
+    throw Error('Missing service worker build marker');
+  }
+  const buildId = createHash('sha256').update(template).digest('hex');
+  await writeFile('dist/sw.js', template.replaceAll(marker, buildId));
+  await writeFile('dist/version.json', JSON.stringify({ buildId }));
 }

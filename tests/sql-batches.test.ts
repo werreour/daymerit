@@ -20,7 +20,6 @@ import {
 import { ensureUser } from '../src/server/models/users.js';
 import {
   type Challenge,
-  completeChallengeBatch,
   consumeOwnedChallengeStatement,
   recoveryStatements,
 } from '../src/server/use-cases/auth/email-challenges.js';
@@ -221,7 +220,7 @@ describe('SQL batches, bounded cleanup, recovery guards, and D1 rate limits', ()
       .run('victim', 'victim@example.test', 'old-digest', 'old-salt', now - 100, now - 100);
     sqlite
       .prepare(
-        "INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, metadata, user_id, purpose, target_user_id) VALUES(?, ?, 'approved', ?, ?, ?, '{}', ?, 'login', NULL)",
+        "INSERT INTO browser_sessions(cookie_hash, request_hash, status, pending_until, expires_at, created_at, metadata, user_id, purpose, target_user_id,approved_at) VALUES(?, ?, 'approved', ?, ?, ?, '{}', ?, 'login', NULL,1)",
       )
       .run('victim-session', 'req-1', now + 600, now + 3600, now, 'victim');
     sqlite
@@ -271,18 +270,16 @@ describe('SQL batches, bounded cleanup, recovery guards, and D1 rate limits', ()
       );
 
     // legacyOnly=true on an already-upgraded pbkdf2-hmac-v1 account must fail with 410 and zero side effects.
-    await assert.rejects(
-      completeChallengeBatch(env, [
-        ...recoveryStatements(env, challenge, 'victim', 'new-digest', 'new-salt', now, true),
-        consumeOwnedChallengeStatement(env, challenge, 'victim', 'new-digest', 'new-salt', now),
-      ]),
-      { status: 410 },
-    );
+    const denied = await env.DB.batch([
+      ...recoveryStatements(env, challenge, 'victim', 'new-digest', 'new-salt', now, true),
+      consumeOwnedChallengeStatement(env, challenge, 'victim', 'new-digest', 'new-salt', now),
+    ]);
+    assert.deepEqual(denied.at(-1)?.results, []);
     assert.equal(sqlite.prepare('SELECT cookie_hash FROM browser_sessions').all().length, 3);
     assert.equal(sqlite.prepare('SELECT user_id FROM shortcut_tokens').all().length, 2);
 
     // Normal reset revokes both user_id and target_user_id sessions and shortcut tokens for victim, leaving other intact.
-    await completeChallengeBatch(env, [
+    await env.DB.batch([
       ...recoveryStatements(env, challenge, 'victim', 'new-digest', 'new-salt', now, false),
       consumeOwnedChallengeStatement(env, challenge, 'victim', 'new-digest', 'new-salt', now),
     ]);

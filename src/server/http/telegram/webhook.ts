@@ -1,3 +1,16 @@
+import { isCurrentGeneration } from '../../models/preview.js';
+import { z } from 'zod';
+import { timestamp } from '../../core/clock.js';
+import { allowPreviewTelegram, queueGeneration } from '../../core/preview.js';
+import {
+  assertScoringOwner,
+  enqueueScoring,
+  oldestScoring,
+  settleScoring,
+  SCORING_LIFETIME,
+  type PendingScoring,
+} from '../../models/scoring-work.js';
+import { findUser } from '../../models/users.js';
 import { HttpError } from '../../../shared/errors.js';
 import { hash, sameSecret } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
@@ -25,9 +38,14 @@ import {
 } from '../../use-cases/bot/scoring-agent.js';
 import { createDirectBotService } from '../../use-cases/bot/service.js';
 import { BotExecutionLimitError } from '../../use-cases/bot/state-budget.js';
-import { telegramErrorCode, unwrapBotError } from '../../use-cases/bot/telegram-client.js';
+import {
+  createTelegramApi,
+  telegramErrorCode,
+  unwrapBotError,
+} from '../../use-cases/bot/telegram-client.js';
 import {
   admitBotUpdateRateLimit,
+  botLimitEntry,
   shouldSendBotRateLimitNotice,
   type BotRateLimitKind,
 } from '../middlewares/rate-limit.js';
@@ -74,15 +92,20 @@ async function validateWebhookRequest(
   if (Number(request.headers.get('Content-Length') || 0) > WEBHOOK_MAX_BYTES) {
     return { response: new Response('Too large', { status: 413 }) };
   }
+  return { config: webhookConfig(env) };
+}
+
+function webhookConfig(env: Env): WebhookConfig {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.XAI_API_KEY) {
+    throw Error('Missing scoring configuration');
+  }
   return {
-    config: {
-      botToken: env.TELEGRAM_BOT_TOKEN,
-      botUsername: env.TELEGRAM_BOT_USERNAME,
-      xaiApiKey: env.XAI_API_KEY,
-      xaiModel: env.XAI_MODEL || DEFAULT_XAI_MODEL,
-      xaiRouterModel: env.XAI_ROUTER_MODEL || DEFAULT_XAI_ROUTER_MODEL,
-      publicUrl: env.PUBLIC_URL,
-    },
+    botToken: env.TELEGRAM_BOT_TOKEN,
+    botUsername: env.TELEGRAM_BOT_USERNAME,
+    xaiApiKey: env.XAI_API_KEY,
+    xaiModel: env.XAI_MODEL || DEFAULT_XAI_MODEL,
+    xaiRouterModel: env.XAI_ROUTER_MODEL || DEFAULT_XAI_ROUTER_MODEL,
+    publicUrl: env.PUBLIC_URL,
   };
 }
 
@@ -122,6 +145,7 @@ function createWebhookRuntime(
   env: Env,
   renew: () => Promise<void>,
   fetcher: typeof fetch,
+  work?: PendingScoring,
 ): TelegramRuntime {
   const ai = createXai({
     key: config.xaiApiKey,
@@ -146,7 +170,12 @@ function createWebhookRuntime(
       },
       async account(senderId, language) {
         await renew();
-        const profile = await telegramAccount(env, senderId, language);
+        const profile = work
+          ? await findUser(env, work.user_id)
+          : await telegramAccount(env, senderId, language);
+        if (!profile) {
+          throw Error('Scoring account no longer available');
+        }
         return createDirectBotService(new BotStore(env, profile.id), profile, renew);
       },
     },
@@ -177,45 +206,37 @@ function botLimitKind(actionable: ActionableTelegramUpdate): BotRateLimitKind {
   return typeof text === 'string' && !START_COMMAND.test(text) ? 'scoring' : 'control';
 }
 
-async function respondToUnownedDelivery(lease: DeliveryLease): Promise<Response> {
+type DeliveryOutcome = 'settled' | 'retry' | 'busy';
+
+async function unownedDelivery(lease: DeliveryLease): Promise<DeliveryOutcome> {
   // Expired leases may be unclaimed. Acknowledge only a durably settled update.
   const settled = await lease.isSettled();
-  return new Response(settled ? 'OK' : 'Please retry', { status: settled ? 200 : 503 });
+  return settled ? 'settled' : 'retry';
 }
 
-async function handleRateLimitedDelivery(
+async function notifyRateLimit(
   env: Env,
   actionable: ActionableTelegramUpdate,
-  lease: DeliveryLease,
-  runtime: TelegramRuntime,
+  api: TelegramRuntime['api'],
   kind: BotRateLimitKind,
   retryAfter: number,
-): Promise<Response> {
-  const released = await lease.release(true);
-  if (!released) {
-    return respondToUnownedDelivery(lease);
-  }
+): Promise<void> {
   try {
     const notify = await shouldSendBotRateLimitNotice(env, kind, actionable.senderId, retryAfter);
-    if (!notify) {
-      return new Response('OK');
+    if (notify) {
+      await api.sendMessage(actionable.chatId, botText(actionable.languageCode, 'rateLimited'));
     }
-    await runtime.api.sendMessage(
-      actionable.chatId,
-      botText(actionable.languageCode, 'rateLimited'),
-    );
   } catch {
     /* The terminal rate-limit status remains recorded even if notice delivery fails. */
   }
-  return new Response('OK');
 }
 
-async function processDelivery(
+async function checkDeliveryAdmission(
   env: Env,
   actionable: ActionableTelegramUpdate,
   lease: DeliveryLease,
   runtime: TelegramRuntime,
-): Promise<Response> {
+): Promise<DeliveryOutcome | null> {
   const kind = botLimitKind(actionable);
   const admission = await admitBotUpdateRateLimit(
     env,
@@ -225,14 +246,17 @@ async function processDelivery(
     actionable.senderId,
   );
   if (admission.status === 'lease_lost') {
-    return respondToUnownedDelivery(lease);
+    return unownedDelivery(lease);
   }
   if (admission.status === 'rate_limited') {
-    return handleRateLimitedDelivery(env, actionable, lease, runtime, kind, admission.retryAfter);
+    const released = await lease.release(true);
+    if (!released) {
+      return unownedDelivery(lease);
+    }
+    await notifyRateLimit(env, actionable, runtime.api, kind, admission.retryAfter);
+    return 'settled';
   }
-  await runtime.handle(actionable.update);
-  const completed = await lease.complete();
-  return completed ? new Response('OK') : respondToUnownedDelivery(lease);
+  return null;
 }
 
 async function handleDeliveryFailure(
@@ -240,7 +264,7 @@ async function handleDeliveryFailure(
   lease: DeliveryLease,
   runtime: TelegramRuntime,
   error: unknown,
-): Promise<Response> {
+): Promise<DeliveryOutcome> {
   const cause = unwrapBotError(error);
   const terminal = isTerminalFailure(lease.attempt, cause);
   const released = await lease.release(terminal);
@@ -250,13 +274,13 @@ async function handleDeliveryFailure(
     kind: cause instanceof Error ? cause.name : 'Unknown',
   });
   if (!released) {
-    return respondToUnownedDelivery(lease);
+    return unownedDelivery(lease);
   }
   if (!terminal) {
-    return new Response('Please retry', { status: 503 });
+    return 'retry';
   }
   if (cause instanceof PostDeliveryError || telegramErrorCode(cause) === 403) {
-    return new Response('OK');
+    return 'settled';
   }
   try {
     await runtime.api.sendMessage(
@@ -266,7 +290,7 @@ async function handleDeliveryFailure(
   } catch {
     /* The terminal failure remains recorded even if notification delivery fails. */
   }
-  return new Response('OK');
+  return 'settled';
 }
 
 export async function telegramWebhook(
@@ -286,14 +310,128 @@ export async function telegramWebhook(
   if (!actionable) {
     return new Response('OK');
   }
-  const claim = await claimDeliveryLease(env.DB, actionable.update.update_id);
-  if ('response' in claim) {
-    return claim.response;
+  if (!allowPreviewTelegram(env, actionable.senderId)) {
+    return new Response('OK');
   }
-  const runtime = createWebhookRuntime(validation.config, env, () => claim.lease.renew(), fetcher);
+  if (env.DEPLOY_ENV === 'preview') {
+    const current = await isCurrentGeneration(env, queueGeneration(env));
+    if (!current) {
+      return new Response('Please retry', { status: 503 });
+    }
+  }
+  if (botLimitKind(actionable) === 'scoring' && (env.SCORING_QUEUE || env.DEPLOY_ENV)) {
+    const sent = actionable.update.message?.date;
+    if (!sent || sent < timestamp() - SCORING_LIFETIME) {
+      return new Response('OK');
+    }
+    try {
+      const denied = await enqueueScoring(
+        env,
+        actionable,
+        botLimitEntry('scoring', actionable.senderId),
+      );
+      if (denied) {
+        const api = createTelegramApi(validation.config.botToken, { timeoutSeconds: 5, fetcher });
+        await notifyRateLimit(env, actionable, api, 'scoring', denied.retryAfter);
+      }
+      return new Response('OK');
+    } catch {
+      console.error('Scoring handoff failed');
+      return new Response('Please retry', { status: 503 });
+    }
+  }
+  const outcome = await executeDelivery(env, actionable, validation.config, fetcher);
+  if (outcome === 'settled') {
+    return new Response('OK');
+  }
+  return new Response(outcome === 'busy' ? 'Busy' : 'Please retry', { status: 503 });
+}
+
+async function executeDelivery(
+  env: Env,
+  actionable: ActionableTelegramUpdate,
+  config: WebhookConfig,
+  fetcher: typeof fetch,
+  work?: PendingScoring,
+) {
+  const claim = await claimDeliveryLease(env.DB, actionable.update.update_id);
+  if ('outcome' in claim) {
+    return claim.outcome;
+  }
+  const deadline = AbortSignal.timeout(120000);
+  const renew = async () => {
+    deadline.throwIfAborted();
+    if (work) {
+      await assertScoringOwner(env, work);
+    }
+    await claim.lease.renew();
+  };
+  const boundedFetch: typeof fetch = async (input, init) => {
+    const signal = init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
+    return fetcher(input, { ...init, signal });
+  };
+  const runtime = createWebhookRuntime(config, env, renew, boundedFetch, work);
   try {
-    return await processDelivery(env, actionable, claim.lease, runtime);
+    // Current queued work is already admitted. Inline controls and older jobs
+    // without an intake receipt still reserve quota under their live lease.
+    if (!claim.rateAdmitted) {
+      const outcome = await checkDeliveryAdmission(env, actionable, claim.lease, runtime);
+      if (outcome) {
+        return outcome;
+      }
+    }
+    await runtime.handle(actionable.update);
+    const completed = await claim.lease.complete();
+    return completed ? 'settled' : unownedDelivery(claim.lease);
   } catch (error) {
     return handleDeliveryFailure(actionable, claim.lease, runtime, error);
   }
+}
+
+function readQueuedUpdate(payload: string) {
+  try {
+    return toActionableTelegramUpdate(telegramUpdate.parse(JSON.parse(payload)));
+  } catch {
+    return null;
+  }
+}
+
+const envelope = z.object({ id: z.string().regex(/^\d+$/), generation: z.string() });
+
+export async function consumeScoring(
+  env: Env,
+  body: unknown,
+  fetcher: typeof fetch = fetch,
+): Promise<boolean> {
+  const parsed = envelope.safeParse(body);
+  if (!parsed.success) {
+    console.error('Invalid scoring envelope');
+    return true;
+  }
+  const { id, generation } = parsed.data;
+  const current = await isCurrentGeneration(env, generation);
+  if (!current) {
+    return true;
+  }
+  const job = await oldestScoring(env, Number(id));
+  if (!job) {
+    return true;
+  }
+  const actionable = readQueuedUpdate(job.payload);
+  const valid =
+    actionable &&
+    actionable.update.update_id === job.update_id &&
+    actionable.senderId === job.sender_id &&
+    allowPreviewTelegram(env, job.sender_id);
+  if (valid && job.created_at > timestamp() - SCORING_LIFETIME) {
+    const result = await executeDelivery(env, actionable, webhookConfig(env), fetcher, job);
+    if (result !== 'settled') {
+      return false;
+    }
+  } else {
+    console.warn('Expired or ineligible scoring work');
+  }
+  const settled = await settleScoring(env, job);
+  // Out-of-order delivery consumed a predecessor. Retain the requested wake-up.
+  return settled && job.update_id === Number(id);
 }

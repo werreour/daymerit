@@ -1,4 +1,3 @@
-import { LANDING_IMAGES } from '../../src/shared/landing-media.js';
 import { PUBLIC_ASSETS } from '../../src/shared/assets.js';
 import { test, expect } from '@playwright/test';
 for (const missingClient of [false, true]) {
@@ -32,20 +31,7 @@ for (const missingClient of [false, true]) {
       const cache = await caches.open(names.find((name) => name.startsWith('daymerit-shell-'))!);
       return (await cache.keys()).map((request) => new URL(request.url).pathname).sort();
     });
-    expect(keys).toEqual(
-      [
-        '/app.js',
-        '/connect-page.js',
-        '/landing.js',
-        '/landing.html',
-        '/connect.html',
-        '/index.html',
-        '/terms.html',
-        '/privacy.html',
-        ...PUBLIC_ASSETS,
-        ...LANDING_IMAGES,
-      ].sort(),
-    );
+    expect(keys).toEqual(['/index.html']);
     const workerDownloads: string[] = [];
     const observe = (request: import('@playwright/test').Request) => {
       if (request.serviceWorker()) {
@@ -68,24 +54,30 @@ for (const missingClient of [false, true]) {
     const profile = page.waitForResponse((response) => response.url().endsWith('/api/profile'));
     await page.evaluate(() => fetch('/api/profile'));
     expect((await profile).fromServiceWorker()).toBe(false);
-    expect(workerDownloads.filter((path) => path !== '/version.json' && path !== '/sw.js')).toEqual(
-      [],
-    );
+    expect(workerDownloads).toContain('/connect-page.js');
+    expect(workerDownloads).not.toContain('/version.json');
+    workerDownloads.length = 0;
+    await page.reload();
+    await page.evaluate(() => fetch('/connect-page.js'));
+    expect(workerDownloads.filter((path) => path !== '/sw.js')).toEqual([]);
     context.off('request', observe);
     let checks = 0;
     await context.route('**/version.json', async (route) => {
       checks++;
+      if (checks > 1) {
+        await route.continue();
+        return;
+      }
       await route.fulfill({ json: { buildId: '0'.repeat(64) } });
     });
     const updatePage = page.waitForResponse((response) =>
       response.url().endsWith('/sw-update.html'),
     );
-    await page.goto('/?month=2026-12#settings', { waitUntil: 'commit' }).catch((error: unknown) => {
-      // The expected reset can supersede this navigation before it commits. The
-      // updater response and final route assertions below still prove recovery.
-      if (!(error instanceof Error) || !error.message.includes('ERR_ABORTED')) {
-        throw error;
-      }
+    await page.goto('/?month=2026-12#settings');
+    await expect(page.locator('html')).not.toHaveAttribute('data-booting');
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
     });
     expect((await updatePage).fromServiceWorker()).toBe(false);
     await expect.poll(() => checks).toBeGreaterThan(0);
@@ -107,6 +99,7 @@ for (const missingClient of [false, true]) {
         );
       }
     });
+    await page.evaluate(() => fetch('/favicon.ico'));
     await context.setOffline(true);
     const offline = await page.reload();
     expect(offline?.fromServiceWorker()).toBe(true);
@@ -201,7 +194,7 @@ for (const missingClient of [false, true]) {
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
       const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
-      await (await caches.open(name)).delete('/app.js');
+      await (await caches.open(name)).delete('/index.html');
     });
     if (missingClient) {
       const worker = context.serviceWorkers()[0];
@@ -236,7 +229,7 @@ for (const missingClient of [false, true]) {
     const resetIndex = requests.indexOf('/sw-update.html');
     expect(resetIndex).toBeGreaterThanOrEqual(0);
     expect(prematureDownloads).toEqual([]);
-    // The missing script is initially requested by the page and rejected by the SW;
+    // The missing index is rejected by the SW;
     // actual worker-originated downloads must only happen after the reset document.
     expect(requests.slice(0, resetIndex).filter((path) => path === '/')).toHaveLength(1);
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
@@ -259,19 +252,13 @@ for (const missing of ['/index.html', '/app.js']) {
       await (await caches.open(name)).delete(path);
     }, missing);
     await page.route('**/api/auth/email/inspect', (route) =>
-      route.fulfill({ json: { purpose: 'reset', settingPassword: true, salt: '01'.repeat(16) } }),
+      route.fulfill({
+        json: { purpose: 'reset', language: 'en', settingPassword: true, salt: '01'.repeat(16) },
+      }),
     );
-    // Chromium can retain a navigation fragment in Request.url, in which case
-    // the private email document bypasses caching directly. Missing app.js
-    // always exercises recovery through the committed email-link window.
-    const reset =
-      missing === '/app.js'
-        ? page.waitForResponse((response) => response.url().endsWith('/sw-update.html'))
-        : Promise.resolve();
     await page.goto(`/?month=2026-12#email=${'v'.repeat(43)}`);
-    await reset;
     await expect(page.getByRole('button', { name: 'Save password', exact: true })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`#email=${'v'.repeat(43)}$`));
+    await expect(page).not.toHaveURL(/#email=/);
     await expect(page.locator('html')).not.toHaveAttribute('data-booting');
   });
 }
@@ -289,7 +276,7 @@ for (const query of ['oauth', 'reset-sw']) {
         );
       }
       const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
-      await (await caches.open(name)).delete('/app.js');
+      await (await caches.open(name)).delete('/index.html');
     });
     const target = new URL('/?month=2026-12', page.url());
     target.searchParams.set(query, query === 'oauth' ? JSON.stringify({ client_id: 'demo' }) : '1');
@@ -380,7 +367,7 @@ for (const retainedRegistration of [false, true]) {
       .toBe(true);
     await page.evaluate(async () => {
       const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
-      await (await caches.open(name)).delete('/app.js');
+      await (await caches.open(name)).delete('/index.html');
     });
     const firstReset = page.waitForResponse((response) =>
       response.url().includes('/sw-update.html'),
@@ -441,9 +428,9 @@ test('failed replacement installation stays on the updater and a retry recovers'
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
-    await (await caches.open(name)).delete('/app.js');
+    await (await caches.open(name)).delete('/index.html');
   });
-  await context.route('**/app.js', async (route) => {
+  await context.route('**/', async (route) => {
     if (route.request().serviceWorker()) {
       await route.abort('failed');
       return;
@@ -456,7 +443,7 @@ test('failed replacement installation stays on the updater and a retry recovers'
   );
   await expect(page).toHaveURL(/\/sw-update\.html/);
   expect(await page.evaluate(() => caches.has('daymerit-reset-pending'))).toBe(false);
-  await context.unroute('**/app.js');
+  await context.unroute('**/');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   const warm = await page.reload();
@@ -473,7 +460,7 @@ test('simultaneous updater tabs share one completed reset', async ({ page, conte
   await second.goto('/terms');
   await page.evaluate(async () => {
     const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
-    await (await caches.open(name)).delete('/app.js');
+    await (await caches.open(name)).delete('/index.html');
   });
   const scripts: string[] = [];
   context.on('request', (request) => {
@@ -494,6 +481,21 @@ test('simultaneous updater tabs share one completed reset', async ({ page, conte
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
+test('a tab closed during reset leaves a recoverable marker', async ({ page }) => {
+  await page.goto('/terms');
+  await page.evaluate(async () => {
+    const marker = await caches.open('daymerit-reset-pending');
+    await marker.put('/shell-reset', new Response(crypto.randomUUID()));
+  });
+  const recovery = page.waitForRequest('**/sw-update.html');
+  await page.goto('/?lang=en#resume');
+  await recovery;
+  await expect(page).toHaveURL(/\/\?lang=en#resume$/);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  expect(await page.evaluate(() => caches.has('daymerit-reset-pending'))).toBe(false);
+  expect((await page.reload())?.fromServiceWorker()).toBe(true);
+});
+
 test('a normal tab cannot replace the worker while another tab installs a reset', async ({
   page,
   context,
@@ -508,7 +510,7 @@ test('a normal tab cannot replace the worker while another tab installs a reset'
   const installing = new Promise<void>((resolve) => {
     markInstalling = resolve;
   });
-  await context.route('**/app.js', async (route) => {
+  await context.route('**/', async (route) => {
     if (route.request().serviceWorker()) {
       markInstalling();
       await held;
@@ -528,4 +530,59 @@ test('a normal tab cannot replace the worker while another tab installs a reset'
   const warm = await second.reload();
   expect(warm?.fromServiceWorker()).toBe(true);
   await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+});
+
+test('concurrent misses share a download and a late response cannot recreate a retired cache', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  let downloads = 0;
+  let unblock!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  await context.route('**/connect-page.js', async (route) => {
+    downloads++;
+    await gate;
+    await route.continue();
+  });
+  const result = page.evaluate(() =>
+    Promise.all(Array.from({ length: 5 }, async () => (await fetch('/connect-page.js')).status)),
+  );
+  await expect.poll(() => downloads).toBe(1);
+  const old = await page.evaluate(async () => {
+    const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
+    await caches.delete(name);
+    return name;
+  });
+  unblock();
+  expect(await result).toEqual([200, 200, 200, 200, 200]);
+  expect(downloads).toBe(1);
+  expect(await page.evaluate((name) => caches.has(name), old)).toBe(false);
+});
+
+test('a different generation of a lazy script never enters the shell', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.route('**/connect-page.js', (route) => route.fulfill({ body: 'wrong generation' }));
+  const recovery = page.waitForRequest('**/sw-update.html');
+  const response = page.waitForResponse(
+    (response) => response.fromServiceWorker() && response.url().endsWith('/connect-page.js'),
+  );
+  await page.evaluate(() => {
+    void fetch('/connect-page.js');
+  });
+  expect((await response).status()).toBe(503);
+  await recovery;
+  await expect(page.locator('p')).toContainText('Could not update.');
+  expect(await page.evaluate(async () => !!(await caches.match('/connect-page.js')))).toBe(false);
+  await context.unroute('**/connect-page.js');
+  await page.reload();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('#auth-heading')).toBeVisible();
 });

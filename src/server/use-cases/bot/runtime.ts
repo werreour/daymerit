@@ -47,7 +47,7 @@ function isAllowedPrivateUpdate(ctx: Context, allowedIds: string[] | null): bool
 
 async function sendChunkedMessage(api: Api, chatId: number, text: string): Promise<void> {
   for (const chunk of chunkText(text, TELEGRAM_CHUNK_SIZE)) {
-    await api.sendMessage(chatId, chunk);
+    await api.sendMessage(chatId, chunk, { link_preview_options: { is_disabled: true } });
   }
 }
 

@@ -1,4 +1,5 @@
 import { cx } from '@linaria/core';
+import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { SOURCE_URL } from '../../shared/config.js';
 import { t } from '../i18n/register.js';
@@ -6,22 +7,44 @@ import { calendarStore, navigationStore, sessionStore } from '../stores/index.js
 import { actionButton, brandMark, icon, iconButton, wordmark } from '../ui/controls.styles.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import * as styles from './CalendarScreen.styles.js';
-import { FirstDayGuide, useFirstDayState } from './FirstDayGuide.js';
+import { exampleCalendar, ExamplePanel, type TourExample } from './FirstDayExamples.js';
+import { FirstDayGuide, qualifiesForFirstDay, useFirstDayState } from './FirstDayGuide.js';
 import { spotlightTarget } from './FirstDayGuide.styles.js';
 import { FirstDaySpotlight } from './FirstDaySpotlight.js';
 import { LanguageMenu } from './LanguageMenu.js';
-import { bounds, iso, monthYearParts, panelKind, shift, today, type Route } from './model.js';
-import { MonthGrid, monthWeeks, weekAnchor } from './MonthGrid.js';
+import { bounds, iso, monthYearParts, panelKind, weekStart, today, type Route } from './model.js';
+import { MonthGrid } from './MonthGrid.js';
 import { useCalendarShape } from './shape.js';
+
+function FirstDayReplayButton({ onFinish }: { onFinish: (() => void) | undefined }) {
+  const label = onFinish ? t('Close tour') : t('Replay tour');
+  return (
+    <button
+      type="button"
+      class={cx(iconButton, onFinish && spotlightTarget)}
+      id="first-day-replay"
+      aria-describedby={onFinish ? 'first-day-spotlight-description' : undefined}
+      title={label}
+      aria-label={label}
+      onClick={onFinish ?? navigationStore.restartFirstDay}
+    >
+      <svg class={icon} aria-hidden="true">
+        <use href="#icon-replay" />
+      </svg>
+    </button>
+  );
+}
 
 function CalendarTopbar({
   route,
   highlightConnections,
   highlightRubric,
+  replayButton,
   onOpenConnections,
   onOpenSettings,
 }: {
   route: Route;
+  replayButton?: ComponentChildren;
   highlightConnections: boolean;
   highlightRubric: boolean;
   onOpenConnections: () => void;
@@ -57,6 +80,7 @@ function CalendarTopbar({
             <use href="#icon-github" />
           </svg>
         </a>
+        {replayButton}
         <LanguageMenu />
         <button
           type="button"
@@ -257,55 +281,38 @@ function CalendarCard({
   );
 }
 
-function findSpotlightMonday(monthStart: Date, monthEnd: Date, currentDay: string): Date {
-  const weeks = monthWeeks(monthStart, monthEnd);
-  return (
-    weeks.find((monday) => currentDay >= iso(monday) && currentDay <= iso(shift(monday, 6))) ??
-    weeks[0] ??
-    monthStart
-  );
-}
-
 function FirstDaySection({
-  profile,
+  eligible,
   firstDay,
   spotlightWeekIso,
-  monthRoute,
-  weekRoute,
-  rubricRoute,
 }: {
-  profile: NonNullable<typeof sessionStore.profile.value>;
+  eligible: boolean;
   firstDay: ReturnType<typeof useFirstDayState>;
   spotlightWeekIso: string | null;
-  monthRoute: Route;
-  weekRoute: Route;
-  rubricRoute: Route;
 }) {
   return (
     <>
-      <FirstDayGuide
-        profile={profile}
-        activeHighlight={firstDay.activeHighlight}
-        monthRoute={monthRoute}
-        weekRoute={weekRoute}
-        rubricRoute={rubricRoute}
-        onSelectHighlight={firstDay.openSpotlight}
-        onOpenConnections={() => navigationStore.openModal('connections')}
-        onOpenChannel={(channel) =>
-          navigationStore.openConnectGuide(channel, { returnTo: 'calendar' })
-        }
-        onDismiss={firstDay.dismiss}
-      />
+      {eligible && !firstDay.dismissed && !firstDay.example && (
+        <FirstDayGuide
+          activeHighlight={
+            firstDay.activeHighlight === 'finish' ? 'connections' : firstDay.activeHighlight
+          }
+          onSelectHighlight={firstDay.openSpotlight}
+          onOpenChannel={(channel) =>
+            navigationStore.openConnectGuide(channel, { returnTo: 'calendar' })
+          }
+          onDismiss={firstDay.spotlightOpen ? undefined : firstDay.dismiss}
+        />
+      )}
       <FirstDaySpotlight
         open={firstDay.spotlightOpen}
+        hasReplayButton={eligible}
         activeHighlight={firstDay.activeHighlight}
         spotlightWeekIso={spotlightWeekIso}
-        monthRoute={monthRoute}
-        weekRoute={weekRoute}
-        rubricRoute={rubricRoute}
-        onSelectHighlight={firstDay.setActiveHighlight}
-        onOpenConnections={() => navigationStore.openModal('connections')}
-        onClose={firstDay.closeSpotlight}
+        onSelectHighlight={firstDay.selectHighlight}
+        example={firstDay.example}
+        onExample={firstDay.setExample}
+        onDone={firstDay.completeTour}
       />
     </>
   );
@@ -322,22 +329,60 @@ function useCalendarOnboarding(visible: boolean, panelOpen: boolean) {
     sessionStore.connectionsOpen.value ||
     sessionStore.monthPickerOpen.value ||
     Boolean(sessionStore.oauthRequest.value);
-  const emptyCalendar =
-    visible &&
-    profile !== null &&
-    !panelOpen &&
-    overviewMonth !== null &&
-    availableMonths.length === 0;
-  const firstDay = useFirstDayState(profile?.id, emptyCalendar && bootSettled && !anyModalOpen);
-  const onboardingProfile = emptyCalendar && !firstDay.dismissed ? profile : null;
-
+  const eligible = overviewMonth !== null && qualifiesForFirstDay(profile, availableMonths.length);
+  const onCalendar = visible && !!profile && !panelOpen && overviewMonth !== null;
+  const ready = onCalendar && bootSettled && !anyModalOpen;
+  const firstDay = useFirstDayState(profile?.id, eligible, ready);
+  const replay = navigationStore.firstDayReplay.value;
   useLayoutEffect(() => {
-    if ((!onboardingProfile || anyModalOpen) && firstDay.spotlightOpen) {
-      firstDay.closeSpotlight();
+    if (ready && replay) {
+      navigationStore.firstDayReplay.value = false;
+      firstDay.restart();
     }
-  }, [onboardingProfile, anyModalOpen, firstDay]);
+  }, [ready, replay, firstDay]);
+  return { eligible, onCalendar, firstDay };
+}
 
-  return { onboardingProfile, firstDay };
+function CalendarPreview({
+  example,
+  language,
+  onReturn,
+}: {
+  example: TourExample;
+  language: string;
+  onReturn: () => void;
+}) {
+  const calendar = exampleCalendar(example);
+  const { route, totals } = calendar;
+  const monthReviewRoute: Route = { ...route, view: 'month' };
+  const [monthStart, monthEnd] = bounds(monthReviewRoute);
+  return (
+    <>
+      <div inert class={styles.previewCalendar} data-preview={example}>
+        <CalendarTopbar
+          route={route}
+          highlightConnections={false}
+          highlightRubric={false}
+          onOpenConnections={() => navigationStore.openModal('connections')}
+          onOpenSettings={() => navigationStore.openModal('settings')}
+        />
+        <CalendarCard
+          route={route}
+          monthStart={monthStart}
+          monthEnd={monthEnd}
+          monthReviewRoute={monthReviewRoute}
+          isMonthPeriod={example === 'month'}
+          highlightReview={example === 'month'}
+          spotlightWeekIso={example === 'week' ? iso(route.anchor) : null}
+          todayIso={example === 'day' ? iso(route.anchor) : ''}
+          totals={totals}
+          visible
+          language={language}
+        />
+      </div>
+      <ExamplePanel example={example} calendar={calendar} onReturn={onReturn} />
+    </>
+  );
 }
 
 export function CalendarScreen() {
@@ -351,56 +396,63 @@ export function CalendarScreen() {
   const panelOpen = navigationStore.panelOpen.value;
 
   const visible = phase === 'authenticated' && !isGuide;
-  const { onboardingProfile, firstDay } = useCalendarOnboarding(visible, panelOpen);
+  const { eligible, onCalendar, firstDay } = useCalendarOnboarding(visible, panelOpen);
+  const example = firstDay.spotlightOpen ? firstDay.example : null;
   const month: Pick<Route, 'view' | 'anchor'> = {
     view: 'month',
     anchor: route.monthAnchor ?? route.anchor,
   };
   const [monthStart, monthEnd] = bounds(month);
   const isMonthPeriod = panelKind(route) === 'period' && route.view === 'month';
-  const effectiveHighlight = onboardingProfile ? firstDay.activeHighlight : null;
-  const targetMonday = findSpotlightMonday(monthStart, monthEnd, currentDay);
-  const spotlightWeekIso = effectiveHighlight === 'review' ? iso(targetMonday) : null;
+  const effectiveHighlight = firstDay.spotlightOpen ? firstDay.activeHighlight : null;
+  // The example opens the first week. Keep its tab close to Month on short screens.
+  const spotlightWeekIso = effectiveHighlight === 'review' ? iso(weekStart(monthStart)) : null;
   const monthReviewRoute: Route = { ...month, screen: 'period' };
-  const weekReviewRoute: Route = {
-    view: 'week',
-    anchor: weekAnchor(targetMonday, monthStart, route.anchor),
-    monthAnchor: monthStart,
-    screen: 'period',
-  };
-  const rubricRoute: Route = { ...route, screen: 'rubric' };
-
   return (
     <div id="calendar-screen" class={styles.calendarScreen} hidden={!visible}>
-      <CalendarTopbar
-        route={route}
-        highlightConnections={effectiveHighlight === 'connections'}
-        highlightRubric={effectiveHighlight === 'rubric'}
-        onOpenConnections={() => navigationStore.openModal('connections')}
-        onOpenSettings={() => navigationStore.openModal('settings')}
-      />
-      <CalendarSyncBanner syncError={syncError} />
-      <CalendarCard
-        route={route}
-        monthStart={monthStart}
-        monthEnd={monthEnd}
-        monthReviewRoute={monthReviewRoute}
-        isMonthPeriod={isMonthPeriod}
-        highlightReview={effectiveHighlight === 'review'}
-        spotlightWeekIso={spotlightWeekIso}
-        todayIso={currentDay}
-        totals={totals}
-        visible={visible}
-        language={language}
-      />
-      {onboardingProfile && (
+      {example ? (
+        <CalendarPreview
+          example={example}
+          language={language}
+          onReturn={() => firstDay.setExample(null)}
+        />
+      ) : (
+        <>
+          <CalendarTopbar
+            replayButton={
+              eligible && (
+                <FirstDayReplayButton
+                  onFinish={effectiveHighlight === 'finish' ? firstDay.completeTour : undefined}
+                />
+              )
+            }
+            route={route}
+            highlightConnections={effectiveHighlight === 'connections'}
+            highlightRubric={effectiveHighlight === 'rubric'}
+            onOpenConnections={() => navigationStore.openModal('connections')}
+            onOpenSettings={() => navigationStore.openModal('settings')}
+          />
+          <CalendarSyncBanner syncError={syncError} />
+          <CalendarCard
+            route={route}
+            monthStart={monthStart}
+            monthEnd={monthEnd}
+            monthReviewRoute={monthReviewRoute}
+            isMonthPeriod={isMonthPeriod}
+            highlightReview={effectiveHighlight === 'review'}
+            spotlightWeekIso={spotlightWeekIso}
+            todayIso={currentDay}
+            totals={totals}
+            visible={visible}
+            language={language}
+          />
+        </>
+      )}
+      {onCalendar && (
         <FirstDaySection
-          profile={onboardingProfile}
+          eligible={eligible}
           firstDay={firstDay}
           spotlightWeekIso={spotlightWeekIso}
-          monthRoute={monthReviewRoute}
-          weekRoute={weekReviewRoute}
-          rubricRoute={rubricRoute}
         />
       )}
     </div>

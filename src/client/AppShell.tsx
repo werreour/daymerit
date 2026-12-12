@@ -1,6 +1,6 @@
+import { ApprovalDialog } from './auth/ApprovalDialog.js';
 import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Router } from 'wouter-preact';
 import { errorMessage } from './api/transport.js';
 import { AssistantGuide } from './assistant/guide.js';
 import { assistantScreen } from './assistant/guide.styles.js';
@@ -171,7 +171,6 @@ function AssistantScreenContent() {
   }, []);
   const { languageSaving, selectLanguage } = useLanguagePersistence({
     accountId,
-    setProfile: sessionStore.setProfile,
     onError: showPageError,
     onSelectStart: clearPageError,
   });
@@ -214,7 +213,7 @@ function AssistantScreen() {
 
 export function AppShell() {
   return (
-    <Router>
+    <>
       <AppLifecycle />
       <IconLibrary />
       <CalendarScreen />
@@ -225,6 +224,7 @@ export function AppShell() {
       <ConnectionsDialog />
       <SettingsDialog />
       <OAuthConsentDialog />
-    </Router>
+      <ApprovalDialog />
+    </>
   );
 }

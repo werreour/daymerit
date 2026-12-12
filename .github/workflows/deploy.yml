@@ -1,0 +1,220 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Repository branch to release (run this workflow from main)
+        required: true
+        default: main
+        type: string
+      target:
+        description: Destination (preview resets its database after verification)
+        type: choice
+        required: true
+        options: [preview, production]
+      backup_ready:
+        description: For production upgrades I verified the backup, migration compatibility and any required write pause
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daymerit-deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  HUSKY: 0
+  DEPLOY_TARGET: ${{ inputs.target }}
+  PREVIEW_DATABASE_ID: ${{ vars.PREVIEW_DATABASE_ID }}
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+      baseline: ${{ steps.select.outputs.baseline }}
+    steps:
+      - name: Pin repository branch for this owner dispatch
+        id: select
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          INITIATOR: ${{ github.triggering_actor }}
+        with:
+          script: |
+            const owner = context.repo.owner.toLowerCase();
+            const {branch,target} = context.payload.inputs;
+            if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main'
+              || context.actor.toLowerCase() !== owner || process.env.INITIATOR.toLowerCase() !== owner
+              || process.env.GITHUB_RUN_ATTEMPT !== '1' || !['preview','production'].includes(target)
+              || !/^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$/.test(branch) || branch.includes('..')) {
+              throw Error('Start a new owner dispatch on main with a valid branch and target.');
+            }
+            const {data} = await github.rest.git.getRef({...context.repo, ref:'heads/'+branch});
+            if (data.ref !== 'refs/heads/'+branch || !/^[a-f0-9]{40}$/.test(data.object.sha)) {
+              throw Error('Branch resolution failed');
+            }
+            const {data:previous} = await github.rest.repos.listDeployments({
+              ...context.repo,environment:target,task:'daymerit-release',per_page:1
+            });
+            core.setOutput('sha',data.object.sha);
+            core.setOutput('baseline',previous[0]?.sha || 'initial');
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.select.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Summarize commits and migrations
+        env:
+          PREVIOUS: ${{ steps.select.outputs.baseline }}
+          RELEASE_SHA: ${{ steps.select.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          {
+            echo "## $DEPLOY_TARGET at $RELEASE_SHA"
+            if [[ "$PREVIOUS" == initial ]]; then
+              echo 'First recorded deployment. Showing reachable history.'
+              range="$RELEASE_SHA"
+            else
+              echo "Previous release $PREVIOUS"
+              git merge-base --is-ancestor "$PREVIOUS" "$RELEASE_SHA" || echo 'Releases have diverged. Inspect removals and migration compatibility.'
+              echo "[Compare releases]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$PREVIOUS...$RELEASE_SHA)"
+              range="$PREVIOUS..$RELEASE_SHA"
+            fi
+            echo '### Commits (latest 100)'
+            git log --format='%h %s' -100 "$range" | sed 's/^/    /'
+            echo '### Migration changes'
+            if [[ "$PREVIOUS" == initial ]]; then
+              git ls-tree -r --name-only HEAD migrations | sed 's/^/    /'
+            else
+              git diff --name-status "$PREVIOUS" "$RELEASE_SHA" -- migrations | sed 's/^/    /'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  check:
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.checked.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - id: checked
+        name: Build once, run all checks, scan and package tested bytes
+        env:
+          RELEASE_SHA: ${{ needs.target.outputs.sha }}
+        run: npm run release:package
+      - name: Flag retries in the release summary
+        if: always()
+        run: |
+          if [[ -s output/release-tests/vitest.jsonl ]] || [[ -n "$(find output/playwright -name trace.zip -print -quit 2>/dev/null)" ]]; then
+            echo 'Some checks failed or needed a retry. See test-diagnostics for the affected tests and failed attempts.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: output/release/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: test-diagnostics
+          path: |
+            output/release-tests/
+            output/playwright/
+          retention-days: 7
+
+  publish:
+    needs: [target, check]
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.target }}
+    permissions:
+      contents: read
+      deployments: write
+    env:
+      RELEASE_SHA: ${{ needs.target.outputs.sha }}
+    steps:
+      - name: Checkout trusted deployment tools from the dispatch commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.check.outputs.artifact }}
+          merge-multiple: true
+          path: output/release/
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        name: Reject stale release baseline
+        env:
+          BASELINE: ${{ needs.target.outputs.baseline }}
+        with:
+          script: |
+            const {data} = await github.rest.repos.listDeployments({
+              ...context.repo,environment:process.env.DEPLOY_TARGET,task:'daymerit-release',per_page:1
+            });
+            if ((data[0]?.sha || 'initial') !== process.env.BASELINE) {
+              throw Error('Release baseline changed during testing.');
+            }
+      - name: Verify artifact, migrate, deploy, smoke test and initialize preview
+        id: publish
+        env:
+          RELEASE_DIGEST: ${{ needs.check.outputs.digest }}
+          BACKUP_READY: ${{ inputs.backup_ready }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_USERNAME: ${{ vars.TELEGRAM_BOT_USERNAME }}
+          PRODUCTION_TELEGRAM_BOT_USERNAME: ${{ vars.PRODUCTION_TELEGRAM_BOT_USERNAME }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          XAI_MODEL: ${{ secrets.XAI_MODEL }}
+          XAI_ROUTER_MODEL: ${{ secrets.XAI_ROUTER_MODEL }}
+          PASSWORD_PEPPER: ${{ secrets.PASSWORD_PEPPER }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          PREVIEW_TELEGRAM_USER_ID: ${{ secrets.PREVIEW_TELEGRAM_USER_ID }}
+          PREVIEW_ALLOWED_EMAIL_DOMAIN: ${{ secrets.PREVIEW_ALLOWED_EMAIL_DOMAIN }}
+        run: node --import tsx scripts/release/deploy.ts publish
+      - name: Record verified candidate and fingerprint
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          BUILD: ${{ steps.publish.outputs.build }}
+          URL: ${{ steps.publish.outputs.url }}
+        with:
+          script: |
+            const {data} = await github.rest.repos.createDeployment({
+              ...context.repo,ref:process.env.RELEASE_SHA,task:'daymerit-release',
+              environment:process.env.DEPLOY_TARGET,auto_merge:false,required_contexts:[],
+              production_environment:process.env.DEPLOY_TARGET==='production',
+              payload:{build:process.env.BUILD}
+            });
+            await github.rest.repos.createDeploymentStatus({
+              ...context.repo,deployment_id:data.id,state:'success',environment_url:process.env.URL
+            });
+            await core.summary.addRaw('Released '+process.env.RELEASE_SHA+' to '+process.env.URL+' (build '+process.env.BUILD+')').write();

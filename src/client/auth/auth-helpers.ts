@@ -152,9 +152,6 @@ export function handoffTelegramWindow(popup: Window | null, botUrl: URL) {
 export function browserContextPayload() {
   return {
     language: getLanguage(),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    platform: navigator.userAgentData?.platform || navigator.platform,
-    screen: `${screen.width} × ${screen.height} · ${devicePixelRatio}x`,
   };
 }
 

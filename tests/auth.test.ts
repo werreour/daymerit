@@ -66,7 +66,8 @@ describe('Telegram browser auth flow and runtime guards', () => {
     await assert.rejects(decideTelegramAuth(env, challenge, '456', 'approve'), {
       status: 409,
     });
-    assert.equal(inspect.metadata.screen, '390 × 844');
+    assert.equal(inspect.metadata.screen, undefined);
+    assert.equal(inspect.metadata.browserTimezone, undefined);
     const second = await call('/api/auth/request', { method: 'POST', data: {} });
     try {
       assert.notEqual(first.cookie, second.cookie);

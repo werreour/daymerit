@@ -70,6 +70,8 @@ Key validation rules in [src/server/use-cases/oauth/validation.ts](https://githu
 - `state` is required (1 to 2000 characters).
 - `resource`, if provided, must equal `<origin>/mcp`.
 - `scope` defaults to `calendar:read calendar:write` when omitted; only `calendar:read` and `calendar:write` are allowed.
+- Consent highlights the validated redirect host and port. Loopback callbacks are labelled as local applications. The app supplies its own display name, which gives no assurance of publisher identity.
+- Approving a connection requires browser authentication within 900 seconds. An older valid session opens the [in-place renewal prompt](./auth-and-accounts.md#renewing-a-session) before code issuance. Denial requires no renewal. Access and refresh token lifetimes are independent.
 - Users with an unverified email cannot approve consent or exchange tokens (`accountVerifiedForConnections()`).
 - Authorization codes expire after **5 minutes** (`AUTH_CODE_SECONDS = 300`) and are consumed atomically inside one D1 batch (`exchangeCodeForTokens` in [src/server/models/oauth.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/oauth.ts)).
 
@@ -80,7 +82,7 @@ Key validation rules in [src/server/use-cases/oauth/validation.ts](https://githu
 - **Single-use refresh rotation**: Exchanging a refresh token atomically marks the presented refresh token `used = 1` and mints a fresh `(access_token, refresh_token)` pair under the same `grant_id`.
 - **Replay protection**: If an already-used refresh token is presented again—or loses a concurrent rotation race—Daymerit immediately **revokes the entire `oauth_grants` row** (`revoked = 1`) and returns `400 invalid_grant` ("Refresh token replay detected.").
 - **Immutable grant scope**: Refresh requests cannot widen or narrow the granted scope; changing scopes requires a new consent flow (`invalid_scope`).
-- **Revocation**: Clients can call `POST /oauth/revoke` with `application/x-www-form-urlencoded` (`token` and optional `client_id`), and users can inspect or revoke active connections in **Connections → AI connections** (the **Connected apps** section of the signed-in guide `/connections/mcp[/<agent>]`, legacy `/?screen=connect&agent=…`) via `GET /api/oauth/connections` (keyset-paginated) and `DELETE /api/oauth/connections/:id`. Password recovery also revokes all active OAuth grants and unused codes for the account.
+- **Revocation**: Clients can call `POST /oauth/revoke` with `application/x-www-form-urlencoded` (`token` and optional `client_id`), and users can inspect or revoke active connections in **Connections → AI connections** (the **Connected apps** section of the signed-in guide `/connections/mcp[/<agent>]`) via `GET /api/oauth/connections` (keyset-paginated) and `DELETE /api/oauth/connections/:id`. Password recovery also revokes all active OAuth grants and unused codes for the account.
 
 ## MCP Request Execution (`POST /mcp`)
 
@@ -89,5 +91,7 @@ Key validation rules in [src/server/use-cases/oauth/validation.ts](https://githu
 3. `rateLimitPolicy('mcpUser')` enforces per-account limits (`120/60s` native + D1).
 4. [src/server/http/mcp/endpoint.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/mcp/endpoint.ts) parses JSON (up to 150 KB). For `tools/call`, it checks `requiredToolScope(params.name)` before invoking the MCP server; missing scope returns HTTP `403` with JSON-RPC error `-32003` and `WWW-Authenticate: Bearer error="insufficient_scope", scope="...", resource_metadata="..."`.
 5. [src/server/http/mcp/server.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/mcp/server.ts) instantiates a fresh `McpServer` (`name: 'Daymerit'`, `version: '2.0.0'`) bound to `new Calendar(env, principal.user_id)`, advertises server `instructions` (including the symmetric existing-or-preferred-language policy for scoring guides and new events, with explicit language or multilingual overrides), and registers only tools permitted by `principal.scope`. Responses use JSON mode (`createMcpHandler` with `responseMode: 'json'`, or `WebStandardStreamableHTTPServerTransport` for legacy clients) and are wrapped with `privateResponse()` (`Cache-Control: no-store`).
+
+Tool discovery and invocation share the permission map in `src/server/http/mcp/tools.ts`. Tool validation and conflict failures retain the application message in an MCP `isError` result. An unexpected service failure returns a generic error. The Worker records only the tool identifier and exception class in Workers Logs. Request bodies, SQL, credentials and account content do not belong in these diagnostics.
 
 For exact tool schemas and return shapes, see the [MCP Tools Reference](../reference/mcp-tools.md).

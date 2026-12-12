@@ -1,5 +1,5 @@
 import { cx } from '@linaria/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { errorMessage } from '../api/transport.js';
 import { languages, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
@@ -50,7 +50,7 @@ function useMenuDismiss(
   triggerRef: { current: HTMLButtonElement | null },
   onClose: () => void,
 ): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) {
       return undefined;
     }
@@ -60,7 +60,12 @@ function useMenuDismiss(
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
+        !containerRef.current?.closest('[inert]')
+      ) {
         event.preventDefault();
         onClose();
         triggerRef.current?.focus();
@@ -180,6 +185,7 @@ function LanguageTriggerButton({
 export function LanguageMenu() {
   const accountId = sessionStore.accountId.value;
   const language = sessionStore.language.value;
+  const savedLanguage = sessionStore.profile.value?.language;
 
   const [open, setOpen] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -199,7 +205,6 @@ export function LanguageMenu() {
 
   const { languageSaving, selectLanguage } = useLanguagePersistence({
     accountId,
-    setProfile: sessionStore.setProfile,
     onSelectStart: clearError,
     onError: showError,
   });
@@ -209,7 +214,7 @@ export function LanguageMenu() {
   useLayoutEffect(() => {
     setOpen(false);
     setErrorKey(null);
-  }, [accountId]);
+  }, [accountId, savedLanguage]);
 
   useLayoutEffect(() => {
     if (!open || !focusActiveOnOpenRef.current) {

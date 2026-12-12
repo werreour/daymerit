@@ -4,12 +4,14 @@ export const hash = async (value: string): Promise<string> => {
 };
 
 export function sameSecret(a: string, b: string): boolean {
-  if (a.length !== b.length) {
-    return false;
+  const encoder = new TextEncoder();
+  const left = encoder.encode(a);
+  const right = encoder.encode(b);
+  return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right);
+}
+
+declare global {
+  interface SubtleCrypto {
+    timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean;
   }
-  let difference = 0;
-  for (let index = 0; index < a.length; index++) {
-    difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
-  }
-  return difference === 0;
 }

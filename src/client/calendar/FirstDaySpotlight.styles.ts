@@ -18,7 +18,6 @@ export const spotlightSvg = css`
   width: 100%;
   height: 100%;
   display: block;
-  cursor: pointer;
 `;
 
 export const spotlightRing = css`
@@ -30,6 +29,7 @@ export const spotlightRing = css`
 
 export const spotlightCard = css`
   position: fixed;
+  top: var(--card-top);
   z-index: 41;
   width: min(336px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -44,20 +44,23 @@ export const spotlightCard = css`
   display: grid;
   gap: 12px;
 
+  @media (min-width: 761px) {
+    max-height: calc(100dvh - var(--card-top) - 16px);
+  }
+
   @media (max-width: 760px) {
     left: 16px !important;
     right: 16px;
     top: auto !important;
     bottom: max(16px, env(safe-area-inset-bottom));
     width: auto;
+    max-height: calc(100dvh - 65px - max(16px, env(safe-area-inset-bottom)));
   }
-`;
 
-export const spotlightHeader = css`
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  @media (max-width: 760px) and (max-height: 400px) {
+    padding-block: 10px;
+    gap: 8px;
+  }
 `;
 
 export const spotlightTitleGroup = css`
@@ -86,38 +89,102 @@ export const spotlightStepBadge = css`
   line-height: 1.3;
 `;
 
-export const spotlightClose = css`
-  && {
-    flex: none;
-    width: 40px;
-    height: 40px;
-    margin: -6px -8px 0 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 26px;
-    line-height: 1;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    ${tapTransition}
-  }
-
-  @media (hover: hover) {
-    &&:hover {
-      background: var(--paper);
-      color: var(--ink);
-    }
-  }
-`;
-
 export const spotlightBody = css`
   margin: 0;
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--muted);
   text-wrap: pretty;
+
+  &:lang(ja) {
+    word-break: auto-phrase;
+  }
+`;
+
+export const exampleRail = css`
+  display: flex;
+  flex-direction: column;
+  grid-area: rail;
+  z-index: 4;
+  align-self: start;
+  gap: 18px;
+  min-width: 0;
+  position: sticky;
+  top: 16px;
+  max-height: max(410px, calc(100dvh - 132px));
+  margin: 32px 0 20px;
+
+  @media (max-width: 760px) {
+    position: relative;
+    top: auto;
+    max-height: none;
+    gap: 12px;
+    margin: 0;
+    padding-block: 12px;
+  }
+`;
+
+export const exampleHint = css`
+  flex: none;
+  padding: 14px 18px 16px;
+  border: 1px solid #d5e2ce;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 14px 38px rgba(20, 31, 22, 0.23);
+
+  @media (max-width: 760px) {
+    position: sticky;
+    z-index: 6;
+    top: max(8px, env(safe-area-inset-top));
+    margin: 0 auto;
+    width: min(460px, calc(100% - 24px));
+  }
+`;
+
+export const exampleHeading = css`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+
+  h3 {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  button {
+    flex: none;
+    gap: 5px;
+  }
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+`;
+
+export const exampleBody = css`
+  min-height: 0;
+  position: relative;
+  z-index: 4;
+  background: white;
+  padding: 18px 20px 24px;
+  border-radius: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c3cdc2 transparent;
+
+  @media (max-width: 760px) {
+    width: min(460px, calc(100% - 32px));
+    margin: 0 auto;
+    overflow: visible;
+
+    h2 {
+      margin-bottom: 16px;
+    }
+  }
 `;
 
 export const spotlightFooter = css`
@@ -140,6 +207,8 @@ export const spotlightNavGroup = css`
   align-items: center;
   gap: 6px;
   margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 `;
 
 export const spotlightSecondaryButton = css`

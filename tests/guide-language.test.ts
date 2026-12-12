@@ -65,7 +65,9 @@ for (const language of ['ru', 'ja', 'zh'] as const) {
       })) as TestReply;
       assert.equal(added.event.title, text);
       assert.equal(added.event.points, 4);
-      assert.match(String(added.event.context), new RegExp(text));
+      assert.equal('context' in added.event, false);
+      const activity = await new BotStore(env, profile.id).readActivity(added.event.id);
+      assert.match(activity?.context ?? '', new RegExp(text));
     } finally {
       sqlite.close();
     }

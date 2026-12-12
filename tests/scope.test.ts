@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
-import { afterAll, describe, test } from 'vitest';
+import { describe, test } from 'vitest';
 import type { Ai } from '../src/server/use-cases/bot/ai-types.js';
 import { createXai, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
 import { systemPrompt, tools } from '../src/server/use-cases/bot/xai.js';
 import { createTestBotService, fixture } from './support.js';
 
 describe('bot scope routing', () => {
-  const { env, sqlite } = fixture();
-
-  afterAll(() => {
-    sqlite.close();
-  });
-
-  test('refuses out-of-scope requests via router only, writes no DB memory, and suppresses duplicate replays', async () => {
+  test('refuses out-of-scope requests via router only, writes no DB memory, and suppresses duplicate replays', async ({
+    onTestFinished,
+  }) => {
+    const { env, sqlite } = fixture();
+    onTestFinished(() => sqlite.close());
     const { bot } = await createTestBotService(env, '123');
     let calls = 0;
     let reply = '';
@@ -94,7 +92,11 @@ describe('bot scope routing', () => {
     );
   });
 
-  test('routes in-scope requests to main model and preserves conversation language', async () => {
+  test('routes in-scope requests to main model and preserves conversation language', async ({
+    onTestFinished,
+  }) => {
+    const { env, sqlite } = fixture();
+    onTestFinished(() => sqlite.close());
     const { bot } = await createTestBotService(env, '123');
     let main = 0;
     let reply = '';

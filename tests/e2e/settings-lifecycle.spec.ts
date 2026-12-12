@@ -1,143 +1,27 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
-import { ACCOUNT_PRECONDITION_HEADER } from '../../src/shared/config.js';
+import { test, expect, type Page } from '@playwright/test';
 import {
   decodeConnectionCursor,
   encodeConnectionCursor,
   type ConnectionItem,
 } from '../../src/shared/connections-api.js';
 
-interface MockProfile {
-  id: string;
-  language: string;
-  time_zone: string;
-  created_at: string;
-  email: string | null;
-  emailVerified: boolean;
-  telegram: { id: string } | null;
-  whatsapp: { implemented: false; linked: false };
-}
-
-function makeProfile(overrides: Partial<MockProfile> & { id: string }): MockProfile {
-  return {
-    language: 'en',
-    time_zone: 'UTC',
-    created_at: '2026-12-01',
-    email: `${overrides.id}@example.test`,
-    emailVerified: true,
-    telegram: null,
-    whatsapp: { implemented: false, linked: false },
-    ...overrides,
-  };
-}
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
-async function safeFulfill(route: Route, options: Parameters<Route['fulfill']>[0]) {
-  try {
-    await route.fulfill(options);
-  } catch {
-    /* Client already aborted the request. */
-  }
-}
-
-const accountHeader = ACCOUNT_PRECONDITION_HEADER.toLowerCase();
-
-async function rejectMismatchedAccount(route: Route, current: MockProfile): Promise<boolean> {
-  const expected = route.request().headers()[accountHeader];
-  if (expected !== undefined && expected !== current.id) {
-    await route.fulfill({
-      status: 409,
-      json: { error: 'Calendar changed. Refresh and try again.' },
-    });
-    return true;
-  }
-  return false;
-}
-
-async function mockBaseRoutes(
+import {
+  accountHeader,
+  makeProfile,
+  rejectMismatchedAccount,
+  deferred,
+  safeFulfill,
+  mockBaseRoutes as setupRoutes,
+} from './support/api.js';
+function mockBaseRoutes(
   page: Page,
-  getProfile: () => MockProfile,
-  {
-    connections = () => [] as ConnectionItem[],
-    onPatchProfile,
-  }: {
-    connections?: () => ConnectionItem[];
-    onPatchProfile?: (route: Route) => Promise<void>;
-  } = {},
+  getProfile: Parameters<typeof setupRoutes>[1],
+  options?: Parameters<typeof setupRoutes>[2],
 ) {
-  await page.addInitScript(
-    (ids: string[]) => {
-      localStorage.setItem('ritm-first-day-tour-seen', JSON.stringify(ids));
-    },
-    [
-      getProfile().id,
-      'account-a',
-      'account-b',
-      'translated-account',
-      'tg-account',
-      'email-account',
-    ],
-  );
-  await page.route('**/api/profile', async (route) => {
-    const rejected = await rejectMismatchedAccount(route, getProfile());
-    if (rejected) {
-      return;
-    }
-    if (route.request().method() === 'PATCH' && onPatchProfile) {
-      await onPatchProfile(route);
-      return;
-    }
-    await route.fulfill({ json: getProfile() });
+  return setupRoutes(page, getProfile, {
+    ...options,
+    seenAccounts: ['account-b', 'tg-account', 'email-account'],
   });
-  await page.route('**/api/calendar**', async (route) => {
-    const rejected = await rejectMismatchedAccount(route, getProfile());
-    if (rejected) {
-      return;
-    }
-    const month = new URL(route.request().url()).searchParams.get('month') || '2026-12';
-    await route.fulfill({ json: { month, days: [], months: [], snapshot: 1 } });
-  });
-  await page.route('**/api/events**', async (route) => {
-    const rejected = await rejectMismatchedAccount(route, getProfile());
-    if (rejected) {
-      return;
-    }
-    await route.fulfill({ json: { events: [], snapshot: 1, nextCursor: null } });
-  });
-  await page.route('**/api/rubric', async (route) => {
-    const rejected = await rejectMismatchedAccount(route, getProfile());
-    if (rejected) {
-      return;
-    }
-    await route.fulfill({ json: { notes: '', rules: [], version: 1, updatedAt: '2026-12-08' } });
-  });
-  await page.route('**/api/oauth/connections', async (route) => {
-    const rejected = await rejectMismatchedAccount(route, getProfile());
-    if (rejected) {
-      return;
-    }
-    await route.fulfill({ json: { connections: connections(), nextCursor: null } });
-  });
-  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { telegram: false } }));
-  await page.route('**/api/auth/email/inspect', (route) =>
-    route.fulfill({
-      json: {
-        purpose: 'verify',
-        settingPassword: false,
-        salt: '00112233445566778899aabbccddeeff',
-        language: 'en',
-      },
-    }),
-  );
-  await page.route('**/api/auth/email/complete', (route) =>
-    route.fulfill({ json: { status: 'approved' } }),
-  );
 }
 
 test('translated disconnect labels remain whole beside connection metadata', async ({ page }) => {
@@ -534,9 +418,8 @@ test('same-account language save preserves concurrent profile updates and avoids
   await page.clock.runFor(2000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.locator('#settings-trigger').click();
-  await expect(page.locator('#account-email-value')).toHaveText('a@example.test ✓');
-
-  // When PATCH resolves, updated fields must stay intact instead of reverting to pre-await snapshot.
+  // Refresh waits for the save, then reads the fresh account details.
+  await expect(page.locator('#account-email-value')).toHaveText('a@example.test');
   patchMayFinish.resolve();
   await expect(page.locator('#account-email-value')).toHaveText('a@example.test ✓');
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
@@ -558,10 +441,11 @@ test('same-account language save preserves concurrent profile updates and avoids
   current = { ...current, language: 'es' };
   await page.clock.runFor(2000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'it');
 
-  // Late 500 for 'it' must NOT roll back 'es' to 'fr' or show a stale error.
+  // A failed save must release the queued refresh, which adopts Spanish.
   patchMayFinish.resolve();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
   await page.locator('#calendar-language').click();
   await expect(page.locator('#calendar-language-options button[lang="it"]')).toBeEnabled();
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');

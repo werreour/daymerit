@@ -25,10 +25,10 @@ function mockXaiResponses(
 ): () => void {
   const originalFetch = globalThis.fetch;
   let index = 0;
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url !== 'https://api.x.ai/v1/responses') {
-      return originalFetch(input, init);
+      throw new Error('Unexpected network request in Shortcuts test');
     }
     const callIndex = index;
     const next = responses[callIndex];
@@ -383,9 +383,7 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
     assert.equal(msgRes.headers.get('Cache-Control'), 'no-store');
     const body = shortcutMessageResponseSchema.parse(await msgRes.json());
     assert.equal(body.reply, 'Logged +8 for Evening run 7 km.');
-    assert.deepEqual(body.links, [
-      `${origin}/?view=day&date=2026-12-10&screen=period&month=2026-12`,
-    ]);
+    assert.deepEqual(body.links, [`${origin}/day/2026-12-10/review`]);
 
     // Replay with the same Idempotency-Key returns the delivered reply without invoking xAI again or duplicating the event.
     const replayRes = await fetch(`${origin}/shortcuts/message`, {
@@ -451,6 +449,7 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
 
     // Concurrent turn lease rejects overlapping requests with 429 and Retry-After.
     assert.equal(await claimShortcutTurnLease(env, userId, 60), true);
+    const beforeBusy = sqlite.prepare('SELECT * FROM request_limits ORDER BY key').all();
     const busyRes = await fetch(`${origin}/shortcuts/message`, {
       method: 'POST',
       headers: {
@@ -459,9 +458,29 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
       },
       body: JSON.stringify({ text: 'Walked 20 min' }),
     });
+    assert.deepEqual(sqlite.prepare('SELECT * FROM request_limits ORDER BY key').all(), beforeBusy);
     assert.equal(busyRes.status, 429);
     assert.equal(busyRes.headers.get('Retry-After'), '5');
     sqlite.prepare('DELETE FROM request_limits WHERE key = ?').run(`shortcut-inflight:${userId}`);
+
+    // A real exhausted usage window must release the acquired lease too.
+    const exhaustedKey = await hash(`shortcut-user-min:${userId}`);
+    sqlite
+      .prepare('INSERT INTO request_limits(key,count,reset_at) VALUES(?,12,unixepoch()+60)')
+      .run(exhaustedKey);
+    const denied = await fetch(`${origin}/shortcuts/message`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${issued.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Walked 20 min' }),
+    });
+    assert.equal(denied.status, 429);
+    assert.equal(
+      sqlite
+        .prepare('SELECT key FROM request_limits WHERE key=?')
+        .get(`shortcut-inflight:${userId}`),
+      undefined,
+    );
+    sqlite.prepare('DELETE FROM request_limits WHERE key=?').run(exhaustedKey);
 
     // Revoking a token mid-turn aborts before further xAI calls succeed.
     const restoreRevokeMock = mockXaiResponses(

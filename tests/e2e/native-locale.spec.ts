@@ -20,7 +20,7 @@ for (const [language, locale, catalog, yearWithUnit] of [
     await page.goto(`/?month=2026-12&lang=${language}`);
     await expect(page.locator('#pick-month')).toHaveText(expectedDate, { ignoreCase: true });
     await expect(page.locator('#range-year')).toHaveText(yearWithUnit);
-    await page.goto(`/?month=2026-12&screen=period&lang=${language}`);
+    await page.goto(`/month/2026-12/review?lang=${language}`);
     const periodDate =
       testInfo.project.name === 'desktop'
         ? page.locator('#panel-content p').first()

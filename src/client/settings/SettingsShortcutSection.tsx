@@ -1,3 +1,4 @@
+import { sessionStore } from '../stores/index.js';
 import type { RefObject } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { APPLE_SHORTCUT_ORIGIN, DEFAULT_PUBLIC_URL } from '../../shared/config.js';
@@ -402,10 +403,6 @@ function useShortcutActions(
     setBusy(false);
   }, [active, accountId]);
 
-  const requestConfirm = useCallback((action: Exclude<PendingAction, null>) => {
-    setPendingConfirm(action);
-  }, []);
-
   const runMutation = useCallback(
     async (action: (id: string, signal: AbortSignal) => Promise<void>) => {
       if (!accountId || busyRef.current) {
@@ -416,7 +413,9 @@ function useShortcutActions(
       busyRef.current = true;
       setBusy(true);
       try {
-        await action(accountId, signal);
+        await sessionStore.runProfileOperation(accountId, signal, (active) =>
+          action(accountId, active),
+        );
       } catch (error) {
         if (!signal.aborted && !isAbortError(error)) {
           onError(error);
@@ -472,7 +471,7 @@ function useShortcutActions(
     issuedToken,
     pendingConfirm,
     setPendingConfirm,
-    requestConfirm,
+    requestConfirm: setPendingConfirm,
     busy,
     createOrRotate,
     revoke,

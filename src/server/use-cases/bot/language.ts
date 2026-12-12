@@ -1,3 +1,4 @@
+import { identityCopy } from '../auth/identity-copy.js';
 import { HttpError } from '../../../shared/errors.js';
 import {
   createFixedCatalogTranslator,
@@ -608,6 +609,21 @@ export function normalizeTelegramAuthPurpose(purpose: unknown): TelegramAuthPurp
 
 export function telegramAuthCopy(language: unknown, purpose: string = 'login'): TelegramAuthCopy {
   const code = languageCode(language);
+  if (purpose === 'reauth' || purpose === 'unlink') {
+    const approved = identityCopy(code, 'approved');
+    const declined = identityCopy(code, 'declined');
+    return {
+      title: identityCopy(code, purpose),
+      warning: translate(code, 'signInWarning'),
+      approveButton: identityCopy(code, 'approve'),
+      declineButton: translate(code, 'declineSignIn'),
+      approved,
+      declined,
+      alreadyApproved: approved,
+      alreadyDeclined: declined,
+      expired: translate(code, 'authRequestExpired'),
+    };
+  }
   const linking = normalizeTelegramAuthPurpose(purpose) === 'link';
   return {
     title: translate(code, linking ? 'linkTitle' : 'signInTitle'),

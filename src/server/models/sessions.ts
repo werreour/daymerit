@@ -109,7 +109,7 @@ function buildApprovedSessionInsert(
   });
 }
 
-function userBrowserSessionsWhere(
+export function userBrowserSessionsWhere(
   db: ReturnType<typeof database>,
   userId: string,
   cookieHash?: string,
@@ -123,10 +123,6 @@ function userBrowserSessionsWhere(
     eq(browserSessions.target_user_id, userId),
     and(
       isNull(browserSessions.user_id),
-      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
-    )!,
-    and(
-      eq(browserSessions.user_id, ''),
       inArray(browserSessions.telegram_user_id, linkedTelegramIds),
     )!,
   ];
@@ -383,7 +379,6 @@ export async function findApprovedAccountSessionByCookieHash(
   cookieHash: string,
   now: number,
 ): Promise<ApprovedAccountSession | null> {
-  const resolvedUserId = sql<string>`COALESCE(NULLIF(${browserSessions.user_id}, ''), ${browserSessions.telegram_user_id})`;
   const row = await database(env)
     .select({
       session: browserSessions,
@@ -391,7 +386,7 @@ export async function findApprovedAccountSessionByCookieHash(
       emailVerifiedAt: accountEmails.verified_at,
     })
     .from(browserSessions)
-    .leftJoin(users, eq(users.id, resolvedUserId))
+    .leftJoin(users, eq(users.id, browserSessions.user_id))
     .leftJoin(accountEmails, eq(accountEmails.user_id, users.id))
     .where(
       and(

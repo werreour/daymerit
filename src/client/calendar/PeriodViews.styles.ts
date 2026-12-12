@@ -27,7 +27,7 @@ export const eventRow = css`
   padding: 10px 0;
   border-top: 1px solid var(--line);
 
-  &:hover .${eventTitle} {
+  &:any-link:hover .${eventTitle} {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -170,7 +170,7 @@ export const chartDay = css`
   text-align: center;
   border-radius: 5px;
 
-  &:hover {
+  &:any-link:hover {
     background: #f3f6ee;
   }
 `;

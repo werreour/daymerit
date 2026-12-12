@@ -19,7 +19,7 @@ Daymerit is a private activity calendar and personal scoring guide running on Cl
 ### Self-Hosting
 
 - [Quickstart](self-hosting/quickstart.md): Provision your own Cloudflare Worker, D1 database, custom domain, Telegram bot, xAI key, and Resend sender, then deploy safely.
-- [Configuration](self-hosting/configuration.md): Every binding in `wrangler.jsonc`, environment secret in `.env.production`, and source constant that must be replaced on a fork.
+- [Configuration](self-hosting/configuration.md): Every binding in `wrangler.jsonc`, release environment secret, and source constant that must be replaced on a fork.
 - [Email Delivery](self-hosting/email-delivery.md): Configure Resend on a dedicated sending subdomain, remove the optional `EMAIL` binding for Resend-only setups, and use local `EMAIL_PREVIEW`.
 - [Local Development](self-hosting/local-development.md): Run the isolated in-memory preview server, local Wrangler D1 runtime, and local Telegram long-polling forwarder.
 
@@ -29,7 +29,7 @@ Daymerit is a private activity calendar and personal scoring guide running on Cl
 - [Auth and Accounts](architecture/auth-and-accounts.md): Client-side PBKDF2 password proofs, server pepper wrapping, Telegram sign-in/linking, empty-account adoption, email change/removal, self-service account deletion, and session management.
 - [MCP and OAuth](architecture/mcp-and-oauth.md): Protected resource discovery, dynamic public client registration, PKCE consent flow, rotating refresh tokens, and `/mcp` execution.
 - [Telegram and AI](architecture/telegram-and-ai.md): Webhook authentication, durable leases, Apple Shortcuts & Siri message turns, two-model routing/scoring, turn state compaction, and idempotent tool receipts.
-- [Storage and Schema](architecture/storage-and-schema.md): D1 tables, triggers for revisions and rollups, keyset pagination indexes, and migrations `0018`–`0021`.
+- [Storage and Schema](architecture/storage-and-schema.md): D1 tables, triggers for revisions and rollups, keyset pagination indexes, and migrations `0018`–`0026`.
 - [Service Worker and Caching](architecture/service-worker-and-caching.md): Canonical shell cache keys, private-parameter bypass rules, and coordinated build-fingerprint shell recovery.
 - [Frontend](architecture/frontend.md): Preact + Signals stores, conditional `ETag` requests, Linaria inline CSS, i18n catalogs, Markdown sanitization, and client-side ZIP export.
 

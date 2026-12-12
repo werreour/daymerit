@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test } from 'vitest';
 import { ApiError } from '../src/client/api/index.js';
 import { markdownExport } from '../src/client/settings/data-export.js';
 import { ensureUser } from '../src/server/models/users.js';
@@ -9,7 +9,9 @@ import { ACCOUNT_PRECONDITION_HEADER } from '../src/shared/config.js';
 import { fixture, issueBrowserSession } from './support.js';
 
 describe('Markdown ZIP export', () => {
-  const { env, fetch, sqlite } = fixture();
+  let env: ReturnType<typeof fixture>['env'];
+  let fetch: ReturnType<typeof fixture>['fetch'];
+  let sqlite: ReturnType<typeof fixture>['sqlite'];
   let sessionCookie = '';
   let otherCookie = '';
 
@@ -47,7 +49,10 @@ describe('Markdown ZIP export', () => {
     return data;
   }
 
-  beforeAll(async () => {
+  beforeEach(async () => {
+    ({ env, fetch, sqlite } = fixture());
+    paths.length = 0;
+    profilePreconditions.length = 0;
     sessionCookie = await issueBrowserSession(env, '123');
     await ensureUser(env, 'other');
     otherCookie = await issueBrowserSession(env, 'other');
@@ -77,7 +82,7 @@ describe('Markdown ZIP export', () => {
       .run('private-other', '2026-12-06', '12:00', 'OTHER USER PRIVATE', 3, '', '', 'other');
   });
 
-  afterAll(() => {
+  afterEach(() => {
     sqlite.close();
   });
 
