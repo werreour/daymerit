@@ -41,10 +41,12 @@ Finally, `npm run scan:publication` verifies that no private paths, secret patte
 
 `npm ci` (or `npm install`) installs Husky through the root `prepare` script. Hooks are versioned in `.husky/` and enabled locally via `core.hooksPath=.husky/_`.
 
-- **Before commit**: `npm run check:commit` runs formatting, type-aware ESLint and architecture checks, Markdown lint, strict TypeScript, and configuration validation. These non-mutating checks inspect the whole working tree, including unstaged changes.
-- **Before push**: On real `git push` invocations, `.husky/pre-push` checks for `git-lfs` first so a missing installation fails fast, then runs `npm run check:push` (isolated unit/integration tests, desktop/mobile Playwright tests including the production build, and the publication scan), and finally runs `git lfs pre-push "$@"` to upload tracked walkthrough videos (both LFS steps are skipped when running `git hook run pre-push` without remote arguments). Install Chromium with `npx playwright install chromium` before the first push. Do not bypass the hook with `HUSKY=0` or `git push --no-verify` when pushing media changes—doing so also skips the `git lfs pre-push` upload.
+- **Before commit**, `npm run check:commit` runs formatting, type-aware ESLint and architecture checks, Markdown lint, strict TypeScript, and configuration validation. These non-mutating checks inspect the whole working tree, including unstaged changes.
+- **Before push**, `.husky/pre-push` runs `npm run check:push` to scan for private paths and secrets. With remote arguments the hook also checks for Git LFS up front and passes Git’s ref updates to `git lfs pre-push` after the scan succeeds. Bypassing the hook with `HUSKY=0` or `git push --no-verify` skips both the scan and Git LFS uploads. CI cannot fetch new videos if their LFS objects are missing.
 
-Both hooks stop Git on failure and never invoke paid AI, send real email, deploy, or access production data. They do not stage or rewrite files. Hook checks can also be run manually with `git hook run pre-commit` and `git hook run pre-push`, without creating a commit or pushing. CI sets `HUSKY=0` and runs the required checks explicitly.
+Both hooks stop Git on failure and leave the working tree and index alone. Run `git hook run pre-commit` or `git hook run pre-push` to check a change locally. Without remote arguments the push hook skips Git LFS.
+
+The Quality and Deploy workflows run Vitest, desktop and mobile Playwright tests and the publication scan independently with Husky disabled. Use `npm run quality` to run the full test suite locally.
 
 ### Documentation Verification
 
