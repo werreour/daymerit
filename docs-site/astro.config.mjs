@@ -18,7 +18,9 @@ export default defineConfig({
       social: [
         { icon: 'github', label: 'GitHub source', href: 'https://github.com/werreour/daymerit' },
       ],
-      editLink: { baseUrl: 'https://github.com/werreour/daymerit/edit/main/docs/' },
+      editLink: {
+        baseUrl: `https://github.com/${process.env.GITHUB_REPOSITORY || 'werreour/daymerit'}/edit/main/docs/`,
+      },
       customCss: ['./src/styles/theme.css'],
       sidebar: [
         {
@@ -27,6 +29,7 @@ export default defineConfig({
             { label: 'Overview', slug: 'index' },
             { label: 'Local demo and development', slug: 'self-hosting/local-development' },
             { label: 'First installation', slug: 'self-hosting/quickstart' },
+            { label: 'Get tokens and keys', slug: 'self-hosting/credentials' },
             { label: 'Configuration', slug: 'self-hosting/configuration' },
             { label: 'Email delivery', slug: 'self-hosting/email-delivery' },
           ],

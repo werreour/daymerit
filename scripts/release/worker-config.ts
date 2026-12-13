@@ -1,8 +1,7 @@
-import { ReleaseError } from './configuration.js';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { z } from 'zod';
-import { DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
+import { ReleaseError, productionSettings, previewDatabase, targetOrigin } from './installation.js';
 
 export const targetSchema = z.enum(['production', 'preview']);
 export type Target = z.infer<typeof targetSchema>;
@@ -33,11 +32,6 @@ const worker = z.strictObject({
     }),
   ]),
   routes: z.tuple([z.strictObject({ pattern: z.string(), custom_domain: z.literal(true) })]),
-  send_email: z
-    .tuple([
-      z.object({ name: z.literal('EMAIL'), allowed_sender_addresses: z.array(z.email()).min(1) }),
-    ])
-    .optional(),
   queues: z.object({
     producers: z.array(z.object({ binding: z.string(), queue: name })).length(2),
     consumers: z
@@ -109,43 +103,41 @@ export function validateWorkerConfig(raw: unknown, origin: string, preview = fal
   return config;
 }
 
-export function checkWorkerConfig(origin = DEFAULT_PUBLIC_URL): WorkerConfig {
+export function checkWorkerConfig(): WorkerConfig {
   const path = 'wrangler.jsonc';
   const parsed = ts.parseConfigFileTextToJson(path, readFileSync(path, 'utf8'));
   if (parsed.error) {
     throw new ReleaseError('Invalid Wrangler JSONC configuration.');
   }
-  return validateWorkerConfig(parsed.config, origin);
+  const config = validateWorkerConfig(parsed.config, 'https://local.invalid');
+  if (config.d1_databases[0].database_id !== '00000000-0000-0000-0000-000000000000') {
+    throw new ReleaseError('Keep remote D1 identifiers out of the local Wrangler configuration.');
+  }
+  return config;
 }
 
-export function targetConfig(target: Target, previewId?: string) {
+export function targetConfig(target: Target, env: NodeJS.ProcessEnv) {
   const config = checkWorkerConfig();
-  if (target === 'production') {
-    return config;
-  }
+  const settings = productionSettings(env);
+  const preview = target === 'preview';
+  const suffix = preview ? '-preview' : '';
   const database = config.d1_databases[0];
-  const parsed = databaseId.safeParse(previewId);
-  if (!parsed.success) {
-    throw new ReleaseError('Set PREVIEW_DATABASE_ID to the dedicated preview D1 database UUID.');
-  }
-  const id = parsed.data;
-  if (id === database.database_id) {
-    throw new ReleaseError('Preview cannot use production D1');
-  }
-  database.database_id = id;
-  database.database_name = `${database.database_name}-preview`;
-  config.name = `${config.name}-preview`;
-  const route = config.routes[0];
-  route.pattern = `preview.${route.pattern}`;
-  delete config.send_email;
-  for (const binding of config.ratelimits) {
-    binding.namespace_id = String(Number(binding.namespace_id) + 1000);
+  database.database_id = preview ? previewDatabase(env, settings.databaseId) : settings.databaseId;
+  database.database_name = `${settings.databaseName}${suffix}`;
+  config.name = `${settings.workerName}${suffix}`;
+  const origin = targetOrigin(target, env);
+  config.routes[0].pattern = new URL(origin).hostname;
+  if (preview) {
+    for (const binding of config.ratelimits) {
+      binding.namespace_id = String(Number(binding.namespace_id) + 1000);
+    }
   }
   for (const binding of [...config.queues.producers, ...config.queues.consumers]) {
-    binding.queue = binding.queue.replace(/-(scoring|mail)$/, '-preview-$1');
+    const kind = binding.queue.endsWith('-mail') ? 'mail' : 'scoring';
+    binding.queue = `${settings.queuePrefix}${suffix}-${kind}`;
     if ('dead_letter_queue' in binding) {
       binding.dead_letter_queue = `${binding.queue}-dead`;
     }
   }
-  return validateWorkerConfig(config, `https://${route.pattern}`, true);
+  return validateWorkerConfig(config, origin, preview);
 }

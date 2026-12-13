@@ -16,6 +16,8 @@ Every code change in Daymerit is verified locally against isolated SQLite databa
 
 ### Application Quality Suite
 
+The Quality workflow runs the default suite with manual Siri setup, then repeats the Shortcuts browser tests with a synthetic iCloud link to exercise the walkthrough. The tests inspect the link without opening iCloud. Deploy tests the exact configuration selected for the release.
+
 ```bash
 npm ci
 npx playwright install chromium
@@ -29,7 +31,7 @@ npm run scan:publication
 2. `npm run lint` — Type-aware ESLint ([eslint.config.mjs](https://github.com/werreour/daymerit/blob/main/eslint.config.mjs)) plus static layer boundary and runtime import cycle enforcement ([scripts/checks/architecture.ts](https://github.com/werreour/daymerit/blob/main/scripts/checks/architecture.ts)).
 3. `npm run lint:docs` — Markdown linting (`markdownlint-cli2` via [.markdownlint-cli2.jsonc](https://github.com/werreour/daymerit/blob/main/.markdownlint-cli2.jsonc)) across `README.md`, `AGENTS.md`, and `docs/**/*.md`.
 4. `npm run typecheck` — Strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`) for both `tsconfig.json` and `src/sw/tsconfig.json`.
-5. `npm run check:config` — Validates `wrangler.jsonc` against `DEFAULT_PUBLIC_URL`, disabled `workers.dev`/preview URLs, the six-path `run_worker_first` list, the three native rate-limit bindings, Worker entry and asset paths, D1 and migration configuration, queues, dead letters, consumer limits and scheduled triggers.
+5. `npm run check:config` — Validates the local bindings and placeholder route in `wrangler.jsonc`, disabled `workers.dev`/preview URLs, the six-path `run_worker_first` list, the three native rate-limit bindings, Worker entry and asset paths, D1 and migration configuration, queues, dead letters, consumer limits and scheduled triggers.
 6. `npm test` — Runs all isolated Vitest suites in `tests/*.test.ts` (`pool: 'forks'`, `isolate: true`, serial execution in [vitest.config.ts](https://github.com/werreour/daymerit/blob/main/vitest.config.ts)).
 7. `npm run test:e2e` — Runs Playwright suites in `tests/e2e/*.spec.ts` against both `Desktop Chrome` and `Pixel 7` mobile viewports ([playwright.config.ts](https://github.com/werreour/daymerit/blob/main/playwright.config.ts)), automatically starting `npm run build && npm run dev:test` on `http://127.0.0.1:8770`.
 

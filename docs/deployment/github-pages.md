@@ -10,7 +10,7 @@ The [Quality workflow](https://github.com/werreour/daymerit/blob/main/.github/wo
 1. Under **Settings → Pages**, [choose GitHub Actions as the publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Verify that your plan supports Pages for the repository's visibility. Treat generated content as public, even when the source repository is private.
 2. Use an origin that serves documentation from `/`, such as `https://docs.example.org`. The renderer generates root-relative links. A project URL under `/repository-name/` will break those links.
 3. For a [custom subdomain](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site), reserve it in Pages settings before pointing DNS at GitHub. Set a DNS-only CNAME to `<owner>.github.io`. Wait for the certificate and enable HTTPS.
-4. Set the repository variable `DOCS_SITE_URL` to the full documentation origin including `https://`. Update source and edit links in `docs-site/astro.config.mjs` and review direct upstream references in the Markdown.
+4. Set the repository variable `DOCS_SITE_URL` to the full documentation origin including `https://`. Source links point to upstream. The documentation edit link uses the repository that runs Quality.
 5. Keep the `github-pages` environment separate from `preview` and `production`. This workflow needs Pages permissions and no application credentials.
 
 ## Write and preview pages

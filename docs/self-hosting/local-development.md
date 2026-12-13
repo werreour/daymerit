@@ -54,7 +54,7 @@ npm run build \
 Key behaviors of `npm run dev`:
 
 - Builds the application in `dist/` via `tsx scripts/build/app.ts`. Restart `npm run dev` after client edits. Build `docs-site/dist/` separately with `npm run docs:build`.
-- Applies all D1 migrations locally to `.wrangler/state/`.
+- Applies all D1 migrations locally to `.wrangler/state/`. The local binding now uses a placeholder UUID. If an older local calendar appears empty after upgrading, preserve the old state and export the previous local database before importing into the new one. Remote databases are unaffected.
 - Forces `EMAIL_PREVIEW=true` and `PUBLIC_URL=http://127.0.0.1:8766` so local testing never sends real emails.
 - Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.
 
@@ -99,7 +99,7 @@ Built-in safety checks in `scripts/dev/telegram.ts`:
 | `npm run lint`                            | Run ESLint and static layer/cycle verification (`scripts/checks/architecture.ts`).                                                                                                    |
 | `npm run lint:docs`                       | Lint Markdown files (`README.md`, `AGENTS.md`, `docs/**/*.md`) with `markdownlint-cli2`.                                                                                              |
 | `npm run typecheck`                       | Type-check main codebase (`tsconfig.json`) and service worker (`src/sw/tsconfig.json`).                                                                                               |
-| `npm run check:config`                    | Validate `wrangler.jsonc` against `DEFAULT_PUBLIC_URL`, disabled `workers.dev`/preview URLs, and native rate-limit bindings.                                                          |
+| `npm run check:config`                    | Validate the local bindings and placeholder route in `wrangler.jsonc`, disabled `workers.dev`/preview URLs, and native rate-limit bindings.                                           |
 | `npm test`                                | Run isolated Vitest suites in `tests/*.test.ts`.                                                                                                                                      |
 | `npm run test:e2e`                        | Run Playwright desktop and mobile suites in `tests/e2e/*.spec.ts`.                                                                                                                    |
 | `npm run quality`                         | Run all checks above in sequence.                                                                                                                                                     |

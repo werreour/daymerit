@@ -8,20 +8,10 @@ import type {
   botTurns,
   botThreads,
 } from '../models/orm/schema.js';
-export interface EmailBinding {
-  send(message: {
-    from: import('@cloudflare/workers-types').EmailAddress;
-    to: string;
-    subject: string;
-    text: string;
-    html: string;
-  }): Promise<{ messageId: string }>;
-}
 export interface Env {
   DEPLOY_ENV?: 'preview' | 'production';
   PREVIEW_GENERATION?: string;
   PREVIEW_ALLOWED_EMAIL_DOMAIN?: string;
-  PREVIEW_TELEGRAM_USER_ID?: string;
   MAIL_QUEUE?: Pick<Queue<{ id: string; generation: string }>, 'send'>;
   SCORING_QUEUE?: Pick<Queue<{ id: string; generation: string }>, 'send'>;
   DB: D1Database;
@@ -32,12 +22,13 @@ export interface Env {
   PASSWORD_PEPPER?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;
+  TELEGRAM_ADMIN_USER_ID?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   XAI_API_KEY?: string;
   XAI_MODEL?: string;
   XAI_ROUTER_MODEL?: string;
   PUBLIC_URL?: string;
-  EMAIL?: EmailBinding;
+  resendFetch?: typeof fetch;
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   EMAIL_PREVIEW?: string;

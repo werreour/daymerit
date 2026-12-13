@@ -1,3 +1,4 @@
+import { ReleaseError, required, siteSettings } from '../scripts/release/installation.js';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { parse } from 'yaml';
 import { test } from 'vitest';
 import { z } from 'zod';
 import { contentsDigest, releaseEnvironment, verifyPackage } from '../scripts/release/artifact.js';
-import { ReleaseError, required, runtimeValues } from '../scripts/release/configuration.js';
+import { runtimeValues } from '../scripts/release/configuration.js';
 import { publish, resetSql, type Adapter } from '../scripts/release/publish.js';
 import {
   checkWorkerConfig,
@@ -21,8 +22,16 @@ import { database } from './database.js';
 const sha = 'a'.repeat(40);
 const buildId = 'f'.repeat(64);
 const id = randomUUID();
+const installation = {
+  PUBLIC_URL: 'https://calendar.example.test',
+  WORKER_NAME: 'calendar',
+  DATABASE_ID: randomUUID(),
+  PREVIEW_DATABASE_ID: id,
+  SUPPORT_EMAIL: 'owner@example.test',
+};
 function credentials() {
   return {
+    ...installation,
     TELEGRAM_BOT_TOKEN: 'test-token',
     TELEGRAM_BOT_USERNAME: 'example_bot',
     PRODUCTION_TELEGRAM_BOT_USERNAME: 'live_bot',
@@ -33,7 +42,7 @@ function credentials() {
     XAI_API_KEY: 'fake-ai',
     CLOUDFLARE_API_TOKEN: 'fake-cloudflare',
     CLOUDFLARE_ACCOUNT_ID: 'b'.repeat(32),
-    PREVIEW_TELEGRAM_USER_ID: '101',
+    TELEGRAM_ADMIN_USER_ID: '101',
     PREVIEW_ALLOWED_EMAIL_DOMAIN: '@Example.test',
     PREVIEW_GENERATION: randomUUID(),
     BACKUP_READY: 'true',
@@ -46,6 +55,124 @@ test('release diagnostics identify missing settings without including their cont
     (error: unknown) =>
       error instanceof ReleaseError && error.message === 'Missing release setting: PASSWORD_PEPPER',
   );
+});
+
+test('one Telegram admin ID is required for preview and optional in production', () => {
+  for (const target of ['production', 'preview'] as const) {
+    const config = targetConfig(target, installation);
+    const values = runtimeValues(config, target, credentials());
+    assert.equal(values.TELEGRAM_ADMIN_USER_ID, '101');
+    for (const invalid of ['101,102', '0', '0101', '@admin']) {
+      assert.throws(
+        () => runtimeValues(config, target, { ...credentials(), TELEGRAM_ADMIN_USER_ID: invalid }),
+        /TELEGRAM_ADMIN_USER_ID/,
+      );
+    }
+    const empty = { ...credentials(), TELEGRAM_ADMIN_USER_ID: '' };
+    if (target === 'preview') {
+      assert.throws(() => runtimeValues(config, target, empty), /TELEGRAM_ADMIN_USER_ID/);
+    } else {
+      assert.equal(runtimeValues(config, target, empty).TELEGRAM_ADMIN_USER_ID, undefined);
+    }
+  }
+});
+
+test('a fork supplies its own identities without editing the Wrangler template', () => {
+  const prod = targetConfig('production', installation);
+  const preview = targetConfig('preview', installation);
+  assert.equal(prod.name, 'calendar');
+  assert.equal(prod.d1_databases[0].database_name, prod.name);
+  assert.equal(prod.d1_databases[0].database_id, installation.DATABASE_ID);
+  assert.equal(preview.d1_databases[0].database_id, id);
+  assert.equal(preview.d1_databases[0].database_name, 'calendar-preview');
+  assert.equal(preview.routes[0].pattern, 'preview.calendar.example.test');
+  assert.throws(
+    () =>
+      targetConfig('preview', {
+        ...installation,
+        PUBLIC_URL: 'https://preview.calendar.example.test',
+      }),
+    /production origin/,
+  );
+  assert.equal(
+    runtimeValues(preview, 'preview', credentials()).PUBLIC_URL,
+    'https://preview.calendar.example.test',
+  );
+  assert.deepEqual(
+    preview.queues.consumers.map((c) => c.dead_letter_queue),
+    ['calendar-preview-scoring-dead', 'calendar-preview-mail-dead'],
+  );
+  const existing = targetConfig('production', {
+    ...installation,
+    QUEUE_PREFIX: 'legacy',
+    DATABASE_NAME: 'existing-db',
+  });
+  assert.equal(existing.queues.producers[0]?.queue, 'legacy-scoring');
+  assert.equal(existing.d1_databases[0].database_name, 'existing-db');
+  for (const field of ['WORKER_NAME', 'PUBLIC_URL', 'DATABASE_ID']) {
+    assert.throws(
+      () => targetConfig('production', { ...installation, [field]: '' }),
+      new RegExp(field),
+    );
+  }
+  for (const url of [
+    'http://example.test',
+    'https://example.test/path',
+    'https://user@example.test',
+    'https://example.test:123',
+  ]) {
+    assert.throws(
+      () => targetConfig('production', { ...installation, PUBLIC_URL: url }),
+      /PUBLIC_URL/,
+    );
+  }
+  for (const field of ['EMAIL_FROM', 'RESEND_API_KEY']) {
+    assert.throws(
+      () => runtimeValues(prod, 'production', { ...credentials(), [field]: '' }),
+      new RegExp(field),
+    );
+  }
+  assert.throws(
+    () => runtimeValues(prod, 'production', { ...credentials(), EMAIL_FROM: 'invalid' }),
+    /EMAIL_FROM/,
+  );
+});
+
+test('public settings are validated and preview never inherits the production shortcut', () => {
+  const env = {
+    ...installation,
+    APPLE_SHORTCUT_URL: `https://www.icloud.com/shortcuts/${'a'.repeat(32)}`,
+    DOCS_SITE_URL: 'https://docs.example.test',
+  };
+  const prod = siteSettings(env, 'production', env.PUBLIC_URL);
+  assert.equal(prod.APPLE_SHORTCUT_URL, env.APPLE_SHORTCUT_URL);
+  assert.equal(prod.DOCS_SITE_URL, env.DOCS_SITE_URL);
+  assert.equal(
+    siteSettings(env, 'preview', 'https://preview.calendar.example.test').APPLE_SHORTCUT_URL,
+    '',
+  );
+  const previewOrigin = 'https://preview.calendar.example.test';
+  const previewTemplate = `https://www.icloud.com/shortcuts/${'b'.repeat(32)}`;
+  assert.equal(
+    siteSettings({ ...env, PREVIEW_APPLE_SHORTCUT_URL: previewTemplate }, 'preview', previewOrigin)
+      .APPLE_SHORTCUT_URL,
+    previewTemplate,
+  );
+  assert.throws(
+    () =>
+      siteSettings(
+        { ...env, PREVIEW_APPLE_SHORTCUT_URL: env.APPLE_SHORTCUT_URL },
+        'preview',
+        previewOrigin,
+      ),
+    /cannot reuse/,
+  );
+  for (const field of ['SUPPORT_EMAIL', 'APPLE_SHORTCUT_URL', 'DOCS_SITE_URL']) {
+    assert.throws(
+      () => siteSettings({ ...env, [field]: 'invalid' }, 'production', env.PUBLIC_URL),
+      new RegExp(field),
+    );
+  }
 });
 
 test('invalid bindings, paths, cron, queues, migrations and resource aliases fail preflight', () => {
@@ -63,12 +190,14 @@ test('invalid bindings, paths, cron, queues, migrations and resource aliases fai
     const changed: unknown = JSON.parse(JSON.stringify(config).replace(key, replace));
     assert.throws(() => validateWorkerConfig(changed, origin));
   }
-  assert.throws(() => targetConfig('preview', config.d1_databases[0].database_id));
-  assert.throws(() => targetConfig('preview'), /PREVIEW_DATABASE_ID/);
-  const preview = targetConfig('preview', id);
   assert.throws(() =>
-    runtimeValues(preview, 'preview', { ...credentials(), PREVIEW_TELEGRAM_USER_ID: '' }),
+    targetConfig('preview', { ...installation, PREVIEW_DATABASE_ID: installation.DATABASE_ID }),
   );
+  assert.throws(
+    () => targetConfig('preview', { ...installation, PREVIEW_DATABASE_ID: '' }),
+    /PREVIEW_DATABASE_ID/,
+  );
+  const preview = targetConfig('preview', installation);
   assert.throws(() =>
     runtimeValues(preview, 'preview', { ...credentials(), TELEGRAM_BOT_USERNAME: 'LIVE_bot' }),
   );
@@ -81,7 +210,8 @@ test('invalid bindings, paths, cron, queues, migrations and resource aliases fai
 
 test('release manifest binds checked public bytes, Worker, migrations, target and source', () => {
   const root = mkdtempSync(join(tmpdir(), 'release-artifact-'));
-  const config = checkWorkerConfig();
+  const config = targetConfig('production', installation);
+  const site = siteSettings(installation, 'production', installation.PUBLIC_URL);
   try {
     for (const dir of ['dist', 'migrations', 'server']) {
       mkdirSync(join(root, dir));
@@ -98,21 +228,29 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
     writeFileSync(join(root, 'dist/version.json'), JSON.stringify({ buildId }));
     writeFileSync(
       join(root, 'manifest.json'),
-      JSON.stringify({ sha, target: 'production', buildId, config }),
+      JSON.stringify({ sha, target: 'production', buildId, config, site }),
     );
     const digest = contentsDigest(root);
-    assert.equal(verifyPackage(root, sha, 'production', config, digest).buildId, buildId);
-    assert.throws(() => verifyPackage(root, sha, 'preview', targetConfig('preview', id), digest));
-    assert.throws(() => verifyPackage(root, 'b'.repeat(40), 'production', config, digest));
+    assert.equal(verifyPackage(root, sha, 'production', config, digest, site).buildId, buildId);
+    assert.throws(() =>
+      verifyPackage(root, sha, 'preview', targetConfig('preview', installation), digest, site),
+    );
+    assert.throws(() => verifyPackage(root, 'b'.repeat(40), 'production', config, digest, site));
+    assert.throws(() =>
+      verifyPackage(root, sha, 'production', config, digest, {
+        ...site,
+        SUPPORT_EMAIL: 'changed@example.test',
+      }),
+    );
     writeFileSync(join(root, 'dist/app.js'), 'replaced');
-    assert.throws(() => verifyPackage(root, sha, 'production', config, digest));
+    assert.throws(() => verifyPackage(root, sha, 'production', config, digest, site));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
 function simulate(target: Target, fault = '') {
-  const config = targetConfig(target, id);
+  const config = targetConfig(target, installation);
   const env = credentials();
   const { sqlite } = database();
   sqlite.exec(`CREATE TABLE d1_migrations(name TEXT);INSERT INTO d1_migrations VALUES('sentinel');
@@ -145,6 +283,15 @@ function simulate(target: Target, fault = '') {
       }
       if (url.hostname === 'api.cloudflare.com') {
         const reply = (result: unknown) => Response.json({ success: true, result });
+        if (url.pathname.endsWith('/queues')) {
+          const names = config.queues.consumers.flatMap((c) => [c.queue, c.dead_letter_queue]);
+          assert.deepEqual(url.searchParams.getAll('name').sort(), names.sort());
+          return reply(
+            names
+              .filter((name) => fault !== 'queue' || !name.endsWith('-mail-dead'))
+              .map((name) => ({ queue_name: name })),
+          );
+        }
         if (url.pathname.endsWith(`/d1/database/${db.database_id}`)) {
           return reply({
             name: db.database_name,
@@ -227,14 +374,21 @@ test.each(['production', 'preview'] as const)('isolated %s deployment dry run', 
       assert.equal(sqlite.prepare(`SELECT count(*) AS n FROM ${name}`).get()?.n, preview ? 0 : 1);
     }
     assert.equal(sqlite.prepare('SELECT name FROM d1_migrations').get()?.name, 'sentinel');
-    assert.throws(() => resetSql(checkWorkerConfig(), randomUUID(), ['preview_release', 'events']));
+    assert.throws(() =>
+      resetSql(
+        targetConfig('production', installation),
+        randomUUID(),
+        ['preview_release', 'events'],
+        targetConfig('production', installation),
+      ),
+    );
     assert.equal(existsSync(files[0]!), false);
   } finally {
     sqlite.close();
   }
 });
 
-test.each(['identity', 'd1', 'deploy', 'version', 'stale'])(
+test.each(['identity', 'queue', 'd1', 'deploy', 'version', 'stale'])(
   'failure in %s stops without retries or preview reset',
   async (fault) => {
     const { run, steps, files, sqlite } = simulate('preview', fault);
@@ -250,7 +404,7 @@ test.each(['identity', 'd1', 'deploy', 'version', 'stale'])(
         files.some((file) => existsSync(file)),
         false,
       );
-      if (fault === 'identity') {
+      if (fault === 'identity' || fault === 'queue') {
         assert.deepEqual(steps, []);
       }
     } finally {
@@ -270,6 +424,7 @@ const job = z.object({
 });
 const workflow = z
   .object({
+    env: z.record(z.string(), z.string()),
     on: z.record(z.string(), z.unknown()),
     jobs: z.object({
       target: job,
@@ -278,6 +433,26 @@ const workflow = z
     }),
   })
   .parse(parse(readFileSync('.github/workflows/deploy.yml', 'utf8')));
+
+test('the release workflow exposes the documented public installation settings to both jobs', () => {
+  const example = readFileSync('.env.production.example', 'utf8');
+  for (const name of [
+    'WORKER_NAME',
+    'DATABASE_NAME',
+    'DATABASE_ID',
+    'PREVIEW_DATABASE_ID',
+    'QUEUE_PREFIX',
+    'PUBLIC_URL',
+    'SUPPORT_EMAIL',
+    'DOCS_SITE_URL',
+    'APPLE_SHORTCUT_URL',
+    'PREVIEW_APPLE_SHORTCUT_URL',
+  ]) {
+    assert.equal(workflow.env[name], `\${{ vars.${name} }}`);
+    assert.ok(example.split('\n').includes(`${name}=`));
+  }
+  assert.equal(JSON.stringify(workflow.env).includes('secrets.'), false);
+});
 
 test('one owner dispatch pins a repository branch before checks and isolates deployment credentials', async () => {
   const { target, check, publish } = workflow.jobs;

@@ -10,7 +10,7 @@ Daymerit is designed around strict tenant isolation, explicit protocol boundarie
 - **Not end-to-end encrypted**: Activity titles, dates, points, contexts, descriptions, scoring guides, point targets, and Telegram bot conversations are stored in plaintext in Cloudflare D1 so the server, browser views, MCP tools, and Telegram scoring assistant can process them.
 - **Operator and provider visibility**: Authorized operators with Cloudflare/D1 access can technically inspect stored rows. External providers receive only the data required for their role:
   - **Cloudflare** hosts the Worker, static assets, rate limits, D1 database, scheduled tasks and queues. Queue messages carry a work ID and deployment generation. Payloads stay in D1.
-  - **Resend** or Cloudflare Email Service receives recipient addresses and the contents of verification, recovery, approval and account notification messages.
+  - **Resend** receives recipient addresses and the contents of verification, recovery, approval and account notification messages.
   - **Telegram** processes bot chats, inline approval callbacks, and Telegram user identifiers.
   - **xAI** receives bot chat turns, Apple Shortcuts messages, thread summaries, and relevant scoring guide/activity data when using the Telegram bot or Apple Shortcuts (`store: false` is set on every API call, though provider-side operational retention is outside Daymerit's control). xAI is **never** called for browser calendar views or MCP requests.
   - **User-authorized MCP assistants** receive data within their granted OAuth scope (`calendar:read` / `calendar:write`) until revoked.

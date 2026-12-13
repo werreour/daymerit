@@ -18,16 +18,20 @@ The confirmation records the operator's decision. It does not create a backup, p
 
 ## Check the candidate
 
+On the first upgrade from a configuration with hard-coded resource names, compare the old queue names with `WORKER_NAME`. If their prefix differs, set `QUEUE_PREFIX` to the part before `-mail` and `-scoring`. Deploy checks for both queues and both dead-letter queues in the target account before applying migrations.
+
 1. Confirm the production Worker, hostname, D1 UUID, queues and [GitHub environment](environments.md). Verify the bot and webhook belong to this installation. Preserve the existing password pepper.
 2. Identify the last deployed SHA in GitHub and compare it with the branch you intend to release. Check changes to `migrations/`, `wrangler.jsonc`, dependencies, workflows and release scripts. Keep the branch stable until GitHub pins it.
-3. Look at D1's migration history in the intended account. Check out the reviewed candidate commit with the production configuration. The following commands identify the current account and compare the migrations in that checkout with the remote history without applying them.
+3. Check out the reviewed candidate commit and set the production `WORKER_NAME` and any `DATABASE_NAME` override locally. For an existing installation, compare the names returned by D1 with the files in the checkout. The tracked Wrangler file only describes the local database, so query the remote database by its verified name.
 
 ```sh
 npx wrangler whoami
-npx wrangler d1 migrations list DB --remote
+npx wrangler d1 execute "${DATABASE_NAME:-${WORKER_NAME:?Set WORKER_NAME}}" --remote \
+  --command="SELECT name FROM d1_migrations ORDER BY name"
+git ls-files 'migrations/*.sql'
 ```
 
-Follow [Backups and upgrades](../operations/backups-and-upgrades.md) for the applicable migrations. Preserve the matching Worker version, release SHA, deployment settings and backup securely. Rehearse restoration in isolation.
+A new empty database has no `d1_migrations` table yet. If it is missing on an existing installation, verify the target and schema history before proceeding. Follow [Backups and upgrades](../operations/backups-and-upgrades.md) for the applicable migrations. Preserve the matching Worker version, release SHA, deployment settings and backup securely. Rehearse restoration in isolation.
 
 :::caution[Upgrading through 0022–0026]
 [Pause writes](../operations/backups-and-upgrades.md#plan-the-write-pause) and drain background work. Keep the release verification probes reachable. Existing browser sessions and pending logins will be invalidated. Pending email changes must restart. Tell users to sign in again. Older code lacks the new approval checks. Read the [cutover notes](../operations/backups-and-upgrades.md#upgrading-across-migrations-00220026) before proceeding.

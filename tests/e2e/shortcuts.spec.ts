@@ -1,9 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-  APPLE_SHORTCUT_ORIGIN,
-  APPLE_SHORTCUT_URL,
-  DEFAULT_PUBLIC_URL,
-} from '../../src/shared/config.js';
+import { APPLE_SHORTCUT_URL } from '../../src/client/site.js';
 import { SHORTCUT_TOKEN_PATTERN } from '../../src/shared/shortcut-api.js';
 import { signup } from './support/email-auth.js';
 
@@ -44,7 +40,7 @@ test('Apple Shortcuts & Siri page creates, regenerates, and revokes a token', as
 
   // One-click install link appears in Step 1 when configured; manual setup is hidden when template exists.
   const installLink = page.locator('#shortcut-install-link');
-  if (APPLE_SHORTCUT_URL && DEFAULT_PUBLIC_URL === APPLE_SHORTCUT_ORIGIN) {
+  if (APPLE_SHORTCUT_URL) {
     await expect(installLink).toHaveAttribute('href', APPLE_SHORTCUT_URL);
     await expect(section.locator('#shortcut-setup-details')).toHaveCount(0);
   } else {
@@ -81,4 +77,51 @@ test('Apple Shortcuts & Siri page creates, regenerates, and revokes a token', as
   await expect(section.locator('#shortcut-token-reveal')).toHaveCount(0);
   await expect(section.locator('#shortcut-revoke-button')).toBeHidden();
   await expect(section.locator('#shortcut-status-label')).toHaveText('No shortcut token yet.');
+});
+
+test('iPhone walkthrough chapters open the matching setup steps and stay off the Mac tab', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+  await page.goto('/connections/siri/ios');
+  const panel = page.locator('#siri-steps-panel');
+  await expect(panel).toBeVisible();
+  const player = panel.locator('[data-walkthrough-player]');
+  const example = panel.locator('[data-siri-setup-example]');
+  if (!APPLE_SHORTCUT_URL) {
+    await expect(player).toHaveCount(0);
+    await expect(example).toHaveCount(0);
+    await expect(panel.locator('#shortcut-install-link')).toHaveCount(0);
+    return;
+  }
+  await expect(example).toBeVisible();
+  const screens = example.locator('img');
+  await expect(screens).toHaveCount(2);
+  await screens.last().scrollIntoViewIfNeeded();
+  for (const screen of await screens.all()) {
+    await expect
+      .poll(() => screen.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+  const [first, second] = await screens.evaluateAll((images) =>
+    images.map((image) => image.getBoundingClientRect().top),
+  );
+  const availableWidth = await example.evaluate((element) => element.clientWidth);
+  expect(first !== second).toBe(availableWidth < 460);
+  await expect(player.locator('video')).toHaveAttribute('preload', 'none');
+  const chapters = player.getByRole('group', { name: 'Video chapters' }).getByRole('button');
+  await expect(chapters).toHaveCount(3);
+  await chapters.filter({ hasText: 'Rename' }).click();
+  await expect(player.getByRole('button', { name: 'Pause video' })).toBeVisible();
+  await expect(panel.getByText(/tap the three dots/)).toBeVisible();
+  await expect(chapters.filter({ hasText: 'Rename' })).toHaveAttribute('aria-current', 'step');
+  await chapters.filter({ hasText: 'Try it' }).click();
+  await expect(panel.getByText(/Hey Siri, Log a win/)).toBeVisible();
+  await expect(chapters.filter({ hasText: 'Try it' })).toHaveAttribute('aria-current', 'step');
+  await chapters.first().click();
+  await expect(panel.locator('#shortcut-install-link')).toBeVisible();
+  await page.locator('#siri-tab-mac').click();
+  await expect(player).toHaveCount(0);
+  await expect(example).toHaveCount(0);
+  await expect(panel.locator('#shortcut-install-link')).toBeVisible();
 });

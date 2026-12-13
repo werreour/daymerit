@@ -1,3 +1,5 @@
+import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../../src/client/site.js';
+import { SOURCE_URL, DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
 import { test, expect } from '@playwright/test';
 
 test('landing explains the product without account requests and adapts to the screen', async ({
@@ -122,7 +124,19 @@ test('GitHub and app links are distinct from the landing links on public app pag
   }
   await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute(
     'href',
-    'https://github.com/werreour/daymerit',
+    SOURCE_URL,
+  );
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    `${process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL}/landing`,
+  );
+  await expect(page.getByRole('link', { name: 'Documentation', exact: true })).toHaveAttribute(
+    'href',
+    DOCS_SITE_URL,
+  );
+  await expect(page.getByRole('link', { name: 'Support', exact: true })).toHaveAttribute(
+    'href',
+    `mailto:${SUPPORT_EMAIL}`,
   );
   for (const route of ['/', '/connect', '/terms', '/privacy']) {
     await page.goto(route);

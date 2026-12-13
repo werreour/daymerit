@@ -52,3 +52,16 @@ export const siriPosters = {
   ios: '/connect-media/siri-ios-poster-22da5ad9883458e3.webp',
   mac: '/connect-media/siri-mac-poster-e2831f3727852d44.webp',
 } as const satisfies Record<'ios' | 'mac', string>;
+
+export const siriSetupExample = '/connect-media/siri-setup-04ab5a756a52c2b0.webp';
+
+export const siriWalkthrough = {
+  source: '/connect-media/siri-ios-bd92259d3fa0b5bc.mp4',
+  poster: siriPosters.ios,
+  duration: 46,
+  chapters: [
+    { label: 'Set up', start: 0, stepIndex: 0 },
+    { label: 'Rename', start: 22.5, stepIndex: 1 },
+    { label: 'Try it', start: 35, stepIndex: 2 },
+  ],
+} as const satisfies ConnectVideoMedia;

@@ -20,17 +20,21 @@ npm run check:config
 
 Supply [release settings](environments.md) as process environment variables using a trusted secret manager. The release helper does not import private env files. Use the same key names as GitHub, including `TELEGRAM_BOT_USERNAME`. Keep real credentials out of build directories, shell history and tracked files.
 
+If you store preview values alongside production credentials, use the [preview name mapping](preview.md#local-names-and-release-names) to select only the intended values before running preflight.
+
 ## Rehearse without publishing
 
 Use synthetic runtime settings in an isolated checkout. This example supplies disposable settings in a subshell. It generates a synthetic `PREVIEW_DATABASE_ID` and assigns distinct bot names. No Cloudflare account or provider tokens are needed.
 
 ```sh
 (
-  unset PUBLIC_URL EMAIL_PREVIEW RELEASE_SHA
+  unset EMAIL_PREVIEW RELEASE_SHA DATABASE_NAME QUEUE_PREFIX APPLE_SHORTCUT_URL PREVIEW_APPLE_SHORTCUT_URL DOCS_SITE_URL
+  export WORKER_NAME=calendar PUBLIC_URL=https://calendar.example.test
+  export SUPPORT_EMAIL=help@example.test DATABASE_ID="$(node -p 'crypto.randomUUID()')"
   export DEPLOY_TARGET=preview
   export PREVIEW_DATABASE_ID="$(node -p 'crypto.randomUUID()')"
   export TELEGRAM_BOT_USERNAME=DemoPreviewBot PRODUCTION_TELEGRAM_BOT_USERNAME=DemoBot
-  export PREVIEW_TELEGRAM_USER_ID=101 PREVIEW_ALLOWED_EMAIL_DOMAIN=example.test
+  export TELEGRAM_ADMIN_USER_ID=101 PREVIEW_ALLOWED_EMAIL_DOMAIN=example.test
   export EMAIL_FROM=demo@example.test RESEND_API_KEY=demo-mail
   export TELEGRAM_BOT_TOKEN=demo-bot XAI_API_KEY=demo-ai
   export TELEGRAM_WEBHOOK_SECRET="$(node -p 'crypto.randomUUID()')"
@@ -39,7 +43,7 @@ Use synthetic runtime settings in an isolated checkout. This example supplies di
 )
 ```
 
-- `check:config` checks the base production configuration without runtime secrets.
+- `check:config` checks the tracked local template and shared binding rules without release settings.
 - `preflight` validates the selected configuration and runtime values. It cannot confirm provider access or the remote database.
 - `release:dry-run` runs the release checks, builds the browser assets and Worker, runs browser tests and the publication scan, packages the files and verifies the package with Wrangler's dry run. It does not apply migrations, register a webhook, reset preview or publish a Worker.
 

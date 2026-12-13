@@ -601,7 +601,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
           status: 'pending',
           createdAt: Date.UTC(2026, 2, 15, 12, 0, 0),
           metadata: {
-            host: 'daymerit.io',
+            host: 'calendar.example.test',
             targetEmail: 'owner@example.test',
             uiLanguage: 'fr',
           },

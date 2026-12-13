@@ -1,6 +1,6 @@
 ---
 title: Email Delivery
-description: Configuring Resend on a dedicated sending subdomain, removing the optional EMAIL binding, and testing locally with EMAIL_PREVIEW.
+description: Configuring Resend on a dedicated sending subdomain, and testing locally with EMAIL_PREVIEW.
 ---
 
 Daymerit sends verification links, password recovery links, identity approvals and completion notices for email changes, removals and account deletion ([src/server/use-cases/auth/email-challenges.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-challenges.ts)). Every link uses a URL fragment (`<origin>/#email=<token>`) so the secret token is never sent in HTTP request paths, query strings, or server access logs.
@@ -9,22 +9,21 @@ Daymerit sends verification links, password recovery links, identity approvals a
 
 Configure a dedicated `MAIL_QUEUE` and dead-letter queue per environment. Registration and recovery reserve their limits, store a short-lived request in `mail_jobs` and send its opaque ID and environment generation to the queue. A `202` response confirms handoff. The consumer checks whether the recipient qualifies. Handoff failure produces the same `503` for known and unknown accounts.
 
-A delivery claim lasts 30 seconds. The consumer permits three attempts for links and codes and removes failed unsent links. Retries reuse a token derived from the work ID and server secret. Resend uses a stable idempotency key. A provider without idempotency may still deliver duplicate copies after an ambiguous acknowledgement. Monitor dead-letter counts without logging addresses, links or message bodies.
+A delivery claim lasts 30 seconds. The consumer permits three attempts for links and codes and removes failed unsent links. Retries reuse a token derived from the work ID and server secret. Resend uses a stable idempotency key. Monitor dead-letter counts without logging addresses, links or message bodies.
 
 Account change, removal and deletion notices use a separate retry budget. The five-minute recovery task can resume delivery after a failed handoff or an expired claim. After a provider failure the next attempt is due in five minutes. The delay doubles up to four hours. Delivery stops on success, after 17 attempts or at the 48-hour expiry, whichever comes first.
 
 Account changes and deletions write final notices in the mutation batch. A failed queue handoff leaves a recoverable outbox row for the recovery task that runs every five minutes. Notice delivery data expires after 48 hours. Other queued requests expire after ten minutes, independently of the verification link lifetime.
 
-## Transport Selection Order
+## How delivery works
 
-[src/server/use-cases/auth/mail.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/mail.ts) evaluates mail transports in a strict order:
+[src/server/use-cases/auth/mail.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/mail.ts) selects delivery based on the environment.
 
-1. **Local preview (`EMAIL_PREVIEW=true` on `localhost` or `127.0.0.1`)**: Stores the message in the `local_email_preview` D1 table (keeping the latest 20 entries) and never contacts Resend or Cloudflare Email Service.
-2. **Resend (`RESEND_API_KEY` set)**: Sends a single `POST https://api.resend.com/emails` request with a 10-second timeout, `redirect: 'manual'`, and an opaque `Idempotency-Key` derived from `SHA-256([from.email, to, subject, text, id])`.
-3. **Optional Cloudflare Email binding (`env.EMAIL`)**: Used only when `RESEND_API_KEY` is unset. If `RESEND_API_KEY` is set and the Resend request fails, Daymerit removes the unsent challenge and retries through the queue using the same provider.
-4. **Unconfigured** — Outside local mail preview, a missing provider causes delivery to fail. For queued delivery this happens in the consumer, after the browser has received its response. Check queue retries, dead letters and Workers Logs. A missing `MAIL_QUEUE` binding and a failed handoff both return HTTP `503` with `MAIL_SEND_FAILED` for ordinary mail requests. The local harness delivers inline and reports failures through the same response.
+1. **Local preview (`EMAIL_PREVIEW=true` on `localhost` or `127.0.0.1`)**: Stores the message in the `local_email_preview` D1 table (keeping the latest 20 entries) and never contacts Resend.
+2. **Resend** requires `RESEND_API_KEY` and a valid `EMAIL_FROM`. Each attempt sends a single `POST https://api.resend.com/emails` request with a 10-second timeout, `redirect: 'manual'`, and an opaque `Idempotency-Key` derived from `SHA-256([from.email, to, subject, text, id])`.
+3. **Unconfigured** — Outside local mail preview, a missing sender or key causes delivery to fail. For queued delivery this happens in the consumer, after the browser has received its response. Check queue retries, dead letters and Workers Logs. A missing `MAIL_QUEUE` binding and a failed handoff both return HTTP `503` with `MAIL_SEND_FAILED` for ordinary mail requests. The local harness delivers inline and reports failures through the same response.
 
-## Recommended Production Setup: Resend-Only
+## Configure Resend
 
 Use a dedicated **sending subdomain** (for example `mail.example.com` or `automation.example.com`) rather than your root domain. This isolates transactional mail reputation and DNS records (SPF, DKIM, and return-path records) from any human mailbox hosted on your apex domain.
 
@@ -34,34 +33,16 @@ Use a dedicated **sending subdomain** (for example `mail.example.com` or `automa
 2. Wait until domain verification succeeds for DKIM and SPF.
 3. Create a **sending-only** Resend API key restricted to that sending subdomain.
 
-### 2. Remove the Optional `EMAIL` Binding in `wrangler.jsonc`
-
-The upstream [wrangler.jsonc](https://github.com/werreour/daymerit/blob/main/wrangler.jsonc) includes an optional `send_email` block referencing the upstream sender address. For a Resend-only deployment, remove the entire `send_email` section:
-
-```jsonc
-// Remove this optional block when using Resend exclusively:
-// "send_email": [
-//   {
-//     "name": "EMAIL",
-//     "allowed_sender_addresses": ["noreply@automation.daymerit.io"]
-//   }
-// ],
-```
-
-`scripts/release/worker-config.ts` does not require `send_email`, and full preflight requires `RESEND_API_KEY` if that binding is absent.
-
-### 3. Set `EMAIL_FROM` and `RESEND_API_KEY` in the release environment
+### 2. Set `EMAIL_FROM` and `RESEND_API_KEY` in the release environment
 
 Open **Settings → Environments** and select the target. Add two [environment secrets](../deployment/environments.md#environment-secrets).
 
-- Set `EMAIL_FROM` to a verified sender such as `My Calendar <noreply@mail.example.com>` or a bare address.
+- Set `EMAIL_FROM` to a verified sender such as `My Calendar <noreply@mail.example.com>` or a bare address. A bare address uses the display name `Daymerit`.
 - Set `RESEND_API_KEY` to the sending-only key for that domain.
 
-If you omit `EMAIL_FROM` in production, [release configuration](https://github.com/werreour/daymerit/blob/main/scripts/release/configuration.ts) and the mail service fall back to the upstream address. Your domain's key cannot send from it.
+Both production and [preview](../deployment/preview.md) require these settings. You can reuse a verified sending domain with a separate address and key. The preview recipient restriction is independent of this sender.
 
-[Preview](../deployment/preview.md) always removes the Cloudflare email binding and requires both secrets. You can reuse a verified sending domain with a separate address and key. The preview recipient restriction is independent of this sender.
-
-### 4. Test Delivery After Deploying
+### 3. Test Delivery After Deploying
 
 After [Deploy](../deployment/github-actions.md) succeeds, register an address you control or request a reset for an existing test account. On preview, use an address in the allowed domain. Check the following.
 

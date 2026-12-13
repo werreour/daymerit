@@ -41,14 +41,12 @@ test.for(['removed', 'deleted', 'changed'] as const)(
   async (kind, { onTestFinished }) => {
     const { env, sqlite, emails, at, payload, jobs } = notice(kind);
     onTestFinished(() => sqlite.close());
-    const provider = env.EMAIL;
+    const provider = env.resendFetch;
     assert.ok(provider);
     let attempts = 0;
-    env.EMAIL = {
-      async send() {
-        attempts++;
-        throw Error('mock outage');
-      },
+    env.resendFetch = async () => {
+      attempts++;
+      throw Error('mock outage');
     };
     const queue = env.MAIL_QUEUE;
     assert.ok(queue);
@@ -75,7 +73,7 @@ test.for(['removed', 'deleted', 'changed'] as const)(
     assert.equal(attempts, 3);
     assert.equal(jobs.length, 3);
     assert.equal(warning.mock.calls.flat().join(' ').includes('former@example.test'), false);
-    env.EMAIL = provider;
+    env.resendFetch = provider;
     at(2099);
     await recoverMail(env);
     assert.equal(jobs.length, 3);

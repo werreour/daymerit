@@ -234,13 +234,24 @@ test('retry after failed enqueue or stale processing lease charges once, cannot 
   assert.equal(q.models(), 1);
 });
 
+test('a configured Telegram admin does not restrict production scoring', async () => {
+  const q = scoring();
+  q.env.DEPLOY_ENV = 'production';
+  q.env.TELEGRAM_ADMIN_USER_ID = '123';
+  await q.submit(1, 456);
+  assert.deepEqual(q.sent, [{ id: '1', generation: 'production' }]);
+  assert.equal(await q.run(0), true);
+  assert.equal(q.models(), 1);
+});
+
 test('preview blocks incomplete configuration, old work and unrelated identities', async () => {
   const q = scoring();
   q.env.DEPLOY_ENV = 'preview';
   assert.equal(allowPreviewEmail(q.env, 'a@example.test'), false);
-  q.env.PREVIEW_TELEGRAM_USER_ID = '123';
   q.env.PREVIEW_ALLOWED_EMAIL_DOMAIN = '@example.test';
   q.env.PREVIEW_GENERATION = 'r1';
+  assert.equal(allowPreviewEmail(q.env, 'a@example.test'), false);
+  q.env.TELEGRAM_ADMIN_USER_ID = '123';
   assert.equal(allowPreviewEmail(q.env, 'A@EXAMPLE.TEST'), true);
   assert.equal(allowPreviewEmail(q.env, 'a@sub.example.test'), false);
   assert.equal((await q.submit(1)).status, 503);

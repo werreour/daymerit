@@ -11,7 +11,7 @@ Releasing even the same commit again clears application data in the preview data
 
 ## Provision independent resources
 
-Start with the [installation configuration](../self-hosting/quickstart.md) for your own repository. The [target configuration helper](https://github.com/werreour/daymerit/blob/main/scripts/release/worker-config.ts) derives preview names from the production configuration. The Worker and database each use their own base name.
+Start with the [installation configuration](../self-hosting/quickstart.md) for your own repository. The [target configuration helper](https://github.com/werreour/daymerit/blob/main/scripts/release/worker-config.ts) derives preview names from the production configuration. The table uses `WORKER_NAME=calendar-app`, `DATABASE_NAME=calendar-db` and `QUEUE_PREFIX=calendar`. If omitted, the last two default to the Worker name.
 
 | Resource              | Production example           | Preview derived from it              |
 | --------------------- | ---------------------------- | ------------------------------------ |
@@ -23,11 +23,11 @@ Start with the [installation configuration](../self-hosting/quickstart.md) for y
 | Dead letters          | Append `-dead` to each queue | Append `-dead` to each preview queue |
 | Rate-limit namespaces | `2001–2003`                  | `3001–3003`                          |
 
-For the names above, select the intended Cloudflare account and run these once. Change the names to match your installation. Keep the production database binding in `wrangler.jsonc` unchanged.
+For the names above, select the intended Cloudflare account and run these once. Change the names to match your installation. Keep the local Wrangler file unchanged. Supply the production D1 UUID in `DATABASE_ID` so the reset can check isolation.
 
 ```sh
 npx wrangler whoami
-npx wrangler d1 create calendar-db-preview
+npx wrangler d1 create calendar-db-preview --update-config=false
 npx wrangler queues create calendar-preview-scoring-dead
 npx wrangler queues create calendar-preview-mail-dead
 npx wrangler queues create calendar-preview-scoring
@@ -37,14 +37,40 @@ npx wrangler queues create calendar-preview-mail
 - Save the new UUID as the **repository variable** `PREVIEW_DATABASE_ID`. Check the name and UUID against Cloudflare. A database used for another application is unsafe even if it is empty today.
 - Check the derived host in your active zone. For `example.org` the host is `preview.example.org`. Confirm it is free of conflicting records and that Cloudflare can serve HTTPS there. The deploy config uses a [Worker custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). The helper leaves `workers.dev` and Workers preview URLs disabled.
 - Use a separate bot from BotFather and an independent AI key. Set the production bot's username as the repository variable `PRODUCTION_TELEGRAM_BOT_USERNAME`. Verify the preview bot is free or already points to this installation's `/webhook`.
-- Fill in the [preview environment](environments.md). Preview removes the production Cloudflare email binding. Supply the verified sender and Resend key explicitly.
+- Fill in the [preview environment](environments.md). Supply the verified sender and Resend key explicitly.
+
+## Keep preview secrets separate
+
+For a new preview installation, [generate two independent random values](../self-hosting/credentials.md#generate-two-private-values). In **Settings → Environments → preview → Environment secrets**, save one as `PASSWORD_PEPPER` and the other as `TELEGRAM_WEBHOOK_SECRET`. Production uses the same names in its own environment. Give preview its own values, separate from production and local development.
+
+### Local names and release names
+
+If you keep both targets in a private `.env.production`, the [example file](https://github.com/werreour/daymerit/blob/main/.env.production.example) uses the following local names. The right column gives the names to supply to GitHub’s **preview** environment or to a clean local release process.
+
+| Private local name                | Preview release name                           |
+| --------------------------------- | ---------------------------------------------- |
+| `PREVIEW_PASSWORD_PEPPER`         | `PASSWORD_PEPPER`                              |
+| `PREVIEW_TELEGRAM_WEBHOOK_SECRET` | `TELEGRAM_WEBHOOK_SECRET`                      |
+| `PREVIEW_CLOUDFLARE_ACCOUNT_ID`   | `CLOUDFLARE_ACCOUNT_ID`                        |
+| `PREVIEW_CLOUDFLARE_API_TOKEN`    | `CLOUDFLARE_API_TOKEN`                         |
+| `PREVIEW_TELEGRAM_BOT_TOKEN`      | `TELEGRAM_BOT_TOKEN`                           |
+| `PREVIEW_TELEGRAM_BOT_USERNAME`   | `TELEGRAM_BOT_USERNAME` (environment variable) |
+| `PREVIEW_XAI_API_KEY`             | `XAI_API_KEY`                                  |
+| `PREVIEW_EMAIL_FROM`              | `EMAIL_FROM`                                   |
+| `PREVIEW_RESEND_API_KEY`          | `RESEND_API_KEY`                               |
+
+Keep the full names of the [four preview settings](../self-hosting/credentials.md#preview-access). In GitHub, `PREVIEW_DATABASE_ID` and `PRODUCTION_TELEGRAM_BOT_USERNAME` are repository variables. `TELEGRAM_ADMIN_USER_ID` and `PREVIEW_ALLOWED_EMAIL_DOMAIN` are preview environment secrets.
+
+For a [local release](local-release.md), set `DEPLOY_TARGET=preview` and supply only the mapped values and the four preview settings. Also supply the [public repository variables](environments.md#repository-variables), including the production `PUBLIC_URL`. The helper derives the preview origin and ignores the production shortcut link. The helper reads the process environment and performs no automatic prefix conversion. Loading the whole mixed file could supply production credentials to preview.
+
+Editing a local file does not update GitHub or the Worker. If preview already exists, use the original values from your password manager. GitHub lists secret names only. Treat newly generated local values as potential replacements. Coordinate any replacement with the next preview release so the Worker and Telegram webhook agree.
 
 ## Check the access policy
 
 The public shell can load before a visitor signs in. The server enforces the following identity restrictions for the preview application.
 
 - With `PREVIEW_ALLOWED_EMAIL_DOMAIN=example.org`, `person@EXAMPLE.ORG` matches. `person@team.example.org` and `person@otherexample.org` do not. Registration still requires mailbox verification. The same domain rule applies to login, recovery, linking and email changes.
-- `PREVIEW_TELEGRAM_USER_ID` identifies the one allowed person. It governs Telegram authentication, linking and scoring. The preview bot's own ID and a username are invalid substitutes for the owner's ID.
+- `TELEGRAM_ADMIN_USER_ID` identifies the only Telegram user allowed in preview. Use that exact secret name in GitHub, without a preview prefix. It governs Telegram authentication, linking and scoring. The preview bot's own ID and a username are invalid substitutes for the owner's ID.
 - Missing restrictions or an inactive generation prevent normal account access. Do not remove the restrictions to investigate a failed deployment.
 
 The [preview policy](https://github.com/werreour/daymerit/blob/main/src/server/core/preview.ts) and [generation check](https://github.com/werreour/daymerit/blob/main/src/server/models/preview.ts) also protect background work.

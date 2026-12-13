@@ -1,32 +1,26 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
 import { z } from 'zod';
 import { sendAccountEmail } from '../src/server/use-cases/auth/mail.js';
 import { HttpError } from '../src/shared/errors.js';
 import { fixture } from './support.js';
 
 describe('account mail transport', () => {
-  const originalFetch = globalThis.fetch;
   let sqlite: { close(): void; prepare: ReturnType<typeof fixture>['sqlite']['prepare'] } | null =
     null;
 
-  beforeEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     sqlite?.close();
     sqlite = null;
   });
 
-  test('uses Resend with opaque idempotency, sanitizes provider failures without retry/fallback, supports preview, and retains native fallback', async () => {
+  test('uses Resend with opaque idempotency, sanitizes provider failures without retry/fallback, supports preview, and requires Resend credentials', async () => {
     const created = fixture();
-    const { env, emails } = created;
+    const { env } = created;
     sqlite = created.sqlite;
     const calls: { key: string; to: string }[] = [];
     let mode: 'ok' | 'limited' | 'malformed' | 'timeout' | 'redirect' = 'ok';
-    globalThis.fetch = async (input, init) => {
+    env.resendFetch = async (input, init) => {
       assert.equal(input, 'https://api.resend.com/emails');
       assert.equal(init?.method, 'POST');
       assert.equal(init.redirect, 'manual');
@@ -42,7 +36,7 @@ describe('account mail transport', () => {
           subject: z.string(),
         })
         .parse(JSON.parse(z.string().parse(init.body)));
-      assert.equal(message.from, 'Daymerit <noreply@automation.daymerit.io>');
+      assert.equal(message.from, 'Daymerit <noreply@example.test>');
       assert.ok(message.text.includes('#email=test-token'));
       const key = headers.get('Idempotency-Key') || '';
       assert.match(key, /^account-[a-f0-9]{64}$/);
@@ -79,7 +73,6 @@ describe('account mail transport', () => {
     await send();
     await send();
     assert.equal(calls[0]?.key, calls[1]?.key, 'Same email uses the same opaque idempotency key');
-    assert.equal(emails.length, 0, 'Resend takes precedence over the native binding');
     for (const failure of ['limited', 'malformed', 'timeout', 'redirect'] as const) {
       mode = failure;
       const before = calls.length;
@@ -91,7 +84,6 @@ describe('account mail transport', () => {
           error.message === 'Could not send email. Please try again.',
       );
       assert.equal(calls.length, before + 1, 'No automatic retry');
-      assert.equal(emails.length, 0, 'No fallback send after provider failure');
     }
     env.EMAIL_PREVIEW = 'true';
     const before = calls.length;
@@ -110,7 +102,10 @@ describe('account mail transport', () => {
     );
     delete env.RESEND_API_KEY;
     delete env.EMAIL_PREVIEW;
-    await send();
-    assert.equal(emails.length, 1, 'Existing native installations retain compatibility');
+    await assert.rejects(send(), /Email delivery is not configured/);
+    env.RESEND_API_KEY = 'test-only-resend-key';
+    delete env.EMAIL_FROM;
+    await assert.rejects(send(), /Email delivery is not configured/);
+    assert.equal(calls.length, before);
   });
 });

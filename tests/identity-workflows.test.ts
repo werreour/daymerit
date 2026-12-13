@@ -318,11 +318,9 @@ test('mail retries after stale claims, cleans unsent links, and bounds failures'
   onTestFinished(() => sqlite.close());
   attachQueue();
   let sent = 0;
-  env.EMAIL = {
-    async send() {
-      sent++;
-      throw Error('rejected');
-    },
+  env.resendFetch = async () => {
+    sent++;
+    throw Error('rejected');
   };
   assert.equal((await request(register, { ...post, data: { email } })).status, 202);
   sqlite.exec('UPDATE mail_jobs SET lease_until=9999999999');
@@ -373,7 +371,7 @@ test('preview auth permits only the configured identity and rejects stale genera
   attachQueue();
   env.DEPLOY_ENV = 'preview';
   env.PREVIEW_GENERATION = 'preview-a';
-  env.PREVIEW_TELEGRAM_USER_ID = '501';
+  env.TELEGRAM_ADMIN_USER_ID = '501';
   sqlite.exec("INSERT INTO preview_release VALUES(1,'preview-a')");
   assert.equal((await request(register, { ...post, data: { email } })).status, 503);
   env.PREVIEW_ALLOWED_EMAIL_DOMAIN = '@EXAMPLE.TEST';

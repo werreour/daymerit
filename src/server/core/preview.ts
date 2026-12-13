@@ -10,7 +10,7 @@ export function previewConfigured(env: Env): boolean {
     !!env.PREVIEW_GENERATION?.trim() &&
     !!domain &&
     /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain) &&
-    /^[1-9]\d{0,19}$/.test(env.PREVIEW_TELEGRAM_USER_ID ?? '')
+    /^[1-9]\d{0,19}$/.test(env.TELEGRAM_ADMIN_USER_ID ?? '')
   );
 }
 
@@ -26,7 +26,7 @@ export function allowPreviewEmail(env: Env, email: string): boolean {
 
 export function allowPreviewTelegram(env: Env, id: string): boolean {
   return (
-    env.DEPLOY_ENV !== 'preview' || (previewConfigured(env) && id === env.PREVIEW_TELEGRAM_USER_ID)
+    env.DEPLOY_ENV !== 'preview' || (previewConfigured(env) && id === env.TELEGRAM_ADMIN_USER_ID)
   );
 }
 

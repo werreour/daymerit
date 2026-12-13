@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'vitest';
-import { connectMedia, siriPosters } from '../src/shared/connect-media.js';
+import {
+  connectMedia,
+  siriPosters,
+  siriSetupExample,
+  siriWalkthrough,
+} from '../src/shared/connect-media.js';
 
 const LFS_POINTER_PREFIX = Buffer.from('version https://git-lfs.github.com/spec/v1');
 
@@ -27,7 +32,7 @@ function assertFingerprintedMedia(label: string, urlPath: string) {
 
 describe('connect walkthrough media integrity', () => {
   test('every connectMedia source and poster exists, is real media bytes, and matches its SHA-256 filename hash', () => {
-    const entries = Object.entries(connectMedia);
+    const entries = Object.entries({ ...connectMedia, siri: siriWalkthrough });
     assert.ok(entries.length > 0, 'Expected at least one connectMedia entry');
 
     for (const [assistant, media] of entries) {
@@ -38,5 +43,6 @@ describe('connect walkthrough media integrity', () => {
     for (const [platform, posterPath] of Object.entries(siriPosters)) {
       assertFingerprintedMedia(`siriPosters.${platform}`, posterPath);
     }
+    assertFingerprintedMedia('siriSetupExample', siriSetupExample);
   });
 });

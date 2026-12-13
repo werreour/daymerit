@@ -1,8 +1,8 @@
 import { cx } from '@linaria/core';
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { APPLE_SHORTCUT_URL } from '../../shared/config.js';
-import { siriPosters } from '../../shared/connect-media.js';
+import { APPLE_SHORTCUT_URL } from '../site.js';
+import { siriPosters, siriSetupExample, siriWalkthrough } from '../../shared/connect-media.js';
 import type { Profile } from '../api/account.js';
 import type { SiriPlatform } from '../calendar/model.js';
 import { getLanguage, t } from '../i18n/register.js';
@@ -17,11 +17,13 @@ import { ConnectShell } from './ConnectShell.js';
 import { Disclosure } from './Disclosure.js';
 import * as stepStyles from './GuideSteps.styles.js';
 import * as styles from './SiriConnectPage.styles.js';
+import { WalkthroughPlayer } from './WalkthroughPlayer.js';
 
 interface SiriPlatformConfig {
   id: SiriPlatform;
   label: string;
   poster: string;
+  renameBody: string;
   triggerBody: string;
   triggerExample: string;
 }
@@ -31,17 +33,21 @@ const SIRI_PLATFORMS: Readonly<Record<SiriPlatform, SiriPlatformConfig>> = {
     id: 'ios',
     label: 'iPhone & iPad',
     poster: siriPosters.ios,
+    renameBody:
+      'In Shortcuts, tap the three dots on the shortcut, tap the down arrow beside its name, then choose Rename. Enter a phrase like “Log a win” and tap Done.',
     triggerBody:
       'Say “Hey Siri” followed by your shortcut name, or pin it to your Home Screen, Lock Screen, or Action Button.',
-    triggerExample: '“Hey Siri, log my activity” → “Ran 5 km this morning”',
+    triggerExample: '“Hey Siri, Log a win” → “Ran 5 km this morning”',
   },
   mac: {
     id: 'mac',
     label: 'Mac',
     poster: siriPosters.mac,
+    renameBody:
+      'In Shortcuts, Control-click the shortcut and choose Rename. Enter a phrase like “Log a win” and click Done.',
     triggerBody:
       'Trigger the shortcut with Siri, Type to Siri, Spotlight, or the Shortcuts menu bar item.',
-    triggerExample: 'Spotlight → “log my activity” → “Deep work for 90 minutes”',
+    triggerExample: 'Spotlight → “Log a win” → “Deep work for 90 minutes”',
   },
 };
 
@@ -121,6 +127,39 @@ function SiriPlatformTabs({
   );
 }
 
+function ShortcutInstall({ platform }: { platform: SiriPlatform }) {
+  return (
+    <>
+      <p>
+        {t(
+          'Create a token above and copy it now. If you regenerate it, update every shortcut that used the old token.',
+        )}
+      </p>
+      <p>
+        {t(
+          'Open the link below. Choose Get Shortcut if shown, then Set Up Shortcut. Paste only the token when prompted and choose Add Shortcut.',
+        )}
+      </p>
+      <a
+        id="shortcut-install-link"
+        href={APPLE_SHORTCUT_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class={stepStyles.assistantOpen}
+      >
+        {t('Add to Apple Shortcuts')}
+      </a>
+      {platform === 'ios' && (
+        <div class={styles.setupExample} data-siri-setup-example>
+          {/* One composite illustration. Stack its two screens on narrow devices. */}
+          <img src={siriSetupExample} alt="" loading="lazy" />
+          <img src={siriSetupExample} alt="" loading="lazy" />
+        </div>
+      )}
+    </>
+  );
+}
+
 interface SiriStepItem {
   title: string;
   body: ComponentChildren;
@@ -141,41 +180,27 @@ function SiriStepsAccordion({
     {
       title: 'Add the shortcut',
       body: hasTemplate ? (
-        <>
-          <p>
-            {t(
-              'Open Add to Apple Shortcuts, paste your token when prompted once during import, and save the shortcut.',
-            )}
-          </p>
-          <a
-            id="shortcut-install-link"
-            href={APPLE_SHORTCUT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            class={stepStyles.assistantOpen}
-          >
-            {t('Add to Apple Shortcuts')}
-          </a>
-        </>
+        <ShortcutInstall platform={platform.id} />
       ) : (
         <p>{t('Follow the manual setup steps above to create the shortcut with your token.')}</p>
       ),
     },
     {
       title: 'Rename to any Siri phrase',
-      body: (
-        <p>
-          {t(
-            'In Apple Shortcuts, rename “log my activity” to any short phrase in your language. Siri listens for that exact shortcut name.',
-          )}
-        </p>
-      ),
+      body: <p>{t(platform.renameBody)}</p>,
     },
     {
       title: 'Try it with Siri',
       body: (
         <>
           <p>{t(platform.triggerBody)}</p>
+          {hasTemplate && (
+            <p>
+              {t(
+                'When you see or hear “Tell Daymerit”, describe your activity. Keep your token private. Allow the connection to Daymerit if asked.',
+              )}
+            </p>
+          )}
           <blockquote class={stepStyles.guidePrompt}>{t(platform.triggerExample)}</blockquote>
         </>
       ),
@@ -254,9 +279,17 @@ export function SiriConnectPage({
         role="tabpanel"
         aria-labelledby={`siri-tab-${config.id}`}
       >
-        <div class={styles.siriHero}>
-          <img src={config.poster} alt="" width={1280} height={720} />
-        </div>
+        {hasTemplate && platform === 'ios' ? (
+          <WalkthroughPlayer
+            assistantName={t('Apple Shortcuts & Siri')}
+            media={siriWalkthrough}
+            onSelectStep={setOpenStep}
+          />
+        ) : (
+          <div class={styles.siriHero}>
+            <img src={config.poster} alt="" width={1280} height={720} />
+          </div>
+        )}
         <div class={styles.siriControlsWrap}>
           <SettingsShortcutSection
             profile={profile}

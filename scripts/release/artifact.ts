@@ -1,4 +1,4 @@
-import { ReleaseError } from './configuration.js';
+import { ReleaseError, siteSettings } from './installation.js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -84,7 +84,13 @@ export function contentsDigest(root: string) {
   return hash.digest('hex');
 }
 
-function manifest(root: string, sha: string, target: Target, config: WorkerConfig) {
+function manifest(
+  root: string,
+  sha: string,
+  target: Target,
+  config: WorkerConfig,
+  site: ReturnType<typeof siteSettings>,
+) {
   const version = z
     .object({ buildId: z.string().regex(/^[a-f0-9]{64}$/) })
     .parse(JSON.parse(readFileSync(join(root, 'dist/version.json'), 'utf8')));
@@ -99,7 +105,7 @@ function manifest(root: string, sha: string, target: Target, config: WorkerConfi
       throw new ReleaseError('Missing release file');
     }
   }
-  return { sha: shaSchema.parse(sha), target, buildId: version.buildId, config };
+  return { sha: shaSchema.parse(sha), target, buildId: version.buildId, config, site };
 }
 
 export function verifyPackage(
@@ -108,6 +114,7 @@ export function verifyPackage(
   target: Target,
   config: WorkerConfig,
   expected: string,
+  site: ReturnType<typeof siteSettings>,
 ) {
   if (contentsDigest(root) !== expected) {
     throw new ReleaseError('Release digest mismatch');
@@ -120,7 +127,7 @@ export function verifyPackage(
   ) {
     throw new ReleaseError('Unexpected artifact content.');
   }
-  const metadata = manifest(root, sha, target, config);
+  const metadata = manifest(root, sha, target, config, site);
   if (JSON.stringify(metadata) !== readFileSync(join(root, 'manifest.json'), 'utf8')) {
     throw new ReleaseError('Release source, environment or configuration mismatch');
   }
@@ -128,8 +135,9 @@ export function verifyPackage(
 }
 
 export function preflightPackage(sha: string, target: Target, digest: string) {
-  const config = targetConfig(target, process.env.PREVIEW_DATABASE_ID);
-  const metadata = verifyPackage(artifact, sha, target, config, digest);
+  const config = targetConfig(target, process.env);
+  const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
+  const metadata = verifyPackage(artifact, sha, target, config, digest, site);
   writeConfig(config, true);
   wrangler(['deploy', '--dry-run', '--no-bundle']);
   return metadata;
@@ -137,8 +145,9 @@ export function preflightPackage(sha: string, target: Target, digest: string) {
 
 // Build outside the secret-bearing job. Reject changes to tested bytes before packaging.
 export function checkAndBundle(sha: string, target: Target) {
-  const config = targetConfig(target, process.env.PREVIEW_DATABASE_ID);
-  const env = releaseEnvironment(process.env);
+  const config = targetConfig(target, process.env);
+  const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
+  const env = { ...releaseEnvironment(process.env), ...site };
   const npm = (script: string, releaseTests = false) =>
     execFileSync('npm', ['run', script], {
       env: releaseTests ? { ...env, DAYMERIT_RELEASE_TESTS: '1' } : env,
@@ -166,7 +175,7 @@ export function checkAndBundle(sha: string, target: Target) {
   if (assets !== contentsDigest(join(artifact, 'dist'))) {
     throw new ReleaseError('Public files changed during release checks');
   }
-  const metadata = manifest(artifact, sha, target, config);
+  const metadata = manifest(artifact, sha, target, config, site);
   writeFileSync(join(artifact, 'manifest.json'), JSON.stringify(metadata));
   return contentsDigest(artifact);
 }

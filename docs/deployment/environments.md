@@ -7,6 +7,8 @@ The [Deploy workflow](https://github.com/werreour/daymerit/blob/main/.github/wor
 
 ## Create the environments
 
+If you still need credentials, follow [Get tokens and keys](../self-hosting/credentials.md). It covers provider dashboards, the two values you generate yourself and [how to find the preview owner ID](../self-hosting/credentials.md#preview-access).
+
 1. In the repository, open **Settings → Environments**. Create `preview` and `production` for the installations you operate. Check [GitHub environment availability](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) for your repository and plan.
 2. In each, restrict deployment branches and tags to a selected **branch** named `main`. Leave required reviewers off for this workflow. The separate branch input can still select a trusted application branch.
 3. Keep the two sets of credentials separate. Protect changes to `main` and review any selected branch as code that will run with access to the target's data and services.
@@ -14,14 +16,30 @@ The [Deploy workflow](https://github.com/werreour/daymerit/blob/main/.github/wor
 
 ## Repository variables
 
-Under **Settings → Secrets and variables → Actions → Variables**, add these for preview. Keep them available to the jobs that run before GitHub loads the target environment.
+In **Settings → Secrets and variables → Actions → Variables**, add repository variables. Keep the names in this table at repository scope only. The build runs outside both deployment environments and must see the same settings as the trusted publisher. These values can appear in the browser or release artifact. Put credentials only in the environment secrets below.
 
-| Variable                           | Value                                                                                                                                  |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `PREVIEW_DATABASE_ID`              | The UUID returned when you create the dedicated preview D1. The packaging job needs this value.                                        |
-| `PRODUCTION_TELEGRAM_BOT_USERNAME` | The actual production bot username. The helper rejects a preview bot with the same name. Update this if you rename the production bot. |
+| Variable                           | What to set                                                                                                                                                                               |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WORKER_NAME`                      | Required. Production Worker name, for example `my-calendar`. Use lowercase letters, digits and hyphens. Reserve the `-preview` suffix.                                                    |
+| `DATABASE_ID`                      | Required. Production D1 UUID. Preview also checks it before resetting data.                                                                                                               |
+| `PUBLIC_URL`                       | Required. Production HTTPS origin, for example `https://calendar.example.org`. No path, port, query or trailing slash. Preview automatically uses `https://preview.calendar.example.org`. |
+| `SUPPORT_EMAIL`                    | Required. Public mailbox for the footer, notices, settings and exports.                                                                                                                   |
+| `DATABASE_NAME`                    | Optional. Defaults to `WORKER_NAME`. Set this to keep a different existing D1 name.                                                                                                       |
+| `QUEUE_PREFIX`                     | Optional. Defaults to `WORKER_NAME`. For queues called `example-scoring` and `example-mail`, use `example`.                                                                               |
+| `DOCS_SITE_URL`                    | Optional HTTPS origin for the documentation link and Pages build. Defaults to `https://docs.daymerit.io`.                                                                                 |
+| `APPLE_SHORTCUT_URL`               | Optional production iCloud link. Only share a clean template which posts to this installation's `/shortcuts/message` and asks for a token on import.                                      |
+| `PREVIEW_APPLE_SHORTCUT_URL`       | Optional independent template targeting the preview host. Deploy rejects reuse of the production link. Without a link for the selected target, users see manual setup.                    |
+| `PREVIEW_DATABASE_ID`              | Required for preview. Dedicated disposable D1 UUID, different from production.                                                                                                            |
+| `PRODUCTION_TELEGRAM_BOT_USERNAME` | Required for preview. Set the actual production bot username so Deploy can detect accidental reuse.                                                                                       |
 
-The production D1 UUID lives in your own `wrangler.jsonc`. The optional `DOCS_SITE_URL` repository variable sets the documentation origin for Quality.
+### Existing installations
+
+Before the first release with this setup, copy the resource names, production D1 UUID and domain from your previously deployed configuration. Verify them in Cloudflare. Preserve any non-default database name and queue prefix. Set the public support address and any existing iCloud template URL. An app release is needed for variable changes to take effect.
+
+- Set `PUBLIC_URL` to the production HTTPS origin for **both** targets, including local releases. Remove any old preview override. Deploy adds `preview.` and refuses a preview deployment if that prefix is already present.
+- If preview used `PREVIEW_TELEGRAM_USER_ID`, save the same numeric ID under `TELEGRAM_ADMIN_USER_ID` in the preview environment. Remove the old secret after verifying the release.
+- If you used Cloudflare's `send_email` binding, [verify your Resend domain](../self-hosting/email-delivery.md) and supply both `RESEND_API_KEY` and `EMAIL_FROM` before deploying. Keep each environment's existing `PASSWORD_PEPPER` unchanged.
+- Deploy now verifies public site settings in the release manifest. Branches with older packaging scripts cannot pass that check. To restore older application behavior, apply the relevant changes to a branch with the current release tooling, review migration compatibility and release that branch.
 
 ## Environment variable
 
@@ -29,25 +47,27 @@ In **Settings → Environments → preview → Environment variables**, set `TEL
 
 ## Environment secrets
 
-Under **Environment secrets** in each target, use the names below exactly. For example, a private vault entry named `PREVIEW_TELEGRAM_BOT_TOKEN` goes into **preview → `TELEGRAM_BOT_TOKEN`**. The environment selects which value GitHub supplies.
+Under **Environment secrets** in each target, use the names below exactly. For example, a private vault entry named `PREVIEW_PASSWORD_PEPPER` goes into **preview → `PASSWORD_PEPPER`**. The environment selects which value GitHub supplies. See the [preview name mapping](preview.md#local-names-and-release-names) for the other local aliases and the settings that keep their prefixes.
 
-| Name in GitHub                     | What to supply                                                                                                                                                      |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`            | The target account's 32-character hexadecimal ID. The D1 UUID and DNS zone ID are different identifiers.                                                            |
-| `CLOUDFLARE_API_TOKEN`             | Dedicated deployment token for the selected account and zone. See [Cloudflare permissions](#cloudflare-permissions).                                                |
-| `TELEGRAM_BOT_TOKEN`               | Token for the bot named by this environment's variable. The helper checks the bot identity and refuses to replace a different webhook URL.                          |
-| `TELEGRAM_WEBHOOK_SECRET`          | Separate random value of 32–256 base64url characters (letters, digits, `_` and `-`).                                                                                |
-| `PASSWORD_PEPPER`                  | Stable random value of at least 32 characters. Preserve the existing value on upgrades. Losing it breaks verification of existing password proofs.                  |
-| `XAI_API_KEY`                      | A dedicated key for the target. Manual scoring requests use live services and can incur charges.                                                                    |
-| `XAI_MODEL` and `XAI_ROUTER_MODEL` | Optional model overrides. Omit to use the [configured defaults](../self-hosting/configuration.md#environment-variables-and-secrets).                                |
-| `EMAIL_FROM`                       | Verified sender, for example `Daymerit Preview <preview@notify.example.org>`. Required on preview. Set your own value on production to avoid the upstream fallback. |
-| `RESEND_API_KEY`                   | Sending key for that domain. Required on preview and for production without a configured Cloudflare `EMAIL` binding.                                                |
+| Name in GitHub                     | What to supply                                                                                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`            | The target account's 32-character hexadecimal ID. The D1 UUID and DNS zone ID are different identifiers.                                           |
+| `CLOUDFLARE_API_TOKEN`             | Dedicated deployment token for the selected account and zone. See [Cloudflare permissions](#cloudflare-permissions).                               |
+| `TELEGRAM_BOT_TOKEN`               | Token for the bot named by this environment's variable. The helper checks the bot identity and refuses to replace a different webhook URL.         |
+| `TELEGRAM_WEBHOOK_SECRET`          | Separate random value of 32–256 base64url characters (letters, digits, `_` and `-`).                                                               |
+| `PASSWORD_PEPPER`                  | Stable random value of at least 32 characters. Preserve the existing value on upgrades. Losing it breaks verification of existing password proofs. |
+| `XAI_API_KEY`                      | A dedicated key for the target. Manual scoring requests use live services and can incur charges.                                                   |
+| `XAI_MODEL` and `XAI_ROUTER_MODEL` | Optional model overrides. Omit to use the [configured defaults](../self-hosting/configuration.md#environment-variables-and-secrets).               |
+| `EMAIL_FROM`                       | Verified sender, for example `Daymerit Preview <preview@notify.example.org>`. Required in both environments.                                       |
+| `RESEND_API_KEY`                   | Sending key for that domain. Required in both environments. Use separate Resend keys.                                                              |
 
-### Two extra secrets for preview
+### Preview access
+
+Set `TELEGRAM_ADMIN_USER_ID` in the preview environment. You can also supply the same ID in production, where it grants no additional privileges and places no restriction on Telegram users. Only preview requires the email domain below.
 
 | Name                           | Example       | Rule                                                                                       |
 | ------------------------------ | ------------- | ------------------------------------------------------------------------------------------ |
-| `PREVIEW_TELEGRAM_USER_ID`     | `123456789`   | One positive numeric Telegram **user** ID, with no leading zero, spaces or list separators |
+| `TELEGRAM_ADMIN_USER_ID`       | `123456789`   | One positive numeric Telegram **user** ID, with no leading zero, spaces or list separators |
 | `PREVIEW_ALLOWED_EMAIL_DOMAIN` | `example.org` | Exact mailbox domain, with an optional leading `@`. Subdomains are separate.               |
 
 The **sender** domain and **permitted recipient** domain have different roles. You can use a separate preview address on an [already verified Resend domain](https://resend.com/docs/knowledge-base/how-do-I-create-an-email-address-or-sender-in-resend). Create a separate sending-only key scoped to that domain. Daymerit checks the recipient domain. See [email delivery](../self-hosting/email-delivery.md) for provider selection and verification.
@@ -60,7 +80,7 @@ Create a dedicated custom API token for each installation. Select the Cloudflare
 | ------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | Account | Workers Scripts Edit or equivalent Workers Editor role | Deploy the Worker, assets, bindings and schedules, and inspect Worker settings |
 | Account | D1 Edit                                                | Verify the database, run migrations and initialize preview                     |
-| Account | Queues Edit                                            | Configure the queue consumers during deployment                                |
+| Account | Queues Edit                                            | Verify all four queues before migrations and configure consumers               |
 | Zone    | Zone Read                                              | Resolve the target zone                                                        |
 | Zone    | Workers Routes Edit                                    | Connect or update the custom domain                                            |
 

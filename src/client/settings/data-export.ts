@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '../site.js';
 import { DEFAULT_TARGET } from '../../shared/targets.js';
 import { CALENDAR_PAGE_MAX_LIMIT, eventsPageSchema } from '../../shared/calendar-api.js';
 import type { Guide } from '../../shared/schemas.js';
@@ -101,7 +102,7 @@ function appendPageActivities(
     const entry = activityMarkdown(event);
     state.characters += entry.length;
     if (state.characters > MAX_CHARACTERS) {
-      throw Error('Export is too large for this browser. Contact help@daymerit.io.');
+      throw Error('Export is too large for this browser. Contact {email}.');
     }
     files[path] = (files[path] || `# ${event.date}\n`) + entry;
     state.count += 1;
@@ -234,7 +235,7 @@ This archive contains your activity log, scoring guide and basic account details
 
 Records retain their original language and Markdown formatting. Empty days have no file.
 Bot conversation history, security logs and credentials are not included.
-For other personal-data requests or deletion, contact help@daymerit.io.
+For other personal-data requests or deletion, contact ${SUPPORT_EMAIL}.
 `,
     'account.md': `# Account
 

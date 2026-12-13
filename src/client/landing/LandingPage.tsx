@@ -1,3 +1,4 @@
+import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../site.js';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { SOURCE_URL } from '../../shared/config.js';
 import { brandMark, wordmark } from '../ui/controls.styles.js';
@@ -243,10 +244,10 @@ function Footer() {
       <Brand />
       <nav aria-label={text('Footer navigation')}>
         <a href={SOURCE_URL}>{text('GitHub')}</a>
-        <a href="https://docs.daymerit.io">{text('Documentation')}</a>
+        <a href={DOCS_SITE_URL}>{text('Documentation')}</a>
         <a href="/privacy">{text('Privacy')}</a>
         <a href="/terms">{text('Terms')}</a>
-        <a href="mailto:help@daymerit.io">{text('Support')}</a>
+        <a href={`mailto:${SUPPORT_EMAIL}`}>{text('Support')}</a>
       </nav>
       <a class={styles.backToTop} href="#top" aria-label={text('Back to top')}>
         ↑

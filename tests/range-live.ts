@@ -3,6 +3,7 @@ if (process.env.DAYMERIT_LIVE_TESTS !== 'true') {
 }
 // Optional live model check. Only synthetic records in an in-memory database; no Telegram messages.
 import assert from 'node:assert/strict';
+import { publicOrigin } from '../src/shared/config.js';
 import { existsSync } from 'node:fs';
 import { BotStore } from '../src/server/models/bot.js';
 import { telegramAccount } from '../src/server/models/users.js';
@@ -48,7 +49,9 @@ const ai = createXai({
   beforeRequest: async () => console.log(`Live model request ${++calls}`),
 });
 let reply = '';
+const publicUrl = publicOrigin(process.env.PUBLIC_URL);
 await processScoringMessage({
+  publicUrl,
   turnId: `telegram-${1}`,
   chatId: 123,
   text: 'I walked for 30 minutes at a moderate pace today. Please record it.',
@@ -63,6 +66,6 @@ const rows = sqlite.prepare('SELECT * FROM events WHERE user_id=?').all(profile.
 assert.equal(rows.length, 1);
 assert.equal(rows[0]!.points, 4);
 assert.match(String(rows[0]!.context), /Scoring:/);
-assert.match(reply, /https:\/\/daymerit.io/);
+assert.ok(reply.includes(`${publicUrl}/day/`));
 sqlite.close();
 console.log('Live Grok range scoring passed: 4 points, saved reason, direct day link.');

@@ -39,17 +39,10 @@ describe('documentation source references', () => {
     }
   });
 
-  test('agent prompt and self-hosting guide do not provide the upstream database ID as a target', () => {
+  test('tracked Wrangler configuration contains only local resources', () => {
     const config = readFileSync('wrangler.jsonc', 'utf8');
-    const upstreamId = config.match(/"database_id":\s*"([^"]+)"/)?.[1];
-    assert.ok(upstreamId);
-    const files = [
-      'README.md',
-      ...markdownFiles.filter((path) => path.startsWith('docs/self-hosting/')),
-    ];
-    for (const file of files) {
-      assert.equal(readFileSync(file, 'utf8').includes(upstreamId), false, file);
-    }
+    assert.match(config, /"database_id":\s*"00000000-0000-0000-0000-000000000000"/);
+    assert.match(config, /"pattern":\s*"local\.invalid"/);
   });
 
   test('bot architecture, limits, and security docs stay aligned on 36-day 200-event find_events cap and reflection scope', () => {

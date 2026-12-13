@@ -9,13 +9,13 @@ For a release, use the [production checklist](../deployment/production.md) to de
 
 ## Manual D1 Backups
 
-Before any production migration, secret change, or destructive maintenance, export a fresh SQL backup of your remote D1 database into a **private local directory excluded from published source** (for example `.private-backups/`, which is ignored by Git and rejected by `npm run scan:publication`):
+Set `WORKER_NAME` and any `DATABASE_NAME` override to the verified production values. Before any production migration, secret change, or destructive maintenance, export a fresh SQL backup of your remote D1 database into a **private local directory excluded from published source** (for example `.private-backups/`, which is ignored by Git and rejected by `npm run scan:publication`):
 
 ```bash
 mkdir -p .private-backups
 chmod 700 .private-backups
 umask 077
-npx wrangler d1 export DB --remote --output=".private-backups/daymerit-$(date -u +%Y%m%dT%H%M%SZ).sql"
+npx wrangler d1 export "${DATABASE_NAME:-${WORKER_NAME:?Set WORKER_NAME}}" --remote --output=".private-backups/daymerit-$(date -u +%Y%m%dT%H%M%SZ).sql"
 ```
 
 Keep a secure copy of your deployment secrets (especially `PASSWORD_PEPPER`) separately from the database export. Without the original `PASSWORD_PEPPER`, restored `account_emails.password_hash` values cannot verify logins until users complete password recovery.

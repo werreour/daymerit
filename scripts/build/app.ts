@@ -5,11 +5,21 @@ import { PUBLIC_ASSETS, FAVICON_LINKS } from '../../src/shared/assets.js';
 import { pathToFileURL } from 'node:url';
 import { relative, resolve, sep } from 'node:path';
 import landingCopy from '../../src/client/landing/locales/en.json' with { type: 'json' };
-import { DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
+import { DEFAULT_PUBLIC_URL, LOCAL_SUPPORT_EMAIL, publicOrigin } from '../../src/shared/config.js';
+import { siteSettings } from '../release/installation.js';
 import { connectMedia } from '../../src/shared/connect-media.js';
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 
 const LFS_POINTER_PREFIX = Buffer.from('version https://git-lfs.github.com/spec/v1');
+
+const site = siteSettings(
+  { ...process.env, SUPPORT_EMAIL: process.env.SUPPORT_EMAIL || LOCAL_SUPPORT_EMAIL },
+  'production',
+  publicOrigin(process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL),
+);
+const define = Object.fromEntries(
+  Object.entries(site).map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)]),
+);
 
 await prepareOutput();
 await bundleClient();
@@ -33,6 +43,7 @@ async function bundleClient() {
     },
     external: ['./password-strength.js'],
     bundle: true,
+    define,
     jsx: 'automatic',
     jsxImportSource: 'preact',
     format: 'esm',
@@ -84,8 +95,13 @@ async function writePagesAndAssets() {
 
   await writeLandingPage();
   await copyFingerprintedMedia('connect-media');
-  await copyFile('public/terms.html', 'dist/terms.html');
-  await copyFile('public/privacy.html', 'dist/privacy.html');
+  for (const page of ['terms.html', 'privacy.html']) {
+    const source = await readFile(`public/${page}`, 'utf8');
+    await writeFile(
+      `dist/${page}`,
+      source.replaceAll('__SUPPORT_EMAIL__', () => escapeMarkup(site.SUPPORT_EMAIL)),
+    );
+  }
   await copyFile('public/_headers', 'dist/_headers');
 
   await writeFile(
@@ -106,6 +122,7 @@ async function renderLandingHtml(): Promise<string> {
     bundle: true,
     platform: 'node',
     format: 'esm',
+    define,
     jsx: 'automatic',
     jsxImportSource: 'preact',
     outfile: 'output/build/landing-render.mjs',
@@ -146,7 +163,7 @@ async function writeLandingPage() {
         `<style id="landing-styles">${css}</style>`,
       )
       .replace('<!-- landing-content -->', content)
-      .replaceAll('__PUBLIC_ORIGIN__', DEFAULT_PUBLIC_URL)
+      .replaceAll('__PUBLIC_ORIGIN__', escapeMarkup(site.PUBLIC_URL))
       .replace('__LANDING_TITLE__', escapeMarkup(landingCopy['Page title']))
       .replace('__LANDING_DESCRIPTION__', escapeMarkup(landingCopy['Page description'])),
   );

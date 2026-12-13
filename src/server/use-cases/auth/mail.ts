@@ -1,3 +1,4 @@
+import { mailSender } from '../../../shared/mail-sender.js';
 import { z } from 'zod';
 import { failCode, fail } from '../../../shared/errors.js';
 import { timestamp } from '../../core/clock.js';
@@ -8,7 +9,13 @@ import type { MailJob } from '../../models/mail.js';
 import { identityCopy } from './identity-copy.js';
 import { emailCopy, type EmailCopyKind } from './email-copy.js';
 
-type AccountMessage = Parameters<NonNullable<Env['EMAIL']>['send']>[0];
+interface AccountMessage {
+  from: { name: string; email: string };
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
 
 export function localMail(request: Request, env: Env): boolean {
   return (
@@ -76,45 +83,34 @@ async function sendMessage(
     });
     return;
   }
-  if (!env.RESEND_API_KEY && !env.EMAIL) {
+  const from = mailSender(env.EMAIL_FROM ?? '');
+  if (!env.RESEND_API_KEY || !from) {
     fail('Email delivery is not configured.', 503);
   }
   const message: AccountMessage = {
-    from: configuredSender(env),
+    from,
     to,
     subject,
     text,
     html,
   };
   try {
-    if (env.RESEND_API_KEY) {
-      await sendWithResend(env.RESEND_API_KEY, message, id);
-    } else if (env.EMAIL) {
-      await env.EMAIL.send(message);
-    }
+    await sendWithResend(env.RESEND_API_KEY, message, env.resendFetch ?? fetch, id);
   } catch {
     failCode('MAIL_SEND_FAILED', 503);
   }
 }
 
-function configuredSender(env: Env) {
-  const sender = env.EMAIL_FROM || 'Daymerit <noreply@automation.daymerit.io>';
-  const named = sender.match(/^([^<>]+)<([^<>]+)>$/);
-  const from = {
-    name: named?.[1]?.trim() || 'Daymerit',
-    email: named?.[2]?.trim() || sender.trim(),
-  };
-  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from.email)) {
-    fail('Email delivery is not configured.', 503);
-  }
-  return from;
-}
-
-async function sendWithResend(apiKey: string, message: AccountMessage, id?: string) {
+async function sendWithResend(
+  apiKey: string,
+  message: AccountMessage,
+  fetcher: typeof fetch,
+  id?: string,
+) {
   const key = await hash(
     JSON.stringify([message.from.email, message.to, message.subject, message.text, id]),
   );
-  const response = await fetch('https://api.resend.com/emails', {
+  const response = await fetcher('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,

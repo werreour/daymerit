@@ -36,7 +36,7 @@ These instructions apply throughout this repository. Read the relevant [architec
 ## Operational boundaries
 
 - `.env*`, `.dev.vars*`, private backups, browser profiles, recordings, and `output/` are private local state. Read them only for an authorized task; never print credentials or commit them.
-- The committed deployment identifiers are the upstream installation, not safe defaults for a fork. Self-hosters must create their own resources and update all deployment references.
+- Keep the tracked Wrangler configuration local. Resolve installation identities from repository variables and use dedicated resources for each target.
 - Remote migrations, app deployment, repository publication/history rewriting, billing changes, and outbound messages require authorization in the conversation. An explicit request supplies that authorization; do not ask again for already-authorized steps.
 - Publishing documentation is separate from releasing the application. Documentation CI must not access the production database, bot, email, or AI credentials.
 - PR checks require the owner's approval for the exact commit. Never execute PR code in a privileged `pull_request_target` job or give it deployment secrets.

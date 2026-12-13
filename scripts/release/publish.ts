@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
-import { type Target, type WorkerConfig, checkWorkerConfig } from './worker-config.js';
-import { ReleaseError, required, runtimeValues } from './configuration.js';
+import { type Target, type WorkerConfig, targetConfig } from './worker-config.js';
+import { runtimeValues } from './configuration.js';
+import { ReleaseError, required } from './installation.js';
 import { artifact, wrangler } from './artifact.js';
 
 type Values = ReturnType<typeof runtimeValues>;
@@ -48,6 +49,24 @@ async function checkDatabase(config: WorkerConfig, api: Cloudflare) {
   z.object({ uuid: z.literal(db.database_id), name: z.literal(db.database_name) }).parse(info);
 }
 
+async function checkQueues(config: WorkerConfig, api: Cloudflare) {
+  const names = config.queues.consumers.flatMap((consumer) => [
+    consumer.queue,
+    consumer.dead_letter_queue,
+  ]);
+  const query = new URLSearchParams();
+  for (const name of names) {
+    query.append('name', name);
+  }
+  const result = await api(`queues?${query}`);
+  const queues = z.array(z.object({ queue_name: z.string() })).parse(result);
+  if (names.some((name) => !queues.some((queue) => queue.queue_name === name))) {
+    throw new ReleaseError(
+      'Missing queue or dead-letter queue. Check QUEUE_PREFIX before migrating.',
+    );
+  }
+}
+
 const rows = z
   .array(z.object({ success: z.literal(true), results: z.array(z.object({ name: z.string() })) }))
   .min(1);
@@ -56,8 +75,12 @@ async function readNames(api: Cloudflare, config: WorkerConfig, sql: string) {
   return rows.parse(result)[0]!.results.map((r) => r.name);
 }
 const tables = "SELECT name FROM sqlite_schema WHERE type='table'";
-export function resetSql(config: WorkerConfig, generation: string, names: string[]) {
-  const prod = checkWorkerConfig();
+export function resetSql(
+  config: WorkerConfig,
+  generation: string,
+  names: string[],
+  prod: WorkerConfig,
+) {
   const db = config.d1_databases[0];
   if (
     config.name !== `${prod.name}-preview` ||
@@ -88,7 +111,12 @@ export function resetSql(config: WorkerConfig, generation: string, names: string
     `INSERT OR REPLACE INTO preview_release(id,generation) VALUES(1,'${generation}')`,
   ].join(';');
 }
-async function resetPreview(api: Cloudflare, config: WorkerConfig, generation: string) {
+async function resetPreview(
+  api: Cloudflare,
+  config: WorkerConfig,
+  generation: string,
+  prod: WorkerConfig,
+) {
   const db = config.d1_databases[0];
   await checkDatabase(config, api);
   const settings = await api(`workers/scripts/${config.name}/settings`);
@@ -116,7 +144,7 @@ async function resetPreview(api: Cloudflare, config: WorkerConfig, generation: s
   const names = await readNames(api, config, tables);
   const result = await api(
     `d1/database/${db.database_id}/query`,
-    resetSql(config, generation, names),
+    resetSql(config, generation, names, prod),
   );
   z.array(z.object({ success: z.literal(true) }))
     .min(1)
@@ -220,6 +248,7 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
   adapter.progress('Checking target identity and migration prerequisites');
   const bot = await verifyBot(values, adapter);
   await checkDatabase(config, api);
+  await checkQueues(config, api);
   if (target === 'production' && env.BACKUP_READY !== 'true') {
     const present = await readNames(api, config, tables);
     const applied = present.includes('d1_migrations')
@@ -250,7 +279,12 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
   await register(bot, values, adapter);
   if (target === 'preview') {
     adapter.progress('Validating preview Worker and D1 binding before resetting preview data');
-    await resetPreview(api, config, required('PREVIEW_GENERATION', env));
+    await resetPreview(
+      api,
+      config,
+      required('PREVIEW_GENERATION', env),
+      targetConfig('production', env),
+    );
   }
   adapter.progress(`Published ${release.sha} to ${values.PUBLIC_URL} at build ${buildId}`);
 }

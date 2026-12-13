@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '../site.js';
 import { cx } from '@linaria/core';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -205,8 +206,8 @@ function SettingsFooter({
         </svg>
         <span>{t('Source code')}</span>
       </a>
-      <a class={inlineLink} href="mailto:help@daymerit.io">
-        help@daymerit.io
+      <a class={inlineLink} href={`mailto:${SUPPORT_EMAIL}`}>
+        {SUPPORT_EMAIL}
       </a>
       <button
         type="button"
@@ -274,7 +275,7 @@ function useDataExportAction(profile: Profile | null, openLifetime: AbortLifetim
       await downloadMarkdownExport(accountId, signal);
     } catch (error) {
       if (!signal.aborted && !isAbortError(error)) {
-        setExportStatus(t(errorMessage(error)));
+        setExportStatus(t(errorMessage(error), { email: SUPPORT_EMAIL }));
       }
     } finally {
       if (!signal.aborted) {

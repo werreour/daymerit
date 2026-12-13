@@ -6,6 +6,7 @@ import { normalizeClientIp } from '../src/server/http/middlewares/rate-limit.js'
 import { telegramAccount } from '../src/server/models/users.js';
 import { database } from './database.js';
 import worker, {
+  mockResend,
   createMemoryRateLimits,
   fixture,
   issueBrowserSession,
@@ -130,11 +131,7 @@ async function testStrictGlobalD1WindowsAcrossEdgeLocations(): Promise<void> {
     PASSWORD_PEPPER: 'test-only-pepper-never-use-for-real-accounts',
     PUBLIC_URL: origin,
     ASSETS: { fetch: () => new Response('assets') },
-    EMAIL: {
-      async send() {
-        return { messageId: 'test' };
-      },
-    },
+    ...mockResend(),
   };
   try {
     // Exhaust oauthToken 60/60s, then reset ONLY native PoP counters (simulating another PoP).
@@ -502,11 +499,7 @@ async function testPreDbNativeShieldsAndMemoryReset(): Promise<void> {
     PASSWORD_PEPPER: 'test-only-pepper-never-use-for-real-accounts',
     PUBLIC_URL: origin,
     ASSETS: { fetch: () => new Response('assets') },
-    EMAIL: {
-      async send() {
-        return { messageId: 'test' };
-      },
-    },
+    ...mockResend(),
   };
   try {
     // 1. /mcp invalid-Bearer flood blocked at 120/60s with 0 D1 queries.

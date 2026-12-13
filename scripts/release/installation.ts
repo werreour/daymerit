@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { DEFAULT_DOCS_SITE_URL } from '../../src/shared/config.js';
+import type { Target } from './worker-config.js';
+
+// Only fixed operator guidance belongs here. Keep service responses and secret values private.
+export class ReleaseError extends Error {}
+
+export function required(name: string, env: NodeJS.ProcessEnv = process.env) {
+  const value = env[name]?.trim();
+  if (!value || /^(change-me|replace-)/i.test(value)) {
+    throw new ReleaseError(`Missing release setting: ${name}`);
+  }
+  return value;
+}
+
+const httpsOrigin = z.url({ protocol: /^https$/, hostname: z.regexes.domain }).refine((value) => {
+  const url = URL.parse(value);
+  return url?.origin === value && !url.port && !url.hostname.endsWith('.invalid');
+});
+const resource = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]*$/)
+  .refine((s) => !s.endsWith('-preview'));
+const database = z
+  .uuid()
+  .toLowerCase()
+  .refine((value) => value !== '00000000-0000-0000-0000-000000000000');
+
+function setting(schema: z.ZodType<string>, name: string, env: NodeJS.ProcessEnv) {
+  const result = schema.safeParse(required(name, env));
+  if (!result.success) {
+    throw new ReleaseError(`Invalid release setting: ${name}`);
+  }
+  return result.data;
+}
+
+export function productionSettings(env: NodeJS.ProcessEnv) {
+  const workerName = setting(resource, 'WORKER_NAME', env);
+  return {
+    workerName,
+    queuePrefix: env.QUEUE_PREFIX ? setting(resource, 'QUEUE_PREFIX', env) : workerName,
+    databaseName: env.DATABASE_NAME ? setting(resource, 'DATABASE_NAME', env) : workerName,
+    databaseId: setting(database, 'DATABASE_ID', env),
+  };
+}
+
+export function targetOrigin(target: Target, env: NodeJS.ProcessEnv) {
+  const origin = setting(httpsOrigin, 'PUBLIC_URL', env);
+  if (target === 'production') {
+    return origin;
+  }
+  const { hostname } = new URL(origin);
+  if (hostname.startsWith('preview.')) {
+    throw new ReleaseError('Set PUBLIC_URL to the production origin before deploying preview.');
+  }
+  return `https://preview.${hostname}`;
+}
+
+export function previewDatabase(env: NodeJS.ProcessEnv, productionId: string) {
+  const id = setting(database, 'PREVIEW_DATABASE_ID', env);
+  if (id === productionId) {
+    throw new ReleaseError('Preview cannot use production D1');
+  }
+  return id;
+}
+
+// Only these public fields can reach the browser bundle and release manifest.
+export function siteSettings(env: NodeJS.ProcessEnv, target: Target, origin: string) {
+  const shortcut = target === 'preview' ? 'PREVIEW_APPLE_SHORTCUT_URL' : 'APPLE_SHORTCUT_URL';
+  if (
+    target === 'preview' &&
+    env[shortcut] &&
+    env[shortcut]?.trim().toLowerCase() === env.APPLE_SHORTCUT_URL?.trim().toLowerCase()
+  ) {
+    throw new ReleaseError('Preview cannot reuse the production Apple Shortcut.');
+  }
+  return {
+    PUBLIC_URL: origin,
+    SUPPORT_EMAIL: setting(z.email(), 'SUPPORT_EMAIL', env),
+    DOCS_SITE_URL: env.DOCS_SITE_URL
+      ? setting(httpsOrigin, 'DOCS_SITE_URL', env)
+      : DEFAULT_DOCS_SITE_URL,
+    APPLE_SHORTCUT_URL: env[shortcut]
+      ? setting(
+          z.string().regex(/^https:\/\/www\.icloud\.com\/shortcuts\/[a-fA-F0-9]{32}$/),
+          shortcut,
+          env,
+        )
+      : '',
+  };
+}

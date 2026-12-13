@@ -41,7 +41,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     },
   };
   const request = (data: unknown = update, secret = env.TELEGRAM_WEBHOOK_SECRET) =>
-    new Request('https://daymerit.io/webhook', {
+    new Request('https://calendar.example.test/webhook', {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': secret, 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -242,7 +242,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     const sessionCookie = await issueBrowserSession(env, '123');
     const read = async (path: string, etag?: string | null) =>
       worker.fetch(
-        new Request(`https://daymerit.io${path}`, {
+        new Request(`https://calendar.example.test${path}`, {
           headers: {
             Cookie: sessionCookie,
             ...(etag ? { 'If-None-Match': etag } : {}),

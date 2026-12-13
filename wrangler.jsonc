@@ -1,30 +1,31 @@
 {
-  "name": "ritm-my-status",
+  // Local bindings only. Deploy resolves remote identities from repository variables.
+  "name": "daymerit-local",
   "main": "src/server/worker.ts",
   "compatibility_date": "2026-12-05",
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "triggers": { "crons": ["0 3 * * *", "*/5 * * * *"] },
   "queues": {
     "producers": [
-      { "binding": "SCORING_QUEUE", "queue": "daymerit-scoring" },
-      { "binding": "MAIL_QUEUE", "queue": "daymerit-mail" },
+      { "binding": "SCORING_QUEUE", "queue": "daymerit-local-scoring" },
+      { "binding": "MAIL_QUEUE", "queue": "daymerit-local-mail" },
     ],
     "consumers": [
       {
-        "queue": "daymerit-scoring",
+        "queue": "daymerit-local-scoring",
         "max_batch_size": 1,
         "max_batch_timeout": 0,
         "max_retries": 20,
         "max_concurrency": 8,
-        "dead_letter_queue": "daymerit-scoring-dead",
+        "dead_letter_queue": "daymerit-local-scoring-dead",
       },
       {
-        "queue": "daymerit-mail",
+        "queue": "daymerit-local-mail",
         "max_batch_size": 1,
         "max_batch_timeout": 0,
         "max_retries": 2,
         "max_concurrency": 4,
-        "dead_letter_queue": "daymerit-mail-dead",
+        "dead_letter_queue": "daymerit-local-mail-dead",
       },
     ],
   },
@@ -43,20 +44,14 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "ritm-my-status",
-      "database_id": "b8440f36-0b04-4cb7-93bf-eb848dd43a1d",
+      "database_name": "daymerit-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations",
     },
   ],
-  "routes": [{ "pattern": "daymerit.io", "custom_domain": true }],
+  "routes": [{ "pattern": "local.invalid", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
-  "send_email": [
-    {
-      "name": "EMAIL",
-      "allowed_sender_addresses": ["noreply@automation.daymerit.io"],
-    },
-  ],
   "ratelimits": [
     {
       "name": "RL_BURST_20M",

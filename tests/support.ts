@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import assert from 'node:assert/strict';
 import { timestamp } from '../src/server/core/clock.js';
 import { hash } from '../src/server/core/crypto.js';
 import { randomSecret } from '../src/server/core/passwords.js';
@@ -17,6 +19,24 @@ import { deriveClientHash } from '../src/shared/password-kdf.js';
 import { createMemoryRateLimits } from './server/rate-limit.js';
 import { database } from './database.js';
 export { createMemoryRateLimits };
+
+export function mockResend(deliver?: (message: { to: string; text: string }) => void) {
+  const resendFetch: typeof fetch = async (input, init) => {
+    assert.equal(input, 'https://api.resend.com/emails');
+    assert.equal(init?.method, 'POST');
+    const message = z
+      .object({ to: z.string(), text: z.string() })
+      .parse(JSON.parse(z.string().parse(init.body)));
+    deliver?.(message);
+    return Response.json({ id: crypto.randomUUID() });
+  };
+  return {
+    EMAIL_FROM: 'Daymerit <noreply@example.test>',
+    RESEND_API_KEY: 'test-only-resend-key',
+    resendFetch,
+  };
+}
+
 // Test transports describe expected response shapes; assertions verify the protocol behavior.
 export interface TestReply extends Profile, Guide {
   nextCursor: string | null;
@@ -93,12 +113,7 @@ export function fixture() {
     TELEGRAM_BOT_TOKEN: 'test-token',
     PUBLIC_URL: 'https://ritm.test',
     ASSETS: { fetch: () => new Response('assets') },
-    EMAIL: {
-      async send(mail) {
-        emails.push({ to: mail.to, text: mail.text });
-        return { messageId: 'test' };
-      },
-    },
+    ...mockResend((mail) => emails.push(mail)),
   };
   return {
     env,

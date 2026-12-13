@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { checkAndBundle, preflightPackage } from './artifact.js';
 import { targetConfig, targetSchema } from './worker-config.js';
-import { ReleaseError, required, runtimeValues } from './configuration.js';
+import { runtimeValues } from './configuration.js';
+import { ReleaseError, required } from './installation.js';
 import { liveAdapter, publish, webhook } from './publish.js';
 
 async function main() {
@@ -12,7 +13,7 @@ async function main() {
   const target = targetSchema.parse(process.env.DEPLOY_TARGET || 'production');
   const env = { ...process.env, PREVIEW_GENERATION: randomUUID() };
   if (mode === 'webhook' && target === 'production') {
-    await webhook(targetConfig(target), env);
+    await webhook(targetConfig(target, env), env);
     return;
   }
   const remote = mode === 'publish';

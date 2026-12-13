@@ -163,10 +163,8 @@ describe('email verification, recovery, legacy migration, and delivery failure',
 
     // Delivery failure leaves no usable token or account.
     resetRateLimits();
-    env.EMAIL = {
-      send: async () => {
-        throw Error('Provider failed');
-      },
+    env.resendFetch = async () => {
+      throw Error('Provider failed');
     };
     assert.equal((await send('failed@example.test')).status, 503);
     assert.equal(

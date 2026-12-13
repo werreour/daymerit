@@ -1,7 +1,7 @@
 import { sessionStore } from '../stores/index.js';
 import type { RefObject } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { APPLE_SHORTCUT_ORIGIN, DEFAULT_PUBLIC_URL } from '../../shared/config.js';
+import { APPLE_SHORTCUT_ORIGIN, APPLE_SHORTCUT_URL } from '../site.js';
 import { SHORTCUT_MESSAGE_PATH, type ShortcutStatus } from '../../shared/shortcut-api.js';
 import { isValidTimeZone } from '../../shared/time-zone.js';
 import type { Profile } from '../api/account.js';
@@ -316,14 +316,14 @@ function EmbeddedShortcutTokenRow({
 }
 
 export function showAppleShortcutTemplate(): boolean {
-  if (typeof location === 'undefined') {
+  if (!APPLE_SHORTCUT_URL || !APPLE_SHORTCUT_ORIGIN || typeof location === 'undefined') {
     return false;
   }
   if (location.origin === APPLE_SHORTCUT_ORIGIN) {
     return true;
   }
   const localHost = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-  return localHost && DEFAULT_PUBLIC_URL === APPLE_SHORTCUT_ORIGIN;
+  return localHost;
 }
 
 function ShortcutSetupDisclosure({

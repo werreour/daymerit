@@ -11,8 +11,8 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 
 ### Custom domain or public origin mismatch
 
-- `Custom domain route must match PUBLIC_URL.` means the checked route and configured application origin disagree. `Invalid public origin or local email preview enabled.` means the supplied `PUBLIC_URL` differs from the target origin or `EMAIL_PREVIEW=true` is set.
-- Align the production domain in `wrangler.jsonc` and `DEFAULT_PUBLIC_URL` in [src/shared/config.ts](https://github.com/werreour/daymerit/blob/main/src/shared/config.ts). Let the release helper derive the target URL. Remove the local mail preview flag.
+- `Custom domain route must match PUBLIC_URL.` means the checked route and configured application origin disagree. `Invalid public origin or local email preview enabled.` means the Worker route differs from the derived target origin or `EMAIL_PREVIEW=true` is set.
+- Set `PUBLIC_URL` to the production HTTPS origin for both targets, with no trailing slash. For preview the helper adds `preview.` itself and rejects an already prefixed origin. Remove the local mail preview flag.
 
 ### Release validation failed or incorrect Worker routing
 
@@ -21,13 +21,13 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 
 ### `Missing release setting: TELEGRAM_BOT_TOKEN` (or `XAI_API_KEY` / `PASSWORD_PEPPER`)
 
-- The release helper requires both Telegram settings, `TELEGRAM_WEBHOOK_SECRET`, `XAI_API_KEY`, a stable 32+ character `PASSWORD_PEPPER` and a configured mail provider. Preview requires additional [target settings](../self-hosting/configuration.md#release-and-preview-settings).
+- The release helper requires both Telegram settings, `TELEGRAM_WEBHOOK_SECRET`, `XAI_API_KEY`, a stable 32+ character `PASSWORD_PEPPER` and both Resend settings. Preview requires additional [target settings](../self-hosting/configuration.md#release-and-preview-settings).
 - Check [GitHub variable and secret placement](../deployment/environments.md). For example, `TELEGRAM_BOT_USERNAME` must be an environment variable. Storing it as a secret leaves the input empty. Replace placeholder values. Never print secrets to debug a deploy.
 
 ### `npm run deploy` fails during Playwright tests
 
 - **Cause**: `npm run deploy` runs browser tests against its checked build. Chromium is not installed on the machine, or hardcoded brand/support assertions broke after rebranding.
-- **Fix**: Install Chromium (`npx playwright install --with-deps chromium`). If you changed sender or support wording, review the corresponding test assertions listed in the [Self-Hosting Quickstart](../self-hosting/quickstart.md).
+- **Fix**: Install Chromium (`npx playwright install --with-deps chromium`). Check the [public build settings](../deployment/environments.md#repository-variables) if a domain or contact link is wrong.
 
 ### Domain lookup fails after deployment
 
@@ -66,7 +66,7 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 ### Bot stops replying or replies with rate-limit / failure messages
 
 - **Cause**: Per-sender D1 rate limits (`12/60s` for scoring, `30/60s` for control), xAI API failure/timeout (`60s`), turn processing window exceeded (`90s`), execution budget exceeded (`8` steps / `16` tool calls / `150,000` state bytes), or `read_rubric` exceeded `64,000` bytes.
-- **Fix**: Check Cloudflare Worker logs (`npx wrangler tail`). Inspect `telegram_deliveries` for updates marked `failed` after 3 attempts. If a user's scoring guide exceeds `64,000` bytes for Telegram tools, shorten it in the web app or via MCP.
+- **Fix**: Check Cloudflare Worker logs (`npx wrangler tail your-worker-name`). Inspect `telegram_deliveries` for updates marked `failed` after 3 attempts. If a user's scoring guide exceeds `64,000` bytes for Telegram tools, shorten it in the web app or via MCP.
 
 ### The webhook acknowledges messages but there is no reply
 
@@ -74,9 +74,19 @@ Check the scoring producer and consumer bindings, oldest queued message age, the
 
 ## Apple Shortcuts & Siri issues
 
+### The shortcut never asked for a token
+
+On the site hosting your account, go to **Connections → Apple Shortcuts & Siri**, create a token, confirm your identity if prompted and copy the token while it is visible. Open **Add to Apple Shortcuts**. If the iCloud page appears, select **Get Shortcut**. Choose **Set Up Shortcut** and paste just the token into the setup field. Select **Add Shortcut**. Keep the configured shortcut private.
+
+The [import question](https://support.apple.com/guide/shortcuts/add-import-questions-to-shared-shortcuts-apdf330fd3a0/10.0/ios/27) appears during setup. If you skipped it or installed an older copy, open the shortcut editor and put the token in the first **Text** action. Regenerating a token invalidates the old one immediately. Update every copy that uses it.
+
+To change the Siri phrase, tap the three dots on the shortcut, tap the down arrow beside its name and choose **Rename**. Enter **Log a win** and tap **Done**, then say “Hey Siri, Log a win”. At **Tell Daymerit**, describe your activity. Never dictate a token. If asked, check that the destination matches your own installation before allowing access.
+
+If **Add to Apple Shortcuts** is missing, use the manual instructions on your own site. One-click setup requires an iCloud template configured for that target.
+
 ### `POST /shortcuts/message` returns `401`, `429`, or `503`
 
-- **`401` (`WWW-Authenticate: Bearer realm="daymerit-shortcuts"`)**: The token was rotated or revoked (including mid-turn), a password reset cleared `shortcut_tokens`, the `Authorization` header does not match `Bearer dm_sc_<43-chars>`, or the account has an unverified `account_emails` row. Regenerate the token in **Connections → Apple Shortcuts & Siri** (and verify any attached email) then update the Shortcut's header.
+- **`401` (`WWW-Authenticate: Bearer realm="daymerit-shortcuts"`)**: The token was rotated or revoked (including mid-turn), a password reset cleared `shortcut_tokens`, the `Authorization` header does not match `Bearer dm_sc_<43-chars>`, or the account has an unverified `account_emails` row. Regenerate the token in **Connections → Apple Shortcuts & Siri** (and verify any attached email) then replace the first **Text** value in the template or update the authorization header in a manually created shortcut.
 - **`429`**: Another Shortcut turn is still holding the 95-second single-turn concurrency lease (`Retry-After: 5`), or the IP/per-user rate limit (`12/60s`, `60/3600s`, `240/86400s`) was exceeded. Wait for `Retry-After` and retry.
 - **`503` (`Assistant is not configured.`)**: `XAI_API_KEY` is not set on the Worker (expected in `npm run dev:test`). Configure `XAI_API_KEY` in `.env` (local Wrangler) or the release environment (production).
 
@@ -106,4 +116,4 @@ Check the scoring producer and consumer bindings, oldest queued message age, the
 
 ## Fork configuration checklist
 
-Public-origin and source-link assertions derive from `DEFAULT_PUBLIC_URL` and `SOURCE_URL` automatically. Review legal and mail assertions if changing support or sender wording, and update source references in `tests/documentation.test.ts` when moving documentation links. Documentation publishing needs your own `DOCS_SITE_URL`, source/edit links in `docs-site/astro.config.mjs`, and optionally `PR_CI_APPROVER` (the repository owner by default). Use a root documentation origin, such as a custom subdomain. For local deployment, explicitly supply credentials in a clean shell. The release helper does not load a local secrets file. The helper applies migrations non-interactively and does not guarantee email delivery configuration.
+Review the [repository variables](../deployment/environments.md#repository-variables), including the support mailbox and any optional shortcut link. To use a custom documentation site, follow [GitHub Pages setup](../deployment/github-pages.md).

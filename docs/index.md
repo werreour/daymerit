@@ -9,6 +9,7 @@ Daymerit is a private activity calendar. Record activities, keep a personal scor
 
 - **[Try the local demo](self-hosting/local-development.md)** to explore a populated calendar or walk through the first-day tour. You can do this without provider credentials.
 - **[Install your own copy](self-hosting/quickstart.md)** to set up Cloudflare, your domain, a database and queues. Review the [configuration checklist](self-hosting/configuration.md) before deploying a fork.
+- **[Get tokens and keys](self-hosting/credentials.md)** for Cloudflare, Telegram, xAI and email, generate private values and find your preview IDs.
 - **[Deploy with GitHub Actions](deployment/github-actions.md)** to release a trusted branch to an existing installation. Check the [environment settings](deployment/environments.md) first.
 
 ## Choose a destination

@@ -8,6 +8,7 @@ import {
 } from '../src/server/use-cases/auth/telegram-approval.js';
 import { database } from './database.js';
 import worker, {
+  mockResend,
   createMemoryRateLimits,
   type RequestOptions,
   passwordRequest,
@@ -19,12 +20,7 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
   const { DB, sqlite } = database();
   const emails: string[] = [];
   const env = {
-    EMAIL: {
-      async send(mail: { text: string }) {
-        emails.push(mail.text);
-        return { messageId: 'test' };
-      },
-    },
+    ...mockResend((mail) => emails.push(mail.text)),
     DB,
     ...createMemoryRateLimits().bindings,
     PASSWORD_PEPPER: 'test-only-pepper-never-use-for-real-accounts',

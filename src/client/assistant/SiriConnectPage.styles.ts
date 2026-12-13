@@ -41,6 +41,27 @@ export const siriControlsWrap = css`
   margin-bottom: 4px;
 `;
 
+export const setupExample = css`
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  justify-items: center;
+  row-gap: 8px;
+  width: min(100%, 460px);
+  margin: 16px auto 0;
+
+  img {
+    width: 100%;
+    max-width: 310px;
+    aspect-ratio: 1 / 2;
+    object-fit: cover;
+    object-position: left;
+  }
+
+  img:last-child {
+    object-position: right;
+  }
+`;
+
 export const siriStepBody = css`
   padding: 0 0 18px 36px;
   color: var(--muted);

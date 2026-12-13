@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '../../src/client/site.js';
 import { test, expect } from '@playwright/test';
 
 test('public notices are accessible before sign-in and cached for offline reading', async ({
@@ -27,7 +28,7 @@ test('public notices are accessible before sign-in and cached for offline readin
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy notice');
   await expect(page.getByRole('main')).toContainText('not end-to-end encrypted');
   await expect(page.getByRole('main')).toContainText('xAI');
-  await expect(page.getByRole('main')).toContainText('help@daymerit.io');
+  await expect(page.getByRole('main')).toContainText(SUPPORT_EMAIL);
   expect(await page.locator('style').count()).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('main').evaluate(async (main) => {
