@@ -5,19 +5,20 @@ import { randomUUID } from 'node:crypto';
 import { checkAndBundle, preflightPackage } from './artifact.js';
 import { targetConfig, targetSchema } from './worker-config.js';
 import { runtimeValues } from './configuration.js';
-import { ReleaseError, required } from './installation.js';
+import { checkReleaseContext, ReleaseError, required } from './installation.js';
 import { liveAdapter, publish, webhook } from './publish.js';
 
 async function main() {
-  const mode = process.argv[2];
+  const mode = process.argv[2] ?? '';
   const target = targetSchema.parse(process.env.DEPLOY_TARGET || 'production');
+  checkReleaseContext(target, mode, process.env);
   const env = { ...process.env, PREVIEW_GENERATION: randomUUID() };
   if (mode === 'webhook' && target === 'production') {
     await webhook(targetConfig(target, env), env);
     return;
   }
   const remote = mode === 'publish';
-  if (!['deploy', 'package', 'publish', 'dry-run'].includes(mode ?? '')) {
+  if (!['deploy', 'package', 'publish', 'dry-run'].includes(mode)) {
     throw new ReleaseError('Invalid release command');
   }
   const sha =

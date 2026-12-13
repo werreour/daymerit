@@ -1,18 +1,24 @@
 <!doctype html>
-<html lang="en" data-booting>
+<html lang="en-US" data-booting>
   <head>
     <meta charset="utf-8" />
     <!-- app-icons -->
+    <meta name="theme-color" content="#f7f8ef" data-light="#f7f8ef" data-dark="#15271f" />
+    <script src="/theme.js"></script>
     <style id="boot-styles">
       :root {
         color-scheme: light;
-        background: #fff;
+        background: #f7f8ef;
         color: #1d2722;
         font:
           16px/1.45 -apple-system,
           BlinkMacSystemFont,
           'Segoe UI',
           sans-serif;
+      }
+      :root.dark {
+        color-scheme: dark;
+        background: #15271f;
       }
       *,
       *::before,
@@ -51,7 +57,6 @@
     >
 
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
     <title>__LANDING_TITLE__</title>
     <meta name="description" content="__LANDING_DESCRIPTION__" />
     <link rel="canonical" href="__PUBLIC_ORIGIN__/landing" />

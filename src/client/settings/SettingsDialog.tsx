@@ -24,6 +24,7 @@ import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbo
 import { downloadMarkdownExport } from './data-export.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
+import { ThemeSettings } from '../theme/ThemeControls.js';
 import { TargetSettings } from './TargetSettings.js';
 
 function LanguageSection({
@@ -506,6 +507,7 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           onSelect={(code) => void languageState.selectLanguage(code)}
         />
       )}
+      <ThemeSettings />
       {profile && <TargetSettings profile={profile} open={open} onError={showError} />}
       {profile && (
         <section id="settings-connections-section" class={styles.settingsSection}>

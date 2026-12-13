@@ -1,3 +1,4 @@
+import { initializeTheme } from './theme.js';
 import { localDestination } from '../shared/cache-policy.js';
 import { recoverShell } from './reset-shell.js';
 import copy from '../../shared/i18n/bootstrap.json' with { type: 'json' };
@@ -11,6 +12,7 @@ function initialLanguage() {
   }
 }
 
+initializeTheme();
 const language = initialLanguage();
 const messages = copy[language];
 const message = document.querySelector('p');

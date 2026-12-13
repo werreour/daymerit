@@ -1,36 +1,14 @@
 import appFrench from '../../src/client/i18n/locales/fr.json' with { type: 'json' };
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { landingCatalogs } from '../../src/client/landing/catalogs.js';
 import { SUPPORTED_LANGUAGES } from '../../src/shared/i18n/languages.js';
-
-async function expectInlineLinkArrow(link: Locator) {
-  await link.scrollIntoViewIfNeeded();
-  const distance = await link.evaluate((element) => {
-    const text = element.firstChild;
-    const arrow = element.querySelector('[data-inline-arrow]');
-    if (!(text instanceof Text) || !arrow) {
-      throw Error('Expected link text followed by an arrow.');
-    }
-    const range = document.createRange();
-    range.setStart(text, text.length - 1);
-    range.setEnd(text, text.length);
-    const lastCharacter = range.getBoundingClientRect();
-    const icon = arrow.getBoundingClientRect();
-    return {
-      horizontal: icon.left - lastCharacter.right,
-      vertical: Math.abs(icon.top + icon.height / 2 - lastCharacter.top - lastCharacter.height / 2),
-    };
-  });
-  expect(distance.horizontal).toBeGreaterThanOrEqual(0);
-  expect(distance.horizontal).toBeLessThan(24);
-  expect(distance.vertical).toBeLessThan(12);
-}
 
 for (const language of SUPPORTED_LANGUAGES) {
   test(`landing copy, title, controls and responsive layout in ${language}`, async ({ page }) => {
     const copy = landingCatalogs[language];
     await page.goto(`/landing?lang=${language}`);
-    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    const tag = language === 'en' ? 'en-US' : language === 'pt' ? 'pt-BR' : language;
+    await expect(page.locator('html')).toHaveAttribute('lang', tag);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(copy['Hero title']);
     await expect(page).toHaveTitle(copy['Page title']);
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
@@ -41,17 +19,24 @@ for (const language of SUPPORTED_LANGUAGES) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    await page.locator('summary').click();
+    await page.locator('header summary').click();
     await expect(page.locator(`button[lang="${language}"]`)).toHaveAttribute(
       'aria-checked',
       'true',
     );
     await page.keyboard.press('Escape');
-    await expect(page.locator('details')).not.toHaveAttribute('open');
+    await expect(page.locator('header details')).not.toHaveAttribute('open');
     await page.setViewportSize({ width: 320, height: 740 });
-    await expectInlineLinkArrow(
+    await expect(
       page.getByRole('link', { name: copy['Read privacy'], exact: true }),
-    );
+    ).toHaveAttribute('href', '/privacy');
+    await page.getByText(copy['Safety question'], { exact: true }).click();
+    await expect(page.locator('#faq details[open] a')).toHaveAttribute('href', '/privacy');
+    await page.locator('[data-channel="voice"]').click();
+    await expect(page.locator('.invocation')).toHaveCount(2);
+    await expect(page.locator('[data-award="5"]')).toHaveText(copy['Log five']);
+    await page.locator('[data-example="complex"]').click();
+    await expect(page.locator('#rule-text')).toHaveValue(copy['Guide sample complex']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -62,11 +47,11 @@ test('landing language selection survives reload and follows the user into the a
   page,
 }) => {
   await page.goto('/landing?lang=en');
-  await page.locator('summary').click();
+  await page.locator('header summary').click();
   await page.locator('button[lang="fr"]').click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
   await expect(page).not.toHaveURL(/lang=/);
-  await expect(page.locator('summary')).toBeFocused();
+  await expect(page.locator('header summary')).toBeFocused();
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     landingCatalogs.fr['Hero title'],
@@ -84,7 +69,7 @@ test('language picker remains open on a null focusout and closes after actual ke
   page,
 }) => {
   await page.goto('/landing?lang=en');
-  const picker = page.locator('details');
+  const picker = page.locator('header details');
   await picker.locator('summary').click();
   await picker
     .locator('summary')
@@ -95,4 +80,24 @@ test('language picker remains open on a null focusout and closes after actual ke
   await picker.locator('button').last().focus();
   await page.keyboard.press('Tab');
   await expect(picker).not.toHaveAttribute('open');
+});
+
+test('editing a translated example keeps its key until the visitor types', async ({ page }) => {
+  await page.goto('/landing?lang=en');
+  const rule = page.locator('#rule-list li').nth(1);
+  const field = page.locator('#rule-text');
+  await rule.locator('[data-edit]').click();
+  await expect(field).toHaveValue(landingCatalogs.en['Guide work']);
+  await page.locator('header summary').click();
+  await page.locator('button[lang="fr"]').click();
+  await expect(field).toHaveValue(landingCatalogs.fr['Guide work']);
+  await field.press('Enter');
+  await expect(rule).toContainText(landingCatalogs.fr['Guide work']);
+  await rule.locator('[data-edit]').click();
+  await field.fill('Piano +2');
+  await page.locator('header summary').click();
+  await page.locator('button[lang="es"]').click();
+  await expect(field).toHaveValue('Piano +2');
+  await field.press('Enter');
+  await expect(rule).toContainText('Piano +2');
 });

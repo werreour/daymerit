@@ -49,8 +49,8 @@ Configure the installation through GitHub variables and environment secrets.
 Keep the checked-in Wrangler configuration, source files and tests unchanged.
 Run checks in isolation with synthetic values and no live credentials.
 Show me the target resources.
-Start the GitHub Deploy workflow only when I authorize it. Verify sign-in
-options, email, OAuth/MCP and Telegram webhook authentication.
+Start the GitHub Deploy workflow only when I authorize it. Verify public sign-in
+options and deployment metadata. Test integrations in isolation with synthetic data.
 Do not enable workers.dev or paid add-ons.
 ```
 
@@ -60,7 +60,7 @@ Do not enable workers.dev or paid add-ons.
 - Your own [Cloudflare account and deployment token](docs/self-hosting/credentials.md#cloudflare-account-and-deployment-token) and a custom domain using Cloudflare DNS.
 - A new Telegram bot from [BotFather](https://t.me/BotFather) and an [xAI API key](https://console.x.ai/team/default/api-keys). The deployment helper requires both, even if you only intend to use email or MCP.
 - A [verified sender and email credentials](docs/self-hosting/credentials.md#email-sender-and-key) through Resend.
-- A private place to store a stable password pepper, bot token, API keys, and database backups.
+- A private place to store a stable password pepper, bot token and API keys.
 
 The repository is MIT-licensed. Hosting and AI/email services have their own quotas and billing. The app has execution/rate limits, not a guaranteed monetary spending cap.
 
@@ -112,14 +112,16 @@ The release generates the target configuration and builds the support links, leg
 
 Use a trusted `main` in your fork. No configuration commit is necessary. Deploy runs the checks itself. A push can publish the [documentation](docs/deployment/github-pages.md). Releasing the application requires a separate action.
 
-1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). For upgrades through [0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), verify the backup, pause writes and drain background work. Users will need to sign in again.
+1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). For upgrades through [0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), verify D1 Time Travel, pause writes and drain background work. Users will need to sign in again.
 2. Open **Actions → Deploy → Run workflow**. Keep the workflow source on `main` and enter the trusted branch to release.
 3. Choose `preview` or `production`. Confirm `backup_ready` for pending production migrations after verifying the prerequisites, including when creating the schema in an empty D1.
 4. Start the run. Publication proceeds automatically after checks. Check the SHA, build ID and target URL in the summary.
 
-See [Deploy with GitHub Actions](docs/deployment/github-actions.md) for the full procedure, [release recovery](docs/deployment/recovery.md) if it fails, or [local release and dry run](docs/deployment/local-release.md) for command-line operation.
+See [Deploy with GitHub Actions](docs/deployment/github-actions.md) for the full procedure, [release recovery](docs/deployment/recovery.md) if it fails, or [local dry run](docs/deployment/local-release.md) for a synthetic rehearsal. Never copy user data. Only GitHub Deploy applies production migrations.
 
 ## 6. Verify your installation
+
+Follow the [production verification checklist](docs/deployment/production.md#verify-the-live-service) for public endpoints, configuration and operational metadata. Never inspect or duplicate production account records. Exercise the following user flows only in an isolated test environment with synthetic accounts.
 
 - The homepage offers email and Telegram sign-in; Telegram-only accounts do not require an email address.
 - Registration delivers a verification message from your sender, and recovery works with a separate test account.
@@ -129,7 +131,7 @@ See [Deploy with GitHub Actions](docs/deployment/github-actions.md) for the full
 - Connections → Apple Shortcuts & Siri creates a revocable personal token (with a one-click **Add to Apple Shortcuts** link on the upstream origin); `POST /shortcuts/message` without a valid bearer token returns `401`, and a test message returns `200 { reply, links }`.
 - A warm browser reload serves HTML and scripts from the service worker. Account data still requires the network; there is no offline data sync.
 
-Use a dedicated test account and remove its synthetic records when finished. Do not use paid-provider calls in routine automated tests.
+Remove synthetic test records when finished. Do not use paid-provider calls in routine automated tests.
 
 ## Development and documentation
 
@@ -148,4 +150,4 @@ Scoring guides and new activities follow the account's preferred language when s
 
 ## Updating a fork
 
-Sync your fork, review changes to migrations and bindings, provision any new resources, then run Deploy. Repository variables and environment secrets stay in GitHub. See [production upgrades](docs/deployment/production.md) for backup and write-pause requirements.
+Sync your fork, review changes to migrations and bindings, provision any new resources, then run Deploy. Repository variables and environment secrets stay in GitHub. See [production upgrades](docs/deployment/production.md) for recovery and write-pause requirements.

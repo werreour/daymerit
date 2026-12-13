@@ -20,6 +20,7 @@ import { ConnectionsDialog } from './settings/ConnectionsDialog.js';
 import { SettingsDialog } from './settings/SettingsDialog.js';
 import { SettingsMcpSection } from './settings/SettingsMcpSection.js';
 import { navigationStore, sessionStore } from './stores/index.js';
+import { ProfileTheme } from './theme/ProfileTheme.js';
 import { IconLibrary } from './ui/IconLibrary.js';
 import { isAbortError } from './ui/useAbortLifetime.js';
 
@@ -213,7 +214,7 @@ function AssistantScreen() {
 
 export function AppShell() {
   return (
-    <>
+    <ProfileTheme>
       <AppLifecycle />
       <IconLibrary />
       <CalendarScreen />
@@ -225,6 +226,6 @@ export function AppShell() {
       <SettingsDialog />
       <OAuthConsentDialog />
       <ApprovalDialog />
-    </>
+    </ProfileTheme>
   );
 }

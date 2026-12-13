@@ -15,6 +15,12 @@ test('every landing locale covers the complete approved copy and preserves inter
       const value = catalog[key];
       assert.ok(value, `${language}:${key}`);
       assert.ok(value.trim(), `${language}:${key}`);
+      assert.equal(value.split('\n').length, expected.split('\n').length, `${language}:${key}`);
+      assert.equal(
+        value.match(/\[[^\][]+\]/g)?.length,
+        expected.match(/\[[^\][]+\]/g)?.length,
+        `${language}:${key}`,
+      );
       assert.deepEqual(placeholders(value), placeholders(expected), `${language}:${key}`);
     }
     if (language !== 'en') {

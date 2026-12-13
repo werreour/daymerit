@@ -4,6 +4,7 @@ import {
   type DeleteAccountResponse,
 } from '../../shared/account-api.js';
 import { timeZoneSchema } from '../../shared/time-zone.js';
+import { THEMES, type Theme } from '../../shared/theme.js';
 import { requestJson } from './transport.js';
 import { pointTargetSchema, type PointTarget } from '../../shared/targets.js';
 import { shortcutStatusSchema } from '../../shared/shortcut-api.js';
@@ -11,6 +12,7 @@ import { shortcutStatusSchema } from '../../shared/shortcut-api.js';
 export const profileSchema = z.object({
   id: z.string(),
   language: z.string(),
+  theme: z.enum(THEMES).nullish(),
   target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
   shortcut: shortcutStatusSchema.optional(),
   hasMcpConnection: z.boolean().optional(),
@@ -47,6 +49,7 @@ export function getProfile(options: { signal?: AbortSignal | undefined } = {}): 
 export function updateProfile(params: {
   target?: PointTarget | undefined;
   language?: string | undefined;
+  theme?: Theme | undefined;
   timeZone?: string | undefined;
   expectedAccount: string;
   signal?: AbortSignal | undefined;
@@ -54,6 +57,7 @@ export function updateProfile(params: {
   const data = {
     ...(params.target !== undefined ? { target: params.target } : {}),
     ...(params.language !== undefined ? { language: params.language } : {}),
+    ...(params.theme !== undefined ? { theme: params.theme } : {}),
     ...(params.timeZone !== undefined ? { timeZone: params.timeZone } : {}),
   };
   return requestJson('/api/profile', {

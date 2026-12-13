@@ -36,7 +36,7 @@ Use an installation-specific queue prefix. Production names end in `-scoring` an
 
 See [Get tokens and keys](credentials.md) for how to obtain each value and [Environments and secrets](../deployment/environments.md) for where to save it in GitHub. For command-line use, see [Local release and dry run](../deployment/local-release.md).
 
-The [application release workflow](../deployment/github-actions.md) supplies service credentials only to the trusted publish step. For local deployment inject them into the process environment along with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Cloudflare credentials stay with the deployment tools. Worker runtime secrets are passed via Wrangler’s `--secrets-file` using an owner-only temporary file removed in a finally block. Never commit credentials.
+The [application release workflow](../deployment/github-actions.md) supplies service credentials only to the trusted publish step. Use synthetic settings for local rehearsals. Production migrations run only in GitHub Deploy. Cloudflare credentials stay with the deployment tools. Worker runtime secrets are passed via Wrangler’s `--secrets-file` using an owner-only temporary file removed in a finally block. Never commit credentials.
 
 | Variable                  | Required by `deploy`/`preflight`  | Default                        | Purpose and Constraints                                                                                                                                                                                                                                                                                                               |
 | ------------------------- | --------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,16 +70,16 @@ However, the bundled `npm run preflight` and `npm run deploy` helpers intentiona
 
 ## Release and preview settings
 
-| Setting                            | Source                                             | Purpose                                                                                                               |
-| ---------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `DEPLOY_TARGET`                    | Dispatch target or local environment               | `production` by default locally. Choose `preview` explicitly for a disposable installation.                           |
-| `BACKUP_READY`                     | Dispatch input `backup_ready` or local environment | Required as `true` for pending production migrations after verifying backup, compatibility and any write pause.       |
-| `PREVIEW_DATABASE_ID`              | Repository variable or local environment           | Dedicated preview D1 UUID, distinct from production.                                                                  |
-| `PRODUCTION_TELEGRAM_BOT_USERNAME` | Repository variable or local environment           | Ensures preview uses a different Telegram bot.                                                                        |
-| `TELEGRAM_ADMIN_USER_ID`           | Environment secret, required for preview           | Only this numeric Telegram identity may use the preview bot. Optional in production, where access stays unrestricted. |
-| `PREVIEW_ALLOWED_EMAIL_DOMAIN`     | Preview environment secret                         | Only verified addresses on this exact normalized domain are allowed. Subdomains do not match.                         |
-| `DEPLOY_ENV`                       | Set by the release helper                          | Selects the deployed Worker policy for production or preview.                                                         |
-| `PREVIEW_GENERATION`               | Fresh UUID generated per preview deployment        | Worker variable matched against the D1 release marker and queued work. Never reuse an earlier generation.             |
+| Setting                            | Source                                      | Purpose                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOY_TARGET`                    | Dispatch target or local environment        | `production` by default. Local `deploy` refuses production. Choose `preview` explicitly for a disposable installation.                    |
+| `BACKUP_READY`                     | Deploy input `backup_ready`                 | Required as `true` for pending production migrations after checking an empty target or D1 Time Travel, compatibility and any write pause. |
+| `PREVIEW_DATABASE_ID`              | Repository variable or local environment    | Dedicated preview D1 UUID, distinct from production.                                                                                      |
+| `PRODUCTION_TELEGRAM_BOT_USERNAME` | Repository variable or local environment    | Ensures preview uses a different Telegram bot.                                                                                            |
+| `TELEGRAM_ADMIN_USER_ID`           | Environment secret, required for preview    | Only this numeric Telegram identity may use the preview bot. Optional in production, where access stays unrestricted.                     |
+| `PREVIEW_ALLOWED_EMAIL_DOMAIN`     | Preview environment secret                  | Only verified addresses on this exact normalized domain are allowed. Subdomains do not match.                                             |
+| `DEPLOY_ENV`                       | Set by the release helper                   | Selects the deployed Worker policy for production or preview.                                                                             |
+| `PREVIEW_GENERATION`               | Fresh UUID generated per preview deployment | Worker variable matched against the D1 release marker and queued work. Never reuse an earlier generation.                                 |
 
 Preview uses separate Worker, D1, queue, email, Telegram and AI settings. Missing preview restrictions or an unconfirmed generation make preview unavailable. After verifying the deployed preview Worker and D1 binding, the release helper clears preview application data and activates the new generation. See [Deploy with GitHub Actions](../deployment/github-actions.md).
 

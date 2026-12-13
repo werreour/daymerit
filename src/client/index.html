@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <!-- app-icons -->
+    <meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#112219" />
+    <script src="/theme.js"></script>
     <style id="boot-styles">
       :root {
         color-scheme: light;
@@ -13,6 +15,10 @@
           BlinkMacSystemFont,
           'Segoe UI',
           sans-serif;
+      }
+      :root.dark {
+        color-scheme: dark;
+        background: #112219;
       }
       *,
       *::before,
@@ -51,7 +57,6 @@
     >
 
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
     <title>Daymerit — activity calendar</title>
     <link rel="stylesheet" href="/styles.css" />
     <script type="module" src="/app.js"></script>

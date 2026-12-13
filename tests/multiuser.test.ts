@@ -5,6 +5,7 @@ import { BotStore } from '../src/server/models/bot.js';
 import { ensureUser } from '../src/server/models/users.js';
 import { createDirectBotService } from '../src/server/use-cases/bot/service.js';
 import { botToolCallSchema } from '../src/server/use-cases/bot/tool-definitions.js';
+import { ACCOUNT_PRECONDITION_HEADER } from '../src/shared/config.js';
 import { scoreForRule, validateDocument } from '../src/shared/rubric.js';
 import { parse } from '../src/shared/schemas.js';
 import { database } from './database.js';
@@ -77,6 +78,59 @@ describe('multi-user isolation, MCP CRUD, and range scoring', () => {
     criteria: 'One point for a short walk, up to ten for a long, demanding walk.',
     points: { min: 1, max: 10 },
   };
+
+  test('persists theme on the authenticated profile and distinguishes system from unset', async () => {
+    const owner = 'theme-owner';
+    const other = 'theme-other';
+    sessions[owner] = await issueBrowserSession(env, owner);
+    sessions[other] = await issueBrowserSession(env, other);
+    const profile = async (id: string) => (await api(id, '/api/profile')).json();
+    assert.equal((await profile(owner)).theme, null);
+
+    const target = { period: 'day', points: 18 };
+    const update = await api(owner, '/api/profile', 'PATCH', {
+      theme: 'dark',
+      language: 'ja',
+      timeZone: 'UTC',
+      target,
+    });
+    assert.equal(update.status, 200);
+    assert.equal((await update.json()).theme, 'dark');
+    const saved = await profile(owner);
+    assert.equal(saved.theme, 'dark');
+    assert.equal(saved.language, 'ja');
+    assert.equal(saved.time_zone, 'UTC');
+    assert.deepEqual(saved.target, { ...target, usesDefaultTarget: false });
+
+    for (const theme of [null, 'auto', 'DARK', true, ['light']]) {
+      const invalid = await api(owner, '/api/profile', 'PATCH', { theme, language: 'en' });
+      assert.equal(invalid.status, 400);
+    }
+    const forged = await api(owner, '/api/profile', 'PATCH', { theme: 'light', userId: other });
+    assert.equal(forged.status, 400);
+    const stale = await api(
+      owner,
+      '/api/profile',
+      'PATCH',
+      { theme: 'light' },
+      {
+        [ACCOUNT_PRECONDITION_HEADER]: other,
+      },
+    );
+    assert.equal(stale.status, 409);
+    assert.equal((await profile(owner)).theme, 'dark');
+    assert.equal((await profile(owner)).language, 'ja');
+    assert.equal((await profile(other)).theme, null);
+
+    for (const theme of ['light', 'system']) {
+      const changed = await api(owner, '/api/profile', 'PATCH', { theme });
+      assert.equal(changed.status, 200);
+      assert.equal((await profile(owner)).theme, theme);
+    }
+    const languageOnly = await api(owner, '/api/profile', 'PATCH', { language: 'es' });
+    assert.equal((await languageOnly.json()).theme, 'system');
+    assert.equal((await profile(owner)).theme, 'system');
+  });
 
   test('isolates events, rubrics, MCP CRUD/revocation, profiles, bot turns, and cookie identities across users', async () => {
     assert.equal((await api('123', '/api/events', 'POST', event)).status, 201);

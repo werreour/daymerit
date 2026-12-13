@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Daymerit review'
+  short_description: 'Review the complete Daymerit diff with five Opus reviewers'
+  default_prompt: 'Use $daymerit-review to assess all proposed Daymerit changes and report independent verdicts.'

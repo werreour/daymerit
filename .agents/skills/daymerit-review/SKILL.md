@@ -1,0 +1,27 @@
+---
+name: daymerit-review
+description: Run independent Claude Opus reviews of an entire Daymerit change set before a commit or release. Use for Daymerit code review, precommit review, or requests for four reviewers followed by a documentation reviewer.
+---
+
+# Daymerit review
+
+Read the repository's AGENTS.md, architecture overview and testing guide. Use the English [review prompts](references/prompts.md). Send each reviewer the common prompt and exactly one role, plus the same factual task description and base revision. Keep opinions, other reviews, expected outcomes and release pressure out of their inputs.
+
+## Establish scope
+
+Never copy user data into a review environment, prompt, screenshot or artifact. Use only synthetic fixtures. A production migration belongs exclusively to the GitHub Deploy workflow after review and release authorization.
+
+- Default to HEAD versus the entire working tree, including staged, unstaged, deleted, renamed, and untracked publishable files. For a branch or commit range, use the requested base and candidate, including the merge base for a PR. Record both revisions or a digest of the candidate. A clean working tree alone says nothing about a commit range.
+- Preserve the original index. A temporary Git index with the base tree and the full candidate added to it can produce a complete diff. Check the names and hashes against the candidate. Account for media, LFS objects, generated changes, and dependency locks. Exclude real secrets and private local state even when untracked.
+- Give every reviewer read access to the full project and Git history. Use a shared read-only checkout when the candidate is stable, or isolated disposable worktrees when needed. Each reviewer gets separate scratch space. Compare the inventory and diff digest across sessions. Keep private state and real credentials outside the review environment.
+- The coordinator alone runs the project. Build the candidate with `npm run build`, start the isolated test server with `PORT=<free-port> npm run dev:test`, verify the exact URL and provide it to every reviewer. Give the visual reviewer the synthetic email and password for both the populated calendar and empty first-day accounts from `tests/server/index.ts`, for that local URL only. Keep the fixture credentials out of reports. Use a fresh browser profile with synthetic data. Capture current screenshots on both layouts and record the URL, viewport, locale and interaction in each case. Keep this preview available until the visual review finishes.
+- Reviewers may use read-only tools across the project and run individual utilities that do not bind ports. Run reviewers without a CLI sandbox. Allow direct Playwright access to the supplied local preview via a fresh browser and a pipe. Disable source editing tools. No reviewer may start the app, a server, a full build, the whole test suite, or a test runner that starts a web server. The coordinator handles those checks. Keep all external writes and live integrations outside the review.
+
+## Review and resolve
+
+1. Start four fresh independent Claude Opus sessions concurrently for Code quality, Architecture, Security, and Translations and visuals. Use the locally authenticated Claude CLI outside CI. Confirm the model and tool results. If a session is unavailable or incomplete, report the gap and retry the affected scope when possible. Never label another model as Opus.
+2. Require an explicit verdict and coverage from each. Check the evidence against the file inventory, including live preview evidence and successful image reads for all six required languages. If a reviewer cannot connect, fix access and retry direct Playwright inspection. Supply fresh captures for any remaining gaps and report them explicitly. Ask the same reviewer to finish omissions without suggesting what conclusion to reach. Preserve any dissent.
+3. Reproduce findings and weigh them against project requirements. Fix verified issues in the working copy when authorized, add targeted tests, and record reasons for declining findings. For a review-only request, propose fixes and keep the original untouched. If substantive code changes land during review, send the updated full diff to affected reviewers for another independent assessment. Track what changed since their verdicts.
+4. Only after the first four reviews and the correction pass, give a fifth, fresh Opus session the complete updated candidate and Documentation prompt. The coordinator runs `npm run docs:check` and `npm run docs:build`, then reconciles the findings with actual behavior, links and examples. For a review-only request this pass covers the unchanged candidate.
+5. Verify the final candidate using the repository checks. Compare it with the reviewed scope before any authorized commit. Report each original verdict, supporting evidence, fixes, remaining concerns, incomplete checks, and changes made after review. Distinguish your own release decision from reviewer verdicts. A request to review alone grants no permission to commit, push, publish or deploy.
+6. On success, cancellation or failure, stop only processes started for this review. Remove temporary worktrees with Git, then remove other disposable copies, browser profiles, indexes, logs and artifacts created for this review. Check that the preview port is free and the original index is unchanged by reviewers. Keep the user's files and ongoing sessions intact.

@@ -1,47 +1,60 @@
 ---
-title: Backups and Upgrades
-description: Manual D1 backup and restore verification, schema upgrade discipline, migration 0018 write-pause procedure, and manual operator workflows.
+title: D1 recovery and upgrades
+description: Check Cloudflare recovery metadata, rehearse schema changes with synthetic data and release through GitHub Actions.
 ---
 
-Daymerit does **not** include automated backup schedules, automated maintenance mode, or automated shutdown/inactivity notices. Every operator procedure below is manual (users can export Markdown ZIP archives and permanently delete their own accounts from Settings).
+**Never clone, export, download or copy user data.** This includes partial extracts, temporary backups, review artifacts and data for testing or troubleshooting. Keep production records in Cloudflare. Use synthetic data for every rehearsal, including preview. A release never requires access to user records.
 
-For a release, use the [production checklist](../deployment/production.md) to decide when to confirm `backup_ready`. If the run has already stopped, [inspect migration and Worker state](../deployment/recovery.md#after-migrations-started) before restoring anything.
+## Check recovery readiness
 
-## Manual D1 Backups
+For an existing installation, verify the Cloudflare account, database name and UUID against the [production settings](../deployment/production.md#check-the-candidate). Check [Cloudflare D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) for the target database. With the verified names in the environment, this command returns recovery metadata only.
 
-Set `WORKER_NAME` and any `DATABASE_NAME` override to the verified production values. Before any production migration, secret change, or destructive maintenance, export a fresh SQL backup of your remote D1 database into a **private local directory excluded from published source** (for example `.private-backups/`, which is ignored by Git and rejected by `npm run scan:publication`):
-
-```bash
-mkdir -p .private-backups
-chmod 700 .private-backups
-umask 077
-npx wrangler d1 export "${DATABASE_NAME:-${WORKER_NAME:?Set WORKER_NAME}}" --remote --output=".private-backups/daymerit-$(date -u +%Y%m%dT%H%M%SZ).sql"
+```sh
+npx wrangler d1 time-travel info "${DATABASE_NAME:-${WORKER_NAME:?Set WORKER_NAME}}"
 ```
 
-Keep a secure copy of your deployment secrets (especially `PASSWORD_PEPPER`) separately from the database export. Without the original `PASSWORD_PEPPER`, restored `account_emails.password_hash` values cannot verify logins until users complete password recovery.
+The output may include a suggested restore command. **Never run it as a check.**
 
-> Never commit backup SQL files or place them under `dist/` or `public/`. Confirm backups stay ignored and verify with `npm run scan:publication` before pushing repository changes.
+Check the plan before each migration. [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) covers the last **7 days on Workers Free** or **30 days on Workers Paid**. A bookmark cannot extend that window. Once a recovery point expires, Daymerit has no independent copy to restore from.
 
-## Verifying a Backup with an Isolated Restore
+Confirm that a current bookmark is available. Keep the bookmark, time, Worker version and release SHA in the restricted release record. Keep the original `PASSWORD_PEPPER` in the secret manager so existing password hashes remain usable. For a first installation, verify the newly provisioned empty target by its identity and schema metadata.
 
-A backup that has never been restored is unverified. Test exports against a clean local SQLite database (or a throwaway staging D1 database) before running risky production upgrades:
+An in-place Time Travel restore affects the **entire database** and can discard writes after the selected point. Never run one as a test or as an automatic response to a failed deployment. [Check the last completed phase](../deployment/recovery.md#after-migrations-started) and prefer a compatible forward fix through Deploy. Any in-place recovery requires separate explicit authorization after assessing lost writes, account deletions, queued work and Worker compatibility. Pause writers and coordinate the matching Worker before resuming service.
 
-```bash
-umask 077
-sqlite3 -bail .private-backups/restore-check.sqlite < .private-backups/daymerit-YYYYMMDDTHHMMSSZ.sql
-sqlite3 -bail .private-backups/restore-check.sqlite "PRAGMA integrity_check;"
-sqlite3 -bail .private-backups/restore-check.sqlite "SELECT count(*) FROM users; SELECT count(*) FROM events;"
-rm -f .private-backups/restore-check.sqlite
+## Rehearse with synthetic data
+
+Run `npx vitest run tests/migrations.test.ts` against the repository fixtures. The test creates a fresh SQLite database, inserts synthetic records, applies the migration history and exercises a local SQLite restore. This tests schema behavior, not Cloudflare recovery. For the specific upgrade, also apply the pending SQL to an isolated local database at the previous schema version with invented fixtures. Check constraints, integrity, triggers, summaries and compatibility with the current and proposed Worker. Never use a production snapshot.
+
+For example, run this from the repository root with Node.js 22.16 or later to rehearse the upgrade from 0026 to 0027. It creates a database entirely in memory. For another upgrade, change the migration boundary and the SQL files to apply, then choose fixtures that exercise the affected tables.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync, readdirSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+
+const db = new DatabaseSync(':memory:')
+const apply = name => db.exec(readFileSync('migrations/' + name, 'utf8'))
+for (const name of readdirSync('migrations').sort()) {
+  if (name.endsWith('.sql') && name < '0027') {
+    apply(name)
+  }
+}
+db.exec("INSERT INTO users (id) VALUES ('fixture')")
+apply('0027_user_theme.sql')
+console.log(db.prepare('SELECT id, theme FROM users').all())
+console.log(db.prepare('PRAGMA integrity_check').all())
+console.log(db.prepare('PRAGMA foreign_key_check').all())
+db.close()
+JS
 ```
 
-When testing an upcoming schema migration locally, apply the new SQL migration file to that restored scratch copy and verify `PRAGMA integrity_check`, row counts, triggers, and summary rollup totals (`user_daily_summaries` and `user_monthly_summaries` matching `events`) before touching production.
+The existing row should have a null theme. The integrity check should return `ok` and the foreign key check should return no rows.
 
 ## Forward-Only Migration Policy
 
-- Never edit an already-applied migration in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations). Always add a new numbered forward migration.
-- Check whether the migration is backward-compatible with the currently deployed Worker before starting a release.
-- [GitHub Deploy](../deployment/github-actions.md) and [local deployment](../deployment/local-release.md) use the same [publisher](https://github.com/werreour/daymerit/blob/main/scripts/release/publish.ts). It applies remote D1 migrations **before** uploading the Worker. Operators must arrange backups and any write pause.
-- When production has pending migrations, the helper stops unless you selected `backup_ready` at dispatch or supplied `BACKUP_READY=true` for local deployment. Set it only after verifying the backup, compatibility and any required write pause. The helper relies on your confirmation and cannot check whether traffic has stopped.
+- Add new numbered migrations to [migrations/](https://github.com/werreour/daymerit/tree/main/migrations). Never edit an applied migration.
+- Only [GitHub Actions → Deploy](../deployment/github-actions.md) may apply production migrations. Its **publish** job applies pending SQL before uploading the Worker. Never run production SQL migrations from a workstation or another job.
+- Complete reviews and fixes before dispatch. For pending production migrations, confirm `backup_ready` after checking the empty target or Time Travel metadata, synthetic rehearsal, Worker compatibility and any required write pause. The input records readiness. It never requests a data export. See the [production checklist](../deployment/production.md).
 
 ### Plan the write pause
 
@@ -61,30 +74,34 @@ Older Worker versions execute `INSERT INTO events ... ON CONFLICT(id) DO NOTHING
 
 Because `scripts/release/deploy.ts` does **not** establish a maintenance window, follow this manual sequence when upgrading an existing pre-`0018` production database:
 
-1. **Rehearse the upgrade** with an isolated backup restore, the migration, and the compatible Worker build.
+1. **Rehearse the upgrade** with synthetic fixtures, the migration and the compatible Worker build.
 2. **Pause every writer** at the production ingress: browser APIs, MCP, Telegram webhook, and any local polling processes. Pausing only Telegram is insufficient. Preserve pending Telegram updates; do not use `drop_pending_updates`. Drain in-flight requests and bot operations before continuing.
-3. **Take and verify a fresh remote D1 backup** inside the write pause.
-4. **Apply the migrations and deploy the compatible Worker** while traffic remains paused. The Deploy workflow performs both operations during **publish**.
-5. **Verify before restoring traffic**: inspect migration status, database integrity, event counts, summaries, revisions, and the deployed Worker version. If verification fails, keep writes paused and restore the matching database and Worker from the verified backup/release.
-6. **Restore traffic and verify** calendar reads, a disposable event mutation, and authenticated Telegram delivery. Deploy registers the webhook. Use the [production webhook helper](../deployment/local-release.md#finish-production-webhook-registration) only if registration still needs to finish.
+3. **Verify the D1 Time Travel bookmark** inside the write pause using metadata only.
+4. **Run GitHub Deploy** while traffic remains paused. Its **publish** job migrates D1 and uploads the compatible Worker.
+5. **Verify migration status and Worker version** before restoring traffic. If verification fails, keep writes paused and follow the [recovery procedure](#check-recovery-readiness).
+6. **Restore traffic and verify** public health checks, queues and webhook status. Deploy registers the webhook. Use the [production webhook helper](../deployment/local-release.md#finish-production-webhook-registration) only if registration still needs to finish.
 
 ## Upgrading Across Migration `0019`
 
-Migration [0019_point_targets.sql](https://github.com/werreour/daymerit/blob/main/migrations/0019_point_targets.sql) is strictly additive: it creates the `user_targets` table with `ON DELETE CASCADE` to `users(id)` and **no backfill**, and does not rebuild existing tables. Accounts without a row read the default `20/day` (`usesDefaultTarget: true`), so `0019` does not require the table-rebuild write pause required for `0018` (take a normal remote D1 backup before production upgrades).
+Migration [0019_point_targets.sql](https://github.com/werreour/daymerit/blob/main/migrations/0019_point_targets.sql) is strictly additive: it creates the `user_targets` table with `ON DELETE CASCADE` to `users(id)` and **no backfill**, and does not rebuild existing tables. Accounts without a row read the default `20/day` (`usesDefaultTarget: true`), so `0019` does not require the table-rebuild write pause required for `0018`.
 
 ## Upgrading Across Migration `0020`
 
-Migration [0020_email_change_challenge.sql](https://github.com/werreour/daymerit/blob/main/migrations/0020_email_change_challenge.sql) rebuilds `email_challenges` in place to expand `CHECK(purpose IN ('register','verify','attach','reset','change_email'))`—preserving all existing rows, columns, defaults, and both existing indexes (`email_challenges_expiry` and `email_challenges_user_active`)—and adds four indexes (`email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user`) so account deletion and email removal avoid full-table scans. Apply `0020_email_change_challenge.sql` **before** deploying the new Worker (otherwise `change_email` inserts violate the older `CHECK` constraint). The previous Worker build remains compatible after `0020` is applied, and the rebuild and index creation are quick and do not require a write pause (take a normal remote D1 backup before production upgrades).
+Migration [0020_email_change_challenge.sql](https://github.com/werreour/daymerit/blob/main/migrations/0020_email_change_challenge.sql) rebuilds `email_challenges` in place to expand `CHECK(purpose IN ('register','verify','attach','reset','change_email'))`—preserving all existing rows, columns, defaults, and both existing indexes (`email_challenges_expiry` and `email_challenges_user_active`)—and adds four indexes (`email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user`) so account deletion and email removal avoid full-table scans. GitHub Deploy applies `0020_email_change_challenge.sql` **before** deploying the new Worker (otherwise `change_email` inserts violate the older `CHECK` constraint). The previous Worker build remains compatible after `0020` is applied, and the rebuild and index creation are quick and do not require a write pause.
 
 ## Upgrading Across Migration `0021`
 
-Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/main/migrations/0021_shortcut_tokens.sql) is strictly additive: it creates the `shortcut_tokens` table (`user_id` PK with `ON DELETE CASCADE` to `users(id)`, unique `token_hash`, `created_at`, nullable `last_used_at`) with **no backfill** and no table rebuild. Apply `0021_shortcut_tokens.sql` **before** deploying the new Worker because `profileForUser()` queries `shortcut_tokens` in its batched profile read. The previous Worker build remains compatible after `0021` is applied, and no write pause is required (take a normal remote D1 backup before production upgrades).
+Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/main/migrations/0021_shortcut_tokens.sql) is strictly additive: it creates the `shortcut_tokens` table (`user_id` PK with `ON DELETE CASCADE` to `users(id)`, unique `token_hash`, `created_at`, nullable `last_used_at`) with **no backfill** and no table rebuild. GitHub Deploy applies `0021_shortcut_tokens.sql` **before** deploying the new Worker because `profileForUser()` queries `shortcut_tokens` in its batched profile read. The previous Worker build remains compatible after `0021` is applied, and no write pause is required.
 
 ## Upgrading across migrations 0022–0026
 
-These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) require a coordinated cutover. Verify the backup and rehearse a restore. Provision both queues and their dead-letter queues in the correct environment. [Pause writes](#plan-the-write-pause), including webhook traffic, and drain old work before applying migrations. All browser sessions and pending logins will be invalidated. Pending email changes must restart. Resume traffic only after verifying the matching Worker, bindings and generation. An older Worker lacks the new approval checks. For rollback, keep writes paused and restore the compatible database and Worker together.
+These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) require a coordinated cutover. Verify Time Travel readiness and rehearse with synthetic fixtures. Provision both queues and their dead-letter queues in the correct environment. [Pause writes](#plan-the-write-pause), including webhook traffic, and drain old work before dispatching Deploy. All browser sessions and pending logins will be invalidated. Pending email changes must restart. Resume traffic only after verifying the matching Worker, bindings and generation. An older Worker lacks the new approval checks. If the release fails, keep writes paused and follow the [recovery procedure](#check-recovery-readiness).
 
-Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup saturation logs indicate that eligible rows remain for later passes. Keep any preview restore isolated from production. Preview deployment intentionally clears application rows and changes the generation after verification.
+Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup saturation logs indicate that eligible rows remain for later passes. Preview deployment intentionally clears application rows and changes the generation after verification.
+
+## Upgrading across migration 0027
+
+Migration `0027_user_theme.sql` adds a nullable `theme` column to `users`. Existing rows keep a null preference and older Workers can still read and write accounts. This migration alone requires no write pause. GitHub Deploy applies it before deploying the new Worker. Session, Telegram and Shortcuts lookups also need the column. After a recovery to an earlier schema, verify Worker compatibility before reopening traffic.
 
 ## Routine Operator Procedures (Manual)
 
@@ -92,10 +109,10 @@ Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup sat
 - **Account deletion** requires recent authentication and the localized confirmation phrase in Settings. One D1 batch removes account data and pending mail, including Shortcuts credentials and bot operations. Cascades and triggers clear related approvals and cancel queued scoring. A final deletion notice can survive without an account reference for up to 48 hours. See [account management](../architecture/auth-and-accounts.md).
 - **Advance shutdown or inactivity notices**: Notice delivery before a planned shutdown or inactivity cleanup is a manual operator workflow using the account's available email or Telegram contact; no automated scheduler sends inactivity warnings or deletes inactive accounts.
 
-For manual deletion, verify the requester’s ownership first. Rehearse the current [account deletion logic](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts) in an isolated restore. Record the account ID, email, linked Telegram ID and grant IDs before removing relationships. Check the following data in the same transaction.
+Prefer self-service deletion in Settings. If that is unavailable, verify ownership and obtain separate explicit authorization for manual deletion. Rehearse the current [account deletion logic](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts) on isolated synthetic accounts. Use one reviewed D1 batch scoped to the verified account ID. Resolve related records inside the database and report only affected row counts. Check the following when reviewing the batch.
 
 - Remove account-bound `mail_jobs` and registration and reset jobs for the address. Check `email_challenges`, `identity_approvals` and active and pending `browser_sessions` by owner and link target. Preserve only the intended final deletion notice.
 - Delete `events` before `user_revisions`, `user_daily_summaries` and `user_monthly_summaries` because triggers update those rows. Include `user_rubrics`, `user_targets` and `shortcut_tokens`.
 - Remove `oauth_tokens` by grant ID before `oauth_grants`. Include `oauth_codes` and legacy `mcp_tokens`.
 - Remove `account_emails` and `linked_accounts` through the normal triggers. Verify matching `scoring_work` rows have no remaining payload, sender or owner. Remove `bot_operations` by the `userId` in their arguments, then `bot_turns` and `bot_threads`.
-- Delete the `users` row last and confirm the account’s `expired_shortcut_keys` were cleared. Verify the result against the restore, including isolation of other accounts.
+- Delete the `users` row last and confirm the account’s `expired_shortcut_keys` were cleared. Verify isolation and cascades with synthetic accounts in tests.

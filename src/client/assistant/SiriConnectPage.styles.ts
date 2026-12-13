@@ -7,10 +7,10 @@ export const siriTabEqual = css`
 `;
 
 export const siriCard = css`
-  border: 1px solid #e0e7dc;
+  border: 1px solid var(--dark-line, #e0e7dc);
   border-radius: 18px;
   padding: 24px;
-  background: #fff;
+  background: var(--surface);
   overflow: hidden;
 
   @media (max-width: 420px) {
@@ -21,8 +21,8 @@ export const siriCard = css`
 export const siriHero = css`
   margin-bottom: 20px;
   border-radius: 15px;
-  border: 1px solid #dbe4d5;
-  background: #f5f7f2;
+  border: 1px solid var(--dark-line, #dbe4d5);
+  background: var(--dark-base, #f5f7f2);
   overflow: hidden;
   aspect-ratio: 16 / 9;
   box-shadow:
@@ -34,6 +34,7 @@ export const siriHero = css`
     width: 100%;
     height: 100%;
     object-fit: cover;
+    filter: var(--guide-poster-filter, none);
   }
 `;
 

@@ -386,6 +386,7 @@ export class SessionStore {
         ...current,
         ...(params.target ? { target: updated.target } : {}),
         ...(params.language ? { language: updated.language } : {}),
+        ...(params.theme ? { theme: updated.theme } : {}),
         ...(params.timeZone ? { time_zone: updated.time_zone } : {}),
       }));
       if (params.language && getLanguage() !== updated.language) {

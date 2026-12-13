@@ -57,7 +57,7 @@ export const weekBookmark = css`
   &:hover,
   &[aria-current] {
     background: transparent;
-    color: #355a23;
+    color: var(--dark-positive, #355a23);
   }
 
   &[aria-current] {
@@ -65,7 +65,7 @@ export const weekBookmark = css`
   }
 
   &:active {
-    color: #355a23;
+    color: var(--dark-positive, #355a23);
   }
 
   @media (hover: hover) {
@@ -126,8 +126,14 @@ export const dateCell = css`
     background: var(--lime);
 
     .${dateNum} {
-      color: #253817;
+      color: var(--dark-on-lime, #253817);
     }
+  }
+
+  /* Today's tile stays bright, including when the rest of the calendar is dark. */
+  :root.dark &[aria-current] {
+    --muted: var(--on-lime);
+    --negative: var(--danger-line);
   }
 
   @media (min-width: 761px) {
@@ -144,7 +150,7 @@ export const dateCell = css`
 export const dateSelected = css`
   @media (min-width: 761px) {
     body.panel-open &:not([aria-current]) {
-      box-shadow: inset 0 0 0 1px #dce5d2;
+      box-shadow: inset 0 0 0 1px var(--dark-focus, #dce5d2);
     }
   }
 `;

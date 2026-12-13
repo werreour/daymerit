@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { integer, primaryKey, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { THEMES } from '../../../shared/theme.js';
 
 const createdAt = () =>
   text()
@@ -10,6 +11,7 @@ export const users = sqliteTable('users', {
   language: text().notNull().default('en'),
   time_zone: text(),
   created_at: createdAt(),
+  theme: text({ enum: THEMES }),
 });
 export const userTargets = sqliteTable('user_targets', {
   user_id: text()

@@ -13,7 +13,7 @@ export const settingsDialog = css`
   overscroll-behavior: contain;
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: #c3cdc2 transparent;
+  scrollbar-color: var(--dark-muted, #c3cdc2) transparent;
   scrollbar-gutter: stable;
   scroll-padding-bottom: 24px;
 
@@ -40,10 +40,10 @@ export const settingsDialog = css`
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    border: 1px solid #dfe6dc;
+    border: 1px solid var(--border);
     border-radius: 10px;
     padding: 11px 12px;
-    background: #fff;
+    background: var(--base);
     color: var(--ink);
     font: inherit;
   }
@@ -53,7 +53,7 @@ export const settingsDialog = css`
     border: 0;
     border-radius: 10px;
     padding: 10px 14px;
-    background: #edf2e8;
+    background: var(--dark-soft, #edf2e8);
     color: var(--ink);
     font: inherit;
     cursor: pointer;
@@ -75,9 +75,9 @@ export const settingsHeading = css`
   top: 0;
   margin: 0 -28px;
   padding: 20px 28px 14px;
-  background: white;
+  background: var(--surface);
   z-index: 2;
-  border-bottom: 1px solid #eef1eb;
+  border-bottom: 1px solid var(--dark-line, #eef1eb);
 
   @media (max-width: 760px) {
     margin: 0 -22px;
@@ -106,7 +106,7 @@ export const settingsErrorBanner = css`
   margin: 10px 0 0;
   padding: 10px 12px;
   border-radius: 9px;
-  background: #fdf3f1;
+  background: var(--danger-soft);
   font-size: 13px;
   line-height: 1.45;
 `;
@@ -153,7 +153,7 @@ export const connectionsLinkCard = css`
     padding: 14px;
     border: 1px solid var(--line);
     border-radius: 12px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     text-align: left;
     ${tapTransition}
@@ -161,8 +161,8 @@ export const connectionsLinkCard = css`
 
   @media (hover: hover) {
     &&:hover {
-      background: #f6f9f3;
-      border-color: #cdd8c6;
+      background: var(--dark-paper, #f6f9f3);
+      border-color: var(--dark-border, #cdd8c6);
     }
   }
 
@@ -202,7 +202,7 @@ export const connectionsLinkStatus = css`
 `;
 
 export const connectionsLinkActive = css`
-  color: #486b40;
+  color: var(--positive);
 `;
 
 export const connectionsHubList = css`
@@ -218,8 +218,8 @@ export const languageOptions = css`
 
   button {
     min-height: 44px;
-    background: #f6f8f4;
-    border: 1px solid #e2e8de;
+    background: var(--dark-paper, #f6f8f4);
+    border: 1px solid var(--dark-line, #e2e8de);
     border-radius: 10px;
     padding: 10px;
     text-align: left;
@@ -229,8 +229,9 @@ export const languageOptions = css`
   }
 
   button[aria-checked='true'] {
-    border-color: #698b54;
-    background: #e6efd9;
+    border-color: var(--dark-lime, #698b54);
+    background: var(--dark-accent-soft, #e6efd9);
+    color: var(--dark-positive, var(--ink));
   }
 `;
 
@@ -310,7 +311,7 @@ export const signOutButton = css`
 `;
 
 export const settingsError = css`
-  color: #a34632;
+  color: var(--dark-negative, #a34632);
 `;
 
 export const dangerSection = css`
@@ -328,10 +329,10 @@ export const dangerDisclosure = css`
     width: 100%;
     min-height: 48px;
     padding: 0 16px;
-    border: 1px solid #eed6d0;
+    border: 1px solid var(--danger-line);
     border-radius: 10px;
-    background: #fbf3f1;
-    color: #93453d;
+    background: var(--dark-danger-soft, #fbf3f1);
+    color: var(--negative);
     font-size: 14px;
     font-weight: 550;
     line-height: 1.2;
@@ -340,8 +341,8 @@ export const dangerDisclosure = css`
 
     @media (hover: hover) {
       &:hover {
-        background: #f8eae6;
-        border-color: #e4c1b8;
+        background: var(--danger-hover);
+        border-color: var(--dark-negative, #e4c1b8);
       }
     }
 
@@ -354,8 +355,8 @@ export const dangerDisclosure = css`
   }
 
   &[open] summary {
-    background: #f8eae6;
-    border-color: #e0bbb1;
+    background: var(--danger-hover);
+    border-color: var(--dark-negative, #e0bbb1);
 
     .${icon} {
       transform: rotate(180deg);
@@ -382,9 +383,9 @@ export const deleteAccountForm = css`
   gap: 12px;
   margin-top: 10px;
   padding: 14px;
-  border: 1px solid #eed6d0;
+  border: 1px solid var(--danger-line);
   border-radius: 10px;
-  background: #fdf8f7;
+  background: var(--dark-danger-soft, #fdf8f7);
 
   label {
     margin: 0;
@@ -393,13 +394,13 @@ export const deleteAccountForm = css`
   }
 
   input {
-    border-color: #e5cec8;
+    border-color: var(--dark-negative, #e5cec8);
     min-height: 44px;
   }
 
   strong {
     font-weight: 650;
-    color: #8f3926;
+    color: var(--dark-negative, #8f3926);
     user-select: all;
   }
 `;
@@ -408,14 +409,14 @@ export const dangerButton = css`
   && {
     width: 100%;
     min-height: 46px;
-    background: #a34632;
-    color: #fff;
+    background: var(--danger-action);
+    color: var(--on-danger);
     font-weight: 600;
   }
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #8f3926;
+      background: var(--danger-action-hover);
     }
   }
 

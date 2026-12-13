@@ -227,6 +227,7 @@ describe('proportional targets and default advisory', () => {
       profileRoute(staleProfileRequest, env, {
         id: 'deleted-user',
         language: 'en',
+        theme: null,
         time_zone: null,
         created_at: '2026-12-09 00:00:00',
       }),

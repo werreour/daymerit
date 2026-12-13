@@ -7,8 +7,8 @@ export const playerSection = css`
 export const playerPlaceholder = css`
   aspect-ratio: 16 / 9;
   border-radius: 14px;
-  background: #f4f7f0;
-  border: 1px dashed #d6e0cf;
+  background: var(--dark-base, #f4f7f0);
+  border: 1px dashed var(--dark-border, #d6e0cf);
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -83,8 +83,8 @@ export const theaterClose = css`
 
 export const playerSurface = css`
   border-radius: 15px;
-  border: 1px solid #dbe4d5;
-  background: #f7faf4;
+  border: 1px solid var(--dark-line, #dbe4d5);
+  background: var(--dark-base, #f7faf4);
   overflow: hidden;
   box-shadow:
     0 1px 2px rgba(23, 40, 29, 0.05),
@@ -100,12 +100,13 @@ export const playerSurfaceTheater = css`
 export const stage = css`
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #f5f7f2;
+  background: var(--dark-base, #f5f7f2);
   overflow: hidden;
   outline: none;
 
   &:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--lime);
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
 
   video {
@@ -113,12 +114,13 @@ export const stage = css`
     width: 100%;
     height: 100%;
     object-fit: contain;
-    background: #f5f7f2;
+    background: var(--dark-base, #f5f7f2);
     cursor: pointer;
   }
 `;
 
 export const posterImage = css`
+  filter: var(--guide-poster-filter, none);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -169,9 +171,9 @@ export const badgePill = css`
   gap: 6px;
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--dark-media-control, rgba(255, 255, 255, 0.9));
   border: 1px solid rgba(25, 42, 31, 0.08);
-  color: #1c2820;
+  color: var(--dark-ink, #1c2820);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -183,7 +185,7 @@ export const badgeDot = css`
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #6fa54a;
+  background: var(--dark-lime, #6fa54a);
 `;
 
 export const expandGhostBtn = css`
@@ -191,8 +193,8 @@ export const expandGhostBtn = css`
   height: 32px;
   border-radius: 999px;
   border: 1px solid rgba(25, 42, 31, 0.1);
-  background: rgba(255, 255, 255, 0.9);
-  color: #1c2820;
+  background: var(--dark-media-control, rgba(255, 255, 255, 0.9));
+  color: var(--dark-ink, #1c2820);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -203,7 +205,7 @@ export const expandGhostBtn = css`
     background 140ms ease;
 
   &:hover {
-    background: #fff;
+    background: var(--surface);
     transform: scale(1.04);
   }
 
@@ -501,8 +503,8 @@ export const chapterStrip = css`
   grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px;
-  background: #f4f7f0;
-  border-top: 1px solid #e3ebdd;
+  background: var(--dark-base, #f4f7f0);
+  border-top: 1px solid var(--dark-line, #e3ebdd);
 
   @media (max-width: 520px) {
     grid-auto-flow: row;
@@ -522,9 +524,9 @@ export const chapterStripTheater = css`
 export const chapterBtn = css`
   position: relative;
   overflow: hidden;
-  border: 1px solid #dde6d6;
+  border: 1px solid var(--dark-line, #dde6d6);
   border-radius: 9px;
-  background: #fff;
+  background: var(--surface);
   color: var(--muted);
   padding: 7px 9px;
   text-align: left;
@@ -542,14 +544,14 @@ export const chapterBtn = css`
     background 140ms ease;
 
   &:hover {
-    border-color: #b7cbab;
+    border-color: var(--accent-border);
     color: var(--ink);
   }
 `;
 
 export const chapterBtnActive = css`
-  border-color: #9bc37d;
-  background: #f2f8ea;
+  border-color: var(--dark-lime, #9bc37d);
+  background: var(--dark-accent-soft, #f2f8ea);
   color: var(--ink);
 `;
 
@@ -575,8 +577,8 @@ export const chapterIndex = css`
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #edf3e6;
-  color: #4f6942;
+  background: var(--dark-soft, #edf3e6);
+  color: var(--dark-positive, #4f6942);
   font-size: 11px;
   font-weight: 700;
   display: grid;
@@ -585,7 +587,7 @@ export const chapterIndex = css`
 
 export const chapterIndexActive = css`
   background: var(--lime);
-  color: var(--ink);
+  color: var(--on-lime);
 `;
 
 export const chapterLabel = css`
@@ -599,7 +601,7 @@ export const chapterFill = css`
   left: 0;
   bottom: 0;
   height: 2px;
-  background: #7fb357;
+  background: var(--dark-lime, #7fb357);
   pointer-events: none;
 `;
 
@@ -611,7 +613,7 @@ export const fallbackBox = css`
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(244, 247, 240, 0.94);
+  background: var(--dark-media-panel, rgba(244, 247, 240, 0.94));
   color: var(--ink);
   font-size: 13px;
   padding: 16px;
@@ -634,6 +636,6 @@ export const fallbackLink = css`
   padding: 9px 14px;
   border-radius: 9px;
   background: var(--lime);
-  color: var(--ink);
+  color: var(--on-lime);
   font-weight: 650;
 `;

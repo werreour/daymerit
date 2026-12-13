@@ -3,7 +3,7 @@ title: Frontend Architecture
 description: Preact and Signals stores, typed API transport, Linaria inline CSS, ten-locale i18n, Markdown rendering, and client-side data export.
 ---
 
-The Daymerit web client lives under [src/client/](https://github.com/werreour/daymerit/tree/main/src/client) and compiles into three page entry points (`app.tsx` for `/`, `connect-page.ts` for `/connect`, and `landing/index.tsx` for `/landing`), plus a lazy password-strength chunk (`password-strength-<hash>.js`).
+The Daymerit web client lives under [src/client/](https://github.com/werreour/daymerit/tree/main/src/client) and compiles into three page entry points (`app.tsx` for `/`, `connect-page.ts` for `/connect`, and `landing/index.tsx` for `/landing`), a synchronous theme script (`theme.js`), and a lazy password-strength chunk (`password-strength-<hash>.js`).
 
 ## State Management: Preact + Signals Stores
 
@@ -39,8 +39,9 @@ All browser API calls flow through [src/client/api/transport.ts](https://github.
 ## Build-Time Inlined Linaria CSS and Boot Reveal
 
 - Component styles are colocated in `*.styles.ts` files using `@linaria/core` and design tokens in [src/client/styles/theme/tokens.css](https://github.com/werreour/daymerit/blob/main/src/client/styles/theme/tokens.css).
+- The standalone landing entry imports `src/client/landing/landing.css` for its page layout and shared animation styles. These global selectors are bundled only for the landing document. The shared language picker uses Linaria.
 - During `npm run build` ([scripts/build/app.ts](https://github.com/werreour/daymerit/blob/main/scripts/build/app.ts)), `@wyw-in-js/esbuild` extracts all CSS to `dist/app.css` (and `dist/landing.css` for the landing page), which the build script inlines directly into `<style id="app-styles">` inside `dist/index.html` and `dist/connect.html`, and `<style id="landing-styles">` inside `dist/landing.html`, then deletes the standalone CSS files. This eliminates render-blocking stylesheet fetches and pairs with `style-src 'self' 'unsafe-inline'` in `public/_headers`. The build also injects `<!-- connect-preloads -->` into `dist/connect.html` (`<link rel="preload" as="image" type="image/webp">` for the default walkthrough cover) and copies fingerprinted media into `dist/landing-media/` and `dist/connect-media/` after verifying their SHA-256 filename hashes.
-- All three HTML pages start with `<html lang="en" data-booting>` to hide initial layout until fonts finish loading and two animation frames complete. The main app additionally waits for `SessionStore` to settle; the standalone `/connect` page does not load a session (`revealApp()` in [src/client/boot.ts](https://github.com/werreour/daymerit/blob/main/src/client/boot.ts)).
+- All three HTML pages start with `data-booting` and an English language tag (`en-US` on the landing page) to hide initial layout while fonts load and two animation frames complete. The landing page caps the font wait at 300 ms. The main app additionally waits for `SessionStore` to settle; the standalone `/connect` page does not load a session (`revealApp()` in [src/client/boot.ts](https://github.com/werreour/daymerit/blob/main/src/client/boot.ts)).
 
 ## Localization (Ten UI Locales)
 
@@ -52,11 +53,21 @@ All browser API calls flow through [src/client/api/transport.ts](https://github.
 - Calendar dates, weekday names, and ranges format civil calendar dates in **UTC** with the active locale (the account time zone determines the current day `today`), while point totals and targets use `Intl.NumberFormat` ([src/client/calendar/model.ts](https://github.com/werreour/daymerit/blob/main/src/client/calendar/model.ts)). Formatter instances are cached in [src/client/i18n/formatters.ts](https://github.com/werreour/daymerit/blob/main/src/client/i18n/formatters.ts) and warmed during browser idle time from [src/client/AppShell.tsx](https://github.com/werreour/daymerit/blob/main/src/client/AppShell.tsx).
 - ESLint's `source/english-text` rule keeps source identifiers and comments in English; translation strings belong strictly in the locale JSON catalogs and dedicated server copy tables.
 
+## Appearance
+
+Choose **System**, **Light**, or **Dark** in **Settings → Theme**. System follows each device's color scheme, including changes while the page is open. The sun and moon buttons switch directly between light and dark. On narrow calendar screens the control lives in Settings.
+
+The synchronous `/theme.js` script applies a valid `?theme=system|light|dark` preview, then falls back to the browser's `ritm-theme` preference or System. A preview is temporary. Choosing a theme clears the preview without clearing a language preview. Public pages use only the browser preference. It can remain after sign-out and is shared by public tabs on the same origin. Changes in a public tab cannot override a saved profile theme in an open app tab. The recovery page initializes its own theme so it can recover even if the cached script is missing.
+
+In the authenticated app a saved profile theme takes precedence over the local setting unless a preview is active. The app applies the change immediately and sends the selected field through the same account-scoped [profile API](../reference/api.md) as language. A failed save restores the previous appearance and shows an error at the control that initiated it. Other devices pick up the choice when they load the profile.
+
 ## Public Landing Page
 
-`src/client/landing/` contains the public product overview, its own ten-locale copy, and colocated styles. The build prerenders English HTML with `preact-render-to-string` and inlines the extracted CSS. JavaScript hydrates that markup and selects the preferred language before the initial reveal; readable English remains available without JavaScript. Landing and Connect share `src/client/ui/LanguagePickerMenu.tsx` for custom radio buttons, Tab navigation, Escape, outside dismissal and focus restoration. Each page supplies its own translated labels, style and save behavior. The language picker shares the app's preference resolution and storage key through `src/client/i18n/preferences.ts`.
+The build prerenders the English page and inlines its CSS. Preact hydrates the page and selects one of ten catalogs before the first reveal. The page remains readable in English without JavaScript. Landing and Connect share `src/client/ui/LanguagePickerMenu.tsx`. The picker stores the same language code as the app through `src/client/i18n/preferences.ts`. The public campaign uses US English and Brazilian Portuguese for copy and examples (`en-US`, `pt-BR`). This does not change the app’s regional formats or account language. The examples of logging, editing scoring rules, changing priorities and reviewing a week run locally. The page makes no requests for account data or third-party resources.
 
-The landing page makes no account-data requests. Its GitHub link uses `SOURCE_URL`; logos open the application, and `About Daymerit` links return from sign-in, Settings, assistant instructions, and legal pages. Terms and Privacy remain English. Fictional demo images and two five-second clips live in `public/landing-media/` with content-addressed filenames. Screenshots and clips enter the public generation cache on first request. Captured product UI stays English, with a note on translated landing pages.
+The **About Daymerit** links on sign-in, Settings, connection guides and legal pages return to the landing page. Terms and Privacy stay in English.
+
+Eight Daymerit scenes use transparent WebM loops and WebP posters from `public/landing-media/`. The build and cache inventory check expect only fingerprinted media in that directory. Keep temporary files and tooling folders outside it. Videos play in view while the document is visible. Reduced motion starts with posters, and the pause button lets visitors change playback. Browsers that cannot decode transparency keep the posters. The build serves the Latin and Cyrillic subsets of Onest and Caveat and their license notices from the same origin.
 
 ## Connect Pages and Assistant Guide
 

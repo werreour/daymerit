@@ -1,9 +1,9 @@
 ---
 title: Local release and dry run
-description: Rehearse packaging without changing Cloudflare, or use a trusted checkout for an emergency deployment.
+description: Rehearse packaging without changing Cloudflare, or use a trusted checkout to publish a disposable preview.
 ---
 
-[GitHub Actions](github-actions.md) is the routine release path. Use this page for an isolated rehearsal or when an operator must publish from a trusted checkout. To explore the UI without deploying anything, use [local development](../self-hosting/local-development.md).
+Use [GitHub Actions → Deploy](github-actions.md) for all production releases and migrations. Use this page for a synthetic rehearsal or a disposable preview. Never copy user data. To explore the UI without deploying anything, use [local development](../self-hosting/local-development.md).
 
 ## Prepare the checkout
 
@@ -47,11 +47,11 @@ Use synthetic runtime settings in an isolated checkout. This example supplies di
 - `preflight` validates the selected configuration and runtime values. It cannot confirm provider access or the remote database.
 - `release:dry-run` runs the release checks, builds the browser assets and Worker, runs browser tests and the publication scan, packages the files and verifies the package with Wrangler's dry run. It does not apply migrations, register a webhook, reset preview or publish a Worker.
 
-For a production rehearsal, change the export to `DEPLOY_TARGET=production` in the same example. The local default is production. Never rely on an inherited target.
+For a production rehearsal, change the export to `DEPLOY_TARGET=production` in the same example. The local default is production. Set the target explicitly. Local `npm run deploy` stops before building if you select production or leave the target unset. This check prevents accidental releases from a workstation. Use only the **publish** job in [GitHub Actions → Deploy](github-actions.md) for production releases and migrations. Keep production Cloudflare deployment credentials in the protected GitHub `production` environment.
 
-## Publish from a trusted machine
+## Publish a disposable preview
 
-A live release requires real target credentials, including `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Check the target against [preview](preview.md) or [production](production.md) and make sure no GitHub release is running. Local commands operate outside GitHub's concurrency and deployment history. The next Deploy summary will still compare against the last release recorded by GitHub. Include the local release in your own comparison.
+A preview release requires preview credentials, including `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Check the target against [preview](preview.md) and make sure no GitHub release is running. Local commands operate outside GitHub's concurrency and deployment history. The next Deploy summary will still compare against the last release recorded by GitHub. Include the local release in your own comparison.
 
 **Preview** clears application data after verification.
 
@@ -59,14 +59,8 @@ A live release requires real target credentials, including `CLOUDFLARE_ACCOUNT_I
 DEPLOY_TARGET=preview npm run deploy
 ```
 
-**Production** with pending migrations requires a verified empty installation or completed [backup and upgrade preparations](../operations/backups-and-upgrades.md). Only then confirm readiness.
-
-```sh
-DEPLOY_TARGET=production BACKUP_READY=true npm run deploy
-```
-
 The live command builds and tests a new package. It does not reuse an earlier dry-run package. Verify the deployed build, database and webhook, and record the result for the next operator. If a phase fails, [inspect it before retrying](recovery.md).
 
 ## Finish production webhook registration
 
-If DNS delayed verification after a production upload, first confirm the intended build is live and D1 is compatible. With the verified production bot and runtime settings, `DEPLOY_TARGET=production npm run webhook:setup` checks and registers the webhook. This command changes Telegram settings. It cannot apply migrations, deploy a build, initialize preview or update GitHub's deployment record.
+If DNS delayed verification after a production upload, first confirm the intended build is live and D1 is compatible. Prefer a fresh Deploy run when possible. The local webhook helper changes production settings and needs separate authorization. It validates the full set of production runtime secrets, even though it only contacts Telegram. With the verified production bot and runtime settings, `DEPLOY_TARGET=production npm run webhook:setup` checks and registers the webhook. This command changes Telegram settings. It cannot apply migrations, deploy a build, initialize preview or update GitHub's deployment record.

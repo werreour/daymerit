@@ -27,7 +27,7 @@ export const modalRootTop = css`
 export const modalBackdrop = css`
   position: fixed;
   inset: 0;
-  background: rgba(22, 37, 25, 0.34);
+  background: var(--dark-scrim, rgba(22, 37, 25, 0.34));
   touch-action: none;
   opacity: 0;
   will-change: opacity;

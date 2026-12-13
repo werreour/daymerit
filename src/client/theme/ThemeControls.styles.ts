@@ -1,0 +1,134 @@
+import { css } from '@linaria/core';
+
+export const toggleButton = css`
+  &[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.6;
+  }
+`;
+
+export const error = css`
+  display: block;
+  margin-top: 8px;
+  color: var(--negative);
+  font-size: 13px;
+  line-height: 1.4;
+`;
+
+export const toggle = css`
+  display: flex;
+  align-items: center;
+  position: relative;
+
+  > .${error} {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: min(230px, calc(100vw - 46px));
+    z-index: 20;
+    background: var(--surface);
+    border: 1px solid var(--danger-line);
+    border-radius: 12px;
+    box-shadow: var(--card-shadow);
+    padding: 10px 12px;
+    button {
+      flex: none;
+      font-size: 20px;
+    }
+  }
+  @media (max-width: 520px) {
+    &[data-switch='connect'] > .${error} {
+      right: -100px;
+    }
+  }
+  @media (max-width: 760px) {
+    &[data-switch='calendar'] {
+      display: none;
+    }
+  }
+`;
+
+export const settings = css`
+  margin: 20px 0 0;
+  padding: 0;
+  min-width: 0;
+  border: none;
+
+  legend {
+    font-size: 17px;
+    font-weight: 650;
+    padding: 0;
+    margin-bottom: 8px;
+  }
+  > div {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    background: var(--paper);
+    border-radius: 13px;
+    padding: 4px;
+    gap: 4px;
+  }
+  label {
+    margin: 0;
+    position: relative;
+    display: grid;
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  label > span {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-direction: column;
+    text-align: center;
+    border-radius: 9px;
+    min-height: 60px;
+    padding: 10px 3px;
+    font-size: 13px;
+    line-height: 1.25;
+    gap: 5px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  label svg {
+    width: 19px;
+    height: 19px;
+  }
+  input:checked + span {
+    background: var(--lime);
+    color: var(--on-lime);
+    font-weight: 650;
+    box-shadow: var(--card-shadow);
+  }
+  input:focus-visible + span {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  input:disabled {
+    cursor: progress;
+  }
+  input:disabled + span {
+    opacity: 0.6;
+  }
+  @media (hover: hover) {
+    input:enabled:not(:checked):hover + span {
+      background: var(--soft);
+    }
+  }
+  @media (forced-colors: active) {
+    input:checked + span {
+      border: 2px solid Highlight;
+    }
+  }
+`;

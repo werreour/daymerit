@@ -22,7 +22,7 @@ export const spotlightSvg = css`
 
 export const spotlightRing = css`
   fill: none;
-  stroke: #8bb452;
+  stroke: var(--dark-focus, #8bb452);
   stroke-width: 2.5;
   vector-effect: non-scaling-stroke;
 `;
@@ -35,9 +35,9 @@ export const spotlightCard = css`
   max-height: calc(100dvh - 32px);
   overflow: auto;
   padding: 16px 18px;
-  border: 1px solid #d5e2ce;
+  border: 1px solid var(--dark-border, #d5e2ce);
   border-radius: 16px;
-  background: #fff;
+  background: var(--surface);
   box-shadow:
     0 18px 40px rgba(20, 31, 22, 0.2),
     0 2px 8px rgba(20, 31, 22, 0.08);
@@ -82,8 +82,8 @@ export const spotlightStepBadge = css`
   justify-self: start;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #edf6df;
-  color: #355a23;
+  background: var(--accent-soft);
+  color: var(--dark-positive, #355a23);
   font-size: 11.5px;
   font-weight: 650;
   line-height: 1.3;
@@ -127,9 +127,9 @@ export const exampleRail = css`
 export const exampleHint = css`
   flex: none;
   padding: 14px 18px 16px;
-  border: 1px solid #d5e2ce;
+  border: 1px solid var(--dark-border, #d5e2ce);
   border-radius: 16px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 14px 38px rgba(20, 31, 22, 0.23);
 
   @media (max-width: 760px) {
@@ -168,13 +168,13 @@ export const exampleBody = css`
   min-height: 0;
   position: relative;
   z-index: 4;
-  background: white;
+  background: var(--surface);
   padding: 18px 20px 24px;
   border-radius: 14px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #c3cdc2 transparent;
+  scrollbar-color: var(--dark-border, #c3cdc2) transparent;
 
   @media (max-width: 760px) {
     width: min(460px, calc(100% - 32px));
@@ -218,9 +218,9 @@ export const spotlightSecondaryButton = css`
     justify-content: center;
     min-height: 42px;
     padding: 8px 12px;
-    border: 1px solid #d5e0cf;
+    border: 1px solid var(--dark-border, #d5e0cf);
     border-radius: 9px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     text-decoration: none;
     font: inherit;
@@ -232,8 +232,8 @@ export const spotlightSecondaryButton = css`
 
   @media (hover: hover) {
     &&:hover {
-      background: #f3f7ef;
-      border-color: #b7caa8;
+      background: var(--dark-soft, #f3f7ef);
+      border-color: var(--dark-focus, #b7caa8);
     }
   }
 `;
@@ -245,10 +245,10 @@ export const spotlightPrimaryButton = css`
     justify-content: center;
     min-height: 42px;
     padding: 8px 14px;
-    border: 1px solid #8eb15b;
+    border: 1px solid var(--dark-accent-border, #8eb15b);
     border-radius: 9px;
-    background: #dff0c4;
-    color: #244016;
+    background: var(--dark-lime, #dff0c4);
+    color: var(--dark-on-lime, #244016);
     font: inherit;
     font-size: 13px;
     font-weight: 650;
@@ -258,8 +258,8 @@ export const spotlightPrimaryButton = css`
 
   @media (hover: hover) {
     &&:hover {
-      background: #d3e9b0;
-      border-color: #7ea349;
+      background: var(--dark-lime-hover, #d3e9b0);
+      border-color: var(--dark-accent-border, #7ea349);
     }
   }
 `;

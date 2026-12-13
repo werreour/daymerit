@@ -110,8 +110,8 @@ Built-in safety checks in `scripts/dev/telegram.ts`:
 [scripts/build/app.ts](https://github.com/werreour/daymerit/blob/main/scripts/build/app.ts) performs six deterministic steps:
 
 1. Recreates `dist/`.
-2. Bundles `app.tsx`, `landing/index.tsx`, `connect-page.ts`, `sw-update.ts`, and `password-strength.ts` with esbuild + `@wyw-in-js/esbuild` (Linaria).
+2. Builds `theme/init.ts` as a standalone script and bundles `app.tsx`, `landing/index.tsx`, `connect-page.ts`, `sw/browser/update.ts`, and `password-strength.ts` with esbuild + `@wyw-in-js/esbuild` (Linaria).
 3. Content-hashes `password-strength.js` to `password-strength-<16-hex>.js` and rewrites its dynamic import inside `dist/app.js`.
-4. Inlines the extracted Linaria CSS directly into `dist/index.html` and `dist/connect.html` (`<style id="app-styles">`), injects favicon links and `<!-- connect-preloads -->` (for the default walkthrough WebP cover), prerenders `dist/landing.html` via `src/client/landing/prerender.tsx`, verifies SHA-256 filename hashes and copies fingerprinted `public/landing-media/` and `public/connect-media/` assets, and copies `terms.html`, `privacy.html`, `_headers`, `sw-update.html`, and `PUBLIC_ASSETS`.
+4. Inlines the extracted Linaria CSS directly into `dist/index.html` and `dist/connect.html` (`<style id="app-styles">`), injects favicon links and `<!-- connect-preloads -->` (for the default walkthrough WebP cover), prerenders `dist/landing.html` via `src/client/landing/prerender.tsx`, verifies SHA-256 filename hashes and copies fingerprinted `public/landing-media/` and `public/connect-media/` assets, publishes the local Onest and Caveat WOFF2 subsets and licenses from the two `@fontsource-variable` npm packages under fingerprinted names, and copies `terms.html`, `privacy.html`, `_headers`, `sw-update.html`, and `PUBLIC_ASSETS`.
 5. Hashes the public files in `dist/`, then bundles the service worker with a sorted SHA-256 manifest and a placeholder for the generation.
 6. Hashes that bundle to obtain `buildId`, substitutes it into `dist/sw.js` and writes it to `dist/version.json`.

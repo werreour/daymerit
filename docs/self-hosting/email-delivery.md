@@ -44,10 +44,12 @@ Both production and [preview](../deployment/preview.md) require these settings. 
 
 ### 3. Test Delivery After Deploying
 
-After [Deploy](../deployment/github-actions.md) succeeds, register an address you control or request a reset for an existing test account. On preview, use an address in the allowed domain. Check the following.
+For production, check the sender settings and [public endpoints](../deployment/production.md#verify-the-live-service). Keep delivery tests on [preview](../deployment/preview.md).
+
+After [Deploy](../deployment/github-actions.md) succeeds on preview, register a test address you control in the allowed domain or request a reset for a synthetic account there. Check the following.
 
 - The email arrives from your configured `EMAIL_FROM` subdomain.
-- The verification link points to `<PUBLIC_URL>/#email=<43-char-token>`.
+- The link uses the preview origin. For example, with `PUBLIC_URL=https://calendar.example.org`, expect `https://preview.calendar.example.org/#email=<43-char-token>`.
 - Clicking the link opens the password setup/verification form. Submitting the form completes the challenge and signs you in; opening the link alone does not consume it.
 
 ## Email Copy, Localization, and Lifetimes

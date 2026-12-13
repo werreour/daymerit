@@ -34,8 +34,8 @@ export const menuPopover = css`
   max-height: min(440px, 70dvh);
   overflow-y: auto;
   padding: 10px;
-  background: #fff;
-  border: 1px solid #e0e7dc;
+  background: var(--surface);
+  border: 1px solid var(--dark-line, #e0e7dc);
   border-radius: 16px;
   box-shadow: 0 8px 28px #263b211a;
   font-size: 13px;
@@ -63,7 +63,7 @@ export const languageOptions = css`
     padding: 10px;
     border: 1px solid transparent;
     border-radius: 9px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font: inherit;
     text-align: left;
@@ -71,12 +71,12 @@ export const languageOptions = css`
   }
 
   button:hover:not(:disabled) {
-    background: #f4f6ef;
+    background: var(--dark-soft, #f4f6ef);
   }
 
   button[aria-checked='true'] {
-    background: #f4f6ef;
-    border-color: #b2c5a5;
+    background: var(--dark-accent-soft, #f4f6ef);
+    border-color: var(--dark-border, #b2c5a5);
     font-weight: 600;
   }
 
@@ -93,9 +93,9 @@ export const errorBanner = css`
   gap: 8px;
   width: 100%;
   padding: 10px 10px 10px 12px;
-  border: 1px solid #edd4ce;
+  border: 1px solid var(--dark-danger-line, #edd4ce);
   border-radius: 12px;
-  background: #fdf3f1;
+  background: var(--danger-soft);
   color: var(--negative);
   box-shadow: 0 6px 20px #263b2114;
   font-size: 13px;
@@ -122,6 +122,6 @@ export const errorDismiss = css`
   line-height: 1;
 
   &:hover {
-    background: rgb(147 69 61 / 10%);
+    background: color-mix(in srgb, var(--negative) 10%, transparent);
   }
 `;

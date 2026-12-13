@@ -33,6 +33,15 @@ async function prepareOutput() {
 }
 
 async function bundleClient() {
+  // This script runs synchronously in the head, outside the ESM bundles.
+  await build({
+    entryPoints: ['src/client/theme/init.ts'],
+    outfile: 'dist/theme.js',
+    bundle: true,
+    format: 'iife',
+    target: 'es2022',
+    minify: true,
+  });
   await build({
     entryPoints: {
       app: 'src/client/app.tsx',
@@ -41,7 +50,7 @@ async function bundleClient() {
       'sw-update': 'src/sw/browser/update.ts',
       'password-strength': 'src/client/auth/password-strength.ts',
     },
-    external: ['./password-strength.js'],
+    external: ['./password-strength.js', '@fontsource-variable/*'],
     bundle: true,
     define,
     jsx: 'automatic',
@@ -150,9 +159,36 @@ function escapeMarkup(value: string): string {
     .replaceAll('>', '&gt;');
 }
 
+async function publishFontAsset(specifier: string, name: string, extension: 'woff2' | 'txt') {
+  const bytes = await readFile(new URL(import.meta.resolve(specifier)));
+  const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  const path = `/landing-media/${name}-${digest}.${extension}`;
+  await writeFile(`dist${path}`, bytes);
+  return path;
+}
+
+async function publishLandingFonts(css: string) {
+  for (const family of ['onest', 'caveat']) {
+    const pkg = `@fontsource-variable/${family}`;
+    const license = await publishFontAsset(`${pkg}/LICENSE`, 'font-license', 'txt');
+    css = `/* ${family} license: ${license} */\n${css}`;
+    for (const subset of ['latin', 'cyrillic']) {
+      const name = `${family}-${subset}`;
+      const source = `${pkg}/files/${name}-wght-normal.woff2`;
+      const path = await publishFontAsset(source, name, 'woff2');
+      css = css.replaceAll(source, path);
+    }
+  }
+  if (css.includes('@fontsource-variable/')) {
+    throw Error('Unresolved font package URL in the landing page.');
+  }
+  return css;
+}
+
 async function writeLandingPage() {
   const content = await renderLandingHtml();
-  const css = await readFile('dist/landing.css', 'utf8');
+  await copyFingerprintedMedia('landing-media');
+  const css = await publishLandingFonts(await readFile('dist/landing.css', 'utf8'));
   const template = await readFile('src/client/landing.html', 'utf8');
   await writeFile(
     'dist/landing.html',
@@ -168,15 +204,16 @@ async function writeLandingPage() {
       .replace('__LANDING_DESCRIPTION__', escapeMarkup(landingCopy['Page description'])),
   );
   await rm('dist/landing.css', { force: true });
-  await copyFingerprintedMedia('landing-media');
 }
 
 async function copyFingerprintedMedia(folder: string) {
   await mkdir(`dist/${folder}`, { recursive: true });
   const media = await readdir(`public/${folder}`);
   for (const name of media) {
-    const match = /^[a-z-]+-([a-f0-9]{16})\.(png|webp|mp4)$/.exec(name);
-    if (!match?.[1]) {
+    const expected =
+      /^[a-z-]+-([a-f0-9]{16})\.(png|webp|mp4)$/.exec(name)?.[1] ??
+      (folder === 'landing-media' && /^[a-z-]+-([a-f0-9]{16})\.webm$/.exec(name)?.[1]);
+    if (!expected) {
       throw Error(`Only fingerprinted, sanitized media belongs in public/${folder}.`);
     }
     const source = `public/${folder}/${name}`;
@@ -187,8 +224,8 @@ async function copyFingerprintedMedia(folder: string) {
       );
     }
     const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-    if (digest !== match[1]) {
-      throw Error(`${source} content hash mismatch: expected ${match[1]}, got ${digest}.`);
+    if (digest !== expected) {
+      throw Error(`${source} content hash mismatch: expected ${expected}, got ${digest}.`);
     }
     await writeFile(`dist/${folder}/${name}`, bytes);
   }

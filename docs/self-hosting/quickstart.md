@@ -87,13 +87,13 @@ Check the [sender and provider configuration](email-delivery.md). For preview, p
 ## 5. Verify and release
 
 1. Check that your fork is up to date. Deploy runs application tests and the publication scan. No installation-specific commit is needed. The separate **Publish documentation** job also runs on pushes to `main`. On a new fork it can fail until you [configure GitHub Pages](../deployment/github-pages.md#configure-a-fork). This job is independent of the application release.
-2. Check the [settings inventory](../deployment/environments.md#check-the-inventory) for the target. For a first production release, verify the new D1 is empty and belongs to you. For an existing installation, complete [backup and compatibility checks](../operations/backups-and-upgrades.md).
+2. Check the [settings inventory](../deployment/environments.md#check-the-inventory) for the target. For a first production release, verify the new D1 is empty and belongs to you. For an existing installation, complete [D1 recovery and compatibility checks](../operations/backups-and-upgrades.md).
 3. Open **Actions → Deploy → Run workflow**. Keep the workflow source on `main`. Enter the trusted branch to release. Use `main` for the first release of a new fork.
 4. Choose **preview** for the [disposable environment](../deployment/preview.md) or **production** for the [live installation](../deployment/production.md). Confirm `backup_ready` for pending production migrations, including initial schema creation, after checking the target and prerequisites.
 5. Start the run. There is no further approval. Check the pinned commit, package checks and publication outcome in the [run summary](../deployment/github-actions.md#follow-the-run).
 
 ## 6. Check the installation
 
-Match the target's `/version.json` build ID to the summary. Check the expected sign-in options and verify the database, queue consumers and bot belong to the intended destination. Use a dedicated test account for [live checks](../deployment/production.md#verify-the-live-service). A failed release may have applied migrations. See [release recovery](../deployment/recovery.md) before trying again.
+Match the target's `/version.json` build ID to the summary. Check the expected sign-in options and verify the database, queue consumers and bot belong to the intended destination. Restrict [live checks](../deployment/production.md#verify-the-live-service) to public endpoints, configuration and metadata. Test account flows in isolation with synthetic fixtures. A failed release may have applied migrations. See [release recovery](../deployment/recovery.md) before trying again.
 
-For a separate local rehearsal or an emergency command-line deployment, see [Local release and dry run](../deployment/local-release.md). For this documentation site, see [GitHub Pages](../deployment/github-pages.md).
+For an isolated rehearsal, see [Local dry run](../deployment/local-release.md). For this documentation site, see [GitHub Pages](../deployment/github-pages.md).

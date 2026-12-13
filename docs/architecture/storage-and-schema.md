@@ -1,9 +1,9 @@
 ---
 title: Storage and Schema
-description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0026.
+description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0027.
 ---
 
-Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0026_abandoned_shortcuts.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0027_user_theme.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
 
 ## Core Tables
 
@@ -11,7 +11,7 @@ Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database 
 
 | Table                 | Primary Key                                             | Purpose                                                                                                                                                                                                |
 | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `users`               | `id`                                                    | Canonical account ID (numeric Telegram ID or `acct_<uuid>`), UI `language` (default `'en'`), nullable IANA `time_zone`, `created_at`.                                                                  |
+| `users`               | `id`                                                    | Canonical account ID (numeric Telegram ID or `acct_<uuid>`), UI `language` (default `'en'`), nullable `theme`, nullable IANA `time_zone`, `created_at`.                                                |
 | `account_emails`      | `user_id` (`email` unique)                              | Email login credentials: peppered `password_hash`, `salt`, `verified_at`, `password_scheme` (`'pbkdf2-hmac-v1'` or `'legacy-scrypt'`).                                                                 |
 | `linked_accounts`     | `(provider, provider_id)` + `UNIQUE(user_id, provider)` | Maps `'telegram'` IDs to `users.id`.                                                                                                                                                                   |
 | `browser_sessions`    | `cookie_hash` (`request_hash` unique)                   | Pending, approved, or denied browser login and Telegram link sessions with `purpose` (`'login'`, `'link'`, `'reauth'`, `'unlink'`), `auth_method`, `pending_until`, `expires_at`, and client metadata. |
@@ -83,7 +83,7 @@ Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models
 
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
 
-Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a backup, isolated restore test, and brief write pause—see [Backups and Upgrades](../operations/backups-and-upgrades.md).
+Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a D1 Time Travel check, synthetic rehearsal and brief write pause. See [D1 recovery and upgrades](../operations/backups-and-upgrades.md).
 
 ## Migration `0019` (`user_targets`, Additive)
 
@@ -107,7 +107,7 @@ The same batch creates a localized delivery record for the former email address 
 
 Migration `0022_session_ownership.sql` recreates `browser_sessions` empty. All browsers must sign in again, including browsers awaiting Telegram confirmation. The replacement table requires an existing owner and approval timestamp for approved rows. Owner deletion cascades to sessions. Indexes and the link-protection trigger are restored. Calendars, guides and account records are preserved.
 
-Migration `0023_identity_approvals_and_mail.sql` introduces the approval and outbox tables, records the source address of email changes and invalidates outstanding single-address change links. Email changes and removals retire approvals and stale queued delivery requests. Deploy the matching Worker and queue bindings together during a write pause, after a verified backup and restore rehearsal. Earlier Workers can bypass the new confirmation protocol.
+Migration `0023_identity_approvals_and_mail.sql` introduces the approval and outbox tables, records the source address of email changes and invalidates outstanding single-address change links. Email changes and removals retire approvals and stale queued delivery requests. Deploy the matching Worker and queue bindings together during a write pause, after checking Time Travel metadata and rehearsing with synthetic fixtures. Earlier Workers can bypass the new confirmation protocol.
 
 ## Migrations `0024` through `0026` for delivery, preview and retention
 
@@ -116,3 +116,7 @@ Migration `0024_scoring_work_and_retention.sql` adds ordered scoring work, cance
 Migration `0025_preview_release.sql` creates the active generation marker. Preview consumers compare it with both the worker configuration and queue envelope. Production ignores the marker.
 
 Migration `0026_abandoned_shortcuts.sql` indexes incomplete Shortcuts turns by creation time and extends the receipt cleanup trigger. Deleting a keyed turn retains an account-bound replay marker even if the request failed after committing a write. Install this migration before deploying the Worker that reads the new index.
+
+## Migration `0027` for appearance
+
+`0027_user_theme.sql` adds a nullable `users.theme` column. Existing accounts start with `NULL` and can use a local browser preference. An explicit `system` choice tells every device to follow its own system appearance. The other allowed values are `light` and `dark`. GitHub Deploy applies the migration before publishing the Worker. Session, Telegram and Shortcuts account lookups also select this column. If authorized recovery returns D1 to a point before 0027, keep traffic paused until the running Worker and schema are compatible. The previous Worker can ignore the new column. This migration alone requires no session reset or write pause.

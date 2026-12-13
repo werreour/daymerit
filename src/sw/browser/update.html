@@ -4,8 +4,18 @@
     <meta charset="utf-8" />
     <!-- app-icons -->
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#112219" />
     <title>Daymerit</title>
+    <!-- Recovery has to work even when a cached shell asset such as /theme.js is missing. -->
+    <script type="module" blocking="render" src="/sw-update.js"></script>
     <style>
+      :root.dark {
+        color-scheme: dark;
+        --base: #112219;
+        --ink: #f1f6ef;
+        --muted: #b4c7bb;
+      }
       body {
         box-sizing: border-box;
         margin: 0;
@@ -13,15 +23,15 @@
         min-height: 100svh;
         display: grid;
         place-content: center;
-        background: #fff;
-        color: #1d2822;
+        background: var(--base, #fff);
+        color: var(--ink, #1d2822);
         font-family: system-ui;
         text-align: center;
       }
       p {
         max-width: 32rem;
         line-height: 1.5;
-        color: #57665d;
+        color: var(--muted, #57665d);
       }
       h1 {
         font-size: 24px;
@@ -32,6 +42,5 @@
   <body>
     <h1>Daymerit</h1>
     <p role="status"></p>
-    <script type="module" src="/sw-update.js"></script>
   </body>
 </html>

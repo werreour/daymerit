@@ -69,19 +69,19 @@ export const rubricScore = css`
 `;
 
 export const rubricScorePositive = css`
-  background: #eaf5d8;
+  background: var(--dark-accent-soft, #eaf5d8);
 `;
 
 export const rubricScoreNegative = css`
-  background: #f9eeeb;
+  background: var(--dark-danger-soft, #f9eeeb);
 `;
 
 export const rubricScoreValuePositive = css`
-  color: #36551c;
+  color: var(--dark-positive, #36551c);
 `;
 
 export const rubricScoreValueNegative = css`
-  color: #a34632;
+  color: var(--dark-negative, #a34632);
 `;
 
 export const rubricScoreValueNeutral = css`

@@ -8,7 +8,7 @@ export const connectionState = css`
   justify-content: flex-start;
   align-items: center;
   gap: 16px;
-  background: white;
+  background: var(--base);
   z-index: 5;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -37,7 +37,7 @@ export const authHeader = css`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
   margin-bottom: 32px;
 
   @media (max-width: 420px) {
@@ -52,8 +52,20 @@ export const authBrand = css`
 export const authHeaderActions = css`
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
+  @media (max-width: 398px) {
+    gap: 0;
+    #login-language {
+      width: 40px;
+      padding-inline: 0;
+      justify-content: center;
+    }
+    #login-language-value,
+    #login-language svg:last-child {
+      display: none;
+    }
+  }
 `;
 
 export const authTargetEmail = css`
@@ -91,9 +103,9 @@ export const loginLanguage = css`
   max-width: 100%;
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid #dfe6dc;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fafbf8;
+  background: var(--dark-paper, #fafbf8);
   text-decoration: none;
   color: var(--ink);
   font: inherit;
@@ -102,8 +114,8 @@ export const loginLanguage = css`
   cursor: pointer;
 
   &:hover {
-    background: #eaf1e2;
-    border-color: #a9bb9a;
+    background: var(--dark-soft, #eaf1e2);
+    border-color: var(--dark-border, #a9bb9a);
   }
 `;
 
@@ -126,10 +138,10 @@ export const registrationAgreement = css`
     min-height: 20px;
     margin: 0;
     padding: 0;
-    border: 1px solid var(--line);
+    border: 1px solid var(--dark-border, var(--line));
     border-radius: 9px;
-    background: white;
-    accent-color: #49683e;
+    background: var(--surface);
+    accent-color: var(--dark-positive, #49683e);
     cursor: pointer;
   }
 
@@ -162,9 +174,9 @@ export const authForm = css`
     box-sizing: border-box;
     min-height: 48px;
     padding: 10px 12px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--dark-border, var(--line));
     border-radius: 9px;
-    background: white;
+    background: var(--surface);
 
     &[hidden] {
       display: none;
@@ -174,6 +186,7 @@ export const authForm = css`
   > button {
     padding: 9px 16px;
     background: var(--lime);
+    color: var(--on-lime);
     border: 0;
     border-radius: 9px;
     min-height: 48px;
@@ -199,12 +212,12 @@ export const passwordHelp = css`
 
   &[data-strength='0'],
   &[data-strength='1'] {
-    color: #a34632;
+    color: var(--dark-negative, #a34632);
   }
 
   &[data-strength='3'],
   &[data-strength='4'] {
-    color: #486b40;
+    color: var(--positive);
   }
 `;
 
@@ -258,8 +271,8 @@ export const authDivider = css`
 `;
 
 export const authSecondary = css`
-  background: #f3f6f0;
-  border: 1px solid var(--line);
+  background: var(--dark-paper, #f3f6f0);
+  border: 1px solid var(--dark-border, var(--line));
   min-height: 48px;
   width: 100%;
   box-sizing: border-box;
@@ -284,8 +297,8 @@ export const telegramWaiting = css`
     width: 12px;
     height: 12px;
     margin-right: 10px;
-    border: 2px solid #d5dfcc;
-    border-top-color: #486b40;
+    border: 2px solid var(--dark-border, #d5dfcc);
+    border-top-color: var(--positive);
     border-radius: 50%;
     animation: auth-waiting 900ms linear infinite;
   }
@@ -313,7 +326,7 @@ export const authFeedback = css`
   }
 
   p[data-tone='error'] {
-    color: #a34632;
+    color: var(--dark-negative, #a34632);
   }
 `;
 
@@ -324,7 +337,7 @@ export const retryButton = css`
   min-height: 44px;
   padding: 10px 16px;
   background: var(--lime);
-  color: var(--ink);
+  color: var(--on-lime);
   font-size: 14px;
   font-weight: 650;
   border: 0;

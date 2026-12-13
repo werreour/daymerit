@@ -57,4 +57,12 @@ describe('database schema and Drizzle ORM', () => {
       undefined,
     );
   });
+
+  test('rejects unknown theme values at the storage boundary', () => {
+    const { sqlite } = openDb();
+    assert.throws(
+      () => sqlite.prepare('INSERT INTO users (id, theme) VALUES (?, ?)').run('theme-user', 'blue'),
+      /CHECK constraint failed/,
+    );
+  });
 });

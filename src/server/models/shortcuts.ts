@@ -69,10 +69,13 @@ export async function authenticateShortcutToken(
     .where(and(eq(accountEmails.user_id, users.id), isNull(accountEmails.verified_at)));
   const row = await db
     .select({
-      id: users.id,
-      language: users.language,
-      time_zone: users.time_zone,
-      created_at: users.created_at,
+      user: {
+        id: users.id,
+        language: users.language,
+        time_zone: users.time_zone,
+        created_at: users.created_at,
+        theme: users.theme,
+      },
       last_used_at: shortcutTokens.last_used_at,
     })
     .from(shortcutTokens)
@@ -92,12 +95,7 @@ export async function authenticateShortcutToken(
   }
   return {
     tokenHash,
-    user: {
-      id: row.id,
-      language: row.language,
-      time_zone: row.time_zone,
-      created_at: row.created_at,
-    },
+    user: row.user,
   };
 }
 

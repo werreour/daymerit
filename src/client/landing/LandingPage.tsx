@@ -1,281 +1,173 @@
-import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../site.js';
 import { useLayoutEffect, useState } from 'preact/hooks';
+import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../site.js';
 import { SOURCE_URL } from '../../shared/config.js';
-import { brandMark, wordmark } from '../ui/controls.styles.js';
-import { currentLanguage, text, type LandingKey } from './copy.js';
-import { LanguagePicker } from './LanguagePicker.js';
-import { ClipPlayer } from './ClipPlayer.js';
-import { landingMedia } from '../../shared/landing-media.js';
-import * as styles from './LandingPage.styles.js';
+import { campaignLanguage, currentLanguage, text } from './copy.js';
+import { Actor, MotionContext, useLandingMotion } from './Actor.js';
+import { Brand, Header } from './Header.js';
+import { Symbols } from './Symbols.js';
+import { Log, type ReadingAward } from './Log.js';
+import { Life } from './Life.js';
+import { Guide } from './Guide.js';
+import { Priorities } from './Priorities.js';
+import { Scale } from './Scale.js';
+import { Week } from './Week.js';
+import { Faq } from './Faq.js';
+import { useSlidingChoices } from './useSlidingChoices.js';
 
-function Brand() {
-  return (
-    <a class={wordmark} href="/" aria-label="Daymerit">
-      <img class={brandMark} src="/favicon.svg" width="23" height="23" alt="" aria-hidden="true" />
-      Daymerit
-    </a>
-  );
-}
-function Arrow() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="18"
-      height="18"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.7"
-      aria-hidden="true"
-    >
-      <path d="M5 12h14m-5-5 5 5-5 5" />
-    </svg>
-  );
-}
-function GitHubMark() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.65"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 19c-4 1-4-2-6-2m12 4v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3s-1-.3-3.4 1.3a11.8 11.8 0 0 0-6.2 0C6.3 2.7 5.3 3 5.3 3a4.3 4.3 0 0 0-.1 3A4.7 4.7 0 0 0 4 9.3c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8.7 18V21" />
-    </svg>
-  );
-}
-function Header() {
-  return (
-    <header class={styles.header} id="top">
-      <Brand />
-      <div class={styles.headerControls}>
-        <nav class={styles.sectionNavigation} aria-label={text('Page navigation')}>
-          <a class={styles.desktopLink} href="#how-it-works">
-            {text('How it works')}
-          </a>
-          <a class={styles.desktopLink} href="#use-cases">
-            {text('Why use it')}
-          </a>
-        </nav>
-        <a
-          id="landing-source-link"
-          class={styles.headerSourceLink}
-          href={SOURCE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={text('Source code')}
-          title={text('Source code')}
-        >
-          <GitHubMark />
-        </a>
-        <LanguagePicker />
-        <a class={styles.headerAction} href="/">
-          {text('Open app')}
-          <Arrow />
-        </a>
-      </div>
-    </header>
-  );
-}
 function Hero() {
+  const [first, second] = text('Hero title').split('\n');
   return (
-    <section class={styles.hero} aria-labelledby="landing-title">
-      <h1 id="landing-title">{text('Hero title')}</h1>
-      <p class={styles.heroDescription}>{text('Hero description')}</p>
-      <div class={styles.actions}>
-        <a class={styles.primaryAction} href="/">
-          {text('Start using Daymerit')}
-          <Arrow />
-        </a>
-        <a class={styles.textAction} href="#how-it-works">
-          {text('See how it works')}
-          <span aria-hidden="true">{'\u00a0\u00a0↓'}</span>
-        </a>
-      </div>
-      <p class={styles.signInNote}>{text('Sign-in note')}</p>
-      <figure class={styles.productPreview}>
-        <picture>
-          <source
-            media="(max-width: 600px)"
-            srcSet={landingMedia.calendarMobile}
-            width="410"
-            height="720"
-          />
-          <img
-            src={landingMedia.calendar}
-            width="1180"
-            height="690"
-            alt={text('Calendar screenshot')}
-            fetchPriority="high"
-          />
-        </picture>
-        <figcaption>
-          <span>{text('Preview label')}</span>
-          {text('Preview caption')}
-        </figcaption>
-      </figure>
-    </section>
-  );
-}
-const steps: { title: LandingKey; description: LandingKey; example?: LandingKey }[] = [
-  { title: 'Rules title', description: 'Rules description', example: 'Rule example' },
-  { title: 'Log title', description: 'Log description', example: 'Message example' },
-  { title: 'Review title', description: 'Review description' },
-];
-function Workflow() {
-  return (
-    <section class={styles.section} id="how-it-works" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">{text('Workflow title')}</h2>
-      <p class={styles.workflowIntroduction}>{text('Workflow introduction')}</p>
-      <ol class={styles.steps}>
-        {steps.map((step, index) => (
-          <li key={step.title}>
-            <span class={styles.stepNumber} aria-hidden="true">
-              {String(index + 1).padStart(2, '0')}
-            </span>
-            <div>
-              <h3>{text(step.title)}</h3>
-              <p>{text(step.description)}</p>
-              {step.example && <blockquote>{text(step.example)}</blockquote>}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-function StepPreview() {
-  const [selected, select] = useState<'week' | 'detail'>('week');
-  return (
-    <section class={styles.demoSection} aria-labelledby="demo-title">
-      <div>
-        <p class={styles.eyebrow}>{text('Step demo label')}</p>
-        <h2 id="demo-title">{text('Demo title')}</h2>
-        <p>{text('Demo description')}</p>
-        <div class={styles.demoChoices} role="group" aria-label={text('Step demo label')}>
-          {(['week', 'detail'] as const).map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              aria-pressed={selected === choice}
-              onClick={() => {
-                select(choice);
-              }}
-            >
-              {text(choice === 'week' ? 'Try week' : 'Try detail')}
-            </button>
-          ))}
+    <section class="wrap hero" aria-labelledby="headline">
+      <div class="intro">
+        <div class="eyebrow">
+          <svg aria-hidden="true">
+            <use href="#clock" />
+          </svg>
+          {text('Hero time')}
         </div>
-        <p class={styles.demoNote}>
-          <span>{text('Demo note')}</span>
-          {currentLanguage.value !== 'en' && <span>{text('Demo language note')}</span>}
-        </p>
-      </div>
-      <ClipPlayer
-        key={selected}
-        source={selected === 'week' ? landingMedia.week : landingMedia.detail}
-        poster={selected === 'week' ? landingMedia.weekPoster : landingMedia.detailPoster}
-        label={text(selected === 'week' ? 'Try week' : 'Try detail')}
-      />
-    </section>
-  );
-}
-function UseCases() {
-  const cases: { title: LandingKey; description: LandingKey }[] = [
-    { title: 'Habits title', description: 'Habits description' },
-    { title: 'Projects title', description: 'Projects description' },
-    { title: 'Reflection title', description: 'Reflection description' },
-  ];
-  return (
-    <section class={styles.section} id="use-cases" aria-labelledby="use-cases-title">
-      <h2 id="use-cases-title">{text('Use cases title')}</h2>
-      <div class={styles.useCases}>
-        {cases.map((item) => (
-          <article key={item.title}>
-            <h3>{text(item.title)}</h3>
-            <p>{text(item.description)}</p>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-function Ownership() {
-  return (
-    <section class={styles.ownership}>
-      <article class={styles.target}>
-        <h2>{text('Target title')}</h2>
-        <p>{text('Target description')}</p>
-        <p class={styles.targetNote}>{text('Target note')}</p>
-      </article>
-      <article class={styles.control}>
-        <h2>{text('Control title')}</h2>
-        <p>{text('Control description')}</p>
-        <p class={styles.targetNote}>{text('Control note')}</p>
-        <a class={styles.textAction} href="/privacy">
-          {text('Read privacy')}
-          <span data-inline-arrow aria-hidden="true">
-            {'\u00a0\u00a0→'}
+        <h1 id="headline">
+          {first}
+          {'\n'}
+          <br />
+          <span class="marked">
+            {second}
+            <svg class="swoosh" viewBox="0 0 350 22" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M1 14Q120 -5 297 5Q351 8 349 14Q343 17 310 15Q183 9 10 21Q-1 22 1 14Z" />
+            </svg>
           </span>
-        </a>
-      </article>
+        </h1>
+        <p>{text('Hero description')}</p>
+        <div class="actions">
+          <a class="cta" href="/">
+            {text('Start using Daymerit')}{' '}
+            <svg aria-hidden="true">
+              <use href="#right" />
+            </svg>
+          </a>
+          <a class="more" href="#start">
+            {text('How it works')}{' '}
+            <svg aria-hidden="true">
+              <use href="#down" />
+            </svg>
+          </a>
+        </div>
+      </div>
+      <div class="portrait">
+        <Actor name="chair" class="chair" label={text('Chair')} />
+        <div class="caption ink">
+          {text('Meet')}
+          <svg viewBox="0 0 123 61" aria-hidden="true">
+            <path d="M121 2C113 36 52 65 4 44m18-8L3 44l15 15" />
+          </svg>
+        </div>
+      </div>
     </section>
   );
 }
-function FinalAction() {
+
+function Rebalance() {
   return (
-    <section class={styles.final}>
-      <h2>{text('Final title')}</h2>
-      <p>{text('Final description')}</p>
-      <a class={styles.primaryAction} href="/">
-        {text('Get started')}
-        <Arrow />
-      </a>
+    <aside class="rethink">
+      <div class="wrap">
+        <div>
+          <div class="ink">{text('Mug note')}</div>
+          <h2>{text('Mug title')}</h2>
+          <p>{text('Mug story')}</p>
+          <p>{text('Mug advice')}</p>
+        </div>
+        <div class="mug" aria-hidden="true">
+          <Actor name="mug" />
+          <svg viewBox="0 0 200 200">
+            <path d="M134 6Q134 33 115 34Q135 34 134 61Q135 35 154 34Q135 33 134 6Z" />
+            <path d="M160 4Q160 15 152 16Q160 16 160 27Q161 16 168 16Q161 15 160 4Z" />
+            <path d="M20 111Q20 127 8 128Q20 128 20 145Q21 128 34 128Q21 127 20 111Z" />
+          </svg>
+          <div class="ink">+5</div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function Invitation() {
+  return (
+    <section class="finish" aria-labelledby="finish-title">
+      <div class="wrap split">
+        <div>
+          <h2 id="finish-title">{text('Final title')}</h2>
+          <a class="cta" href="/">
+            {text('Get started')}{' '}
+            <svg aria-hidden="true">
+              <use href="#right" />
+            </svg>
+          </a>
+          <p>{text('Sign in note')}</p>
+        </div>
+        <Actor name="peek" class="peek" label={text('Peek')} />
+      </div>
     </section>
   );
 }
+
 function Footer() {
   return (
-    <footer class={styles.footer}>
-      <Brand />
-      <nav aria-label={text('Footer navigation')}>
-        <a href={SOURCE_URL}>{text('GitHub')}</a>
-        <a href={DOCS_SITE_URL}>{text('Documentation')}</a>
-        <a href="/privacy">{text('Privacy')}</a>
-        <a href="/terms">{text('Terms')}</a>
-        <a href={`mailto:${SUPPORT_EMAIL}`}>{text('Support')}</a>
-      </nav>
-      <a class={styles.backToTop} href="#top" aria-label={text('Back to top')}>
-        ↑
-      </a>
+    <footer>
+      <div class="wrap">
+        <Brand />
+        <div class="links">
+          <a href={DOCS_SITE_URL}>{text('Documentation')}</a>
+          <a href={SOURCE_URL}>{text('GitHub')}</a>
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{text('Support')}</a>
+          <span class="legal-links">
+            <a href="/privacy">{text('Read privacy')}</a>
+            <a href="/terms">{text('Terms')}</a>
+          </span>
+        </div>
+        <a class="icon" href="#top" aria-label={text('Top')}>
+          <svg aria-hidden="true">
+            <use href="#down" />
+          </svg>
+        </a>
+      </div>
     </footer>
   );
 }
+
 export function LandingPage() {
   const language = currentLanguage.value;
+  const [award, setAward] = useState<ReadingAward>(null);
+  const [running, toggle] = useLandingMotion();
   useLayoutEffect(() => {
     document.title = text('Page title');
-    document.documentElement.lang = language;
+    document.documentElement.lang = campaignLanguage(language);
     document
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', text('Page description'));
   }, [language]);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('paused', !running);
+  }, [running]);
+  useSlidingChoices();
   return (
-    <div class={styles.page}>
-      <Header />
-      <main>
+    <MotionContext.Provider value={running}>
+      <Symbols />
+      <a class="skip" href="#main">
+        {text('Skip')}
+      </a>
+      <Header running={running} toggle={toggle} />
+      <main id="main">
         <Hero />
-        <Workflow />
-        <StepPreview />
-        <UseCases />
-        <Ownership />
-        <FinalAction />
+        <Log award={award?.points ?? null} onAward={(points) => setAward({ points })} />
+        <Life />
+        <Guide award={award} />
+        <Priorities award={award} />
+        <Scale />
+        <Week />
+        <Rebalance />
+        <Faq />
+        <Invitation />
       </main>
       <Footer />
-    </div>
+    </MotionContext.Provider>
   );
 }

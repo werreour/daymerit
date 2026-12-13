@@ -8,7 +8,7 @@ const REFERENCE_WEEK_DATES = Array.from(
 
 export type DateFormatOptions = Pick<
   Intl.DateTimeFormatOptions,
-  'year' | 'month' | 'day' | 'weekday' | 'dateStyle'
+  'year' | 'month' | 'day' | 'weekday' | 'dateStyle' | 'timeStyle'
 >;
 
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -50,7 +50,7 @@ export function cachedDateFormatter(
   locale: string,
   options: DateFormatOptions,
 ): Intl.DateTimeFormat {
-  const key = `opt|${locale}|${options.year ?? ''}|${options.month ?? ''}|${options.day ?? ''}|${options.weekday ?? ''}|${options.dateStyle ?? ''}`;
+  const key = `opt|${locale}|${options.year ?? ''}|${options.month ?? ''}|${options.day ?? ''}|${options.weekday ?? ''}|${options.dateStyle ?? ''}|${options.timeStyle ?? ''}`;
   return getOrCreateDateFormatter(key, locale, options);
 }
 

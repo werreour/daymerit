@@ -565,6 +565,7 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
     const profile = {
       id: userId,
       language: 'en',
+      theme: 'dark' as const,
       time_zone: 'UTC',
       created_at: '2026-01-01 00:00:00',
     };
@@ -601,6 +602,7 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
       chatId,
       text: '5 points',
     });
+    assert.deepEqual(recentOpened.profile, { language: 'en', time_zone: 'UTC' });
     assert.deepEqual(
       recentOpened.threads.map((thread) => thread.id),
       ['latest-thread'],

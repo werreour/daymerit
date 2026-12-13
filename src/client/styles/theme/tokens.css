@@ -1,5 +1,7 @@
 :root {
   color-scheme: light;
+  --base: #fff;
+  --surface: #fff;
   --ink: #1d2722;
   --muted: #56655c;
   --line: #e3e9e3;
@@ -7,6 +9,21 @@
   --soft: #edf2eb;
   --lime: #d7edaf;
   --negative: #93453d;
+  --border: #dfe6dc;
+  --positive: #486b40;
+  --accent-soft: #edf6df;
+  --accent-hover: #dce8cb;
+  --accent-border: #b7cbab;
+  --danger-soft: #fdf3f1;
+  --danger-hover: #f8eae6;
+  --danger-line: #eed6d0;
+  --danger-action: #a34632;
+  --danger-action-hover: #8f3926;
+  --on-danger: #fff;
+  --lime-hover: #c9e69d;
+  --on-lime: #1d2722;
+  --focus: #486b40;
+  --scrim: rgba(20, 31, 22, 0.48);
   --widget-width: 332px;
   --card-shadow: 0 2px 3px #2138250b;
   font:
@@ -16,7 +33,66 @@
     'Segoe UI',
     sans-serif;
   color: var(--ink);
-  background: #fff;
+  background: var(--base);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --base: #112219;
+  --surface: #1a3025;
+  --ink: #f1f6ef;
+  --muted: #b4c7bb;
+  --line: #354f40;
+  --border: #62816e;
+  --paper: #20392c;
+  --soft: #2b4736;
+  --lime: #bde993;
+  --lime-hover: #b0dc83;
+  --on-lime: #19321e;
+  --positive: #bce996;
+  --accent-soft: #29472d;
+  --accent-hover: #3c593d;
+  --accent-border: #557d44;
+  --negative: #ffa69a;
+  --danger-soft: #402a28;
+  --danger-hover: #59332e;
+  --danger-line: #81504a;
+  --danger-action: var(--negative);
+  --danger-action-hover: #ffbeb3;
+  --on-danger: #35160f;
+  --focus: #bde993;
+  --scrim: rgb(1 9 5 / 62%);
+  --card-shadow: 0 2px 6px #030e0966;
+  --guide-poster-filter: brightness(0.85);
+
+  /* Components with distinct light shades use a shared dark color and a local light fallback. */
+  --dark-accent-border: var(--accent-border);
+  --dark-accent-hover: var(--accent-hover);
+  --dark-accent-soft: var(--accent-soft);
+  --dark-base: var(--base);
+  --dark-border: var(--border);
+  --dark-calendar-scrim: color-mix(in srgb, var(--scrim) 73%, transparent);
+  --dark-danger-hover: var(--danger-hover);
+  --dark-danger-line: var(--danger-line);
+  --dark-danger-soft: var(--danger-soft);
+  --dark-focus: var(--focus);
+  --dark-ink: var(--ink);
+  --dark-lime: var(--lime);
+  --dark-lime-hover: var(--lime-hover);
+  --dark-line: var(--line);
+  --dark-media-control: rgba(17, 34, 25, 0.91);
+  --dark-media-panel: rgba(17, 34, 25, 0.96);
+  --dark-menu-shadow: #0005;
+  --dark-muted: var(--muted);
+  --dark-negative: var(--negative);
+  --dark-on-lime: var(--on-lime);
+  --dark-panel-scrim: color-mix(in srgb, var(--scrim) 42%, transparent);
+  --dark-paper: var(--paper);
+  --dark-positive: var(--positive);
+  --dark-scrim: var(--scrim);
+  --dark-selected-accent: color-mix(in srgb, var(--accent-soft), var(--lime) 9%);
+  --dark-soft: var(--soft);
+  --dark-tab-shadow: #0003;
 }
 
 /* Native cross-document view transitions and shared keyframes stay verbatim outside Stylis. */

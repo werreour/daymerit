@@ -64,8 +64,12 @@ export const globals = css`
       opacity: 0.5;
     }
 
+    :root.dark button:disabled {
+      opacity: 0.7;
+    }
+
     :focus-visible {
-      outline: 2px solid #486b40;
+      outline: 2px solid var(--focus);
       outline-offset: 3px;
     }
 
@@ -84,7 +88,7 @@ export const globals = css`
       width: min(340px, calc(100% - 38px));
       padding: 22px;
       color: inherit;
-      background: white;
+      background: var(--surface);
       border: 1px solid var(--line);
       border-radius: 18px;
       box-shadow: var(--card-shadow);

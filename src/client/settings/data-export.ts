@@ -242,6 +242,7 @@ For other personal-data requests or deletion, contact ${SUPPORT_EMAIL}.
 - Account ID: ${inline(profile.id)}
 - Created: ${inline(profile.created_at)}
 - Language: ${inline(profile.language)}
+- Theme: ${inline(profile.theme ?? 'Not set')}
 - Point target: ${profile.target?.points ?? DEFAULT_TARGET.points} per ${profile.target?.period ?? DEFAULT_TARGET.period}
 - Uses default target: ${String(profile.target?.usesDefaultTarget ?? true)}
 - Time zone: ${inline(profile.time_zone || 'Not set')}

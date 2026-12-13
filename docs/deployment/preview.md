@@ -6,7 +6,7 @@ description: Provision a disposable Cloudflare installation, restrict who can us
 Use preview when you need to test a trusted branch with live Telegram, email or AI. For a walkthrough without external traffic, [run the isolated local demo](../self-hosting/local-development.md).
 
 :::caution[Every successful preview release starts empty]
-Releasing even the same commit again clears application data in the preview database. Keep real accounts, backups and any data you want to retain elsewhere.
+Releasing even the same commit again clears application data in the preview database. Use only synthetic fixtures. Never seed preview with real user data.
 :::
 
 ## Provision independent resources

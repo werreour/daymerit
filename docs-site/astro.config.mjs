@@ -49,7 +49,7 @@ export default defineConfig({
         {
           label: 'Operations',
           items: [
-            { label: 'Backups and upgrades', slug: 'operations/backups-and-upgrades' },
+            { label: 'D1 recovery and upgrades', slug: 'operations/backups-and-upgrades' },
             { label: 'Security model', slug: 'operations/security-model' },
             { label: 'Troubleshooting', slug: 'operations/troubleshooting' },
           ],

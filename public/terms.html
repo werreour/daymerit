@@ -9,20 +9,33 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#D6EBAE" />
+    <meta name="theme-color" content="#D6EBAE" data-light="#D6EBAE" data-dark="#112219" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <title>Terms of use · Daymerit</title>
+    <script src="/theme.js"></script>
     <style>
       :root {
         color-scheme: light;
+        --ink: #1d2722;
+        --muted: #58665d;
+        --soft: #eef3e9;
         font:
           16px/1.7 -apple-system,
           BlinkMacSystemFont,
           'Segoe UI',
           sans-serif;
-        color: #1d2722;
-        background: #fff;
+        color: var(--ink);
+        background: var(--base, #fff);
+      }
+      :root.dark {
+        color-scheme: dark;
+        --ink: #f1f6ef;
+        --muted: #b4c7bb;
+        --soft: #2b4736;
+        --base: #112219;
+        --focus: #bde993;
+        --line: #354f40;
       }
       * {
         box-sizing: border-box;
@@ -36,7 +49,7 @@
         -webkit-tap-highlight-color: transparent;
       }
       a:focus-visible {
-        outline: 2px solid #49683e;
+        outline: 2px solid var(--focus, #49683e);
         outline-offset: 5px;
         border-radius: 4px;
       }
@@ -54,7 +67,7 @@
       header a {
         text-decoration: none;
         font-size: 13px;
-        color: #58665d;
+        color: var(--muted);
         min-height: 44px;
         display: inline-flex;
         align-items: center;
@@ -72,11 +85,11 @@
         border-radius: 9px;
       }
       .source-icon:hover {
-        background: #eef3e9;
-        color: #1d2722;
+        background: var(--soft);
+        color: var(--ink);
       }
       header .brand {
-        color: #1d2722;
+        color: var(--ink);
         font-size: 24px;
         font-weight: 750;
         letter-spacing: -1px;
@@ -101,11 +114,11 @@
         border-radius: 12px;
         text-decoration: none;
         font-size: 14px;
-        color: #58665d;
+        color: var(--muted);
       }
       nav a[aria-current] {
-        background: #eef3e9;
-        color: #1d2722;
+        background: var(--soft);
+        color: var(--ink);
         font-weight: 650;
       }
       main {
@@ -113,7 +126,7 @@
         animation: appear 220ms ease-out;
       }
       .eyebrow {
-        color: #58665d;
+        color: var(--muted);
         font-size: 13px;
         margin: 0 0 12px;
       }
@@ -125,7 +138,7 @@
       }
       .summary {
         font-size: 19px;
-        color: #58665d;
+        color: var(--muted);
         margin: 16px 0 40px;
       }
       section {
@@ -154,10 +167,10 @@
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        border-top: 1px solid #e1e7de;
+        border-top: 1px solid var(--line, #e1e7de);
         padding: 24px 0 36px;
         font-size: 13px;
-        color: #58665d;
+        color: var(--muted);
       }
       footer a {
         display: inline-flex;

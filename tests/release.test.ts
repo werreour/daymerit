@@ -1,4 +1,9 @@
-import { ReleaseError, required, siteSettings } from '../scripts/release/installation.js';
+import {
+  checkReleaseContext,
+  ReleaseError,
+  required,
+  siteSettings,
+} from '../scripts/release/installation.js';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,6 +53,37 @@ function credentials() {
     BACKUP_READY: 'true',
   };
 }
+
+test('production publishing requires the Deploy job even when readiness is confirmed', () => {
+  const dispatch = {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_JOB: 'publish',
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REPOSITORY: 'owner/fork',
+    GITHUB_WORKFLOW_REF: 'owner/fork/.github/workflows/deploy.yml@refs/heads/main',
+  };
+  checkReleaseContext('production', 'publish', dispatch);
+  checkReleaseContext('production', 'package', {});
+  checkReleaseContext('production', 'dry-run', {});
+  checkReleaseContext('preview', 'deploy', {});
+  for (const mode of ['deploy', 'publish']) {
+    assert.throws(
+      () => checkReleaseContext('production', mode, { BACKUP_READY: 'true' }),
+      ReleaseError,
+    );
+  }
+  for (const override of [
+    { GITHUB_JOB: 'check' },
+    { GITHUB_EVENT_NAME: 'pull_request' },
+    { GITHUB_WORKFLOW_REF: 'owner/fork/.github/workflows/deploy.yml@refs/heads/other' },
+    { GITHUB_WORKFLOW_REF: 'owner/fork/.github/workflows/quality.yml@refs/heads/main' },
+  ]) {
+    assert.throws(
+      () => checkReleaseContext('production', 'publish', { ...dispatch, ...override }),
+      ReleaseError,
+    );
+  }
+});
 
 test('release diagnostics identify missing settings without including their contents', () => {
   assert.throws(

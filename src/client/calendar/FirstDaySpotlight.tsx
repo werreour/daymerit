@@ -192,12 +192,7 @@ function SpotlightMask({ rects }: { rects: readonly SpotlightRect[] }) {
           ))}
         </mask>
       </defs>
-      <rect
-        width="100%"
-        height="100%"
-        fill="rgba(20, 31, 22, 0.48)"
-        mask="url(#first-day-spotlight-mask)"
-      />
+      <rect width="100%" height="100%" fill="var(--scrim)" mask="url(#first-day-spotlight-mask)" />
       {rects.map((rect, index) => (
         <rect
           key={index}

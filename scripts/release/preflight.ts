@@ -12,7 +12,7 @@ if (args.length === 1 && args[0] === '--config-only') {
   siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
   runtimeValues(config, target, { ...process.env, PREVIEW_GENERATION: 'preflight' });
   console.log(
-    'Release settings checked locally. Verify delivery, backups and migration compatibility before deployment.',
+    'Release settings checked locally. Verify delivery, D1 recovery readiness and migration compatibility before deployment.',
   );
 } else {
   throw Error('Usage: npm run preflight -- [--config-only]');

@@ -8,7 +8,7 @@ export const assistantTabs = css`
   align-items: stretch;
   gap: 0;
   padding: 4px;
-  background: #f0f3ed;
+  background: var(--dark-base, #f0f3ed);
   border-radius: 12px;
   margin-bottom: 16px;
   overflow-x: auto;
@@ -26,8 +26,10 @@ export const assistantTabIndicator = css`
   left: 0;
   width: var(--indicator-width, calc((100% - 8px) / 5));
   border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 1px 3px #1d272214;
+  background: var(--dark-soft, #fff);
+  box-shadow:
+    0 1px 3px var(--dark-tab-shadow, #1d272214),
+    inset 0 0 0 1px var(--dark-accent-border, transparent);
   transform: translateX(var(--indicator-x, 4px));
   pointer-events: none;
   transition:

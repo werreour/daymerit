@@ -43,7 +43,7 @@ export const oauthError = css`
 export const oauthApprove = css`
   &:enabled {
     background: var(--lime);
-    color: var(--ink);
+    color: var(--on-lime);
   }
 
   &:disabled {
@@ -70,6 +70,6 @@ export const approvalForm = css`
     padding: 12px;
     font: inherit;
     border-radius: 10px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--dark-border, var(--line));
   }
 `;

@@ -25,7 +25,7 @@ export const monthPickerDialog = css`
 export const monthPickerHeading = css`
   margin: 0 -25px;
   padding: 20px 25px 14px;
-  border-bottom: 1px solid #eef1eb;
+  border-bottom: 1px solid var(--dark-line, #eef1eb);
 
   @media (max-width: 760px) {
     margin: 0 -22px;
@@ -96,8 +96,8 @@ export const selectTrigger = css`
   height: auto;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid #dfe6dc;
-  background: #fafbf9;
+  border: 1px solid var(--border);
+  background: var(--dark-paper, #fafbf9);
   border-radius: 10px;
   text-align: left;
   font-size: 15px;
@@ -107,21 +107,21 @@ export const selectTrigger = css`
   .${icon} {
     width: 15px;
     height: 15px;
-    color: #64705e;
+    color: var(--dark-muted, #64705e);
   }
 
   &:hover {
-    border-color: #b7c8ad;
+    border-color: var(--dark-positive, #b7c8ad);
   }
 
   &[aria-expanded='true'] {
-    border-color: #93af7e;
-    background: white;
+    border-color: var(--dark-focus, #93af7e);
+    background: var(--surface);
   }
 `;
 
 export const optionHighlighted = css`
-  background: #e7efdc;
+  background: var(--dark-soft, #e7efdc);
 `;
 
 export const selectOptions = css`
@@ -134,8 +134,8 @@ export const selectOptions = css`
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 5px;
-  background: #fff;
-  border: 1px solid #e0e7dc;
+  background: var(--surface);
+  border: 1px solid var(--dark-line, #e0e7dc);
   border-radius: 12px;
   box-shadow:
     0 6px 12px #20332110,
@@ -154,17 +154,17 @@ export const selectOptions = css`
   }
 
   [aria-selected='true'] {
-    background: #edf4e3;
+    background: var(--dark-accent-soft, #edf4e3);
     font-weight: 650;
 
     &::after {
       content: '✓';
       font-size: 13px;
-      color: #4a6b30;
+      color: var(--dark-positive, #4a6b30);
     }
   }
 
   .${optionHighlighted}, [role='option']:hover {
-    background: #e7efdc;
+    background: var(--dark-soft, #e7efdc);
   }
 `;

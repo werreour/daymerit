@@ -19,7 +19,7 @@ export const tokenList = css`
     align-items: center;
     gap: 12px;
     padding: 12px 0;
-    border-bottom: 1px solid #e2e8de;
+    border-bottom: 1px solid var(--dark-line, #e2e8de);
     overflow-wrap: anywhere;
 
     button {
@@ -48,7 +48,7 @@ export const embeddedSection = css`
   padding: 20px 24px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: white;
+  background: var(--surface);
 
   > h3 {
     margin: 0;
@@ -57,10 +57,10 @@ export const embeddedSection = css`
 
   button {
     min-height: 44px;
-    border: 1px solid #d9e2d5;
+    border: 1px solid var(--dark-line, #d9e2d5);
     border-radius: 10px;
     padding: 0 14px;
-    background: #f5f8f2;
+    background: var(--dark-paper, #f5f8f2);
     color: var(--ink);
     font: inherit;
     font-size: 14px;
@@ -76,8 +76,8 @@ export const embeddedSection = css`
 
   @media (hover: hover) {
     button:hover:not(:disabled) {
-      background: #e9f0e4;
-      border-color: #c5d4be;
+      background: var(--dark-soft, #e9f0e4);
+      border-color: var(--dark-border, #c5d4be);
     }
   }
 

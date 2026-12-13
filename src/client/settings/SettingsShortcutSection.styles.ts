@@ -35,9 +35,9 @@ export const embeddedValueBox = css`
   display: flex;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid #e0e7dc;
+  border: 1px solid var(--dark-line, #e0e7dc);
   border-radius: 9px;
-  background: #fafbf8;
+  background: var(--dark-paper, #fafbf8);
   color: var(--ink);
   font-size: 13px;
   line-height: 1.4;
@@ -69,7 +69,7 @@ export const embeddedActionButton = css`
     cursor: pointer;
     border: 0;
     border-radius: 9px;
-    background: #edf2e8;
+    background: var(--dark-soft, #edf2e8);
     color: var(--ink);
     font: inherit;
     font-size: 13px;
@@ -81,7 +81,7 @@ export const embeddedActionButton = css`
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #e1ead9;
+      background: var(--dark-accent-hover, #e1ead9);
     }
   }
 
@@ -96,10 +96,10 @@ export const embeddedDangerButton = css`
     flex-shrink: 0;
     white-space: nowrap;
     cursor: pointer;
-    border: 1px solid #eed6d0;
+    border: 1px solid var(--danger-line);
     border-radius: 9px;
-    background: #fbf3f1;
-    color: #93453d;
+    background: var(--dark-danger-soft, #fbf3f1);
+    color: var(--negative);
     font: inherit;
     font-size: 13px;
     font-weight: 550;
@@ -110,8 +110,8 @@ export const embeddedDangerButton = css`
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #f6e6e1;
-      border-color: #e3c1b8;
+      background: var(--dark-danger-hover, #f6e6e1);
+      border-color: var(--dark-negative, #e3c1b8);
     }
   }
 
@@ -136,7 +136,7 @@ export const fieldLabel = css`
 `;
 
 export const activeMark = css`
-  color: #486b40;
+  color: var(--positive);
 `;
 
 export const nowrapDate = css`
@@ -158,9 +158,9 @@ export const confirmBox = css`
   display: grid;
   gap: 10px;
   padding: 12px;
-  border: 1px solid #ecd5cf;
+  border: 1px solid var(--dark-danger-line, #ecd5cf);
   border-radius: 10px;
-  background: #fdf8f7;
+  background: var(--dark-danger-soft, #fdf8f7);
 
   p {
     margin: 0;
@@ -176,15 +176,15 @@ export const dangerConfirmButton = css`
     padding: 0 14px;
     border: 0;
     border-radius: 10px;
-    background: #a34632;
-    color: #fff;
+    background: var(--danger-action);
+    color: var(--on-danger);
     font-size: 14px;
     font-weight: 600;
   }
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #8f3926;
+      background: var(--danger-action-hover);
     }
   }
 `;
@@ -193,9 +193,9 @@ export const cancelButton = css`
   && {
     min-height: 44px;
     padding: 0 14px;
-    border: 1px solid #dce3da;
+    border: 1px solid var(--dark-line, #dce3da);
     border-radius: 10px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 14px;
     font-weight: 500;
@@ -213,9 +213,9 @@ export const copyButton = css`
     flex-shrink: 0;
     min-height: 40px;
     padding: 0 12px;
-    border: 1px solid #cedcc0;
+    border: 1px solid var(--dark-accent-border, #cedcc0);
     border-radius: 8px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 13.5px;
     font-weight: 550;
@@ -223,7 +223,7 @@ export const copyButton = css`
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #e6efd9;
+      background: var(--dark-accent-soft, #e6efd9);
     }
   }
 `;

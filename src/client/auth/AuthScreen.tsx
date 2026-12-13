@@ -1,5 +1,6 @@
 import { cx } from '@linaria/core';
 import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { ThemeToggle } from '../theme/ThemeControls.js';
 import { SOURCE_URL } from '../../shared/config.js';
 import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
 import { sessionStore, type AuthMode } from '../stores/index.js';
@@ -49,6 +50,7 @@ function AuthHeader({
             <use href="#icon-github" />
           </svg>
         </a>
+        <ThemeToggle location="auth" />
         <button
           type="button"
           class={styles.loginLanguage}

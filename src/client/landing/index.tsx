@@ -1,4 +1,4 @@
-import '../styles/theme/index.js';
+import './landing.css';
 import { hydrate } from 'preact';
 import { revealApp } from '../boot.js';
 import { setupAppInteractions } from '../ui/interactions.js';
@@ -11,4 +11,6 @@ if (root) {
   hydrate(<LandingPage />, root);
 }
 initializeLandingLanguage();
-void revealApp();
+// Show the fallback font if the first visit is on a slow connection.
+const fontDeadline = new Promise<void>((resolve) => setTimeout(resolve, 300));
+void revealApp(Promise.race([document.fonts.ready, fontDeadline]));

@@ -9,7 +9,7 @@ Use **Actions → Deploy → Run workflow** in your repository to release the ap
 | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Install Daymerit for the first time     | [Create your resources](../self-hosting/quickstart.md) and [configure GitHub](environments.md) |
 | Try a trusted branch with live services | [Prepare preview](preview.md)                                                                  |
-| Upgrade an existing installation        | [Check migrations and backups](production.md)                                                  |
+| Upgrade an existing installation        | [Check migrations and recovery readiness](production.md)                                       |
 | Investigate an interrupted run          | [Find the last completed phase](recovery.md)                                                   |
 | Update only this documentation site     | [Publish with GitHub Pages](github-pages.md)                                                   |
 
@@ -31,6 +31,8 @@ Only the repository owner can start this [workflow](https://github.com/werreour/
 | ------------ | ------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | `preview`    | `release/calendar` | Leave unchecked                                        | Replaces the preview build and clears preview application data on activation |
 | `production` | `main`             | Required for pending migrations, including an empty D1 | Applies production migrations and publishes the app to the configured host   |
+
+Only the **publish** job in Deploy may apply production migrations. The [production checklist](production.md) explains how to verify readiness using Cloudflare metadata and synthetic tests. Never copy user data.
 
 The two branch controls serve different purposes. For example, to test `release/calendar` on preview, run the workflow **from `main`** with **`branch=release/calendar`** and **`target=preview`**. The publisher uses the configuration from the dispatch commit on `main`. The effective target configuration packaged from the application branch must match the configuration derived from that `main` commit exactly. Even a different `compatibility_date` can stop publication after tests pass. Merge configuration changes into `main` first and bring older branches up to date before releasing them.
 

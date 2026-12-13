@@ -14,7 +14,7 @@ on:
         required: true
         options: [preview, production]
       backup_ready:
-        description: For production upgrades I verified the backup, migration compatibility and any required write pause
+        description: I verified an empty target or D1 Time Travel, migration compatibility and any required write pause
         type: boolean
         default: false
 

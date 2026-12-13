@@ -20,7 +20,7 @@ export const sidePanel = css`
   display: none;
 
   @media (min-width: 761px) {
-    background: white;
+    background: var(--base);
     grid-area: rail;
     align-self: start;
     margin-top: 99px;
@@ -45,8 +45,8 @@ export const panelMobileHeader = css`
   z-index: 2;
   margin: 0 -22px;
   padding: 12px 22px 12px;
-  background: white;
-  border-bottom: 1px solid #eef1eb;
+  background: var(--surface);
+  border-bottom: 1px solid var(--dark-line, #eef1eb);
 
   @media (max-width: 420px) {
     margin: 0 -20px;
@@ -133,10 +133,10 @@ export const firstDayReturn = css`
     gap: 6px;
     margin-bottom: 14px;
     padding: 6px 12px 6px 8px;
-    border: 1px solid #d7e2d1;
+    border: 1px solid var(--dark-border, #d7e2d1);
     border-radius: 999px;
-    background: #f5f9f0;
-    color: #2f521e;
+    background: var(--dark-accent-soft, #f5f9f0);
+    color: var(--dark-positive, #2f521e);
     font: inherit;
     font-size: 13px;
     font-weight: 600;
@@ -149,8 +149,8 @@ export const firstDayReturn = css`
     }
 
     &:hover {
-      background: #eaf3df;
-      border-color: #b8cca9;
+      background: var(--dark-soft, #eaf3df);
+      border-color: var(--dark-focus, #b8cca9);
     }
   }
 `;

@@ -28,6 +28,13 @@ test('public notices are accessible before sign-in and cached for offline readin
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy notice');
   await expect(page.getByRole('main')).toContainText('not end-to-end encrypted');
   await expect(page.getByRole('main')).toContainText('xAI');
+  for (const [name, policy] of [
+    ['Telegram', 'https://telegram.org/privacy'],
+    ['WhatsApp', 'https://www.whatsapp.com/legal/privacy-policy'],
+    ['Discord', 'https://discord.com/privacy'],
+  ] as const) {
+    await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', policy);
+  }
   await expect(page.getByRole('main')).toContainText(SUPPORT_EMAIL);
   expect(await page.locator('style').count()).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

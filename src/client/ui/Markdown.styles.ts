@@ -80,7 +80,7 @@ export const markdown = css`
   }
 
   a {
-    color: #355a23;
+    color: var(--dark-positive, #355a23);
     text-decoration: underline;
     text-underline-offset: 3px;
   }

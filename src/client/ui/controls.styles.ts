@@ -56,7 +56,7 @@ export const sheetHandle = css`
       width: 38px;
       height: 4px;
       border-radius: 999px;
-      background: #d2dcd0;
+      background: var(--dark-border, #d2dcd0);
     }
   }
 `;
@@ -96,6 +96,7 @@ export const dialogActions = css`
 
   button[value='apply'] {
     background: var(--lime);
+    color: var(--on-lime);
   }
 `;
 
@@ -108,7 +109,7 @@ export const actionButton = css`
   border: 0;
   border-radius: 9px;
   background: var(--lime);
-  color: var(--ink);
+  color: var(--on-lime);
   font: inherit;
   font-size: 14px;
   font-weight: 650;
@@ -119,7 +120,7 @@ export const actionButton = css`
 
   @media (hover: hover) {
     &:hover {
-      background: #c9e69d;
+      background: var(--lime-hover);
     }
   }
 `;
@@ -127,7 +128,7 @@ export const actionButton = css`
 export const inlineLink = css`
   display: inline-block;
   padding: 10px 0;
-  color: #486b40;
+  color: var(--positive);
   text-decoration: underline;
   text-underline-offset: 4px;
 `;
@@ -142,7 +143,7 @@ export const sourceLink = css`
   font-size: 14px;
 
   &:hover {
-    color: #1d2722;
+    color: var(--ink);
   }
 
   .${icon} {

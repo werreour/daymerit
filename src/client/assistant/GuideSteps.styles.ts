@@ -13,8 +13,8 @@ export const stepNumber = css`
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #f0f4eb;
-  color: #57704a;
+  background: var(--dark-accent-soft, #f0f4eb);
+  color: var(--dark-positive, #57704a);
   font-size: 12px;
   font-weight: 650;
   transition:
@@ -39,6 +39,7 @@ export const guideStep = css`
     align-items: center;
     gap: 12px;
     min-height: 58px;
+    outline-offset: -2px;
     padding: 12px 0;
     font-size: 14px;
     font-weight: 650;
@@ -68,7 +69,7 @@ export const guideStep = css`
 
   &[open] .${stepNumber} {
     background: var(--lime);
-    color: var(--ink);
+    color: var(--on-lime);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -88,7 +89,7 @@ export const assistantOpen = css`
   background: var(--lime);
   font-weight: 650;
   font-size: 14px;
-  color: var(--ink);
+  color: var(--on-lime);
   text-align: center;
   transition:
     background 160ms ease,
@@ -107,7 +108,7 @@ export const assistantOpen = css`
 
   @media (hover: hover) {
     &:hover {
-      background: #c9e69d;
+      background: var(--lime-hover);
     }
   }
 
@@ -176,16 +177,16 @@ export const guidePrompt = css`
   margin: 12px 0;
   border-left: 3px solid var(--lime);
   padding: 10px 12px;
-  background: #f8faf5;
+  background: var(--dark-base, #f8faf5);
   border-radius: 0 8px 8px 0;
   color: var(--ink);
 `;
 
 export const guideCodeBlock = css`
   margin: 12px 0;
-  border: 1px solid #dfe7d9;
+  border: 1px solid var(--dark-line, #dfe7d9);
   border-radius: 10px;
-  background: #f8faf5;
+  background: var(--dark-base, #f8faf5);
   overflow: hidden;
 
   pre {
@@ -205,8 +206,8 @@ export const guideCodeHeader = css`
   justify-content: space-between;
   gap: 8px;
   padding: 6px 8px 6px 12px;
-  border-bottom: 1px solid #e7eee1;
-  background: #f2f6ed;
+  border-bottom: 1px solid var(--dark-line, #e7eee1);
+  background: var(--dark-paper, #f2f6ed);
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);

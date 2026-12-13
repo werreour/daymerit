@@ -19,6 +19,7 @@ const PAGE_SOURCES: Readonly<Record<string, string>> = Object.fromEntries(
 );
 export const PUBLIC_SHELL_FILES = [
   ...Object.values(CANONICAL_PAGES),
+  '/theme.js',
   '/app.js',
   '/connect-page.js',
   '/landing.js',
@@ -37,6 +38,8 @@ export function isShellPage(pathname: string): boolean {
 }
 export const optionalAsset = (path: string) =>
   /^\/password-strength-[a-f0-9]{16}\.js$/.test(path) ||
+  /^\/landing-media\/[a-z-]+-[a-f0-9]{16}\.(webm|woff2)$/.test(path) ||
+  /^\/landing-media\/font-license-[a-f0-9]{16}\.txt$/.test(path) ||
   /^\/(?:landing|connect)-media\/[a-z-]+-[a-f0-9]{16}\.(png|webp|mp4)$/.test(path);
 export function cacheKey(url: URL, navigation: boolean): string | null {
   if (

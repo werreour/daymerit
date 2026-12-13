@@ -90,7 +90,7 @@ export const syncStatus = css`
   padding: 12px 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 4px 20px rgb(25 37 29 / 12%);
   font-size: 14px;
 
@@ -146,8 +146,8 @@ export const calendarShape = css`
   filter: drop-shadow(0 2px 3px #25352412) drop-shadow(0 9px 14px #25352414);
 
   path {
-    fill: #fff;
-    stroke: #e2e8de;
+    fill: var(--surface);
+    stroke: var(--dark-line, #e2e8de);
     stroke-width: 0.8px;
   }
 `;
@@ -185,11 +185,11 @@ export const plannerBookmark = css`
   &:hover,
   &[aria-current] {
     background: transparent;
-    color: #355a23;
+    color: var(--dark-positive, #355a23);
   }
 
   &:active {
-    color: #355a23;
+    color: var(--dark-positive, #355a23);
   }
 
   @media (hover: hover) {
@@ -339,14 +339,14 @@ export const previewCalendar = css`
     position: fixed;
     inset: 0;
     z-index: 3;
-    background: rgba(20, 31, 22, 0.48);
+    background: var(--scrim);
     pointer-events: none;
   }
 
   &:is([data-preview='month'], [data-preview='week'], [data-preview='day']) {
     /* Two veils keep the calendar lighter than the surrounding page. */
     &::before {
-      background: rgb(20 31 22 / 35%);
+      background: var(--dark-calendar-scrim, rgb(20 31 22 / 35%));
     }
 
     .${calendarWidget} {
@@ -357,7 +357,7 @@ export const previewCalendar = css`
         position: fixed;
         inset: 0;
         z-index: 1;
-        background: rgb(20 31 22 / 20%);
+        background: var(--dark-panel-scrim, rgb(20 31 22 / 20%));
         backdrop-filter: blur(0.6px);
         pointer-events: none;
       }
@@ -368,10 +368,14 @@ export const previewCalendar = css`
   &[data-preview='month'] .planner-bookmark[aria-current],
   &[data-preview='day'] [aria-current='date'] {
     z-index: 2;
-    background: #fff;
-    outline: 1px solid #819478;
+    background: var(--dark-soft, #fff);
+    outline: 1px solid var(--dark-focus, #819478);
     box-shadow: none;
     animation: none;
+  }
+
+  &[data-preview='day'] [aria-current='date'] {
+    background: var(--dark-lime, #fff);
   }
 
   @media (max-width: 760px) {

@@ -16,7 +16,7 @@ export const targetDisclosure = css`
     padding: 0 16px;
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: #f6f9f4;
+    background: var(--dark-paper, #f6f9f4);
     color: var(--ink);
     font-size: 15px;
     font-weight: 600;
@@ -26,8 +26,8 @@ export const targetDisclosure = css`
 
     @media (hover: hover) {
       &:hover {
-        background: #eef3ea;
-        border-color: #d2ddd0;
+        background: var(--dark-soft, #eef3ea);
+        border-color: var(--dark-border, #d2ddd0);
       }
     }
 
@@ -41,8 +41,8 @@ export const targetDisclosure = css`
   }
 
   &[open] summary {
-    background: #eef3ea;
-    border-color: #ccd9c8;
+    background: var(--dark-soft, #eef3ea);
+    border-color: var(--dark-border, #ccd9c8);
 
     .${icon} {
       transform: rotate(180deg);
@@ -115,8 +115,8 @@ export const periods = css`
   }
 
   button[aria-pressed='true'] {
-    background: white;
-    color: var(--ink);
+    background: var(--dark-lime, white);
+    color: var(--dark-on-lime, var(--ink));
     box-shadow: 0 1px 4px #20332116;
   }
 `;
@@ -129,19 +129,19 @@ export const targetInput = css`
     flex: 1;
     width: 0;
     min-height: 44px;
-    border-color: #d8e1d5;
+    border-color: var(--dark-border, #d8e1d5);
   }
 
   button {
     flex-shrink: 0;
-    border: 1px solid #cedcc0;
-    background: #e6efd9;
+    border: 1px solid var(--dark-accent-border, #cedcc0);
+    background: var(--dark-accent-soft, #e6efd9);
     font-size: 14px;
     font-weight: 550;
 
     @media (hover: hover) {
       &:hover:not(:disabled) {
-        background: #dce8cb;
+        background: var(--accent-hover);
       }
     }
   }

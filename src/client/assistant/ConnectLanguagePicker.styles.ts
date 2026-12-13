@@ -11,9 +11,9 @@ export const connectLanguagePicker = css`
     gap: 7px;
     min-height: 40px;
     padding: 8px 11px;
-    border: 1px solid #e0e7dc;
+    border: 1px solid var(--dark-line, #e0e7dc);
     border-radius: 11px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     cursor: pointer;
     list-style: none;
@@ -27,7 +27,7 @@ export const connectLanguagePicker = css`
 
   &[open] summary,
   summary:hover {
-    background: #f4f6ef;
+    background: var(--dark-paper, #f4f6ef);
   }
 
   .language-chevron {
@@ -38,12 +38,20 @@ export const connectLanguagePicker = css`
     transform: rotate(180deg);
   }
 
+  @media (max-width: 359px) {
+    summary span {
+      display: none;
+    }
+  }
+
   @media (max-width: 420px) {
     summary {
       gap: 5px;
       padding: 8px 9px;
     }
+  }
 
+  @media (min-width: 360px) and (max-width: 420px) {
     summary svg:first-child {
       display: none;
     }
@@ -61,10 +69,10 @@ export const connectLanguagePicker = css`
     max-height: min(440px, 70dvh);
     overflow-y: auto;
     padding: 10px;
-    background: #fff;
-    border: 1px solid #e0e7dc;
+    background: var(--surface);
+    border: 1px solid var(--dark-line, #e0e7dc);
     border-radius: 16px;
-    box-shadow: 0 8px 28px #263b211a;
+    box-shadow: 0 8px 28px var(--dark-menu-shadow, #263b211a);
   }
 
   button {
@@ -72,7 +80,7 @@ export const connectLanguagePicker = css`
     padding: 10px;
     border: 1px solid transparent;
     border-radius: 9px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font: inherit;
     text-align: left;
@@ -80,12 +88,12 @@ export const connectLanguagePicker = css`
   }
 
   button:hover {
-    background: #f4f6ef;
+    background: var(--dark-paper, #f4f6ef);
   }
 
   button[aria-checked='true'] {
-    background: #f4f6ef;
-    border-color: #b2c5a5;
+    background: var(--dark-accent-soft, #f4f6ef);
+    border-color: var(--dark-accent-border, #b2c5a5);
     font-weight: 600;
   }
 

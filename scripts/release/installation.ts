@@ -5,6 +5,26 @@ import type { Target } from './worker-config.js';
 // Only fixed operator guidance belongs here. Keep service responses and secret values private.
 export class ReleaseError extends Error {}
 
+// Prevent accidental workstation releases. GitHub environment permissions protect live credentials.
+export function checkReleaseContext(target: Target, mode: string, env: NodeJS.ProcessEnv) {
+  if (target !== 'production' || (mode !== 'deploy' && mode !== 'publish')) {
+    return;
+  }
+  if (
+    mode !== 'publish' ||
+    env.GITHUB_ACTIONS !== 'true' ||
+    env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+    env.GITHUB_JOB !== 'publish' ||
+    !env.GITHUB_REPOSITORY ||
+    env.GITHUB_WORKFLOW_REF !==
+      `${env.GITHUB_REPOSITORY}/.github/workflows/deploy.yml@refs/heads/main`
+  ) {
+    throw new ReleaseError(
+      'Run production migrations and releases through GitHub Actions → Deploy.',
+    );
+  }
+}
+
 export function required(name: string, env: NodeJS.ProcessEnv = process.env) {
   const value = env[name]?.trim();
   if (!value || /^(change-me|replace-)/i.test(value)) {

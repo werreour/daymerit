@@ -5,7 +5,7 @@ import { icon } from '../ui/controls.styles.js';
 export const accountCard = css`
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface);
 `;
 
 export const accountRow = css`
@@ -44,7 +44,7 @@ export const accountEmailValue = css`
 `;
 
 export const verifiedMark = css`
-  color: #486b40;
+  color: var(--positive);
 `;
 
 export const accountEmptyValue = css`
@@ -57,10 +57,10 @@ export const accountEmptyValue = css`
 export const accountStatusBanner = css`
   margin: 0;
   padding: 9px 12px;
-  border: 1px solid #dce7d3;
+  border: 1px solid var(--dark-accent-border, #dce7d3);
   border-radius: 9px;
-  background: #f2f7ed;
-  color: #36522f;
+  background: var(--dark-accent-soft, #f2f7ed);
+  color: var(--dark-positive, #36522f);
   font-size: 13px;
   line-height: 1.45;
 `;
@@ -83,9 +83,9 @@ export const emailActionPrimary = css`
     justify-content: center;
     min-height: 44px;
     padding: 0 13px;
-    border: 1px solid #d5e0cf;
+    border: 1px solid var(--dark-accent-border, #d5e0cf);
     border-radius: 10px;
-    background: #edf2e8;
+    background: var(--dark-soft, #edf2e8);
     color: var(--ink);
     font-size: 14px;
     font-weight: 550;
@@ -94,8 +94,8 @@ export const emailActionPrimary = css`
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #e3ecd8;
-      border-color: #c5d6bc;
+      background: var(--dark-accent-hover, #e3ecd8);
+      border-color: var(--dark-border, #c5d6bc);
     }
   }
 
@@ -123,9 +123,9 @@ export const settingsEmailLink = css`
     max-width: 100%;
     min-height: 44px;
     padding: 0 12px;
-    border: 1px solid #d9e2d5;
+    border: 1px solid var(--dark-line, #d9e2d5);
     border-radius: 10px;
-    background: #f5f8f2;
+    background: var(--dark-paper, #f5f8f2);
     color: var(--ink);
     font-size: 14px;
     font-weight: 500;
@@ -135,8 +135,8 @@ export const settingsEmailLink = css`
 
     @media (hover: hover) {
       &:hover:not([aria-disabled='true']) {
-        background: #edf2e8;
-        border-color: #c8d6c1;
+        background: var(--dark-soft, #edf2e8);
+        border-color: var(--dark-border, #c8d6c1);
       }
     }
 
@@ -161,8 +161,8 @@ export const settingsEmailLink = css`
   }
 
   &[open] summary {
-    background: #edf2e8;
-    border-color: #b7c9ae;
+    background: var(--dark-soft, #edf2e8);
+    border-color: var(--dark-border, #b7c9ae);
 
     .${icon} {
       transform: rotate(180deg);
@@ -187,7 +187,7 @@ export const addEmailForm = css`
   }
 
   input {
-    border-color: #d8e1d5;
+    border-color: var(--dark-border, #d8e1d5);
     min-height: 44px;
   }
 
@@ -195,14 +195,14 @@ export const addEmailForm = css`
     width: 100%;
     min-height: 44px;
     margin-top: 2px;
-    border: 1px solid #cedcc0;
-    background: #e6efd9;
+    border: 1px solid var(--dark-accent-border, #cedcc0);
+    background: var(--dark-accent-soft, #e6efd9);
     font-size: 14px;
     font-weight: 550;
 
     @media (hover: hover) {
       &:hover:not(:disabled) {
-        background: #dce8cb;
+        background: var(--accent-hover);
       }
     }
   }
@@ -215,10 +215,10 @@ export const removeEmailButton = css`
     justify-content: center;
     min-height: 44px;
     padding: 0 12px;
-    border: 1px solid #ecd5cf;
+    border: 1px solid var(--dark-danger-line, #ecd5cf);
     border-radius: 10px;
-    background: #fdf8f7;
-    color: #9e3f2b;
+    background: var(--dark-danger-soft, #fdf8f7);
+    color: var(--dark-negative, #9e3f2b);
     font-size: 14px;
     font-weight: 500;
     line-height: 1.2;
@@ -226,8 +226,8 @@ export const removeEmailButton = css`
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #faeae6;
-      border-color: #e3bfb6;
+      background: var(--dark-danger-hover, #faeae6);
+      border-color: var(--dark-negative, #e3bfb6);
     }
   }
 
@@ -258,9 +258,9 @@ export const removeEmailConfirm = css`
   display: grid;
   gap: 12px;
   padding: 14px;
-  border: 1px solid #ecd5cf;
+  border: 1px solid var(--dark-danger-line, #ecd5cf);
   border-radius: 10px;
-  background: #fdf8f7;
+  background: var(--dark-danger-soft, #fdf8f7);
 `;
 
 export const removeConfirmText = css`
@@ -282,15 +282,15 @@ export const dangerActionButton = css`
     padding: 8px 16px;
     border: 0;
     border-radius: 10px;
-    background: #a34632;
-    color: #fff;
+    background: var(--danger-action);
+    color: var(--on-danger);
     font-size: 14px;
     font-weight: 600;
   }
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #8f3926;
+      background: var(--danger-action-hover);
     }
   }
 
@@ -304,9 +304,9 @@ export const cancelActionButton = css`
   && {
     min-height: 44px;
     padding: 8px 16px;
-    border: 1px solid #dce3da;
+    border: 1px solid var(--dark-line, #dce3da);
     border-radius: 10px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 14px;
     font-weight: 500;
@@ -347,7 +347,7 @@ export const linkedAccountState = css`
 `;
 
 export const linkedAccountConnected = css`
-  color: #486b40;
+  color: var(--positive);
 `;
 
 export const linkedAccountButton = css`
@@ -356,9 +356,9 @@ export const linkedAccountButton = css`
     white-space: nowrap;
     min-height: 44px;
     padding: 0 14px;
-    border: 1px solid #d9e2d5;
+    border: 1px solid var(--dark-line, #d9e2d5);
     border-radius: 10px;
-    background: #f5f8f2;
+    background: var(--dark-paper, #f5f8f2);
     color: var(--ink);
     font-size: 14px;
     font-weight: 500;
@@ -366,8 +366,8 @@ export const linkedAccountButton = css`
 
   @media (hover: hover) {
     &&:hover:not(:disabled) {
-      background: #edf2e8;
-      border-color: #c8d6c1;
+      background: var(--dark-soft, #edf2e8);
+      border-color: var(--dark-border, #c8d6c1);
     }
   }
 
@@ -394,7 +394,7 @@ export const telegramPendingLink = css`
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f3f6f0;
+  background: var(--dark-paper, #f3f6f0);
   color: var(--ink);
   font-size: 14px;
   font-weight: 550;
@@ -405,8 +405,8 @@ export const telegramPendingLink = css`
     width: 12px;
     height: 12px;
     margin-right: 10px;
-    border: 2px solid #d5dfcc;
-    border-top-color: #486b40;
+    border: 2px solid var(--dark-border, #d5dfcc);
+    border-top-color: var(--positive);
     border-radius: 50%;
     animation: settings-tg-waiting 900ms linear infinite;
   }

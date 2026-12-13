@@ -4,11 +4,11 @@ import { tapTransition } from '../styles/mixins/controls.js';
 export const spotlightTarget = css`
   && {
     z-index: 4;
-    background: #edf6df;
-    color: #2b4e1c;
+    background: var(--accent-soft);
+    color: var(--dark-positive, #2b4e1c);
     border-radius: 9px;
     box-shadow:
-      0 0 0 2px #7fa44a,
+      0 0 0 2px var(--dark-positive, #7fa44a),
       0 0 0 5px rgba(181, 215, 129, 0.36);
     animation: firstDaySpotlight 1.9s ease-in-out infinite;
   }
@@ -23,12 +23,12 @@ export const spotlightTarget = css`
     0%,
     100% {
       box-shadow:
-        0 0 0 2px #7fa44a,
+        0 0 0 2px var(--dark-positive, #7fa44a),
         0 0 0 5px rgba(181, 215, 129, 0.34);
     }
     50% {
       box-shadow:
-        0 0 0 2.5px #6f9838,
+        0 0 0 2.5px var(--dark-focus, #6f9838),
         0 0 0 8px rgba(181, 215, 129, 0.22);
     }
   }
@@ -46,7 +46,7 @@ export const guideAside = css`
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: #fff;
+  background: var(--surface);
   display: grid;
   gap: 18px;
   min-width: 0;
@@ -88,8 +88,8 @@ export const eyebrow = css`
   justify-self: start;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #edf6df;
-  color: #355a23;
+  background: var(--accent-soft);
+  color: var(--dark-positive, #355a23);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.2;
@@ -168,9 +168,9 @@ export const connectorButton = css`
     width: 100%;
     min-height: 44px;
     padding: 10px 12px;
-    border: 1px solid #d7e2d1;
+    border: 1px solid var(--dark-border, #d7e2d1);
     border-radius: 11px;
-    background: #f8fbf5;
+    background: var(--dark-paper, #f8fbf5);
     color: var(--ink);
     font: inherit;
     text-align: left;
@@ -184,8 +184,8 @@ export const connectorButton = css`
 
   @media (hover: hover) {
     &&:hover {
-      background: #eef5e6;
-      border-color: #b8cca9;
+      background: var(--dark-soft, #eef5e6);
+      border-color: var(--dark-focus, #b8cca9);
     }
   }
 `;
@@ -221,7 +221,7 @@ export const highlightChip = css`
     padding: 6px 11px;
     border: 1px solid var(--line);
     border-radius: 999px;
-    background: #fff;
+    background: var(--surface);
     color: var(--muted);
     font: inherit;
     font-size: 12.5px;
@@ -232,7 +232,7 @@ export const highlightChip = css`
 
   @media (hover: hover) {
     &&:hover {
-      border-color: #b7cbab;
+      border-color: var(--dark-focus, #b7cbab);
       color: var(--ink);
     }
   }
@@ -240,9 +240,9 @@ export const highlightChip = css`
 
 export const highlightChipActive = css`
   && {
-    border-color: #88ae55;
-    background: #edf6df;
-    color: #2b4e1c;
+    border-color: var(--dark-accent-border, #88ae55);
+    background: var(--accent-soft);
+    color: var(--dark-positive, #2b4e1c);
   }
 `;
 
@@ -250,9 +250,9 @@ export const highlightCard = css`
   display: grid;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid #e1e8dc;
+  border: 1px solid var(--dark-line, #e1e8dc);
   border-radius: 12px;
-  background: #fafbf8;
+  background: var(--dark-paper, #fafbf8);
 
   p {
     margin: 0;
@@ -276,9 +276,9 @@ export const previewLink = css`
     align-items: center;
     min-height: 34px;
     padding: 5px 11px;
-    border: 1px solid #d5e0cf;
+    border: 1px solid var(--dark-border, #d5e0cf);
     border-radius: 8px;
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font: inherit;
     font-size: 12.5px;
@@ -290,8 +290,8 @@ export const previewLink = css`
 
   @media (hover: hover) {
     &&:hover {
-      background: #eef5e6;
-      border-color: #b7cbab;
+      background: var(--dark-soft, #eef5e6);
+      border-color: var(--dark-focus, #b7cbab);
     }
   }
 `;

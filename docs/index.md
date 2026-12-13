@@ -15,7 +15,7 @@ Daymerit is a private activity calendar. Record activities, keep a personal scor
 ## Choose a destination
 
 - **[Preview](deployment/preview.md)** uses live integrations with restricted access. Choose `preview` in Deploy. Each successful release clears the preview database's application data.
-- **[Production](deployment/production.md)** serves real users. Review migrations and backups before choosing `production` in Deploy.
+- **[Production](deployment/production.md)** serves real users. Review migrations and D1 recovery readiness before choosing `production` in Deploy.
 - **[Documentation](deployment/github-pages.md)** goes to GitHub Pages. Push to `main` and follow Quality.
 
 A green **Quality** run does not mean the application was released. To confirm a release, check the **Deploy** summary and compare the build ID with the target's `/version.json`.
@@ -23,11 +23,11 @@ A green **Quality** run does not mean the application was released. To confirm a
 ## Operate the service
 
 - [Recover a failed release](deployment/recovery.md) or [rehearse a deployment locally](deployment/local-release.md).
-- [Back up and restore D1](operations/backups-and-upgrades.md) before applying schema changes.
+- [Check D1 Time Travel and rehearse with synthetic data](operations/backups-and-upgrades.md) before applying schema changes.
 - [Configure email delivery](self-hosting/email-delivery.md) and [troubleshoot sign-in, queues and browser updates](operations/troubleshooting.md).
 - Review the [security model](operations/security-model.md) and [limits and budgets](reference/limits.md). Daymerit processes account data on the server. It has no end-to-end encryption or offline sync of private records.
 
-Daymerit has no built-in maintenance mode or automatic backup procedure. Operators arrange both. WhatsApp is unavailable.
+Operators arrange any required write pause. Keep recovery in Cloudflare and never copy user data. WhatsApp and Discord connections are planned.
 
 ## Integrate and contribute
 

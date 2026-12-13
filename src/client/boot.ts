@@ -2,7 +2,7 @@ import { registerAppShell } from '../sw/browser/register.js';
 // The document starts invisible, but still lays out, while its first screen settles.
 let revealing: Promise<void> | undefined;
 let shellStarted = false;
-export function revealApp() {
+export function revealApp(fontsReady: Promise<unknown> = document.fonts.ready) {
   // Cache initialization and reset URL cleanup must not wait on fonts or animation frames.
   if (!shellStarted) {
     shellStarted = true;
@@ -15,7 +15,7 @@ export function revealApp() {
     return revealing;
   }
   revealing = (async () => {
-    await document.fonts.ready;
+    await fontsReady;
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );

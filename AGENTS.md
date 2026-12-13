@@ -4,7 +4,7 @@ These instructions apply throughout this repository. Read the relevant [architec
 
 ## Project map
 
-- `src/client/`: Preact, Signals stores, typed API client, i18next catalogs, and colocated Linaria styles.
+- `src/client/`: Preact, Signals stores, typed API client, i18next catalogs, and colocated Linaria styles. The standalone landing page also uses page-scoped `src/client/landing/landing.css`.
 - `src/server/`: Hono HTTP handlers/middleware, application use cases, and account-scoped Drizzle models.
 - `src/server/routes.ts`: the single HTTP route map. Keep authentication, authorization, origin checks, and rate limits visible here.
 - `src/shared/`: browser/server contracts and Zod validation. `src/sw/`: separate browser, worker, and shared service-worker modules.
@@ -20,7 +20,7 @@ These instructions apply throughout this repository. Read the relevant [architec
 - Bind the account in trusted server code before calling models/tools. MCP and bot tools describe **what**, never **whose** data to access. Never accept model-selected account IDs.
 - Events are identified by `(user_id, id)`. Scope every read, mutation, cursor, revision, receipt, and export to the authenticated account.
 - Use Drizzle for ordinary queries; keep explicit SQL when atomic claims, fencing, batches, or query plans make it clearer. Preserve bounded indexed queries and keyset pagination; do not add offset/history scans.
-- Add forward migrations rather than editing applied migrations. Review migration compatibility, backup/restore, and write-pause requirements before production changes.
+- Add forward migrations. Never edit applied migrations. Rehearse upgrades on isolated synthetic fixtures and check Worker compatibility and write-pause requirements.
 - Keep public application CSS inline at build time. The app service worker hard-caches only public shell/assets; APIs, auth, OAuth, MCP, and webhook responses stay network-only.
 - A release generation changes through the existing fingerprint/reset flow. Do not revalidate cached HTML or scripts on every navigation.
 
@@ -35,6 +35,9 @@ These instructions apply throughout this repository. Read the relevant [architec
 
 ## Operational boundaries
 
+- Never clone, dump, export, download or otherwise copy real user data, even temporarily, in part, or for backups, reviews, testing, debugging or releases. Never seed local, preview or staging environments from production. Use synthetic data only. Release authorization never grants access to user records.
+- Keep recovery in Cloudflare D1 Time Travel. Check recovery readiness using metadata only (database identity, migration names and bookmark). Never restore production as a test. Any in-place recovery requires separate explicit authorization.
+- Only the GitHub Actions **Deploy** workflow (`.github/workflows/deploy.yml`) may run production migrations, including initial setup and recovery fixes. Never apply them manually, through local release helpers, or from a reviewer session. Complete review and fixes before dispatch.
 - `.env*`, `.dev.vars*`, private backups, browser profiles, recordings, and `output/` are private local state. Read them only for an authorized task; never print credentials or commit them.
 - Keep the tracked Wrangler configuration local. Resolve installation identities from repository variables and use dedicated resources for each target.
 - Remote migrations, app deployment, repository publication/history rewriting, billing changes, and outbound messages require authorization in the conversation. An explicit request supplies that authorization; do not ask again for already-authorized steps.

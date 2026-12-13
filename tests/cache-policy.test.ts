@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import { cacheKey, localDestination, PUBLIC_SHELL_FILES } from '../src/sw/shared/cache-policy.js';
 import { formatRouteHref } from '../src/client/calendar/route-url.js';
 import { calendarDate } from '../src/client/calendar/model.js';
 import { matchAppPath } from '../src/shared/app-routes.js';
+import { landingMedia } from '../src/shared/landing-media.js';
 
 const origin = 'https://daymerit.test';
 
@@ -69,6 +71,32 @@ describe('service worker cache policy', () => {
       assert.equal(cacheKey(new URL(`/${name}`, origin), true), `/${name}.html`);
       assert.equal(cacheKey(new URL(`/${name}.html`, origin), true), `/${name}.html`);
       assert.equal(cacheKey(new URL(`/${name}?email=secret`, origin), true), null);
+    }
+  });
+
+  test('landing scenes match the published media directory', () => {
+    const files = readdirSync('public/landing-media').map((name) => `/landing-media/${name}`);
+    const scenes = Object.values(landingMedia).flatMap(({ poster, source }) => [poster, source]);
+    assert.deepEqual(new Set(scenes), new Set(files));
+  });
+
+  test('landing clips and fonts are only cached on demand under clean fingerprinted paths', () => {
+    for (const { source, poster } of Object.values(landingMedia)) {
+      assert.equal(cacheKey(new URL(poster, origin), false), poster);
+      assert.equal(cacheKey(new URL(source, origin), false), source);
+      assert.equal(PUBLIC_SHELL_FILES.includes(source), false);
+      assert.equal(cacheKey(new URL(`${source}?lang=en`, origin), false), null);
+    }
+    const font = '/landing-media/onest-latin-0123456789abcdef.woff2';
+    assert.equal(cacheKey(new URL(font, origin), false), font);
+    assert.equal(cacheKey(new URL(`${font}?token=private`, origin), false), null);
+    for (const path of [
+      '/landing-media/clip.webm',
+      '/landing-media/font.woff2',
+      '/landing-media/other-0123456789abcdef.txt',
+      '/api/landing-media/clip-0123456789abcdef.webm',
+    ]) {
+      assert.equal(cacheKey(new URL(path, origin), false), null);
     }
   });
 

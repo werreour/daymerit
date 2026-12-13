@@ -259,7 +259,7 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
     );
     if (pending) {
       adapter.progress('Pending production migrations require backup_ready at dispatch.');
-      throw new ReleaseError('Confirm backup and compatibility before production upgrade.');
+      throw new ReleaseError('Confirm D1 recovery readiness and compatibility in GitHub Deploy.');
     }
   }
   adapter.progress('Applying D1 migrations. A later failure may leave schema changes applied.');

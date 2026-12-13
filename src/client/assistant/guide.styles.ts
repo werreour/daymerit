@@ -8,7 +8,7 @@ export const assistantScreen = css`
   align-items: flex-start;
   justify-content: center;
   padding: 32px 24px 48px;
-  background: white;
+  background: var(--base);
 
   @media (min-height: 850px) and (min-width: 761px) {
     padding-top: 64px;
@@ -83,15 +83,23 @@ export const assistantBrand = css`
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin-inline-end: auto;
+
+  @media (max-width: 420px) {
+    font-size: 17px;
+    gap: 5px;
+  }
 `;
 
 export const assistantHeaderRight = css`
   display: inline-flex;
   align-items: center;
+  margin-inline-start: auto;
   gap: 12px;
 
-  @media (max-width: 420px) {
-    gap: 8px;
+  @media (max-width: 560px) {
+    width: 100%;
+    gap: 4px;
   }
 `;
 
@@ -99,8 +107,8 @@ export const guideError = css`
   margin: 0 0 18px;
   padding: 10px 12px;
   border-radius: 9px;
-  background: #fdf3f1;
-  color: #a34632;
+  background: var(--danger-soft);
+  color: var(--dark-negative, #a34632);
   font-size: 13px;
   line-height: 1.45;
 `;
@@ -125,11 +133,11 @@ export const assistantSubtitle = css`
 `;
 
 export const assistantCard = css`
-  border: 1px solid #e0e7dc;
+  border: 1px solid var(--dark-line, #e0e7dc);
   border-radius: 18px;
   padding: 24px;
   min-height: 422px;
-  background: #fff;
+  background: var(--surface);
   overflow: hidden;
 
   @media (max-width: 420px) {
@@ -153,9 +161,9 @@ export const guideUrlRow = css`
     min-width: 0;
     width: 100%;
     padding: 11px 12px;
-    border: 1px solid #e0e7dc;
+    border: 1px solid var(--dark-border, #e0e7dc);
     border-radius: 9px;
-    background: #fafbf8;
+    background: var(--dark-base, #fafbf8);
     color: var(--ink);
     font: inherit;
     font-size: 13px;
@@ -168,7 +176,7 @@ export const guideCopy = css`
   cursor: pointer;
   border: 0;
   border-radius: 9px;
-  background: #edf3e6;
+  background: var(--dark-accent-soft, #edf3e6);
   padding: 10px 14px;
   min-height: 44px;
   font: inherit;
@@ -183,7 +191,7 @@ export const guideCopy = css`
 
   @media (hover: hover) {
     &:hover {
-      background: #e2eccf;
+      background: var(--dark-selected-accent, #e2eccf);
     }
   }
 
@@ -202,7 +210,7 @@ export const guideLocalNote = css`
   color: var(--muted);
   margin-top: 12px;
   padding: 10px 12px;
-  background: #f4f6ef;
+  background: var(--dark-paper, #f4f6ef);
   border-radius: 8px;
 `;
 
@@ -212,17 +220,17 @@ export const guidePrerequisite = css`
   gap: 8px;
   font-size: 12.5px;
   line-height: 1.55;
-  color: #425246;
+  color: var(--dark-muted, #425246);
   margin-top: 12px;
   padding: 9px 12px;
-  background: #f6f9f2;
-  border: 1px solid #e2eadc;
+  background: var(--dark-paper, #f6f9f2);
+  border: 1px solid var(--dark-line, #e2eadc);
   border-radius: 10px;
 
   svg {
     flex: 0 0 15px;
     margin-top: 2px;
-    color: #5c7c48;
+    color: var(--dark-positive, #5c7c48);
   }
 `;
 
@@ -238,6 +246,7 @@ export const assistantMore = css`
   summary {
     cursor: pointer;
     min-height: 32px;
+    outline-offset: -2px;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }

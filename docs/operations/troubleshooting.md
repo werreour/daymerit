@@ -24,9 +24,9 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 - The release helper requires both Telegram settings, `TELEGRAM_WEBHOOK_SECRET`, `XAI_API_KEY`, a stable 32+ character `PASSWORD_PEPPER` and both Resend settings. Preview requires additional [target settings](../self-hosting/configuration.md#release-and-preview-settings).
 - Check [GitHub variable and secret placement](../deployment/environments.md). For example, `TELEGRAM_BOT_USERNAME` must be an environment variable. Storing it as a secret leaves the input empty. Replace placeholder values. Never print secrets to debug a deploy.
 
-### `npm run deploy` fails during Playwright tests
+### Local dry run fails during Playwright tests
 
-- **Cause**: `npm run deploy` runs browser tests against its checked build. Chromium is not installed on the machine, or hardcoded brand/support assertions broke after rebranding.
+- **Cause**: `npm run release:dry-run` runs browser tests against its checked build. Chromium is not installed on the machine, or hardcoded brand/support assertions broke after rebranding.
 - **Fix**: Install Chromium (`npx playwright install --with-deps chromium`). Check the [public build settings](../deployment/environments.md#repository-variables) if a domain or contact link is wrong.
 
 ### Domain lookup fails after deployment

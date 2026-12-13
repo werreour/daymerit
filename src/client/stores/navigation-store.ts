@@ -229,7 +229,7 @@ class DeferredHistorySync {
 function formatBrowserUrl(href: string) {
   const path = new URL(href, location.href);
   const current = new URL(location.href);
-  for (const key of ['lang', 'oauth', 'reset-sw', '__dm_bust']) {
+  for (const key of ['lang', 'theme', 'oauth', 'reset-sw', '__dm_bust']) {
     const value = current.searchParams.get(key);
     if (value !== null) {
       path.searchParams.set(key, value);

@@ -1,6 +1,7 @@
 import { cx } from '@linaria/core';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { ThemeToggle } from '../theme/ThemeControls.js';
 import { SOURCE_URL } from '../../shared/config.js';
 import { t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore } from '../stores/index.js';
@@ -81,6 +82,7 @@ function CalendarTopbar({
           </svg>
         </a>
         {replayButton}
+        <ThemeToggle location="calendar" />
         <LanguageMenu />
         <button
           type="button"

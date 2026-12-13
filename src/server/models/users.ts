@@ -30,6 +30,7 @@ import {
 } from '../../shared/i18n/languages.js';
 import type { Env, Profile, User } from '../core/types.js';
 import { DEFAULT_TARGET, pointTargetSchema } from '../../shared/targets.js';
+import type { Theme } from '../../shared/theme.js';
 
 export const languages = SUPPORTED_LANGUAGES;
 export const emptyGuide = initialGuide;
@@ -290,7 +291,7 @@ export async function accountVerifiedForConnections(env: Env, userId: string): P
 export async function updateUserPreferences(
   env: Env,
   userId: string,
-  changes: { language?: string; time_zone?: string },
+  changes: { language?: string; theme?: Theme; time_zone?: string },
 ): Promise<void> {
   await database(env).update(users).set(changes).where(eq(users.id, userId)).run();
 }

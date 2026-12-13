@@ -50,7 +50,7 @@ export const eventTime = css`
 `;
 
 export const eventPoints = css`
-  color: #36551c;
+  color: var(--dark-positive, #36551c);
   font-weight: 740;
   font-variant-numeric: tabular-nums;
 `;
@@ -71,7 +71,7 @@ export const detailPoints = css`
   margin-top: 15px;
   padding: 3px 9px;
   border-radius: 8px;
-  background: #eaf5d8;
+  background: var(--dark-accent-soft, #eaf5d8);
 
   @media (max-width: 760px) {
     margin-top: 0;
@@ -79,7 +79,7 @@ export const detailPoints = css`
 `;
 
 export const detailPointsNegative = css`
-  background: #f9eeeb;
+  background: var(--dark-danger-soft, #f9eeeb);
 `;
 
 export const eventField = css`
@@ -171,7 +171,7 @@ export const chartDay = css`
   border-radius: 5px;
 
   &:any-link:hover {
-    background: #f3f6ee;
+    background: var(--dark-soft, #f3f6ee);
   }
 `;
 
@@ -190,7 +190,7 @@ export const chartPlot = css`
     left: -4px;
     right: -4px;
     bottom: var(--target-line);
-    border-top: 1px dashed #b2bea7;
+    border-top: 1px dashed var(--dark-muted, #b2bea7);
   }
 
   &::after {
@@ -207,13 +207,13 @@ export const chartBar = css`
   position: absolute;
   width: 65%;
   left: 17.5%;
-  background: #b6d78e;
+  background: var(--dark-positive, #b6d78e);
   border-radius: 5px 5px 0 0;
   min-height: 2px;
 `;
 
 export const chartBarNegative = css`
-  background: #e5b3a5;
+  background: var(--dark-negative, #e5b3a5);
   border-radius: 0 0 5px 5px;
 `;
 
@@ -237,7 +237,7 @@ export const chartCaption = css`
 `;
 
 export const panelError = css`
-  color: #a34632;
+  color: var(--dark-negative, #a34632);
   margin-top: 15px;
 
   p {
