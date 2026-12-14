@@ -1,3 +1,4 @@
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import { DEFAULT_PUBLIC_URL } from '../src/shared/config.js';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'vitest';
@@ -431,6 +432,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
 
   test('enforces durable once-only quota admission across retries and failed D1 admission batches', async () => {
     // 1. Durable admission: retry after transient failure does NOT double-charge or falsely 429 on #12.
+    await acceptBotRegistration(env, '701', 'en');
     const retrySenderId = 701;
     const retryBotHash = await hash(`bot:${retrySenderId}`);
     const activeWindowReset = Math.floor(Date.now() / 1000) + 60;
@@ -815,6 +817,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
 
   test('retries expired unclaimed leases and isolates transient DB or lease-loss errors during auth callbacks', async () => {
     // An expired, unclaimed lease must retry rather than acknowledge unfinished work.
+    await acceptBotRegistration(env, '851', 'en');
     const lostDuringReply = await telegramWebhook(request(makeScoringUpdate(902, 851)), env, {
       fetcher: async (url, init) => {
         const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
@@ -970,6 +973,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     // Deterministic execution budget exhaustion is terminal on attempt 1 with localized notice (no paid repeats, no raw English leak).
     let loopingXaiCalls = 0;
     const terminalNoticeBodies: string[] = [];
+    await acceptBotRegistration(env, '853', 'ru');
     const terminalLoopRes = await telegramWebhook(
       request({
         update_id: 905,
@@ -1065,7 +1069,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     assert.equal(redeliverLoop.status, 200);
 
     // Uncompactable state overflow is terminal on attempt 1 (no paid repeats, localized notice, committed edits kept).
-    sqlite.prepare('INSERT INTO users(id,language) VALUES(?,?)').run('855', 'ru');
+    sqlite.prepare('INSERT INTO users(id,language,terms_accepted) VALUES(?,?,1)').run('855', 'ru');
     sqlite.prepare('INSERT INTO user_revisions(user_id,version) VALUES(?,1)').run('855');
     sqlite
       .prepare('INSERT INTO user_rubrics(user_id,document,version) VALUES(?,?,1)')
@@ -1207,6 +1211,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
         '{}',
         '856',
       );
+    await acceptBotRegistration(env, '856');
     const oldQueryMethods: string[] = [];
     const oldQueryRes = await telegramWebhook(
       request({
@@ -1297,6 +1302,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       }
       return Response.json({ ok: true, result: { message_id: 40 } });
     };
+    await acceptBotRegistration(env, '857', 'en');
     const postDeliveryUpdate = makeScoringUpdate(909, 857);
     for (const expectedStatus of [503, 503, 200]) {
       assert.equal(

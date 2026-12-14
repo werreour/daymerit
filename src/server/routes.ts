@@ -30,6 +30,7 @@ import {
   disconnectTelegram,
 } from './http/auth/linking.js';
 import {
+  submitTelegramAgreement,
   readAuthOptions,
   createLoginRequest,
   readAuthStatus,
@@ -183,7 +184,10 @@ postOnly('/api/auth/password-init', readPasswordInit, rateLimitPolicy('passwordI
 postOnly('/api/auth/login', loginWithEmail, rateLimitPolicy('authLoginBurst'));
 postOnly('/api/auth/email/inspect', inspectEmailChallenge, rateLimitPolicy('emailToken'));
 postOnly('/api/auth/email/complete', completeEmailChallenge, rateLimitPolicy('emailToken'));
-app.get('/api/auth/options', (c) => readAuthOptions(c.env));
+app.get('/api/auth/options', rateLimitPolicy('authStatusPoll'), (c) =>
+  readAuthOptions(c.req.raw, c.env),
+);
+postOnly('/api/auth/telegram/agreement', submitTelegramAgreement, rateLimitPolicy('telegramLogin'));
 app.post('/api/auth/request', rateLimitPolicy('telegramLogin'), (c) =>
   createLoginRequest(c.req.raw, c.env),
 );

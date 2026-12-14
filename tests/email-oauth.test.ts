@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { deriveClientHash } from '../src/shared/password-kdf.js';
 import { afterAll, describe, test } from 'vitest';
-import { telegramAccount } from '../src/server/models/users.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
@@ -107,7 +107,7 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
     );
 
     // An unlisted Telegram user is now registered and can link to their email account.
-    await telegramAccount(env, '999', 'en');
+    await acceptBotRegistration(env, '999', 'en');
     assert.ok(
       sqlite
         .prepare(

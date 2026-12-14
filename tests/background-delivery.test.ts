@@ -6,7 +6,7 @@ import { allowPreviewEmail } from '../src/server/core/preview.js';
 import { consumeScoring, telegramWebhook } from '../src/server/http/telegram/webhook.js';
 import { recoverScoring } from '../src/server/models/scoring-work.js';
 import { pruneBotHistory } from '../src/server/models/retention.js';
-import { deleteAccount, ensureUser } from '../src/server/models/users.js';
+import { deleteAccount, ensureUser, acceptBotRegistration } from '../src/server/models/users.js';
 import { BotStore } from '../src/server/models/bot.js';
 import { fixture } from './support.js';
 
@@ -80,6 +80,8 @@ function scoring() {
 
 test('scoring intake reserves the sender quota before queueing and leaves processing attempts intact', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
+  await acceptBotRegistration(q.env, '456');
   const key = await hash('bot:123');
   const count = () =>
     q.sqlite.prepare('SELECT count FROM request_limits WHERE key=?').get(key)?.count;
@@ -115,32 +117,95 @@ test('a denied scoring update never creates an account or revives after the quot
   assert.equal(q.replies.length, 1);
   assert.equal(q.sqlite.prepare('SELECT 1 FROM users').get(), undefined);
   assert.equal(q.sqlite.prepare('SELECT 1 FROM scoring_work').get(), undefined);
+  await acceptBotRegistration(q.env, '123');
   await q.submit(121);
   assert.equal(q.sent.length, 1);
   assert.equal(q.sqlite.prepare('SELECT count FROM request_limits WHERE key=?').get(key)?.count, 1);
 });
 
-test('interrupted account setup resumes the reserved job without recharging it', async () => {
+test('first contact needs private acceptance before storage or scoring and can retry a failed acceptance', async () => {
   const q = scoring();
+  await q.submit(130, 123, 'First message');
+  assert.equal(q.sent.length, 0);
+  assert.equal(q.models(), 0);
+  assert.equal(q.sqlite.prepare('SELECT * FROM scoring_work').get(), undefined);
+  assert.equal(q.sqlite.prepare('SELECT * FROM users').get(), undefined);
+  const prompt = q.replies[0] ?? '';
+  assert.match(prompt, /\/terms/);
+  assert.match(prompt, /\/privacy/);
+  const data = prompt.match(/terms:\d+:[a-f0-9]+/)?.[0];
+  assert.ok(data);
+  const accept = (update: number, sender: number) =>
+    telegramWebhook(
+      new Request('https://ritm.test/webhook', {
+        method: 'POST',
+        headers: { 'X-Telegram-Bot-Api-Secret-Token': 'fake-secret' },
+        body: JSON.stringify({
+          update_id: update,
+          callback_query: {
+            id: 'test',
+            from: { id: sender },
+            message: { chat: { id: sender, type: 'private' }, message_id: 1 },
+            data,
+          },
+        }),
+      }),
+      q.env,
+      { fetcher: q.provider },
+    );
+  assert.equal((await accept(131, 456)).status, 200);
+  assert.equal(q.sqlite.prepare('SELECT * FROM users').get(), undefined);
   q.sqlite.exec(
     "CREATE TRIGGER unavailable BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'outage'); END",
   );
-  assert.equal((await q.submit(130)).status, 503);
-  assert.equal(q.sent.length, 0);
-  assert.equal(q.sqlite.prepare('SELECT payload FROM scoring_work').get()?.payload, null);
+  assert.equal((await accept(132, 123)).status, 503);
   q.sqlite.exec('DROP TRIGGER unavailable');
-  assert.equal((await q.submit(130)).status, 200);
-  assert.equal(await q.run(0), true);
-  assert.equal(q.models(), 1);
+  assert.equal((await accept(132, 123)).status, 200);
   assert.equal(
-    q.sqlite.prepare('SELECT count FROM request_limits WHERE key=?').get(await hash('bot:123'))
-      ?.count,
+    q.sqlite.prepare("SELECT terms_accepted FROM users WHERE id='123'").get()?.terms_accepted,
     1,
   );
+  assert.equal(q.sent.length, 0);
+  await q.submit(133);
+  assert.equal(await q.run(0), true);
+  assert.equal(q.models(), 1);
+});
+
+test('a failed prompt retried after acceptance never sends pre-agreement text to scoring', async () => {
+  const q = scoring();
+  const reply = q.replies;
+  const update = {
+    update_id: 171,
+    message: {
+      date: timestamp(),
+      text: 'hello',
+      from: { id: 123 },
+      chat: { id: 123, type: 'private' },
+    },
+  };
+  const request = new Request('https://ritm.test/webhook', {
+    method: 'POST',
+    headers: { 'X-Telegram-Bot-Api-Secret-Token': 'fake-secret' },
+    body: JSON.stringify(update),
+  });
+  const failed = await telegramWebhook(request, q.env, {
+    fetcher: async () => {
+      throw Error('offline');
+    },
+  });
+  assert.equal(failed.status, 503);
+  await acceptBotRegistration(q.env, '123');
+  await q.submit(171);
+  await q.submit(171);
+  assert.equal(reply.length, 1);
+  assert.equal(q.sent.length, 0);
+  assert.equal(q.models(), 0);
 });
 
 test('durable handoff, duplicate and reordered wakeups, delivery fencing and unrelated senders', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
+  await acceptBotRegistration(q.env, '456');
   let enqueue!: () => void;
   const held = new Promise<void>((resolve) => {
     enqueue = resolve;
@@ -206,6 +271,7 @@ test('durable handoff, duplicate and reordered wakeups, delivery fencing and unr
 
 test('retry after failed enqueue or stale processing lease charges once, cannot replay deleted or expired work', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
   const binding = q.env.SCORING_QUEUE!;
   q.env.SCORING_QUEUE = {
     send: async () => {
@@ -236,6 +302,8 @@ test('retry after failed enqueue or stale processing lease charges once, cannot 
 
 test('a configured Telegram admin does not restrict production scoring', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
+  await acceptBotRegistration(q.env, '456');
   q.env.DEPLOY_ENV = 'production';
   q.env.TELEGRAM_ADMIN_USER_ID = '123';
   await q.submit(1, 456);
@@ -246,6 +314,7 @@ test('a configured Telegram admin does not restrict production scoring', async (
 
 test('preview blocks incomplete configuration, old work and unrelated identities', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
   q.env.DEPLOY_ENV = 'preview';
   assert.equal(allowPreviewEmail(q.env, 'a@example.test'), false);
   q.env.PREVIEW_ALLOWED_EMAIL_DOMAIN = '@example.test';
@@ -298,6 +367,7 @@ test('native secret comparison handles different UTF-8 byte lengths', () => {
 
 test('expiry waits for the current lease and retires an abandoned transcript without rerunning the model', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
   await q.submit(51);
   const now = timestamp();
   const store = new BotStore(q.env, '123');
@@ -323,6 +393,7 @@ test('expiry waits for the current lease and retires an abandoned transcript wit
 
 test('scoring stops at three processing attempts even if transport delivers more copies', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
   await q.submit(52);
   const down: typeof fetch = async () => {
     throw Error('mock service offline');
@@ -343,6 +414,7 @@ test('scoring stops at three processing attempts even if transport delivers more
 
 test('recovery wakes stranded work once per interval, tolerates corrupt predecessors and stops after completion', async () => {
   const q = scoring();
+  await acceptBotRegistration(q.env, '123');
   await q.submit(61);
   await q.submit(62);
   q.sqlite.exec("UPDATE scoring_work SET payload='malformed' WHERE update_id=61");
@@ -367,7 +439,7 @@ test('private stats is an owner-only control without account creation or AI', as
   assert.deepEqual(q.replies, []);
   assert.equal(q.sqlite.prepare("SELECT id FROM users WHERE id='123'").get(), undefined);
   q.sqlite.exec(
-    "INSERT INTO users (id) VALUES ('123'),('789'); INSERT INTO linked_accounts VALUES ('telegram','456','123')",
+    "INSERT INTO users (id,terms_accepted) VALUES ('123',1),('789',1); INSERT INTO linked_accounts VALUES ('telegram','456','123')",
   );
   await q.submit(302, 456, '/stats');
   assert.equal(q.replies.length, 1);

@@ -3,19 +3,16 @@ import { timestamp } from '../core/clock.js';
 import { queueGeneration } from '../core/preview.js';
 import type { Env } from '../core/types.js';
 import { maybePruneRateLimits, type D1RateLimitEntry } from './rate-limits.js';
-import { telegramAccount } from './users.js';
 
 export const SCORING_LIFETIME = 86400;
 const RECHECK_SECONDS = 1200;
 interface Input {
   update: { update_id: number };
   senderId: string;
-  languageCode: string | undefined;
+  accountId: string;
 }
 
-// Reserve an update exactly once, before creating an account or storing user text.
-// Bind existing owners in this batch. First-time senders reserve an empty slot
-// that webhook retries can resume and the scheduled stale-work sweep can retire.
+// Reserve quota, delivery and the accepted account in one D1 batch.
 async function reserveScoring(env: Env, input: Input, policy: D1RateLimitEntry) {
   const { DB } = env;
   const id = input.update.update_id;
@@ -45,9 +42,10 @@ async function reserveScoring(env: Env, input: Input, policy: D1RateLimitEntry) 
   const reserve = DB.prepare(
     `
     INSERT INTO scoring_work(update_id,generation,sender_id,user_id,payload,created_at,wake_after)
-    SELECT d.update_id,?,?,l.user_id,CASE WHEN l.user_id IS NOT NULL THEN ? END,?,?
+    SELECT d.update_id,?,?,l.user_id,?,?,?
     FROM telegram_deliveries d
-    LEFT JOIN linked_accounts l ON l.provider='telegram' AND l.provider_id=?
+    JOIN linked_accounts l ON l.provider='telegram' AND l.provider_id=?
+    JOIN users u ON u.id=l.user_id AND u.terms_accepted=1 AND u.id=?
     WHERE d.update_id=? AND changes()=1 AND d.rate_admitted=1
   `,
   ).bind(
@@ -57,6 +55,7 @@ async function reserveScoring(env: Env, input: Input, policy: D1RateLimitEntry) 
     now,
     now + RECHECK_SECONDS,
     input.senderId,
+    input.accountId,
     id,
   );
   const [, inserted] = await DB.batch<{ rate_admitted: number; reset_at: number }>([
@@ -90,39 +89,10 @@ export async function enqueueScoring(env: Env, input: Input, policy: D1RateLimit
   )
     .bind(id, generation, input.senderId)
     .first();
-  if (!existing) {
-    return;
-  }
-  if (!existing.user_id) {
-    const account = await telegramAccount(env, input.senderId, input.languageCode);
-    const bound = await env.DB.prepare(
-      `
-      UPDATE scoring_work SET user_id=?,payload=?
-      WHERE update_id=? AND generation=? AND sender_id=? AND completed_at IS NULL
-        AND user_id IS NULL AND EXISTS (SELECT 1 FROM linked_accounts
-        WHERE provider='telegram' AND provider_id=? AND user_id=?)
-      RETURNING sequence`,
-    )
-      .bind(
-        account.id,
-        JSON.stringify(input.update),
-        id,
-        generation,
-        input.senderId,
-        input.senderId,
-        account.id,
-      )
-      .first();
-    if (!bound) {
-      const duplicate = await env.DB.prepare(
-        'SELECT 1 FROM scoring_work WHERE update_id=? AND generation=? AND (user_id IS NOT NULL OR completed_at IS NOT NULL)',
-      )
-        .bind(id, generation)
-        .first();
-      if (!duplicate) {
-        throw Error('Scoring account changed during admission');
-      }
-    }
+  if (!existing?.user_id) {
+    // Includes pre-upgrade reservations without an owner. The inline lease
+    // deduplicates settled receipts and only sends agreement or help on retry.
+    return 'inline' as const;
   }
   // Sending again on a webhook retry also closes a crash between binding and send.
   await queue.send({ id: String(id), generation });
@@ -152,6 +122,7 @@ export async function assertScoringOwner(env: Env, work: PendingScoring) {
   const owned = await env.DB.prepare(
     `SELECT 1 FROM scoring_work w JOIN linked_accounts l
  ON l.user_id=w.user_id AND l.provider='telegram' AND l.provider_id=w.sender_id
+ JOIN users u ON u.id=w.user_id AND u.terms_accepted=1
  WHERE w.update_id=? AND w.user_id=? AND w.generation=? AND w.completed_at IS NULL`,
   )
     .bind(work.update_id, work.user_id, queueGeneration(env))

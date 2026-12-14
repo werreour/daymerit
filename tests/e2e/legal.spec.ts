@@ -109,7 +109,6 @@ test('registration requires an unchecked agreement without changing existing sig
   expect(
     await agreement.evaluate((input) => (input as HTMLInputElement).validity.valueMissing),
   ).toBe(true);
-  await page.getByRole('button', { name: 'Continue with Telegram', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Continue with Telegram', exact: true }),
   ).toBeVisible();

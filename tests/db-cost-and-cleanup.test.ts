@@ -457,7 +457,7 @@ async function testEmailSignInAndLoginRequestSessionPruning(): Promise<void> {
         const reqResp = await fetch(`${origin}/api/auth/request`, {
           method: 'POST',
           headers: { Origin: origin, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ termsAccepted: true }),
+          body: '{}',
         });
         assert.equal(reqResp.status, 201);
       } finally {

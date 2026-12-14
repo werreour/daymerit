@@ -52,7 +52,7 @@ function resolveExpiresAt(expiresAt: number | null | undefined): number {
 }
 
 function handleTerminalStatus(status: string, state: PollerState, stop: () => void): boolean {
-  if (status === 'approved') {
+  if (status === 'approved' || status === 'agreement') {
     stop();
     state.onApproved();
     return true;
@@ -138,7 +138,7 @@ async function performTelegramStart(
 
   try {
     const result = await requestTelegramAuth({
-      payload: { ...browserContextPayload(), termsAccepted: true },
+      payload: browserContextPayload(),
       signal: controller.signal,
     });
     if (generation !== state.generation) {

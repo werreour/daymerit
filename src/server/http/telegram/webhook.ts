@@ -22,7 +22,7 @@ import {
   MAX_DELIVERY_ATTEMPTS,
   type DeliveryLease,
 } from '../../models/telegram-deliveries.js';
-import { telegramAccount } from '../../models/users.js';
+import { acceptBotRegistration, telegramRegistration } from '../../models/users.js';
 import { decideTelegramAuth, inspectTelegramAuth } from '../../use-cases/auth/telegram-approval.js';
 import { botText } from '../../use-cases/bot/language.js';
 import { createTelegramRuntime } from '../../use-cases/bot/runtime.js';
@@ -166,6 +166,20 @@ function createWebhookRuntime(
     token: config.botToken,
     allowedIds: null,
     services: {
+      registration: {
+        controlOnly: !work && Boolean(env.DEPLOY_ENV || env.SCORING_QUEUE),
+        async required(sender) {
+          if (work) {
+            return false;
+          }
+          const current = await telegramRegistration(env, sender);
+          return !current?.accepted;
+        },
+        async accept(sender, language) {
+          await renew();
+          await acceptBotRegistration(env, sender, language);
+        },
+      },
       stats: (sender, command) => statsMessage(env, sender, command),
       auth: {
         async inspect(challenge, userId) {
@@ -177,11 +191,15 @@ function createWebhookRuntime(
           return decideTelegramAuth(env, challenge, userId, decision);
         },
       },
-      async account(senderId, language) {
+      async account(senderId) {
         await renew();
-        const profile = work
-          ? await findUser(env, work.user_id)
-          : await telegramAccount(env, senderId, language);
+        const current = work
+          ? { id: work.user_id, accepted: true }
+          : await telegramRegistration(env, senderId);
+        if (!current?.accepted) {
+          throw Error('Scoring account changed during admission');
+        }
+        const profile = await findUser(env, current.id);
         if (!profile) {
           throw Error('Scoring account no longer available');
         }
@@ -305,6 +323,31 @@ async function handleDeliveryFailure(
   return 'settled';
 }
 
+async function handoffScoring(
+  env: Env,
+  actionable: ActionableTelegramUpdate,
+  config: WebhookConfig,
+  fetcher: typeof fetch,
+): Promise<boolean> {
+  const current = await telegramRegistration(env, actionable.senderId);
+  if (!current?.accepted) {
+    return false;
+  }
+  const result = await enqueueScoring(
+    env,
+    { ...actionable, accountId: current.id },
+    botLimitEntry('scoring', actionable.senderId),
+  );
+  if (result === 'inline') {
+    return false;
+  }
+  if (result) {
+    const api = createTelegramApi(config.botToken, { timeoutSeconds: 5, fetcher });
+    await notifyRateLimit(env, actionable, api, 'scoring', result.retryAfter);
+  }
+  return true;
+}
+
 export async function telegramWebhook(
   request: Request,
   env: Env,
@@ -337,16 +380,10 @@ export async function telegramWebhook(
       return new Response('OK');
     }
     try {
-      const denied = await enqueueScoring(
-        env,
-        actionable,
-        botLimitEntry('scoring', actionable.senderId),
-      );
-      if (denied) {
-        const api = createTelegramApi(validation.config.botToken, { timeoutSeconds: 5, fetcher });
-        await notifyRateLimit(env, actionable, api, 'scoring', denied.retryAfter);
+      const handled = await handoffScoring(env, actionable, validation.config, fetcher);
+      if (handled) {
+        return new Response('OK');
       }
-      return new Response('OK');
     } catch {
       console.error('Scoring handoff failed');
       return new Response('Please retry', { status: 503 });

@@ -1,9 +1,10 @@
+import { countVisit } from '../src/server/models/campaign.js';
 import { countReferrer, sourceDomain } from '../src/server/models/referrers.js';
 import { cloudflareStats } from '../src/shared/cloudflare.js';
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { createHarness } from './auth-harness.js';
-import { cookie, issueBrowserSession, tokenFrom } from './support.js';
+import { cookie, issueBrowserSession, tokenFrom, testJson } from './support.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
@@ -154,7 +155,7 @@ test('one tagged view can convert once, only on account creation, through Telegr
   onTestFinished(() => sqlite.close());
   env.STATS_ACCOUNT_ID = '123';
   for (const body of [{}, { termsAccepted: false }, { termsAccepted: 'true' }]) {
-    const rejected = await rawPost('/api/auth/request', body);
+    const rejected = await rawPost('/api/auth/telegram/agreement', body);
     assert.equal(rejected.status, 400);
     assert.equal(rejected.headers.get('set-cookie'), null);
   }
@@ -164,12 +165,29 @@ test('one tagged view can convert once, only on account creation, through Telegr
     return campaign;
   };
   const telegram = async (id: string, campaign: unknown) => {
-    const start = await rawPost('/api/auth/request', { termsAccepted: true, campaign });
+    const start = await rawPost('/api/auth/request', { campaign });
     const challenge = new URL((await start.json()).botUrl).searchParams.get('start')!.slice(5);
     const inspection = await inspectTelegramAuth(env, challenge, id);
     assert.equal(inspection.metadata.visit, undefined);
     await decideTelegramAuth(env, challenge, id, 'approve');
-    assert.equal((await request('/api/auth/status', { cookie: cookie(start) })).status, 200);
+    const status = await request('/api/auth/status', { cookie: cookie(start) });
+    assert.equal(status.status, 200);
+    const body = await status.json();
+    if (body.status === 'agreement') {
+      const { agreementId } = await testJson(
+        await request('/api/auth/options', { cookie: cookie(start) }),
+      );
+      assert.equal(
+        (
+          await rawPost(
+            '/api/auth/telegram/agreement',
+            { termsAccepted: true, agreementId },
+            cookie(start),
+          )
+        ).status,
+        200,
+      );
+    }
   };
   const insta = await click('insta');
   await rawPost('/api/visit', insta);
@@ -397,4 +415,32 @@ test('referrer report keeps a bounded number of domains and includes the long ta
   assert.equal(referrers.sources.length, 5);
   assert.deepEqual(referrers.sources[0], { name: 'Other', count: 8 });
   assert.deepEqual(referrers.sources[1], { name: 'site-7.com', count: 2 });
+});
+
+test('tagged visits bound both label count and daily receipt growth', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = createHarness();
+  onTestFinished(() => sqlite.close());
+  env.STATS_ACCOUNT_ID = '123';
+  const insert = sqlite.prepare(
+    'INSERT INTO daily_campaigns(day,tag,views) VALUES(CURRENT_DATE,?,?)',
+  );
+  for (let i = 0; i < 100; i++) {
+    insert.run(`tag${i}`, i === 0 ? 99900 : 1);
+  }
+  for (const tag of ['overflow', 'tag1', 'tag2']) {
+    await countVisit(env, { tag, visit: crypto.randomUUID() });
+  }
+  assert.deepEqual(
+    sqlite
+      .prepare('SELECT tag FROM campaign_visits')
+      .all()
+      .map((row) => row.tag),
+    ['tag1'],
+  );
+  assert.equal(
+    sqlite.prepare('SELECT sum(views) AS views FROM daily_campaigns').get()?.views,
+    100000,
+  );
 });

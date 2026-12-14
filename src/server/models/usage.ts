@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, between, count, countDistinct, desc, eq, exists, gt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   statsAccountId,
@@ -8,7 +8,14 @@ import {
   type Period,
 } from '../../shared/stats.js';
 import type { Env } from '../core/types.js';
-import { linkedAccounts, users } from './orm/schema.js';
+import {
+  accountEmails,
+  linkedAccounts,
+  users,
+  dailyUsage as usage,
+  dailyCampaigns as campaigns,
+  dailyReferrers as referrals,
+} from './orm/schema.js';
 import { database, prepareSql } from './orm/client.js';
 
 export function statsOwner(env: Env) {
@@ -36,6 +43,7 @@ export async function isStatsTelegramOwner(env: Env, sender: string | null) {
         eq(linkedAccounts.provider, 'telegram'),
         eq(linkedAccounts.provider_id, sender),
         eq(users.id, owner),
+        eq(users.terms_accepted, true),
       ),
     )
     .get();
@@ -95,77 +103,122 @@ export async function recordCharge(usage: Usage, payload: unknown) {
   }
 }
 
-function reportTotal(rows: unknown[]) {
-  return rows.length ? z.object({ total: z.number().nonnegative() }).parse(rows[0]).total : 0;
+function usageFilters(db: ReturnType<typeof database>, start: string, today: string) {
+  const hasIdentity = or(
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(accountEmails)
+        .where(eq(accountEmails.user_id, users.id)),
+    ),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(linkedAccounts)
+        .where(and(eq(linkedAccounts.user_id, users.id), eq(linkedAccounts.provider, 'telegram'))),
+    ),
+  );
+  const person = exists(
+    db
+      .select({ one: sql`1` })
+      .from(users)
+      .where(and(eq(users.id, usage.user_id), eq(users.service, false), hasIdentity)),
+  );
+  const eligible = and(between(usage.day, start, today), person);
+  const activity = and(eligible, or(eq(usage.did_read, 1), gt(usage.additions, 0)));
+  return { hasIdentity, eligible, activity };
 }
 
-// Keep identifiers in D1, even when ranking accounts across channels and days.
+const spend = sql<number>`sum(${usage.usd_ticks}) / 10000000000.0`;
+const views = sql<number>`sum(${campaigns.views})`;
+const hits = sql<number>`sum(${referrals.hits})`;
+// Rank across days and channels without returning identifiers to the Worker.
 export async function readServiceStats(env: Env, period: Period = '30') {
   const today = new Date().toISOString().slice(0, 10);
-  const window = sql`day BETWEEN ${periodStart(today, period)} AND ${today}`;
-  const hasIdentity = sql`(EXISTS(SELECT 1 FROM account_emails a WHERE a.user_id=u.id)
- OR EXISTS(SELECT 1 FROM linked_accounts l WHERE l.user_id=u.id AND l.provider='telegram'))`;
-  const person = sql`EXISTS(SELECT 1 FROM users u WHERE u.id=daily_usage.user_id AND u.service=0 AND ${hasIdentity})`;
-  const [accounts, days, breakdown, top, campaigns, active, totals, referrers] = await env.DB.batch(
-    [
-      prepareSql(
-        env,
-        sql`SELECT count(*) FILTER(WHERE u.service=0) AS accounts,
- count(*) FILTER(WHERE u.service=1) AS services FROM users u WHERE ${hasIdentity}`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT day,count(DISTINCT user_id) AS active FROM daily_usage
- WHERE ${window} AND ${person} AND (did_read OR additions>0) GROUP BY day ORDER BY day`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT day,channel,count(*) AS active,sum(did_read) AS readers,
- sum(additions>0) AS creators,sum(additions) AS additions FROM daily_usage
- WHERE ${window} AND ${person} AND (did_read OR additions>0) GROUP BY day,channel`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT sum(usd_ticks) / 10000000000.0 AS usd,
- sum(sum(usd_ticks)) OVER () / 10000000000.0 AS total FROM daily_usage
- WHERE ${window} AND ${person} AND usd_ticks>0 GROUP BY user_id ORDER BY sum(usd_ticks) DESC LIMIT 3`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT tag,sum(views) AS views,sum(signups) AS signups FROM daily_campaigns
- WHERE ${window} GROUP BY tag ORDER BY views DESC,tag LIMIT 100`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT count(DISTINCT user_id) AS active FROM daily_usage
- WHERE ${window} AND ${person} AND (did_read OR additions>0)`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT channel,count(DISTINCT user_id) AS active,
- count(DISTINCT user_id) FILTER(WHERE did_read=1) AS readers,
- count(DISTINCT user_id) FILTER(WHERE additions>0) AS creators,sum(additions) AS additions
- FROM daily_usage WHERE ${window} AND ${person} AND (did_read OR additions>0) GROUP BY channel`,
-      ),
-      prepareSql(
-        env,
-        sql`SELECT source AS name,sum(hits) AS count,sum(sum(hits)) OVER () AS total
- FROM daily_referrers WHERE ${window} GROUP BY source ORDER BY count DESC,source LIMIT 5`,
-      ),
-    ],
-  );
+  const start = periodStart(today, period);
+  const db = database(env);
+  const { hasIdentity, eligible, activity } = usageFilters(db, start, today);
+  const activeUsers = countDistinct(usage.user_id);
+  const additions = sql<number>`sum(${usage.additions})`;
+  const [accounts, days, breakdown, top, tags, active, totals, sources] = await db.batch([
+    db
+      .select({
+        accounts: sql<number>`count(*) filter(where ${users.service}=0)`,
+        services: sql<number>`count(*) filter(where ${users.service}=1)`,
+      })
+      .from(users)
+      .where(hasIdentity),
+    db
+      .select({ day: usage.day, active: activeUsers })
+      .from(usage)
+      .where(activity)
+      .groupBy(usage.day)
+      .orderBy(usage.day),
+    db
+      .select({
+        day: usage.day,
+        channel: usage.channel,
+        active: count(),
+        readers: sql<number>`sum(${usage.did_read})`,
+        creators: sql<number>`sum(${usage.additions}>0)`,
+        additions,
+      })
+      .from(usage)
+      .where(activity)
+      .groupBy(usage.day, usage.channel),
+    db
+      .select({
+        usd: spend,
+        total: sql<number>`sum(sum(${usage.usd_ticks})) over () / 10000000000.0`,
+      })
+      .from(usage)
+      .where(and(eligible, gt(usage.usd_ticks, 0)))
+      .groupBy(usage.user_id)
+      .orderBy(desc(spend))
+      .limit(3),
+    db
+      .select({ tag: campaigns.tag, views, signups: sql<number>`sum(${campaigns.signups})` })
+      .from(campaigns)
+      .where(between(campaigns.day, start, today))
+      .groupBy(campaigns.tag)
+      .orderBy(desc(views), campaigns.tag)
+      .limit(100),
+    db.select({ active: activeUsers }).from(usage).where(activity),
+    db
+      .select({
+        channel: usage.channel,
+        active: activeUsers,
+        readers: sql<number>`${activeUsers} filter(where ${usage.did_read}=1)`,
+        creators: sql<number>`${activeUsers} filter(where ${usage.additions}>0)`,
+        additions,
+      })
+      .from(usage)
+      .where(activity)
+      .groupBy(usage.channel),
+    db
+      .select({
+        name: referrals.source,
+        count: hits,
+        total: sql<number>`sum(sum(${referrals.hits})) over ()`,
+      })
+      .from(referrals)
+      .where(between(referrals.day, start, today))
+      .groupBy(referrals.source)
+      .orderBy(desc(hits), referrals.source)
+      .limit(5),
+  ]);
   return serviceStats.parse({
-    referrers: { total: reportTotal(referrers?.results ?? []), sources: referrers?.results },
-    totalUsd: reportTotal(top?.results ?? []),
+    referrers: { total: sources[0]?.total ?? 0, sources },
+    totalUsd: top[0]?.total ?? 0,
     today,
     period,
-    ...z.object({ active: z.number() }).parse(active?.results[0]),
-    totals: totals?.results,
-    ...z.object({ accounts: z.number(), services: z.number() }).parse(accounts?.results[0]),
-    campaigns: campaigns?.results,
-    days: days?.results,
-    breakdown: breakdown?.results,
-    topUsd: top?.results.map((row) => z.object({ usd: z.number() }).parse(row).usd),
+    ...active[0],
+    totals,
+    ...accounts[0],
+    campaigns: tags,
+    days,
+    breakdown,
+    topUsd: top.map((row) => row.usd),
   });
 }
 

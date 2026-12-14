@@ -39,7 +39,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL_PREVIEW?: string;
 }
-export type User = Omit<typeof users.$inferSelect, 'service'>;
+export type User = Omit<typeof users.$inferSelect, 'service' | 'terms_accepted'>;
 export type EmailAccount = typeof accountEmails.$inferSelect;
 export type Session = typeof browserSessions.$inferSelect;
 export type { Rule, Guide } from '../../shared/schemas.js';

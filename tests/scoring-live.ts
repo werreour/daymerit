@@ -5,7 +5,7 @@ if (process.env.DAYMERIT_LIVE_TESTS !== 'true') {
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { BotStore } from '../src/server/models/bot.js';
-import { telegramAccount } from '../src/server/models/users.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import { createXai, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
 import { createDirectBotService } from '../src/server/use-cases/bot/service.js';
 import { Calendar } from '../src/server/use-cases/calendar.js';
@@ -26,7 +26,7 @@ const env = {
   ASSETS: { fetch: () => new Response('assets') },
 };
 try {
-  const profile = await telegramAccount(env, '123');
+  const profile = await acceptBotRegistration(env, '123');
   const bot = createDirectBotService(new BotStore(env, profile.id), profile);
   const calendar = new Calendar(env, profile.id);
   const getEvents = async () => (await calendar.listActivities({ limit: 50 })).events;

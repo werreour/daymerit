@@ -23,14 +23,14 @@ export async function countVisit(env: Env, input: unknown) {
     return;
   }
   const { tag } = visit.data;
-  // Bound the number of untrusted labels accepted per day.
+  // At most 100 label rows per UTC day. Stay below the daily receipt cleanup capacity.
   await prepareSql(
     env,
     sql`
  INSERT INTO campaign_visits(digest,tag,expires_at)
  SELECT ${digest},${tag},unixepoch()+86400
- WHERE EXISTS(SELECT 1 FROM daily_campaigns WHERE day=CURRENT_DATE AND tag=${tag})
- OR (SELECT count(*) FROM daily_campaigns WHERE day=CURRENT_DATE)<100
+ WHERE (SELECT coalesce(sum(views),0)<100000 AND (count(*)<100 OR max(tag=${tag})=1)
+        FROM daily_campaigns WHERE day=CURRENT_DATE)
  ON CONFLICT(digest) DO NOTHING`,
   ).run();
 }

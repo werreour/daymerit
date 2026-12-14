@@ -132,6 +132,7 @@ async function submitEmailAuth(
   }
   return submitEmailFlow({
     endpoint: authEndpoint(params.mode),
+    termsAccepted: params.mode === 'complete' && params.registering && params.agreementChecked,
     email: params.email,
     clientHash,
     language: getLanguage(),

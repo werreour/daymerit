@@ -195,8 +195,15 @@ export const authForm = css`
   }
 
   /* The agreement row already provides the same 20px breathing room on both sides. */
-  &:has(.${registrationAgreement}:not([hidden])) > button {
+  &:has(.${registrationAgreement}) > button {
     margin-top: 0;
+
+    &:disabled {
+      background: var(--soft);
+      color: var(--muted);
+      cursor: not-allowed;
+      opacity: 1;
+    }
   }
 `;
 

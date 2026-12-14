@@ -13,7 +13,7 @@ import {
   PENDING_SECONDS,
   SESSION_SECONDS,
 } from '../../models/sessions.js';
-import { telegramAccount } from '../../models/users.js';
+import { acceptTelegramRegistration, telegramRegistration } from '../../models/users.js';
 import { approveTelegramLink } from './link-telegram.js';
 
 interface ChallengeSession {
@@ -78,7 +78,7 @@ export async function inspectTelegramAuth(
   delete metadata.visit;
   return {
     purpose: session.purpose,
-    status: sessionStatus(session),
+    status: sessionStatus(session) === 'agreement' ? 'approved' : sessionStatus(session),
     createdAt: session.created_at * 1000,
     metadata,
   };
@@ -104,23 +104,26 @@ async function completeLoginDecision(
   requestHash: string,
   userId: string,
   status: 'approved' | 'denied',
-  uiLanguage: string | undefined,
 ): Promise<TelegramAuthDecisionResult> {
+  if (sessionStatus(session) === 'agreement') {
+    if (status === 'approved') {
+      return { status };
+    }
+    fail('The decision is already final or this request is unavailable.', 409);
+  }
   if (session.status !== 'pending') {
     if (session.status === status) {
       return { status };
     }
     fail('The decision is already final or this request is unavailable.', 409);
   }
-  const user =
-    status === 'approved'
-      ? await telegramAccount(env, userId, uiLanguage, readMetadata(session).visit)
-      : null;
+  const user = status === 'approved' ? await telegramRegistration(env, userId) : null;
+  const nextStatus = status === 'approved' && !user?.accepted ? 'pending' : status;
   const now = timestamp();
   await recordLoginDecision(env, {
     requestHash,
     telegramUserId: userId,
-    status,
+    status: nextStatus,
     approvedAt: status === 'approved' ? now : null,
     expiresAt:
       status === 'approved'
@@ -130,10 +133,31 @@ async function completeLoginDecision(
     now,
   });
   const updated = await findSessionByRequestHash(env, requestHash);
-  if (!updated || updated.telegram_user_id !== userId || updated.status !== status) {
+  if (
+    !updated ||
+    updated.telegram_user_id !== userId ||
+    updated.status !== nextStatus ||
+    (nextStatus === 'pending' && sessionStatus(updated) !== 'agreement')
+  ) {
     fail('The decision is already final or this request is unavailable.', 409);
   }
   return { status };
+}
+
+export async function finishTelegramLogin(env: Env, session: Session | null) {
+  if (
+    !session?.telegram_user_id ||
+    sessionStatus(session) !== 'agreement' ||
+    !allowPreviewTelegram(env, session.telegram_user_id)
+  ) {
+    fail('This sign-in request has expired.', 409);
+  }
+  const { visit, uiLanguage } = readMetadata(session);
+  await acceptTelegramRegistration(env, session.telegram_user_id, uiLanguage, { session, visit });
+  const updated = await findSessionByRequestHash(env, session.request_hash);
+  if (updated?.status !== 'approved' || updated.telegram_user_id !== session.telegram_user_id) {
+    fail('This sign-in request has expired.', 409);
+  }
 }
 
 async function decideProof(
@@ -184,7 +208,7 @@ export async function decideTelegramAuth(
   const result =
     session.purpose === 'link' && status === 'approved'
       ? await completeLinkApproval(env, session, requestHash, userId)
-      : await completeLoginDecision(env, session, requestHash, userId, status, uiLanguage);
+      : await completeLoginDecision(env, session, requestHash, userId, status);
   return {
     ...result,
     purpose: session.purpose === 'link' ? 'link' : 'login',

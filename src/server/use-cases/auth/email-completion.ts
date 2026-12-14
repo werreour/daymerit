@@ -249,6 +249,9 @@ export async function completeChallenge(
   callerSession: Session | null,
 ): Promise<SignInIntent> {
   const context = await loadChallengeContext(env, input);
+  if (context.challenge.purpose === 'register' && input.termsAccepted !== true) {
+    fail('Agree to the Terms of use and Privacy notice to register.');
+  }
   if (context.challenge.purpose === 'attach' || context.challenge.purpose === 'change_email') {
     requireRecentAccountSession(callerSession, context.challenge.user_id ?? '');
   }

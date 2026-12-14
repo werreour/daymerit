@@ -107,6 +107,12 @@ Migration `0027_user_theme.sql` adds a nullable `theme` column to `users`. Exist
 
 GitHub Deploy applies both migrations before publishing the Worker. Neither requires a write pause or session reset. Older Workers ignore the new reporting tables, `users.service` and the nullable `visit_digest` columns. After recovery to an earlier schema, verify Worker compatibility before reopening traffic. See [storage and schema](../architecture/storage-and-schema.md) for retention and the effect of deleting an account.
 
+## Upgrading across migration 0030
+
+GitHub Deploy adds `users.terms_accepted` and backfills existing users before publishing the Worker. No write pause or session reset is required for the schema change. An older Worker can still insert accounts with the new default of 0 during rollout or rollback. The current Worker checks the flag on Telegram sign-in and before scoring. Any account created by an older Worker during that interval, including an email account, may need to accept the terms on first use of Telegram. Redeploying the current Worker does not repeat the backfill. Reload registration tabs after updating. Older tabs can keep polling after Telegram approval or fail to submit the new email registration proof. Reloading within the ten-minute window resumes the Telegram prompt. Reopen an email link to retry in a fresh tab.
+
+On rollback, reset the browser shell at `/?reset-sw=1` to match the Worker. In particular, a Worker requiring agreement at Telegram request time rejects the new client's initial request. Workers predating the agreement flow do not enforce it. Restart unfinished registrations after rollback.
+
 ## Routine Operator Procedures (Manual)
 
 - **User data export**: Users can self-serve Markdown ZIP downloads (`README.md`, `account.md` including point target settings, `scoring-guide.md`, `days/*.md`) from **Settings → Your data** ([src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)). Bot conversation history (`bot_threads`, `bot_turns`, `bot_operations`) and security/session records are intentionally excluded from the browser download.

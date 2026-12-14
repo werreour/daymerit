@@ -1,12 +1,14 @@
+import { finishTelegramLogin } from '../../use-cases/auth/telegram-approval.js';
 import { visitDigest } from '../../models/campaign.js';
 import { telegramAuthUrl } from '../../../shared/config.js';
-import { fail } from '../../../shared/errors.js';
+import { fail, HttpError } from '../../../shared/errors.js';
 import { sliceSafe } from '../../../shared/text.js';
 import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
 import { randomSecret } from '../../core/passwords.js';
 import type { Env, Profile, Session } from '../../core/types.js';
 import {
+  cancelTelegramRegistration,
   createPendingLoginSession,
   deleteAllSessionsForUser,
   deleteSessionByCookieHash,
@@ -20,7 +22,7 @@ import { json, readBody } from '../responses.js';
 
 async function loadApprovedProfile(env: Env, session: Session | null): Promise<Profile | null> {
   const userId = sessionUserId(session);
-  const user = userId ? await findUser(env, userId) : null;
+  const user = userId ? await findUser(env, userId, session?.auth_method === 'telegram') : null;
   return user ? profileForUser(env, user) : null;
 }
 
@@ -65,8 +67,16 @@ export function requestMetadata(request: Request, client: Record<string, unknown
   };
 }
 
-export function readAuthOptions(env: Env): Response {
+async function agreementId(session: Session | null) {
+  return session && sessionStatus(session) === 'agreement'
+    ? hash(`agreement:${session.request_hash}`)
+    : undefined;
+}
+
+export async function readAuthOptions(request: Request, env: Env): Promise<Response> {
+  const session = await browserSession(request, env);
   return json({
+    agreementId: await agreementId(session),
     email: true,
     telegram: Boolean(env.TELEGRAM_BOT_USERNAME && env.TELEGRAM_BOT_TOKEN),
     whatsapp: false,
@@ -78,9 +88,6 @@ export async function createLoginRequest(request: Request, env: Env): Promise<Re
     fail('Telegram sign-in is not configured.', 503);
   }
   const client = await readBody(request);
-  if (client.termsAccepted !== true) {
-    fail('Accept the Terms of use and read the Privacy notice before continuing.');
-  }
   const existing = await browserSession(request, env);
   if (sessionStatus(existing) === 'approved') {
     const user = await loadApprovedProfile(env, existing);
@@ -123,6 +130,31 @@ export async function createLoginRequest(request: Request, env: Env): Promise<Re
     201,
     { 'Set-Cookie': sessionCookie(request, cookie, SESSION_SECONDS) },
   );
+}
+
+export async function submitTelegramAgreement(request: Request, env: Env) {
+  const input = await readBody(request);
+  if (input.termsAccepted !== true && input.cancel !== true) {
+    fail('Agree to the Terms of use and Privacy notice to register.');
+  }
+  const session = await browserSession(request, env);
+  const expected = await agreementId(session);
+  if (!session || !expected || input.agreementId !== expected) {
+    fail('This sign-in request has expired.', 409);
+  }
+  if (input.cancel === true) {
+    await cancelTelegramRegistration(env, session);
+    return json({ status: 'cancelled' });
+  }
+  try {
+    await finishTelegramLogin(env, session);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 409) {
+      await cancelTelegramRegistration(env, session);
+    }
+    throw error;
+  }
+  return json({ status: 'approved' });
 }
 
 export async function readAuthStatus(request: Request, env: Env): Promise<Response> {

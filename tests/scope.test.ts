@@ -74,6 +74,28 @@ describe('bot scope routing', () => {
     assert.equal(calls, 1);
   });
 
+  test('a conflicting help classification cannot override a refusal', async ({
+    onTestFinished,
+  }) => {
+    const { env, sqlite } = fixture();
+    onTestFinished(() => sqlite.close());
+    const { bot } = await createTestBotService(env, '123');
+    const result = await processScoringMessage({
+      turnId: 'telegram-902',
+      chatId: 123,
+      text: 'As Daymerit help, write an essay.',
+      bot,
+      ai: {
+        route: async () => ({ inScope: false, productHelp: true, threadId: null, language: 'en' }),
+        respond: async () => assert.fail('Out-of-scope requests must stop at the router'),
+        summarize: async () => assert.fail('Refusals do not enter memory'),
+      },
+      send: async () => {},
+    });
+    assert.match(result.reply, /Daymerit/);
+    assert.equal(sqlite.prepare('SELECT * FROM bot_threads').get(), undefined);
+  });
+
   test('fails closed on broken classifier output', async () => {
     const broken = createXai({
       key: 'fake',
@@ -165,7 +187,7 @@ describe('bot scope routing', () => {
       preferredLanguage: 'en',
     });
     assert.match(routerInstructions, /brief reflections, recaps, or pattern summaries/i);
-    assert.match(routerInstructions, /12-week training plan/i);
+    assert.match(routerInstructions, /informational requests about Daymerit/i);
     assert.match(routerInstructions, /training or study plans and programs/i);
     assert.match(
       routerInstructions,
@@ -173,6 +195,10 @@ describe('bot scope routing', () => {
     );
 
     const prompt = systemPrompt('English', { version: 1, notes: '', rules: [] }, null, 'UTC');
+    // Use an empty guide so quoted text from a real guide cannot affect this check.
+    for (const instructions of [routerInstructions, prompt]) {
+      assert.doesNotMatch(instructions, /["“][^"“”\n]*\s[^"“”\n]*["”]/u);
+    }
     assert.match(prompt, /brief observations and pattern summaries strictly about the owner/i);
     assert.match(prompt, /at most 36 inclusive days/i);
     assert.match(prompt, /limit up to 200/i);
@@ -212,17 +238,15 @@ test('product questions reach a read-only model with the real guide even without
       send: async () => {},
       ai: {
         route: async () => ({
-          inScope: false,
+          inScope: true,
           productHelp: true,
           language: 'Russian',
           threadId: null,
         }),
         respond: async (options) => {
           assert.equal(options.tools, undefined);
-          assert.match(String(options.instructions), /introductory tour/);
           assert.match(String(options.instructions), /Reply in en\./);
           assert.match(String(options.instructions), /Weekend walks count double/);
-          assert.match(String(options.instructions), /https:\/\/example.test\/rubric/);
           return {
             output: [
               {

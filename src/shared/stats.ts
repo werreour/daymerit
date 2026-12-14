@@ -14,7 +14,7 @@ export function periodStart(today: string, period: Period) {
 export const channels = ['web', 'telegram', 'mcp', 'shortcuts'] as const;
 export type Channel = (typeof channels)[number];
 const count = z.int().nonnegative();
-export const channelStats = z.object({
+const channelStats = z.object({
   day: z.iso.date(),
   channel: z.enum(channels),
   active: count,
@@ -22,7 +22,7 @@ export const channelStats = z.object({
   creators: count,
   additions: count,
 });
-export const dailyStats = z.object({ day: z.iso.date(), active: count });
+const dailyStats = z.object({ day: z.iso.date(), active: count });
 export const serviceStats = z.object({
   campaigns: z.array(z.object({ tag: campaignTag, views: count, signups: count })),
   period: periodSchema,
@@ -59,8 +59,8 @@ export function formatUsd(amount: number) {
   return amount < 0.0001 ? '<$0.0001' : `$${amount.toFixed(4)}`;
 }
 
-export function channelName(channel: Channel, web: string) {
-  return { web, mcp: 'MCP', telegram: 'Telegram', shortcuts: 'Siri / Shortcuts' }[channel];
+export function channelName(channel: Channel) {
+  return { web: 'Web', mcp: 'MCP', telegram: 'Telegram', shortcuts: 'Siri / Shortcuts' }[channel];
 }
 export function statsRange(today: string) {
   const end = Date.parse(today);

@@ -205,6 +205,7 @@ async function seedPreviewEmailAccount(
   passwordHash: string,
 ): Promise<void> {
   await ensureUser(env, userId);
+  sqlite.prepare('UPDATE users SET terms_accepted=1 WHERE id=?').run(userId);
   sqlite
     .prepare(
       'INSERT INTO account_emails(user_id,email,password_hash,salt,created_at,verified_at,password_scheme) VALUES(?,?,?,?,?,?,?)',
@@ -217,6 +218,7 @@ async function seedPreviewDatabase(
   sqlite: ReturnType<typeof database>['sqlite'],
 ): Promise<string> {
   await ensureUser(env, '123');
+  sqlite.exec('UPDATE users SET terms_accepted=1');
   const previewSessionCookie = randomSecret();
   await insertApprovedSession(env, {
     cookieHash: await hash(previewSessionCookie),
@@ -321,7 +323,7 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
     return new Response(null, {
       status: 303,
       headers: {
-        Location: '/stats?demo=1',
+        Location: '/stats',
         'Set-Cookie': serialize('ritm_browser', previewSessionCookie, {
           path: '/api',
           httpOnly: true,

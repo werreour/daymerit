@@ -2,7 +2,6 @@ const copy = {
   title: 'Service statistics',
   accounts: 'Users',
   active: 'Active',
-  today: 'Today',
   trend: 'Daily active accounts',
   channels: 'Activity by channel',
   channel: 'Channel',
@@ -20,7 +19,6 @@ const copy = {
   retry: 'Try again',
   refresh: 'Refresh',
   hint: 'An account counts once per period and once in each channel used to read the calendar or add an event.',
-  web: 'Web',
   loading: 'Loading…',
   services: 'Service accounts',
 };

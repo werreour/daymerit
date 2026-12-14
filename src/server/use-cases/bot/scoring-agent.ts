@@ -190,11 +190,11 @@ async function routeTurn(
   opened: OpenedTurn,
 ): Promise<{ routed: RoutedTurn; state: ModelItem[] } | { refused: string }> {
   const routing = await resolveRouting(context.ai, opened, context.message);
-  context.productHelp = routing.productHelp === true;
-  if (!routing.inScope && !context.productHelp) {
+  if (!routing.inScope) {
     const refused = await refuseOutOfScope(context, routing.language);
     return { refused };
   }
+  context.productHelp = routing.productHelp === true;
   const routed = await context.bot.routeTurn({
     id: context.id,
     threadId: opened.turn.thread_id || routing.threadId,
@@ -456,10 +456,7 @@ async function executeTurn(
   );
   let reply: string;
   try {
-    const prompt = context.productHelp
-      ? `${instructions}\nThis is a read-only product question. When asked what is new, you can mention that Telegram sign-in now includes the terms agreement and the introductory tour for an empty Telegram-only calendar, and that you can explain the current scoring guide without changing it. For limits, you can process up to ${MAX_MESSAGE_LENGTH} characters of a message. You cannot publish a public calendar or guide, schedule reminders or send announcements to other people. Answer it, without requesting a timezone, asking to adjust a target or trying to save anything. The current guide is above. When useful share its private web link ${new URL('/rubric', context.publicUrl || DEFAULT_PUBLIC_URL).href}. The link requires sign-in. Never claim to publish a guide.`
-      : instructions;
-    reply = await runModelSteps(context, prompt, state);
+    reply = await runModelSteps(context, instructions, state);
   } catch (error) {
     if (!(error instanceof BotExecutionLimitError) || !hasCommittedWrite(state)) {
       throw error;

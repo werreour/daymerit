@@ -31,6 +31,7 @@ export interface AuthBootstrap {
   requiresPassword: boolean;
   inspectError: string | null;
   telegramAvailable: boolean;
+  agreementId?: string;
   language?: string | undefined;
 }
 
@@ -143,10 +144,12 @@ async function loadSignedOutBootstrap(
     }
   }
 
+  let agreementId: string | undefined;
   let telegramAvailable = false;
   try {
     const options = await api.getAuthOptions({ signal });
     telegramAvailable = Boolean(options.telegram);
+    agreementId = mode !== 'complete' ? options.agreementId : undefined;
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -163,6 +166,7 @@ async function loadSignedOutBootstrap(
     requiresPassword,
     inspectError,
     telegramAvailable,
+    ...(agreementId ? { agreementId } : {}),
     language,
   };
 }
@@ -441,12 +445,22 @@ export class SessionStore {
     this.monthPickerOpen.value = false;
   }
 
+  expireAgreement(agreementId: string) {
+    const current = this.authBootstrap.peek();
+    if (current?.agreementId === agreementId && this.phase.peek() === 'signed_out') {
+      const next = { ...current, inspectError: 'This sign-in request has expired.' };
+      delete next.agreementId;
+      this.commitSignedOut(next);
+    }
+  }
+
   private commitSignedOut(bootstrap: AuthBootstrap) {
     this.lastRefreshAt = this.env.now();
     const currentBootstrap = this.authBootstrap.peek();
     const stayingSignedOut =
       this.phase.peek() === 'signed_out' &&
       currentBootstrap !== null &&
+      currentBootstrap.agreementId === bootstrap.agreementId &&
       currentBootstrap.token === bootstrap.token;
     if (stayingSignedOut && !bootstrap.inspectError) {
       this.connectionError.value = '';

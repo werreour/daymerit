@@ -99,7 +99,7 @@ export function createHarness() {
   async function loginWithTelegram(telegramId: string) {
     const started = await request('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(started.status, 201);
     const sessionCookie = cookie(started);
@@ -111,7 +111,19 @@ export function createHarness() {
       (await decideTelegramAuth(env, challenge, telegramId, 'approve')).status,
       'approved',
     );
-    const status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
+    let status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
+    if (status.status === 'agreement') {
+      const { agreementId } = await testJson(
+        await request('/api/auth/options', { cookie: sessionCookie }),
+      );
+      const accepted = await rawPost(
+        '/api/auth/telegram/agreement',
+        { termsAccepted: true, agreementId },
+        sessionCookie,
+      );
+      assert.equal(accepted.status, 200);
+      status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
+    }
     assert.equal(status.status, 'approved');
     return { sessionCookie, user: status.user };
   }

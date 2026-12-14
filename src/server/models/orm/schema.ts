@@ -1,3 +1,4 @@
+import { channels } from '../../../shared/stats.js';
 import { sql } from 'drizzle-orm';
 import { integer, primaryKey, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 import { THEMES } from '../../../shared/theme.js';
@@ -12,8 +13,46 @@ export const users = sqliteTable('users', {
   time_zone: text(),
   created_at: createdAt(),
   theme: text({ enum: THEMES }),
+  terms_accepted: integer({ mode: 'boolean' }).notNull().default(false),
   service: integer({ mode: 'boolean' }).notNull().default(false),
 });
+export const dailyUsage = sqliteTable(
+  'daily_usage',
+  {
+    day: text()
+      .notNull()
+      .default(sql`CURRENT_DATE`),
+    user_id: text()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    channel: text({ enum: channels }).notNull(),
+    did_read: integer().notNull().default(0),
+    additions: integer().notNull().default(0),
+    usd_ticks: integer().notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.user_id, table.channel] })],
+);
+export const dailyCampaigns = sqliteTable(
+  'daily_campaigns',
+  {
+    day: text().notNull(),
+    tag: text().notNull(),
+    views: integer().notNull(),
+    signups: integer().notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.tag] })],
+);
+export const dailyReferrers = sqliteTable(
+  'daily_referrers',
+  {
+    day: text()
+      .notNull()
+      .default(sql`CURRENT_DATE`),
+    source: text().notNull(),
+    hits: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.source] })],
+);
 export const userTargets = sqliteTable('user_targets', {
   user_id: text()
     .primaryKey()

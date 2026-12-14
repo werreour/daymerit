@@ -50,7 +50,18 @@ describe('password KDF, pepper wrapping, and proof protocol', () => {
     const token = tokenFrom(emails[0]!.text);
     const info = await (await post('/api/auth/email/inspect', { token })).json();
     const clientHash = await deriveClientHash('test-password-123', info.salt);
-    assert.equal((await post('/api/auth/email/complete', { token, clientHash })).status, 200);
+    for (const termsAccepted of [undefined, false, 'true']) {
+      assert.equal(
+        (await post('/api/auth/email/complete', { token, clientHash, termsAccepted })).status,
+        400,
+      );
+    }
+    assert.equal(sqlite.prepare('SELECT * FROM users').get(), undefined);
+    assert.equal(
+      (await post('/api/auth/email/complete', { token, clientHash, termsAccepted: true })).status,
+      200,
+    );
+    assert.equal(sqlite.prepare('SELECT terms_accepted FROM users').get()?.terms_accepted, 1);
     const stored = sqlRow(sqlite.prepare('SELECT * FROM account_emails').get());
     assert.notEqual(stored.password_hash, clientHash);
     assert.equal(

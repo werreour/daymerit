@@ -6,7 +6,7 @@ import { randomSecret } from '../src/server/core/passwords.js';
 import type { Activity, Env, Guide, Profile, User } from '../src/server/core/types.js';
 import { BotStore } from '../src/server/models/bot.js';
 import { insertApprovedSession } from '../src/server/models/sessions.js';
-import { ensureUser, telegramAccount } from '../src/server/models/users.js';
+import { ensureUser, acceptBotRegistration } from '../src/server/models/users.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
@@ -39,6 +39,8 @@ export function mockResend(deliver?: (message: { to: string; text: string }) => 
 
 // Test transports describe expected response shapes; assertions verify the protocol behavior.
 export interface TestReply extends Profile, Guide {
+  agreementId?: string;
+  purpose?: string;
   nextCursor: string | null;
   snapshot: number;
   month: string;
@@ -187,6 +189,7 @@ export async function passwordRequest(env: Env, path: string, value: unknown): P
   const result = await response.json();
   const { password: _password, ...rest } = data;
   return {
+    ...(result.purpose === 'register' ? { termsAccepted: true } : {}),
     ...rest,
     clientHash: response.ok ? await deriveClientHash(value.password, result.salt) : '0'.repeat(64),
   };
@@ -218,6 +221,7 @@ export async function issueBrowserSession(
   authMethod: 'telegram' | 'email' = 'telegram',
 ): Promise<string> {
   await ensureUser(env, userId);
+  await env.DB.prepare('UPDATE users SET terms_accepted=1 WHERE id=?').bind(userId).run();
   const secret = randomSecret();
   await insertApprovedSession(env, {
     cookieHash: await hash(secret),
@@ -234,7 +238,7 @@ export async function createTestBotService(
   telegramId: string,
   language = 'en',
 ): Promise<{ profile: User; store: BotStore; bot: BotService }> {
-  const profile = await telegramAccount(env, telegramId, language);
+  const profile = await acceptBotRegistration(env, telegramId, language);
   const store = new BotStore(env, profile.id);
   return { profile, store, bot: createDirectBotService(store, profile) };
 }
@@ -246,7 +250,7 @@ export function createTestTelegramServices(env: Env): TelegramBotServices {
       decide: (challenge, userId, decision) => decideTelegramAuth(env, challenge, userId, decision),
     },
     async account(senderId, language) {
-      const profile = await telegramAccount(env, senderId, language);
+      const profile = await acceptBotRegistration(env, senderId, language);
       return createDirectBotService(new BotStore(env, profile.id), profile);
     },
   };

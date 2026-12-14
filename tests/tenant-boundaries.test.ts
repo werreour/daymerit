@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { BotStore } from '../src/server/models/bot.js';
-import { telegramAccount } from '../src/server/models/users.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import { createTelegramRuntime } from '../src/server/use-cases/bot/runtime.js';
 import { tools as botTools } from '../src/server/use-cases/bot/scoring-agent.js';
 import { createDirectBotService } from '../src/server/use-cases/bot/service.js';
@@ -35,13 +35,13 @@ function noIdentitySelectors(schema: unknown) {
 describe('tenant boundaries across MCP, bot tools, and Telegram runtime', () => {
   const { env, fetch, sqlite } = fixture();
   const origin = 'https://ritm.test';
-  let user123: Awaited<ReturnType<typeof telegramAccount>>;
+  let user123: Awaited<ReturnType<typeof acceptBotRegistration>>;
   let credential = '';
   let credential456 = '';
 
   beforeAll(async () => {
-    user123 = await telegramAccount(env, '123');
-    await telegramAccount(env, '456');
+    user123 = await acceptBotRegistration(env, '123');
+    await acceptBotRegistration(env, '456');
     for (const [id, owner, title] of [
       ['own-event', '123', 'Own activity'],
       ['victim-event', '456', privateTitle],

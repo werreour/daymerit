@@ -66,7 +66,7 @@ Wrangler uses the configured queue bindings locally. The isolated `npm run dev:t
 
 ### Local report with live Cloudflare metrics
 
-Use `npm run dev:stats:live` to run the same persistent Wrangler database and normal sign-in as `npm run dev`. Open `http://127.0.0.1:8766/stats` after signing in. The local database starts empty. No sample account, automatic owner login or product data is created.
+Use `npm run dev` for persistent local D1 and normal sign-in. Local development reads `.env`. The alternate filename `.production.env` is ignored by Git as a precaution and is never loaded automatically. Open `http://127.0.0.1:8766/stats` after signing in. The local database starts empty. No sample account, automatic owner login or product data is created.
 
 Set `STATS_ACCOUNT_ID` in the ignored `.env` to the top-level `id` from the local owner's `/api/profile`. This authorizes an existing account and enables product counters. Local email registrations receive independent IDs. For live Cloudflare aggregates, set the four `CF_ANALYTICS_*` bindings shown in `.env.example`. Use the read-only API token, Cloudflare account ID, Worker name and D1 database ID. D1 metrics come from the GraphQL Analytics API. The application database binding stays local.
 

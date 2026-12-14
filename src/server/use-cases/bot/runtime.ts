@@ -1,5 +1,8 @@
+import { DEFAULT_PUBLIC_URL } from '../../../shared/config.js';
+import { timestamp } from '../../core/clock.js';
+import { hash, sameSecret } from '../../core/crypto.js';
 import { statsCommand } from '../stats.js';
-import { Bot, type Api, type Context } from 'grammy/web';
+import { Bot, InlineKeyboard, type Api, type Context } from 'grammy/web';
 import type { BotFullInfo } from 'grammy/types';
 import { chunkText } from '../../../shared/text.js';
 import type { Ai } from './ai-types.js';
@@ -18,6 +21,11 @@ const TELEGRAM_API_TIMEOUT_SECONDS = 35;
 const TELEGRAM_CHUNK_SIZE = 3800;
 
 export interface TelegramBotServices {
+  registration?: {
+    controlOnly: boolean;
+    required: (sender: string) => Promise<boolean>;
+    accept: (sender: string, language: string) => Promise<void>;
+  };
   stats?: (sender: string, command: string) => Promise<string | null>;
   auth: TelegramAuthService;
   account: (senderId: string, language: string) => Promise<BotService>;
@@ -62,6 +70,26 @@ async function sendTypingIndicator(ctx: Context): Promise<void> {
   }
 }
 
+async function agreementButton(token: string, sender: string, expires: number) {
+  const digest = await hash(`daymerit-terms:${sender}:${expires}:${token}`);
+  return `terms:${expires}:${digest.slice(0, 32)}`;
+}
+
+async function requestAgreement(
+  ctx: Context,
+  options: TelegramRuntimeOptions,
+  sender: string,
+  language: string,
+) {
+  const site = options.publicUrl || DEFAULT_PUBLIC_URL;
+  const links = ['/terms', '/privacy'].map((path) => new URL(path, site).href);
+  const data = await agreementButton(options.token, sender, timestamp() + 600);
+  await ctx.reply([botText(language, 'agreement'), ...links].join('\n\n'), {
+    reply_markup: new InlineKeyboard().text(botText(language, 'acceptTerms'), data),
+    link_preview_options: { is_disabled: true },
+  });
+}
+
 export function createTelegramRuntime(options: TelegramRuntimeOptions) {
   const ai = options.ai ?? createXai({ key: '' });
   const { services } = options;
@@ -77,10 +105,34 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
   const privateBot = bot.filter((ctx) => isAllowedPrivateUpdate(ctx, options.allowedIds));
   // Authentication must run before account resolution so sign-in or linking never registers an account before consent.
   privateBot.use(createTelegramAuthComposer(services.auth));
+  privateBot.callbackQuery(/^terms:(\d{10}):[a-f0-9]{32}$/, async (ctx) => {
+    const registration = services.registration;
+    const sender = String(ctx.from.id);
+    const language = ctx.from.language_code ?? 'en';
+    const expires = Number(ctx.match[1]);
+    const expected = await agreementButton(options.token, sender, expires);
+    await ctx.answerCallbackQuery().catch(() => undefined);
+    if (!registration || !sameSecret(ctx.callbackQuery.data, expected)) {
+      return;
+    }
+    if (expires <= timestamp()) {
+      await requestAgreement(ctx, options, sender, language);
+      return;
+    }
+    await registration.accept(sender, language);
+    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => undefined);
+    await ctx.reply(botText(language, 'activityHelp'));
+  });
   privateBot.on('message:text', async (ctx) => {
     const sender = ctx.from;
     const senderId = String(sender.id);
     const language = sender.language_code ?? 'en';
+    const needsAgreement =
+      !statsCommand.test(ctx.message.text) && (await services.registration?.required(senderId));
+    if (needsAgreement) {
+      await requestAgreement(ctx, options, senderId, language);
+      return;
+    }
     if (/^\/start(?:@\w+)?(?:\s|$)/.test(ctx.message.text)) {
       await ctx.reply(botText(language, 'activityHelp'));
       return;
@@ -93,6 +145,12 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
           protect_content: true,
         });
       }
+      return;
+    }
+    // A first message can race acceptance or be redelivered after a failed prompt.
+    // Once admitted as a control, never replay its text as a scoring request.
+    if (services.registration?.controlOnly) {
+      await ctx.reply(botText(language, 'activityHelp'));
       return;
     }
     // Resolve and bind the authenticated account once outside the model/tool layer.

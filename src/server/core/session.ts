@@ -14,6 +14,16 @@ export function sessionStatus(session: Session | null): string {
   if (session.status === 'pending' && session.pending_until <= timestamp()) {
     return 'expired';
   }
+  // Telegram has approved this browser, but registration is still pending.
+  if (
+    session.status === 'pending' &&
+    session.purpose === 'login' &&
+    session.auth_method === 'telegram' &&
+    session.telegram_user_id &&
+    session.approved_at !== null
+  ) {
+    return 'agreement';
+  }
   return session.status;
 }
 

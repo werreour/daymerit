@@ -32,8 +32,7 @@ export async function statsMessage(env: Env, sender: string, command: string) {
     '',
     `${t('channel')} · ${t('readers')} / ${t('creators')} / ${t('additions')}`,
     ...channelRows(data).map(
-      (row) =>
-        `${channelName(row.channel, t('web'))} · ${row.readers} / ${row.creators} / ${row.additions}`,
+      (row) => `${channelName(row.channel)} · ${row.readers} / ${row.creators} / ${row.additions}`,
     ),
     '',
     range,

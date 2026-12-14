@@ -66,7 +66,6 @@ test('auth feedback renders above legal footer and Telegram declined/expired kee
   });
 
   await page.goto('/');
-  await page.locator('#telegram-agreement').check();
   await page.locator('#telegram-start').click();
   await expect(page.locator('#connection-message')).toHaveAttribute('data-tone', 'error', {
     timeout: 6000,

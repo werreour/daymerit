@@ -1,5 +1,5 @@
 import { userFields } from './orm/user-fields.js';
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, exists, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { database } from './orm/client.js';
 import { accountEmails, browserSessions, linkedAccounts, users } from './orm/schema.js';
@@ -331,23 +331,71 @@ export async function claimPendingSessionForTelegram(
     .run();
 }
 
+export function hasTelegramRegistration(
+  db: ReturnType<typeof database>,
+  sender: string,
+  accountId: string,
+  accepted: boolean,
+) {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(linkedAccounts)
+      .innerJoin(users, eq(users.id, linkedAccounts.user_id))
+      .where(
+        and(
+          eq(linkedAccounts.provider, 'telegram'),
+          eq(linkedAccounts.provider_id, sender),
+          eq(users.id, accountId),
+          eq(users.terms_accepted, accepted),
+        ),
+      ),
+  );
+}
+
+export function pendingAgreement(cookieHash: string, sender: string) {
+  return and(
+    eq(browserSessions.cookie_hash, cookieHash),
+    eq(browserSessions.purpose, 'login'),
+    eq(browserSessions.auth_method, 'telegram'),
+    eq(browserSessions.telegram_user_id, sender),
+    eq(browserSessions.status, 'pending'),
+    sql`${browserSessions.approved_at} IS NOT NULL`,
+    gt(browserSessions.pending_until, sql`unixepoch()`),
+    gt(browserSessions.expires_at, sql`unixepoch()`),
+  );
+}
+
+export async function cancelTelegramRegistration(env: Env, session: Session) {
+  if (session.telegram_user_id) {
+    await database(env)
+      .delete(browserSessions)
+      .where(pendingAgreement(session.cookie_hash, session.telegram_user_id))
+      .run();
+  }
+}
+
 export async function recordLoginDecision(
   env: Env,
   record: {
     requestHash: string;
     telegramUserId: string;
-    status: 'approved' | 'denied';
+    status: 'approved' | 'denied' | 'pending';
     approvedAt: number | null;
     expiresAt: number;
     userId: string | null;
     now: number;
   },
 ): Promise<void> {
-  await database(env)
+  const db = database(env);
+  await db
     .update(browserSessions)
     .set({
       status: record.status,
-      metadata: sql`json_remove(metadata,'$.visit')`,
+      metadata:
+        record.status === 'pending'
+          ? browserSessions.metadata
+          : sql`json_remove(metadata,'$.visit')`,
       approved_at: record.approvedAt,
       expires_at: record.expiresAt,
       user_id: record.userId,
@@ -358,6 +406,15 @@ export async function recordLoginDecision(
         eq(browserSessions.telegram_user_id, record.telegramUserId),
         eq(browserSessions.status, 'pending'),
         gt(browserSessions.pending_until, record.now),
+        isNull(browserSessions.approved_at),
+        record.userId
+          ? hasTelegramRegistration(
+              db,
+              record.telegramUserId,
+              record.userId,
+              record.status === 'approved',
+            )
+          : undefined,
       ),
     )
     .run();
@@ -394,6 +451,11 @@ export async function findApprovedAccountSessionByCookieHash(
       and(
         eq(browserSessions.cookie_hash, cookieHash),
         eq(browserSessions.status, 'approved'),
+        or(
+          ne(browserSessions.auth_method, 'telegram'),
+          isNull(users.id),
+          eq(users.terms_accepted, true),
+        ),
         gt(browserSessions.expires_at, now),
       ),
     )

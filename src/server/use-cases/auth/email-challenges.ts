@@ -272,7 +272,7 @@ export function registrationStatements(
   return [
     prepareSql(
       env,
-      sql`INSERT INTO users(id, language) SELECT ${userId}, ${challenge.language} WHERE ${active}`,
+      sql`INSERT INTO users(id, language,terms_accepted) SELECT ${userId}, ${challenge.language},1 WHERE ${active}`,
     ),
     ...signupStatements(env, challenge.visit_digest),
     prepareSql(env, sql`INSERT INTO user_revisions(user_id) SELECT ${userId} WHERE ${active}`),

@@ -4,7 +4,7 @@ import { periodStart, type Period } from '../../shared/stats.js';
 import { readBoundedBytes } from '../core/bytes.js';
 import type { Env } from '../core/types.js';
 
-export type AnalyticsEnv = Pick<
+type AnalyticsEnv = Pick<
   Env,
   | 'CF_ANALYTICS_API_TOKEN'
   | 'CF_ANALYTICS_ACCOUNT_ID'

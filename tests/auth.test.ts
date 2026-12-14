@@ -1,3 +1,4 @@
+import { createHarness } from './auth-harness.js';
 import assert from 'node:assert/strict';
 import type { Update } from 'grammy/types';
 import { afterAll, describe, test } from 'vitest';
@@ -8,7 +9,7 @@ import {
   inspectTelegramAuth,
 } from '../src/server/use-cases/auth/telegram-approval.js';
 import { createTelegramRuntime } from '../src/server/use-cases/bot/runtime.js';
-import { fixture, issueBrowserSession, type RequestOptions } from './support.js';
+import { fixture, issueBrowserSession, testJson, type RequestOptions } from './support.js';
 
 describe('Telegram browser auth flow and runtime guards', () => {
   const { env, fetch, sqlite } = fixture();
@@ -40,7 +41,7 @@ describe('Telegram browser auth flow and runtime guards', () => {
   test('binds cookies, resumes pending challenges, enforces inspect/approve/deny rules, and revokes on logout', async () => {
     const first = await call('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true, screen: '390 × 844', timezone: 'Europe/Lisbon' },
+      data: { screen: '390 × 844', timezone: 'Europe/Lisbon' },
     });
     assert.equal(first.status, 201);
     assert.equal(first.data.status, 'pending');
@@ -48,7 +49,7 @@ describe('Telegram browser auth flow and runtime guards', () => {
     assert.equal((await call('/api/events', { cookie: first.cookie })).status, 401);
     const resume = await call('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
       cookie: first.cookie,
     });
     assert.equal(resume.data.botUrl, first.data.botUrl);
@@ -70,12 +71,38 @@ describe('Telegram browser auth flow and runtime guards', () => {
     assert.equal(inspect.metadata.browserTimezone, undefined);
     const second = await call('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
     });
     try {
       assert.notEqual(first.cookie, second.cookie);
+      const accept = (cookie: string | undefined, data: unknown) =>
+        call('/api/auth/telegram/agreement', { method: 'POST', data, cookie });
+      assert.equal((await accept(first.cookie, { termsAccepted: true })).status, 409);
       const approved = await decideTelegramAuth(env, challenge, userId, 'approve');
       assert.equal(approved.status, 'approved');
+      assert.equal(
+        (await call('/api/auth/status', { cookie: first.cookie })).data.status,
+        'agreement',
+      );
+      const { agreementId } = (await call('/api/auth/options', { cookie: first.cookie })).data;
+      assert.ok(agreementId);
+      assert.equal(
+        (await accept(first.cookie, { termsAccepted: true, agreementId: 'different' })).status,
+        409,
+      );
+      assert.equal((await call('/api/profile', { cookie: first.cookie })).status, 401);
+      assert.equal((await call('/api/events', { cookie: first.cookie })).status, 401);
+      assert.equal((await accept(second.cookie, { termsAccepted: true, agreementId })).status, 409);
+      for (const invalid of [{}, { termsAccepted: false }, { termsAccepted: 'true' }]) {
+        assert.equal((await accept(first.cookie, invalid)).status, 400);
+      }
+      assert.equal(sqlite.prepare("SELECT id FROM users WHERE id='123'").get(), undefined);
+      assert.equal((await accept(first.cookie, { termsAccepted: true, agreementId })).status, 200);
+      assert.equal((await accept(first.cookie, { termsAccepted: true, agreementId })).status, 409);
+      assert.equal(
+        sqlite.prepare("SELECT terms_accepted FROM users WHERE id='123'").get()?.terms_accepted,
+        1,
+      );
       assert.equal(
         (await decideTelegramAuth(env, challenge, userId, 'approve')).status,
         'approved',
@@ -476,7 +503,7 @@ test('POST /api/auth/logout invalidates all sessions for the signed-in user with
     const pendingRes = await fetch('https://ritm.test/api/auth/request', {
       method: 'POST',
       headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ termsAccepted: true }),
+      body: '{}',
     });
     assert.equal(pendingRes.status, 201);
     const pendingCookie = pendingRes.headers.get('Set-Cookie')?.split(';')[0] ?? '';
@@ -520,7 +547,7 @@ test('POST /api/auth/logout invalidates all sessions for the signed-in user with
     const linkedPendingRes = await fetch('https://ritm.test/api/auth/request', {
       method: 'POST',
       headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ termsAccepted: true }),
+      body: '{}',
     });
     assert.equal(linkedPendingRes.status, 201);
     const linkedPendingCookie = linkedPendingRes.headers.get('Set-Cookie')?.split(';')[0] ?? '';
@@ -543,4 +570,42 @@ test('POST /api/auth/logout invalidates all sessions for the signed-in user with
   } finally {
     sqlite.close();
   }
+});
+
+test('agreement expires, cancellation is local, and stale browser approval cannot follow a new link', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite, request, rawPost, loginWithTelegram } = createHarness();
+  onTestFinished(() => sqlite.close());
+  const begin = async (id: string) => {
+    const reply = await rawPost('/api/auth/request', {});
+    const cookie = reply.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const challenge = new URL((await testJson(reply)).botUrl).searchParams.get('start')!.slice(5);
+    await inspectTelegramAuth(env, challenge, id);
+    await decideTelegramAuth(env, challenge, id, 'approve');
+    const { agreementId } = await testJson(await request('/api/auth/options', { cookie }));
+    assert.ok(agreementId);
+    return (cancel = false) =>
+      rawPost(
+        '/api/auth/telegram/agreement',
+        cancel ? { agreementId, cancel: true } : { agreementId, termsAccepted: true },
+        cookie,
+      );
+  };
+  const cancel = await begin('1001');
+  assert.equal((await cancel(true)).status, 200);
+  assert.equal((await cancel()).status, 409);
+  const expired = await begin('1002');
+  sqlite.exec('UPDATE browser_sessions SET pending_until=0');
+  assert.equal((await expired()).status, 409);
+  assert.equal(sqlite.prepare('SELECT * FROM users').get(), undefined);
+  const stale = await begin('1003');
+  const current = await loginWithTelegram('1003');
+  assert.equal((await stale()).status, 409);
+  assert.equal((await request('/api/profile', { cookie: current.sessionCookie })).status, 200);
+  sqlite.exec("UPDATE users SET terms_accepted=0 WHERE id='1003'");
+  assert.equal((await request('/api/profile', { cookie: current.sessionCookie })).status, 401);
+  const restore = await begin('1003');
+  assert.equal((await restore()).status, 200);
 });

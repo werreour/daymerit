@@ -1,25 +1,25 @@
 ---
 title: Storage and Schema
-description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0029.
+description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0030.
 ---
 
-Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0029_landing_referrers.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0030_terms_accepted.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
 
 ## Core Tables
 
 ### Accounts, Sessions, and Auth
 
-| Table                 | Primary Key                                             | Purpose                                                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `users`               | `id`                                                    | Canonical account ID (numeric Telegram ID or `acct_<uuid>`), UI `language` (default `'en'`), nullable `theme`, nullable IANA `time_zone`, `created_at`.                                                |
-| `account_emails`      | `user_id` (`email` unique)                              | Email login credentials: peppered `password_hash`, `salt`, `verified_at`, `password_scheme` (`'pbkdf2-hmac-v1'` or `'legacy-scrypt'`).                                                                 |
-| `linked_accounts`     | `(provider, provider_id)` + `UNIQUE(user_id, provider)` | Maps `'telegram'` IDs to `users.id`.                                                                                                                                                                   |
-| `browser_sessions`    | `cookie_hash` (`request_hash` unique)                   | Pending, approved, or denied browser login and Telegram link sessions with `purpose` (`'login'`, `'link'`, `'reauth'`, `'unlink'`), `auth_method`, `pending_until`, `expires_at`, and client metadata. |
-| `email_challenges`    | `hash`                                                  | Single-use hashed verification/attach/reset/`change_email` tokens with `purpose`, `expires_at`, `used_at`, and `password_salt`.                                                                        |
-| `shortcut_tokens`     | `user_id` (`ON DELETE CASCADE`, `token_hash` unique)    | One hashed personal Apple Shortcuts & Siri bearer token per account (`created_at`, nullable `last_used_at`). Added in `migrations/0021_shortcut_tokens.sql`.                                           |
-| `identity_approvals`  | `id`                                                    | Current email approval, bound to the session, account and target with a ten-minute expiry and a failed-attempt counter.                                                                                |
-| `mail_jobs`           | `id`                                                    | Queue work and pending notification envelopes with bounded claims and expiry. Queue payloads carry only ID and generation.                                                                             |
-| `local_email_preview` | `id`                                                    | Development-only outbox table (capped at 20 rows when `EMAIL_PREVIEW=true` on localhost).                                                                                                              |
+| Table                 | Primary Key                                             | Purpose                                                                                                                                                                                                     |
+| --------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`               | `id`                                                    | Canonical account ID (numeric Telegram ID or `acct_<uuid>`), UI `language` (default `'en'`), nullable `theme`, nullable IANA `time_zone`, `created_at`, internal `service` flag and `terms_accepted` (0/1). |
+| `account_emails`      | `user_id` (`email` unique)                              | Email login credentials: peppered `password_hash`, `salt`, `verified_at`, `password_scheme` (`'pbkdf2-hmac-v1'` or `'legacy-scrypt'`).                                                                      |
+| `linked_accounts`     | `(provider, provider_id)` + `UNIQUE(user_id, provider)` | Maps `'telegram'` IDs to `users.id`.                                                                                                                                                                        |
+| `browser_sessions`    | `cookie_hash` (`request_hash` unique)                   | Pending, approved, or denied browser login and Telegram link sessions with `purpose` (`'login'`, `'link'`, `'reauth'`, `'unlink'`), `auth_method`, `pending_until`, `expires_at`, and client metadata.      |
+| `email_challenges`    | `hash`                                                  | Single-use hashed verification/attach/reset/`change_email` tokens with `purpose`, `expires_at`, `used_at`, and `password_salt`.                                                                             |
+| `shortcut_tokens`     | `user_id` (`ON DELETE CASCADE`, `token_hash` unique)    | One hashed personal Apple Shortcuts & Siri bearer token per account (`created_at`, nullable `last_used_at`). Added in `migrations/0021_shortcut_tokens.sql`.                                                |
+| `identity_approvals`  | `id`                                                    | Current email approval, bound to the session, account and target with a ten-minute expiry and a failed-attempt counter.                                                                                     |
+| `mail_jobs`           | `id`                                                    | Queue work and pending notification envelopes with bounded claims and expiry. Queue payloads carry only ID and generation.                                                                                  |
+| `local_email_preview` | `id`                                                    | Development-only outbox table (capped at 20 rows when `EMAIL_PREVIEW=true` on localhost).                                                                                                                   |
 
 ### Calendar Data and Materialized Rollups
 
@@ -133,3 +133,7 @@ GitHub Deploy applies `0028_daily_usage.sql` before the new Worker. It creates t
 ## Migration `0029` for landing and app referrers
 
 GitHub Deploy adds `daily_referrers` before publishing the Worker. Older Workers ignore this standalone table. No write pause or session reset is needed. The primary key is UTC day and source. An atomic upsert limits distinct external domains to 100 per day and counts additional domains together. The report uses every request in the selected window for percentages, including the long tail outside the top five. Maintenance removes data older than the rolling 30 days in bounded batches.
+
+## Migration `0030` for registration
+
+`users.terms_accepted` is an internal boolean. The migration sets it to 1 for every existing account to preserve access. This backfill records no historical acceptance time. The default for future inserts is 0. Email registration, Telegram browser registration and private bot registration set it to 1 after the agreement step. It is independent of `users.service` and report access.

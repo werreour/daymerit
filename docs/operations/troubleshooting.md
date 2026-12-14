@@ -36,9 +36,9 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 
 ## Email and authentication issues
 
-### Telegram sign-in asks for agreement but no checkbox appears
+### Telegram sign-in or the bot asks for agreement
 
-A tab opened before the Telegram agreement update can still be using an older sign-in form. Reload the page to pick up the current release. Select the agreement checkbox before continuing with Telegram.
+Returning users skip the agreement. For a new account, approve the browser in Telegram, then return to the same browser and select the checkbox on the registration screen. Reload an old tab to pick up the current release. If the ten-minute request has expired or the linked account has changed, start sign-in again. When registering directly in the bot, tap the agreement button and resend your activity.
 
 ### `Could not send email. Please try again.` (`503`, `MAIL_SEND_FAILED`)
 

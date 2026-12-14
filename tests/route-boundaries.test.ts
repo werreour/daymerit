@@ -14,6 +14,7 @@ describe('route and authentication boundaries', () => {
 
   beforeAll(async () => {
     const issued = await issueTestMcpAccess(env, '123');
+    sqlite.exec("UPDATE users SET terms_accepted=1 WHERE id='123'");
     grantId = issued.id;
     token = issued.token;
     const now = Math.floor(Date.now() / 1000);

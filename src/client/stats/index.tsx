@@ -1,4 +1,4 @@
-import './stats.css';
+import './stats.styles.js';
 import { Meter, share, Sources } from './Share.js';
 import { Trend } from './Trend.js';
 import { render } from 'preact';
@@ -80,7 +80,7 @@ function Activity({ data }: { data: ServiceStats }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.channel}>
-                <th scope="row">{channelName(row.channel, t('web'))}</th>
+                <th scope="row">{channelName(row.channel)}</th>
                 <td>{row.active}</td>
                 <td>{row.readers}</td>
                 <td>{row.creators}</td>

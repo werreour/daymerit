@@ -1,3 +1,4 @@
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'vitest';
 import type { Profile } from '../src/client/api/account.js';
@@ -691,6 +692,7 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
     };
 
     const sentMessages: string[] = [];
+    await acceptBotRegistration(env, '702');
     const response = await telegramWebhook(
       new Request('https://daymerit.test/webhook', {
         method: 'POST',

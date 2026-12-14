@@ -30,6 +30,7 @@ test('preview adapter preserves authentication and client cookies in the same re
     headers: { ...headers, Cookie: '' },
     data: {
       token,
+      termsAccepted: true,
       clientHash: await deriveClientHash('Adapter-test-password-123', salt),
       language: 'en',
     },

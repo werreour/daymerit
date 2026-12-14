@@ -6,7 +6,7 @@ import { telegramWebhook } from '../src/server/http/telegram/webhook.js';
 import { BotStore } from '../src/server/models/bot.js';
 import { Calendar } from '../src/server/use-cases/calendar.js';
 import { claimDeliveryLease } from '../src/server/models/telegram-deliveries.js';
-import { ensureUser, telegramAccount } from '../src/server/models/users.js';
+import { ensureUser, acceptBotRegistration } from '../src/server/models/users.js';
 import type { Ai } from '../src/server/use-cases/bot/ai-types.js';
 import { modelItem } from '../src/server/use-cases/bot/ai-types.js';
 import { botText } from '../src/server/use-cases/bot/language.js';
@@ -946,7 +946,7 @@ async function testDirectWebhookAndBotService(): Promise<void> {
 
   // Direct BotService runs scoring + tools without Backend/HTTP transport.
   await seedScoringUser('906');
-  const profile906 = await telegramAccount(env, '906');
+  const profile906 = await acceptBotRegistration(env, '906');
   let directReply = '';
   let directStep = 0;
   await processScoringMessage({
@@ -1008,6 +1008,8 @@ async function testDirectWebhookAndBotService(): Promise<void> {
   // Full webhook scoring flow runs directly through account-bound services.
   let xaiCalls = 0;
   const telegramSent: string[] = [];
+  await acceptBotRegistration(directEnv, '907');
+  await acceptBotRegistration(directEnv, '905');
   const fullWebhookRes = await telegramWebhook(
     makeRequest({
       update_id: 9070,

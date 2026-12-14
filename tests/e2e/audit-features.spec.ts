@@ -77,7 +77,6 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
   await page.goto('/');
   const startButton = page.locator('#telegram-start');
   await expect(startButton).toBeVisible();
-  await page.locator('#telegram-agreement').check();
   await startButton.click();
   await expect(page.locator('#telegram-login')).toBeVisible();
 

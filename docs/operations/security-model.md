@@ -29,7 +29,7 @@ Preview uses its own database, queues, bot and credentials. Dynamic routes other
 
 ## Principal Binding and Tenant Isolation
 
-- **Server-resolved identity**: Every authenticated path binds the account ID once in trusted server middleware (`accountSession` for browser cookies, `mcpOAuth` for OAuth access tokens, `shortcutBearer` for Apple Shortcuts bearer tokens, `telegramAccount` for Telegram private chats) before constructing `new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` (`src/server/models/targets.ts`).
+- **Server-resolved identity**: Every authenticated path binds the account ID once in trusted server code (`accountSession` for browser cookies, `mcpOAuth` for OAuth access tokens, `shortcutBearer` for Apple Shortcuts bearer tokens, `telegramRegistration` for Telegram private chats) before constructing `new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` (`src/server/models/targets.ts`).
 - **No model-selected account IDs**: Neither MCP tools, Telegram bot tools, nor `/shortcuts/message` request bodies accept a user or account parameter. All SQL queries filter explicitly by `user_id`.
 - **Composite event primary key**: Since migration `0018`, `events` uses `PRIMARY KEY (user_id, id)`. An event ID created by one account cannot collide with or overwrite an event ID belonging to another account.
 - **Precondition header**: Browser requests attach `If-Daymerit-Account` to prevent multi-request operations (such as paginated ZIP exports or tab switches) from mixing two accounts if cookies change mid-flight.

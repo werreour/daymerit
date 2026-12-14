@@ -1,5 +1,9 @@
+import { revealApp } from '../boot.js';
+import { isConflictError } from '../api/transport.js';
+import { submitTelegramAgreement } from '../api/auth.js';
+import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { cx } from '@linaria/core';
-import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 import { ThemeToggle } from '../theme/ThemeControls.js';
 import { SOURCE_URL } from '../../shared/config.js';
 import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
@@ -95,23 +99,20 @@ interface EmailFormProps {
 }
 
 function RegistrationAgreement(
-  props: Pick<
-    EmailFormProps,
-    'registering' | 'agreementRef' | 'agreementChecked' | 'onAgreementChange'
-  > & { telegram?: boolean },
+  props: Pick<EmailFormProps, 'agreementRef' | 'agreementChecked' | 'onAgreementChange'> & {
+    telegram?: boolean;
+  },
 ) {
   return (
     <label
       id={props.telegram ? 'telegram-agreement-row' : 'registration-agreement-row'}
       class={styles.registrationAgreement}
-      hidden={!props.registering}
     >
       <input
         ref={props.agreementRef}
         id={props.telegram ? 'telegram-agreement' : 'registration-agreement'}
         type="checkbox"
-        required={props.registering}
-        disabled={!props.registering}
+        required
         checked={props.agreementChecked}
         onChange={(event) => props.onAgreementChange(event.currentTarget.checked)}
       />
@@ -188,7 +189,6 @@ function EmailAuthForm(props: EmailFormProps) {
       </p>
       {props.registering && (
         <RegistrationAgreement
-          registering={props.registering}
           agreementRef={props.agreementRef}
           agreementChecked={props.agreementChecked}
           onAgreementChange={props.onAgreementChange}
@@ -251,10 +251,6 @@ function AuthActions({
 }
 
 function AuthTelegramAndFeedback(props: {
-  agreement: Pick<
-    EmailFormProps,
-    'registering' | 'agreementRef' | 'agreementChecked' | 'onAgreementChange'
-  >;
   telegramAvailable: boolean;
   telegramStarting: boolean;
   waitingBotUrl: string | null;
@@ -272,9 +268,6 @@ function AuthTelegramAndFeedback(props: {
       <div class={styles.authDivider} id="auth-divider" hidden={!props.telegramAvailable}>
         <span>{t('or')}</span>
       </div>
-      {props.telegramAvailable && !props.agreement.registering && (
-        <RegistrationAgreement {...props.agreement} telegram registering />
-      )}
       <button
         ref={props.telegramStartRef}
         type="button"
@@ -401,12 +394,6 @@ function useAuthCardController() {
     authBootstrap,
     signedOut,
     telegramAllowed,
-    agreement: {
-      registering: form.registering,
-      agreementRef,
-      agreementChecked: form.agreementChecked,
-      onAgreementChange: form.setAgreementChecked,
-    },
     form,
     telegram,
     choosing,
@@ -426,7 +413,6 @@ function AuthCardContent() {
     authBootstrap,
     signedOut,
     telegramAllowed,
-    agreement,
     form,
     telegram,
     choosing,
@@ -487,7 +473,6 @@ function AuthCardContent() {
         onToggleMode={() => form.switchMode(form.mode === 'login' ? 'register' : 'login')}
       />
       <AuthTelegramAndFeedback
-        agreement={agreement}
         telegramAvailable={telegramAllowed && Boolean(authBootstrap?.telegramAvailable)}
         telegramStarting={telegram.starting}
         waitingBotUrl={telegramAllowed ? telegram.waitingBotUrl : null}
@@ -497,10 +482,6 @@ function AuthCardContent() {
         telegramStartRef={telegramStartRef}
         telegramLinkRef={telegramLinkRef}
         onTelegramStart={() => {
-          if (!form.agreementChecked) {
-            agreementRef.current?.reportValidity();
-            return;
-          }
           void telegram.startSignIn(document.activeElement === telegramStartRef.current);
         }}
         onRetry={() => void sessionStore.refresh()}
@@ -509,7 +490,101 @@ function AuthCardContent() {
   );
 }
 
+function TelegramAgreement({ agreementId }: { agreementId: string }) {
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const checkbox = useRef<HTMLInputElement>(null);
+  const lifetime = useAbortLifetime();
+  useLayoutEffect(() => {
+    void revealApp().then(() => {
+      if (document.activeElement === document.body) {
+        checkbox.current?.focus();
+      }
+    });
+  }, []);
+  const finish = async (accept: boolean) => {
+    if (busy || (accept && !checked)) {
+      return;
+    }
+    setBusy(true);
+    setError('');
+    const signal = lifetime.getSignal();
+    try {
+      await submitTelegramAgreement(agreementId, accept, signal);
+      if (!signal.aborted) {
+        await sessionStore.refresh();
+      }
+    } catch (reason) {
+      if (signal.aborted) {
+        return;
+      }
+      if (isConflictError(reason)) {
+        sessionStore.expireAgreement(agreementId);
+      } else {
+        setError('Could not prepare sign-in. Please try again.');
+        if (document.activeElement === document.body) {
+          checkbox.current?.focus();
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class={styles.authCard}>
+      <AuthHeader
+        language={getLanguage()}
+        onOpenSettings={() => sessionStore.setSettingsOpen(true)}
+      />
+      <h1 id="auth-heading">{t('Create your account')}</h1>
+      <form
+        class={styles.authForm}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void finish(true);
+        }}
+      >
+        <RegistrationAgreement
+          telegram
+          agreementChecked={checked}
+          agreementRef={checkbox}
+          onAgreementChange={setChecked}
+        />
+        <button type="submit" disabled={!checked || busy}>
+          {t('Create an account')}
+        </button>
+      </form>
+      <div class={styles.authActions}>
+        <button
+          type="button"
+          class={styles.authTextButton}
+          disabled={busy}
+          onClick={() => void finish(false)}
+        >
+          {t('Cancel')}
+        </button>
+      </div>
+      {error && (
+        <div class={styles.authFeedback}>
+          <p role="alert" data-tone="error">
+            {t(error)}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AuthScreen() {
+  const agreementId = sessionStore.authBootstrap.value?.agreementId;
+  const previousAgreement = useRef(agreementId);
+  useLayoutEffect(() => {
+    if (previousAgreement.current && !agreementId) {
+      document.getElementById('telegram-start')?.focus();
+    }
+    previousAgreement.current = agreementId;
+  }, [agreementId]);
   const phase = sessionStore.phase.value;
   return (
     <section
@@ -518,7 +593,11 @@ export function AuthScreen() {
       aria-live="polite"
       hidden={phase === 'authenticated'}
     >
-      <AuthCardContent />
+      {phase === 'signed_out' && agreementId ? (
+        <TelegramAgreement key={agreementId} agreementId={agreementId} />
+      ) : (
+        <AuthCardContent />
+      )}
     </section>
   );
 }

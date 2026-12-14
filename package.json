@@ -5,7 +5,6 @@
   "scripts": {
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local --port 8766 --infer-origin-from-routes=false --env-file .env --var EMAIL_PREVIEW:true --var PUBLIC_URL:http://127.0.0.1:8766",
     "dev:stats": "npm run build && DAYMERIT_STATS_PREVIEW=1 npm run dev:test",
-    "dev:stats:live": "npm run dev",
     "check:analytics": "tsx --env-file=.env scripts/checks/analytics.ts",
     "dev:test": "tsx tests/server/index.ts",
     "bot:dev": "tsx --env-file=.env scripts/dev/telegram.ts",

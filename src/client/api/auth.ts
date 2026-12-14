@@ -26,6 +26,7 @@ export const authStatusSchema = z.object({
 
 export const authOptionsSchema = z.object({
   telegram: z.boolean().optional(),
+  agreementId: z.string().optional(),
 });
 
 export const telegramAuthResponseSchema = z.object({
@@ -89,6 +90,7 @@ export function initEmailPassword(params: { email: string; signal?: AbortSignal 
 
 export async function submitEmailFlow(params: {
   endpoint: EmailAuthEndpoint;
+  termsAccepted?: boolean;
   email: string;
   clientHash?: string | undefined;
   language: string;
@@ -98,6 +100,7 @@ export async function submitEmailFlow(params: {
   const { response, data } = await fetchRawJson(`/api/auth/${params.endpoint}`, {
     method: 'POST',
     data: {
+      termsAccepted: params.termsAccepted || undefined,
       campaign: params.endpoint === 'register' ? campaign : undefined,
       email: params.email,
       clientHash: params.clientHash,
@@ -138,6 +141,16 @@ export function resendEmailAuth(params: {
     timeoutMs: AUTH_TIMEOUT_MS,
     fallbackError: AUTH_ERROR,
     signal: params.signal,
+  });
+}
+
+export function submitTelegramAgreement(agreementId: string, accept: boolean, signal: AbortSignal) {
+  return requestJson('/api/auth/telegram/agreement', {
+    signal,
+    method: 'POST',
+    data: accept ? { agreementId, termsAccepted: true } : { agreementId, cancel: true },
+    schema: z.object({ status: z.enum(['approved', 'cancelled']) }),
+    timeoutMs: AUTH_TIMEOUT_MS,
   });
 }
 

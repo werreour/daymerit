@@ -65,6 +65,7 @@ describe('security headers, body limits, session binding, snapshot pagination, a
 
   test('enforces verified email attachment, CSRF origin checks, keyset/snapshot pagination, verification revocation, and removed manual tokens', async () => {
     await ensureUser(env, '123');
+    sqlite.exec("UPDATE users SET terms_accepted=1 WHERE id='123'");
     const secret = 'c'.repeat(43);
     const now = Math.floor(Date.now() / 1000);
     sqlite

@@ -31,10 +31,7 @@ for (const blocked of [false, true]) {
     await page.goto('/');
     const button = page.getByRole('button', { name: 'Continue with Telegram', exact: true });
     await expect(button).toBeVisible();
-    await button.click();
-    expect(requests).toBe(0);
-    await expect(page.locator('#telegram-agreement')).not.toBeChecked();
-    await page.locator('#telegram-agreement').check();
+    await expect(page.locator('#telegram-agreement')).toHaveCount(0);
     const headingBefore = await page.locator('#auth-heading').boundingBox();
     const buttonBefore = await button.boundingBox();
     const popup = blocked ? undefined : page.waitForEvent('popup');
@@ -90,7 +87,6 @@ test('returning to tab while signed out preserves active Telegram polling and em
   await page.goto('/');
   await page.locator('#auth-email').fill('keep.me@example.test');
   await page.locator('#auth-password').fill('unsaved-password-123');
-  await page.locator('#telegram-agreement').check();
   await page.getByRole('button', { name: 'Continue with Telegram', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open Telegram', exact: true })).toBeVisible();
 
@@ -103,4 +99,74 @@ test('returning to tab while signed out preserves active Telegram polling and em
   await expect(page.locator('#auth-email')).toHaveValue('keep.me@example.test');
   await expect(page.locator('#auth-password')).toHaveValue('unsaved-password-123');
   expect(statusPolls).toBeGreaterThanOrEqual(2);
+});
+
+test('new Telegram sign-in requires a fresh agreement after approval, including after reload', async ({
+  page,
+}) => {
+  let pending = false;
+  let submissions = 0;
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.route('**/api/auth/options', (route) =>
+    route.fulfill({ json: { telegram: true, agreementId: pending ? 'synthetic' : undefined } }),
+  );
+  await page.route('**/api/auth/request', (route) => {
+    expect(route.request().postDataJSON()).not.toHaveProperty('termsAccepted');
+    return route.fulfill({
+      json: { status: 'pending', botUrl: 'https://t.me/DaymeritDemoBot?start=demo' },
+    });
+  });
+  await page.route('**/api/auth/status', (route) => {
+    pending = true;
+    return route.fulfill({ json: { status: 'agreement' } });
+  });
+  await page.route('**/api/auth/telegram/agreement', (route) => {
+    submissions++;
+    expect(route.request().postDataJSON()).toEqual({
+      termsAccepted: true,
+      agreementId: 'synthetic',
+    });
+    pending = false;
+    return route.fulfill({ json: { status: 'approved' } });
+  });
+  await page.goto('/');
+  await page.locator('#telegram-start').click();
+  const checkbox = page.locator('#telegram-agreement');
+  await expect(checkbox).toBeVisible();
+  await expect(page.locator('#auth-email')).toHaveCount(0);
+  await expect(page.locator('#telegram-agreement-row a')).toHaveCount(2);
+  await checkbox.check();
+  await page.reload();
+  await expect(checkbox).not.toBeChecked();
+  const submit = page.locator('form button[type=submit]:visible');
+  await expect(submit).toBeDisabled();
+  expect(submissions).toBe(0);
+  await expect(checkbox).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.route('**/api/auth/telegram/agreement', (route) => route.abort(), { times: 1 });
+  await submit.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(checkbox).toBeFocused();
+  await expect(checkbox).toBeChecked();
+  await submit.click();
+  await expect(checkbox).toHaveCount(0);
+  expect(submissions).toBe(1);
+});
+
+test('stale Telegram approval returns to sign-in with an explanation', async ({ page }) => {
+  await page.route('**/api/auth/options', (route) =>
+    route.fulfill({ json: { telegram: true, agreementId: 'synthetic' } }),
+  );
+  await page.route('**/api/auth/telegram/agreement', (route) =>
+    route.fulfill({ status: 409, json: { error: 'expired' } }),
+  );
+  await page.goto('/');
+  await page.locator('#telegram-agreement').check();
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await expect(page.locator('#connection-message')).toContainText(
+    'This sign-in request has expired.',
+  );
+  await expect(page.locator('#telegram-start')).toBeFocused();
 });

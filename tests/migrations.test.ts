@@ -87,6 +87,11 @@ describe('additive SQLite migrations and backup/restore', () => {
       original.prepare("SELECT service FROM users WHERE id='legacy-email'").get()?.service,
       0,
     );
+    assert.equal(
+      original.prepare("SELECT terms_accepted FROM users WHERE id='legacy-email'").get()
+        ?.terms_accepted,
+      1,
+    );
     assert.equal(original.prepare('SELECT * FROM browser_sessions').get(), undefined);
     assert.ok(
       original
@@ -95,8 +100,13 @@ describe('additive SQLite migrations and backup/restore', () => {
         )
         .get(),
     );
-    original.exec(`INSERT INTO users(id) VALUES ('temporary');
-      INSERT INTO browser_sessions(cookie_hash,request_hash,pending_until,expires_at,created_at,metadata,user_id,status,approved_at)
+    original.exec("INSERT INTO users(id) VALUES ('temporary')");
+    assert.equal(
+      original.prepare("SELECT terms_accepted FROM users WHERE id='temporary'").get()
+        ?.terms_accepted,
+      0,
+    );
+    original.exec(`INSERT INTO browser_sessions(cookie_hash,request_hash,pending_until,expires_at,created_at,metadata,user_id,status,approved_at)
       VALUES ('temporary','delete-owner',500,500,1,'{}','temporary','approved',1);
       DELETE FROM users WHERE id='temporary';`);
     assert.equal(original.prepare('SELECT * FROM browser_sessions').get(), undefined);

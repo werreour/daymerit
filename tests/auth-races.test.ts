@@ -4,7 +4,7 @@ import { hash } from '../src/server/core/crypto.js';
 import { RECENT_AUTH_SECONDS } from '../src/server/core/session.js';
 import { ACCOUNT_PRECONDITION_HEADER } from '../src/shared/config.js';
 import { findApprovedAccountSessionByCookieHash } from '../src/server/models/sessions.js';
-import { ensureUser, profileForUser, telegramAccount } from '../src/server/models/users.js';
+import { ensureUser, profileForUser, acceptBotRegistration } from '../src/server/models/users.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
@@ -67,7 +67,7 @@ async function testTelegramUnlinkRevokesSessionsAndPreventsReattach(): Promise<v
     const emailEvents = await testJson(await request('/api/events', { cookie: emailCookie }));
     assert.ok(emailEvents.events.some((event) => event.id === 'tg-private-event'));
 
-    const botProfile = await telegramAccount(env, '301', 'en');
+    const botProfile = await acceptBotRegistration(env, '301', 'en');
     assert.notEqual(botProfile.id, '301');
     assert.ok(botProfile.id.startsWith('acct_'));
     const linkRow = sqlRow(
@@ -268,7 +268,7 @@ async function testMovedResetChallengeHasNoRevocationOrConsumeSideEffects(): Pro
 async function testRepeatedEmptyAccountAdoptionApprovalIsIdempotent(): Promise<void> {
   const { env, sqlite, request, registerEmailAccount } = createHarness();
   try {
-    await telegramAccount(env, '401', 'en');
+    await acceptBotRegistration(env, '401', 'en');
     sqlite
       .prepare(
         'INSERT INTO events(id, date, time, title, points, user_id) VALUES(?, ?, ?, ?, ?, ?)',
@@ -522,7 +522,7 @@ async function testEmptyAccountAdoptionCleansPreAdoptionStateAndOrphans(): Promi
   const { env, sqlite, emails, resetRateLimits, request, form, registerEmailAccount } =
     createHarness();
   try {
-    await telegramAccount(env, '403', 'en');
+    await acceptBotRegistration(env, '403', 'en');
     sqlite
       .prepare(
         'INSERT INTO events(id, date, time, title, points, user_id) VALUES(?, ?, ?, ?, ?, ?)',
@@ -667,7 +667,7 @@ async function testEmptyAccountAdoptionCleansPreAdoptionStateAndOrphans(): Promi
 async function testEmptyAccountAdoptionPreservesUserForHistoricalRevokedGrant(): Promise<void> {
   const { env, sqlite, request, registerEmailAccount } = createHarness();
   try {
-    await telegramAccount(env, '405', 'en');
+    await acceptBotRegistration(env, '405', 'en');
     const { sessionCookie, user: emptyUser } = await registerEmailAccount(
       'adopt-history@example.test',
       'adopt-history-password-123',
@@ -732,7 +732,7 @@ async function testEmptyAccountAdoptionPreservesUserForHistoricalRevokedGrant():
 async function testEmptyAccountAdoptionToctouProtectsPopulatedAccount(): Promise<void> {
   const { env, sqlite, request, registerEmailAccount } = createHarness();
   try {
-    await telegramAccount(env, '406', 'en');
+    await acceptBotRegistration(env, '406', 'en');
     const { sessionCookie, user: racedUser } = await registerEmailAccount(
       'adopt-toctou@example.test',
       'adopt-toctou-password-123',
@@ -818,7 +818,7 @@ async function testDeletedUserNotResurrectedByAuthStatusOrRequest(): Promise<voi
     const requestResponse = await request('/api/auth/request', {
       method: 'POST',
       cookie: sessionCookie,
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(requestResponse.status, 201);
     const requestData = await testJson(requestResponse);
@@ -871,7 +871,7 @@ async function testDeletedUserNotResurrectedByAuthStatusOrRequest(): Promise<voi
 async function testEmptyAccountAdoptionToctouProtectsCustomizedRubric(): Promise<void> {
   const { env, sqlite, request, registerEmailAccount } = createHarness();
   try {
-    await telegramAccount(env, '407', 'en');
+    await acceptBotRegistration(env, '407', 'en');
     const { sessionCookie, user: rubricUser } = await registerEmailAccount(
       'adopt-rubric-v2@example.test',
       'adopt-rubric-password-123',
@@ -918,7 +918,7 @@ async function testEmptyAccountAdoptionToctouProtectsCustomizedRubric(): Promise
 async function testEmptyAccountAdoptionProtectsCustomPointTarget(): Promise<void> {
   const { env, sqlite, request, registerEmailAccount } = createHarness();
   try {
-    await telegramAccount(env, '408', 'en');
+    await acceptBotRegistration(env, '408', 'en');
     const { sessionCookie: preflightCookie, user: preflightUser } = await registerEmailAccount(
       'adopt-target-preflight@example.test',
       'adopt-target-password-123',
@@ -957,7 +957,7 @@ async function testEmptyAccountAdoptionProtectsCustomPointTarget(): Promise<void
     assert.equal(preflightTarget.period, 'day');
     assert.equal(preflightTarget.points, 20);
 
-    await telegramAccount(env, '409', 'en');
+    await acceptBotRegistration(env, '409', 'en');
     const { sessionCookie: racedCookie, user: racedUser } = await registerEmailAccount(
       'adopt-target-toctou@example.test',
       'adopt-target-toctou-password-123',
@@ -1132,11 +1132,11 @@ async function testDeletedAccountCannotBeResurrectedByEmailOrTelegram(): Promise
       undefined,
     );
 
-    // 4. Deleted Telegram-linked user: telegramAccount and login approval fail 403 without recreating users.
-    await assert.rejects(telegramAccount(env, '408', 'en'), { status: 403 });
+    // 4. Deleted Telegram-linked user: acceptBotRegistration and login approval fail 403 without recreating users.
+    await assert.rejects(acceptBotRegistration(env, '408', 'en'), { status: 403 });
     const tgLoginStart = await request('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(tgLoginStart.status, 201);
     const tgChallenge =
@@ -1175,7 +1175,7 @@ async function testPasswordResetRevokesClaimedPendingTelegramLogin(): Promise<vo
     // Start a Telegram login in another browser and claim it with linked Telegram 409 (still pending).
     const loginStart = await request('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(loginStart.status, 201);
     const pendingCookie = cookie(loginStart);
@@ -1218,7 +1218,7 @@ async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
   try {
     const first = await request('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(first.status, 201);
     const cookie1 = cookie(first);
@@ -1229,7 +1229,7 @@ async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
     const reused = await request('/api/auth/request', {
       method: 'POST',
       cookie: cookie1,
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(reused.status, 200);
     assert.equal(reused.headers.get('Set-Cookie'), null);
@@ -1243,7 +1243,7 @@ async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
     const rotated = await request('/api/auth/request', {
       method: 'POST',
       cookie: cookie1,
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(rotated.status, 201);
     const cookie2 = cookie(rotated);
@@ -1256,6 +1256,14 @@ async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
     await assert.rejects(decideTelegramAuth(env, challenge1, '410', 'approve'), { status: 410 });
     assert.equal((await inspectTelegramAuth(env, challenge2, '411')).status, 'pending');
     assert.equal((await decideTelegramAuth(env, challenge2, '411', 'approve')).status, 'approved');
+    const { agreementId } = await testJson(await request('/api/auth/options', { cookie: cookie2 }));
+    assert.ok(agreementId);
+    const accepted = await request('/api/auth/telegram/agreement', {
+      method: 'POST',
+      cookie: cookie2,
+      data: { agreementId, termsAccepted: true },
+    });
+    assert.equal(accepted.status, 200);
     const approved = await testJson(await request('/api/auth/status', { cookie: cookie2 }));
     assert.equal(approved.status, 'approved');
     assert.equal(approved.user.id, '411');
@@ -1405,7 +1413,7 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
     // 3. Pending session -> 401 on protected API, while /api/auth/status still reads pending via browserSession.
     const pendingStart = await request('/api/auth/request', {
       method: 'POST',
-      data: { termsAccepted: true },
+      data: {},
     });
     assert.equal(pendingStart.status, 201);
     const pendingCookie = cookie(pendingStart);

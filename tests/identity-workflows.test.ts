@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test, vi } from 'vitest';
 import { deriveClientHash } from '../src/shared/password-kdf.js';
 import { enforceAuthLoginLimits } from '../src/server/http/middlewares/rate-limit.js';
-import { telegramAccount } from '../src/server/models/users.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import { consumeMail, recoverMail } from '../src/server/use-cases/auth/mail-queue.js';
 import {
   decideTelegramAuth,
@@ -241,7 +241,7 @@ test('Shortcuts credentials block adoption before and during the atomic account 
 }) => {
   const { env, sqlite, request, registerEmailAccount } = openFixture();
   onTestFinished(() => sqlite.close());
-  await telegramAccount(env, '504', 'en');
+  await acceptBotRegistration(env, '504', 'en');
   const { sessionCookie, user } = await registerEmailAccount(email, password);
   const { challenge } = await testJson(
     await request('/api/account/telegram', { ...post, cookie: sessionCookie, data: {} }),

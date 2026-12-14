@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { publicOrigin } from '../src/shared/config.js';
 import { existsSync } from 'node:fs';
 import { BotStore } from '../src/server/models/bot.js';
-import { telegramAccount } from '../src/server/models/users.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import { createXai, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
 import { createDirectBotService } from '../src/server/use-cases/bot/service.js';
 import { database } from './database.js';
@@ -23,7 +23,7 @@ const env = {
   ...createMemoryRateLimits().bindings,
   DB,
 };
-const profile = await telegramAccount(env, '123');
+const profile = await acceptBotRegistration(env, '123');
 const bot = createDirectBotService(new BotStore(env, profile.id), profile);
 sqlite.prepare('UPDATE user_rubrics SET document=? WHERE user_id=?').run(
   JSON.stringify({

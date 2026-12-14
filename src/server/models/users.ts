@@ -1,8 +1,13 @@
 import { userFields } from './orm/user-fields.js';
 import { signupStatements } from './campaign.js';
-import { userBrowserSessionsWhere } from './sessions.js';
+import {
+  hasTelegramRegistration,
+  pendingAgreement,
+  SESSION_SECONDS,
+  userBrowserSessionsWhere,
+} from './sessions.js';
 import { notificationStatement } from './mail.js';
-import { and, eq, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
+import { and, exists, eq, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { database, prepareSql } from './orm/client.js';
 import { emptyGuide as initialGuide } from './orm/initial-guide.js';
 import {
@@ -30,7 +35,7 @@ import {
   normalizeLanguage,
   type LanguageCode,
 } from '../../shared/i18n/languages.js';
-import type { Env, Profile, User } from '../core/types.js';
+import type { Env, Profile, Session, User } from '../core/types.js';
 import { DEFAULT_TARGET, pointTargetSchema } from '../../shared/targets.js';
 import type { Theme } from '../../shared/theme.js';
 
@@ -72,11 +77,19 @@ export async function ensureUser(
   return created;
 }
 
-export async function findUser(env: Env, userId: string): Promise<User | null> {
+export async function findUser(
+  env: Env,
+  userId: string,
+  requireAgreement = false,
+): Promise<User | null> {
   if (!userId) {
     return null;
   }
-  const row = await database(env).select(userFields).from(users).where(eq(users.id, userId)).get();
+  const row = await database(env)
+    .select(userFields)
+    .from(users)
+    .where(and(eq(users.id, userId), requireAgreement ? eq(users.terms_accepted, true) : undefined))
+    .get();
   return row ?? null;
 }
 
@@ -123,13 +136,17 @@ function newTelegramLinkGuard(
   );
 }
 
-async function findTelegramLinkedUserId(env: Env, telegramId: string): Promise<string | null> {
+export async function telegramRegistration(env: Env, sender: string) {
   const row = await database(env)
-    .select({ user_id: linkedAccounts.user_id })
+    .select({ id: linkedAccounts.user_id, accepted: users.terms_accepted })
     .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, telegramId)))
+    .leftJoin(users, eq(users.id, linkedAccounts.user_id))
+    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, sender)))
     .get();
-  return row?.user_id ?? null;
+  if (row?.accepted === null) {
+    fail('Account is not available.', 403);
+  }
+  return row;
 }
 
 async function isNumericAccountReserved(env: Env, userId: string): Promise<boolean> {
@@ -154,20 +171,34 @@ async function createTelegramLinkedAccount(
   telegramId: string,
   candidateId: string,
   language: string,
-  visit?: string,
+  registration?: { session: Session; visit: string | undefined },
 ): Promise<void> {
-  const guard = newTelegramLinkGuard(database(env), telegramId, candidateId);
-  await env.DB.batch([
+  const db = database(env);
+  const proof = registration
+    ? exists(
+        db
+          .select({ one: sql`1` })
+          .from(browserSessions)
+          .where(
+            and(
+              pendingAgreement(registration.session.cookie_hash, telegramId),
+              isNull(browserSessions.user_id),
+            ),
+          ),
+      )
+    : undefined;
+  const guard = and(newTelegramLinkGuard(db, telegramId, candidateId), proof);
+  const statements = [
     prepareSql(
       env,
       sql`
-        INSERT INTO users(id, language)
-        SELECT ${candidateId}, ${language}
+        INSERT INTO users(id, language,terms_accepted)
+        SELECT ${candidateId}, ${language},1
         WHERE ${guard}
         ON CONFLICT(id) DO NOTHING
       `,
     ),
-    ...signupStatements(env, visit),
+    ...signupStatements(env, registration?.visit),
     prepareSql(
       env,
       sql`
@@ -195,46 +226,119 @@ async function createTelegramLinkedAccount(
         ON CONFLICT(provider, provider_id) DO NOTHING
       `,
     ),
-  ]);
+  ];
+  if (registration) {
+    statements.push(finishRegistration(env, registration.session, telegramId, candidateId));
+  }
+  await env.DB.batch(statements);
 }
 
-export async function telegramAccount(
+// Account creation, conversion and session activation share a single D1 transaction.
+// A competing registration or relink must never sign the browser into a different account.
+function finishRegistration(env: Env, session: Session, sender: string, id: string) {
+  const db = database(env);
+  return prepareSql(
+    env,
+    db
+      .update(browserSessions)
+      .set({
+        status: 'approved',
+        user_id: id,
+        expires_at: sql`unixepoch()+${SESSION_SECONDS}`,
+        metadata: sql`json_remove(metadata,'$.visit')`,
+      })
+      .where(
+        and(
+          pendingAgreement(session.cookie_hash, sender),
+          session.user_id ? eq(browserSessions.user_id, id) : sql`changes()=1`,
+          hasTelegramRegistration(db, sender, id, true),
+        ),
+      ),
+  );
+}
+
+export async function acceptTelegramRegistration(
+  env: Env,
+  sender: string,
+  language: unknown,
+  web?: { session: Session; visit: string | undefined },
+) {
+  const db = database(env);
+  const linked = await telegramRegistration(env, sender);
+  if (!linked) {
+    if (web?.session.user_id) {
+      fail('This sign-in request has expired.', 409);
+    }
+    const reserved =
+      (await accountExists(env, sender)) || (await isNumericAccountReserved(env, sender));
+    await createTelegramLinkedAccount(
+      env,
+      sender,
+      reserved ? `acct_${crypto.randomUUID()}` : sender,
+      languageCode(language),
+      web,
+    );
+    return;
+  }
+  if (web && web.session.user_id !== linked.id) {
+    fail('This sign-in request has expired.', 409);
+  }
+  if (!web && linked.accepted) {
+    return;
+  }
+  const update = db
+    .update(users)
+    .set({ terms_accepted: true })
+    .where(
+      and(
+        eq(users.id, linked.id),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(linkedAccounts)
+            .where(
+              and(
+                eq(linkedAccounts.provider, 'telegram'),
+                eq(linkedAccounts.provider_id, sender),
+                eq(linkedAccounts.user_id, linked.id),
+              ),
+            ),
+        ),
+        web
+          ? exists(
+              db
+                .select({ one: sql`1` })
+                .from(browserSessions)
+                .where(pendingAgreement(web.session.cookie_hash, sender)),
+            )
+          : undefined,
+      ),
+    );
+  if (web) {
+    await env.DB.batch([
+      prepareSql(env, update),
+      finishRegistration(env, web.session, sender, linked.id),
+    ]);
+  } else {
+    await update.run();
+  }
+}
+
+export async function acceptBotRegistration(
   env: Env,
   telegramId: string,
   language: unknown = 'en',
-  visit?: string,
 ): Promise<User> {
   const id = String(telegramId);
   if (!/^[1-9]\d{0,19}$/.test(id)) {
     fail('Invalid Telegram identity.', 400);
   }
-  const linked = await findTelegramLinkedUserId(env, id);
-  if (linked) {
-    const user = await findUser(env, linked);
-    if (!user) {
-      fail('Account is not available.', 403);
-    }
-    return user;
-  }
-  const normalizedLanguage = languageCode(language);
-  const reserved = await isNumericAccountReserved(env, id);
-  const candidateId = reserved ? `acct_${crypto.randomUUID()}` : id;
-  await createTelegramLinkedAccount(env, id, candidateId, normalizedLanguage, visit);
-  let resolved = await findTelegramLinkedUserId(env, id);
-  if (!resolved && !reserved) {
-    await createTelegramLinkedAccount(
-      env,
-      id,
-      `acct_${crypto.randomUUID()}`,
-      normalizedLanguage,
-      visit,
-    );
-    resolved = await findTelegramLinkedUserId(env, id);
-  }
-  if (!resolved) {
+  await acceptTelegramRegistration(env, id, language);
+  const linked = await telegramRegistration(env, id);
+  if (!linked?.accepted) {
     throw Error('Account could not be created.');
   }
-  const user = await findUser(env, resolved);
+  const user = await findUser(env, linked.id);
   if (!user) {
     fail('Account is not available.', 403);
   }

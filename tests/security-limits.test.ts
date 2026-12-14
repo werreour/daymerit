@@ -3,7 +3,7 @@ import { describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
 import type { Env } from '../src/server/core/types.js';
 import { normalizeClientIp } from '../src/server/http/middlewares/rate-limit.js';
-import { telegramAccount } from '../src/server/models/users.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import { database } from './database.js';
 import worker, {
   mockResend,
@@ -62,8 +62,8 @@ async function testOriginalQuotasAndRetryAfter(): Promise<void> {
       'oauth/revoke',
     );
 
-    await telegramAccount(env, '123');
-    await telegramAccount(env, '456');
+    await acceptBotRegistration(env, '123');
+    await acceptBotRegistration(env, '456');
     const now = Math.floor(Date.now() / 1000);
     const cookie = 'c'.repeat(43);
     sqlite
@@ -580,6 +580,15 @@ async function testPreDbNativeShieldsAndMemoryReset(): Promise<void> {
         env,
       ),
       'authStatusPoll shield',
+    );
+    assertRetryAfter(
+      await worker.fetch(
+        new Request(`${origin}/api/auth/options`, {
+          headers: { 'CF-Connecting-IP': statusIp, Cookie: 'ritm_browser=synthetic' },
+        }),
+        env,
+      ),
+      'agreement options share the authStatusPoll shield',
     );
     assert.equal(dbCalls, dbBeforeStatusBlock, 'authStatusPoll blocks before any D1 lookup');
 

@@ -677,7 +677,7 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
       const reqRes = await appFetch('http://127.0.0.1:8766/api/auth/request', {
         method: 'POST',
         headers: { Origin: 'http://127.0.0.1:8766', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ termsAccepted: true, language: 'ja', screen: '390 × 844' }),
+        body: JSON.stringify({ language: 'ja', screen: '390 × 844' }),
       });
       assert.equal(reqRes.status, 201);
       const reqBody = (await reqRes.json()) as { botUrl: string };

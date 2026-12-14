@@ -136,6 +136,7 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
     cleanups.push(() => ctx.sqlite.close());
     ctx.env.XAI_API_KEY = 'test-xai-key';
     await ensureUser(ctx.env, userId, 'en');
+    ctx.sqlite.prepare('UPDATE users SET terms_accepted=1 WHERE id=?').run(userId);
     const cookie = `s${userId
       .replace(/[^a-zA-Z0-9]/g, '')
       .padEnd(42, '0')
