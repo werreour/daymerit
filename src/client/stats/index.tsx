@@ -136,9 +136,6 @@ function Campaigns({ data }: { data: ServiceStats }) {
           </table>
         </div>
       )}
-      <p>
-        <code>{location.origin}/landing?utm=insta</code>
-      </p>
     </section>
   );
 }
@@ -224,7 +221,7 @@ function show(state: 'loading' | 'login' | 'retry' | ServiceStats, pending?: Per
     <>
       <header>
         <a href="/">
-          <img src="/favicon.svg" height="32" width="32" alt="" />
+          <img src="/favicon.svg?standalone" height="32" width="32" alt="" />
           Daymerit
         </a>
         <button onClick={() => void refresh()} disabled={state === 'loading'}>

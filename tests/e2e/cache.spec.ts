@@ -586,3 +586,52 @@ test('a different generation of a lazy script never enters the shell', async ({
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('#auth-heading')).toBeVisible();
 });
+
+test('standalone stats loads its shared assets when the controlling worker has lost its shell', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
+    await caches.delete(name);
+    localStorage.setItem('ritm-theme', 'dark');
+  });
+  const errors: string[] = [];
+  page.on('response', (response) => {
+    if (response.status() === 503) {
+      errors.push(new URL(response.url()).pathname);
+    }
+  });
+  const documentResponse = await page.goto('/stats?days=30');
+  expect(documentResponse?.fromServiceWorker()).toBe(false);
+  const responses = await page.evaluate(async () => {
+    const urls = [
+      ...document.querySelectorAll<HTMLLinkElement>(
+        'link[rel~=icon],link[rel=apple-touch-icon],link[rel=manifest]',
+      ),
+    ].map((link) => link.href);
+    const theme = document.querySelector<HTMLScriptElement>('script[src^="/theme.js"]')!;
+    return Promise.all(
+      [...urls, theme.src].map(async (url) => [new URL(url).pathname, (await fetch(url)).status]),
+    );
+  });
+  expect(responses).toEqual(
+    expect.arrayContaining([
+      ['/theme.js', 200],
+      ['/site.webmanifest', 200],
+      ['/favicon.svg', 200],
+    ]),
+  );
+  await expect
+    .poll(() => page.locator('header img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page).toHaveURL(/\/stats\?days=30$/);
+  expect(
+    await page.evaluate(async () =>
+      (await caches.keys()).some((key) => key.startsWith('daymerit-shell-')),
+    ),
+  ).toBe(false);
+});

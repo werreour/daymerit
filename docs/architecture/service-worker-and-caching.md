@@ -21,6 +21,8 @@ The [cache policy](https://github.com/werreour/daymerit/blob/main/src/sw/shared/
 
 The [worker](https://github.com/werreour/daymerit/blob/main/src/sw/worker/sw.ts) shares simultaneous downloads for the same key. It checks status, redirects and bytes before admitting a response. A missing or changed release asset triggers recovery. Ordinary connectivity failures leave the working generation intact. A previously unseen resource can be unavailable offline. Successful entries have no time-based expiry or revalidation. A late write uses the handle captured before the download, so a deleted cache stays deleted.
 
+The standalone owner report at `/stats` and its script always use the network. Its shared theme, icon and manifest URLs include `?standalone` so they bypass even an older worker whose shell is incomplete. Calendar routes such as `/stats/day/YYYY-MM-DD` still use the app shell.
+
 ## Foreground checks
 
 [Browser registration](https://github.com/werreour/daymerit/blob/main/src/sw/browser/register.ts) recognizes a live worker through a shell-status message. A warm navigation needs no HTML, script or version request. On return to the foreground, focus and visibility events share an in-flight check and a 500 ms debounce. The browser compares the controller's generation with a network-only `/version.json` response. A timeout after eight seconds, failed request or malformed fingerprint leaves the working cache usable. A different valid fingerprint triggers the updater if the same controller still owns the tab.

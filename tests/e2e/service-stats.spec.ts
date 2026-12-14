@@ -79,10 +79,13 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
             referrers: { total: 100, sources: [{ name: 'search.example', count: 32 }] },
             totalUsd: 2,
             topUsd: [period === '30' ? 1.23 : 0.55, 0.07, 0.000327],
-            campaigns: [
-              { tag: 'insta', views: 120, signups: 9 },
-              { tag: 'telegram', views: 73, signups: 5 },
-            ],
+            campaigns:
+              period === '1'
+                ? []
+                : [
+                    { tag: 'insta', views: 120, signups: 9 },
+                    { tag: 'telegram', views: 73, signups: 5 },
+                  ],
             breakdown: [
               { day: today, channel: 'web', active: 7, readers: 7, creators: 2, additions: 3 },
               { day: today, channel: 'mcp', active: 3, readers: 2, creators: 2, additions: 5 },
@@ -117,6 +120,7 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
   await expect(page.getByText('4 MiB')).toBeVisible();
   await expect(page.locator('table').first()).toContainText('17');
   await expect(page.locator('table').last()).toContainText('7.5%');
+  await expect(page.locator('main')).not.toContainText('/landing?utm=');
   await expect(page.locator('ol')).toContainText('$1.2300');
   await page.screenshot({
     path: `output/ui-review/stats-${info.project.name}.png`,
@@ -161,6 +165,11 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
   await page.getByRole('button', { name: 'Today' }).click();
   await expect(page.locator('.chart')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Cloudflare · Today' })).toBeVisible();
+  const campaigns = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Campaign links' }) });
+  await expect(campaigns).toContainText('No data yet');
+  await expect(campaigns).not.toContainText('/landing?utm=');
   failure = 'missing';
   await page.locator('header button').click();
   await expect(page.getByRole('alert')).toContainText('Missing API token');

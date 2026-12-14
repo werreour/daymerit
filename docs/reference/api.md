@@ -70,7 +70,7 @@ When a valid browser session needs renewal the Worker returns `401` with `code` 
 Both report endpoints require an approved login session for the single [configured Daymerit owner](../self-hosting/configuration.md#product-statistics-and-referrals). Email sessions require a verified address and Telegram sessions require a current link. Missing sessions receive `401`. Other signed-in accounts receive `404` after the standard account checks. Both reports use `Cache-Control: no-store` and accept `days=1`, `days=7` or `days=30` (default) including today in UTC.
 
 - `GET /api/stats` returns account counts, activity by day and channel, total AI cost and the three highest amounts, combined landing and app referral domain counts, campaign views and signups.
-- `GET /api/stats/cloudflare` returns available aggregate Worker and D1 metrics for the configured deployment. Cloudflare credentials stay on the server.
+- `GET /api/stats/cloudflare` returns available aggregate Worker and D1 metrics for the configured deployment. Cloudflare credentials stay on the server. Each GraphQL request has a six-second timeout and uses `redirect: 'manual'`. The Worker rejects redirects without forwarding the token. A timeout, error status or invalid response makes only the affected dataset unavailable.
 - `POST /api/visit` is a public, same-origin, rate-limited counter for tagged visits. It accepts a campaign `tag` and a random UUIDv4 `visit` and returns `204` without exposing the report.
 
 ## Calendar and Scoring Guide Endpoints

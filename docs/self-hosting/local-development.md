@@ -70,7 +70,7 @@ Use `npm run dev` for persistent local D1 and normal sign-in. Local development 
 
 Set `STATS_ACCOUNT_ID` in the ignored `.env` to the top-level `id` from the local owner's `/api/profile`. This authorizes an existing account and enables product counters. Local email registrations receive independent IDs. For live Cloudflare aggregates, set the four `CF_ANALYTICS_*` bindings shown in `.env.example`. Use the read-only API token, Cloudflare account ID, Worker name and D1 database ID. D1 metrics come from the GraphQL Analytics API. The application database binding stays local.
 
-Restart Wrangler after editing `.env`. Run `npm run check:analytics` for a read-only check across all three periods. Keep production credentials separate. The GitHub Deploy workflow uses its environment secrets.
+Restart Wrangler after editing `.env`. Run `npm run check:analytics` for a read-only token and query check in Node across all three periods. Then run `npm run dev`, sign in as the local stats owner and check the Worker and D1 panels at `/stats` for all three periods. The `npm run dev:stats` fixture simulates Cloudflare responses. With this project’s compatibility settings, the Worker rejects `redirect: 'error'` before sending a request, even when the same query works in Node. Keep `redirect: 'manual'` for analytics requests. Keep production credentials separate. The GitHub Deploy workflow uses its environment secrets.
 
 ### Minimal Local `.env`
 

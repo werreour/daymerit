@@ -22,7 +22,8 @@ async function query(env: AnalyticsEnv, fields: string) {
     'https://api.cloudflare.com/client/v4/graphql',
     {
       method: 'POST',
-      redirect: 'error',
+      // workerd supports manual redirects. Reject 3xx below without forwarding the token.
+      redirect: 'manual',
       headers: {
         Authorization: `Bearer ${env.CF_ANALYTICS_API_TOKEN}`,
         'Content-Type': 'application/json',

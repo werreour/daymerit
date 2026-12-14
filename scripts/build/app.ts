@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import wywInJS from '@wyw-in-js/esbuild';
 import { build } from 'esbuild';
-import { PUBLIC_ASSETS, FAVICON_LINKS } from '../../src/shared/assets.js';
+import { PUBLIC_ASSETS, faviconLinks } from '../../src/shared/assets.js';
 import { pathToFileURL } from 'node:url';
 import { relative, resolve, sep } from 'node:path';
 import landingCopy from '../../src/client/landing/locales/en.json' with { type: 'json' };
@@ -94,7 +94,7 @@ async function writePagesAndAssets() {
     await writeFile(
       `dist/${name}`,
       html
-        .replace('<!-- app-icons -->', FAVICON_LINKS)
+        .replace('<!-- app-icons -->', faviconLinks())
         .replace('<!-- connect-preloads -->', connectPreloads)
         .replace(
           /<link\s+rel="stylesheet"\s+href="\/?styles\.css"\s*\/?>/,
@@ -107,8 +107,9 @@ async function writePagesAndAssets() {
   const statsCss = await readFile('dist/stats.css', 'utf8');
   await writeFile(
     'dist/stats.html',
+    // Standalone stats loads from the network even when an older app shell is incomplete.
     stats
-      .replace('<!-- app-icons -->', FAVICON_LINKS)
+      .replace('<!-- app-icons -->', faviconLinks('standalone'))
       .replace('<link rel="stylesheet" href="/stats.css" />', `<style>${statsCss}</style>`),
   );
   await rm('dist/stats.css');
@@ -127,7 +128,7 @@ async function writePagesAndAssets() {
     'dist/sw-update.html',
     (await readFile('src/sw/browser/update.html', 'utf8')).replace(
       '<!-- app-icons -->',
-      FAVICON_LINKS,
+      faviconLinks(),
     ),
   );
   for (const path of PUBLIC_ASSETS) {
@@ -203,7 +204,7 @@ async function writeLandingPage() {
   await writeFile(
     'dist/landing.html',
     template
-      .replace('<!-- app-icons -->', FAVICON_LINKS)
+      .replace('<!-- app-icons -->', faviconLinks())
       .replace(
         '<link rel="stylesheet" href="/landing.css" />',
         `<style id="landing-styles">${css}</style>`,

@@ -273,6 +273,7 @@ test('Cloudflare is isolated from unauthorized sessions, other resources and par
   const disabled = await request(path, auth);
   assert.equal(cloudflareStats.parse(await disabled.json()).configured, false);
   const calls: string[] = [];
+  let redirect = false;
   Object.assign(env, {
     CF_ANALYTICS_API_TOKEN: 'server-only',
     CF_ANALYTICS_ACCOUNT_ID: 'account-only',
@@ -282,6 +283,7 @@ test('Cloudflare is isolated from unauthorized sessions, other resources and par
   env.analyticsFetch = async (url, options) => {
     if (
       url !== 'https://api.cloudflare.com/client/v4/graphql' ||
+      options?.redirect !== 'manual' ||
       new Headers(options?.headers).get('Authorization') !== 'Bearer server-only' ||
       typeof options?.body !== 'string'
     ) {
@@ -289,6 +291,9 @@ test('Cloudflare is isolated from unauthorized sessions, other resources and par
     }
     const query = options.body;
     calls.push(query);
+    if (redirect) {
+      return Response.redirect('https://example.test/private-redirect', 302);
+    }
     if (query.includes('workersInvocationsAdaptive')) {
       return Response.json({ errors: [{ message: 'private diagnostic' }] });
     }
@@ -324,10 +329,14 @@ test('Cloudflare is isolated from unauthorized sessions, other resources and par
   assert.equal(stats.worker, null);
   assert.equal(stats.database?.peakBytes, 1024);
   assert.doesNotMatch(JSON.stringify(stats), /private diagnostic|-only/);
+  redirect = true;
+  const redirected = await request(path, auth);
+  assert.deepEqual(await redirected.json(), { configured: true, worker: null, database: null });
+  assert.equal(calls.length, 4);
   env.CF_ANALYTICS_API_TOKEN = 'disabled';
   const removed = await request(path, auth);
   assert.equal(cloudflareStats.parse(await removed.json()).configured, false);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 
 test('shared hosting distinguishes sites while retaining only the public domain', () => {
