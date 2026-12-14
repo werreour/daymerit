@@ -14,9 +14,15 @@ Make a decision on the evidence. Give an explicit verdict of APPROVE, REQUEST CH
 
 Examine code correctness, type safety, clarity, cohesion, maintainability, duplication, and adherence to the project conventions. Exercise actual user flows, rapid actions, errors and recovery, navigation, keyboard interaction, motion, and asynchronous lifecycle changes. Look at what the tests prove, what they miss and whether any existing assertion was weakened. Check the impact on existing users.
 
+For new or changed pages and assets, check whether regression tests cover how an existing installation reaches them after an update. Look for gaps where tests start with a clean browser or exercise only the main app shell.
+
 ## Architecture
 
 Trace changes across the client, shared contracts, server, persistence, rendering, service worker, build and release boundaries. Investigate behavior during mixed-version operation, migrations, upgrades, cache resets and rollback. Check state ownership, account isolation, dependency direction, and consistency with existing project invariants.
+
+Own the service worker compatibility check whenever a change adds or alters a page, route, shared asset or build output. Trace the emitted URLs from the page and its dependencies through server routing, build output, the worker’s asset hashes and cache rules. Include scripts, styles, icons, manifest references and lazy imports. Compare the candidate with the previously shipped worker that can still control an existing tab.
+
+For each affected entry point, explain which requests the worker serves, which go directly to the network and how missing or mismatched assets recover. Check a warm cache, a missing shell and a new asset absent from the old build. A standalone page such as `/stats` can bypass the worker while its subresources are still intercepted. Verify that every required asset remains reachable, without a 503, a reset loop, private data entering the cache or unnecessary revalidation on warm loads. Cite the relevant paths and code or tests. This is a static review and requires no additional browser run.
 
 ## Security
 
