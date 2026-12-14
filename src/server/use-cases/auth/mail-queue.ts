@@ -45,6 +45,7 @@ async function deliverJob(env: Env, job: MailJob) {
     return;
   }
   const credentials = {
+    visit_digest: job.visit_digest,
     token: await mailSecret(env, id, 'link'),
     created_at: job.created_at,
     source_email: job.source_email,
@@ -122,7 +123,7 @@ async function dispatch(env: Env, id: string) {
 export async function queueMail(
   env: Env,
   input: Pick<MailJob, 'kind' | 'email' | 'language'> &
-    Partial<Pick<MailJob, 'id' | 'source_email' | 'user_id'>>,
+    Partial<Pick<MailJob, 'id' | 'source_email' | 'user_id' | 'visit_digest'>>,
 ) {
   const id = await insertMailJob(env, input);
   try {

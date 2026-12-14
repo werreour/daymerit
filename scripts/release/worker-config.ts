@@ -80,11 +80,20 @@ function checkQueues(config: WorkerConfig, preview: boolean) {
 
 export function validateWorkerConfig(raw: unknown, origin: string, preview = false) {
   const config = worker.parse(raw);
-  const paths = ['/api/*', '/oauth/*', '/.well-known/*', '/mcp', '/shortcuts/message', '/webhook'];
+  const paths = [
+    '/api/*',
+    '/',
+    '/landing',
+    '/oauth/*',
+    '/.well-known/*',
+    '/mcp',
+    '/shortcuts/message',
+    '/webhook',
+  ];
   const actual = config.assets.run_worker_first;
   if (paths.length !== actual.length || paths.some((path) => !actual.includes(path))) {
     throw new ReleaseError(
-      'Only API and protocol endpoints may invoke the Worker before static assets.',
+      'Only the app root, landing page, API and protocol endpoints may invoke the Worker before static assets.',
     );
   }
   if (`https://${config.routes[0].pattern}` !== origin) {

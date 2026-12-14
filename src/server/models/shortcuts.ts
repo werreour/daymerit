@@ -1,3 +1,4 @@
+import { userFields } from './orm/user-fields.js';
 import { and, eq, isNull, lte, notExists } from 'drizzle-orm';
 import {
   SHORTCUT_TOKEN_PREFIX,
@@ -69,13 +70,7 @@ export async function authenticateShortcutToken(
     .where(and(eq(accountEmails.user_id, users.id), isNull(accountEmails.verified_at)));
   const row = await db
     .select({
-      user: {
-        id: users.id,
-        language: users.language,
-        time_zone: users.time_zone,
-        created_at: users.created_at,
-        theme: users.theme,
-      },
+      user: userFields,
       last_used_at: shortcutTokens.last_used_at,
     })
     .from(shortcutTokens)

@@ -1,3 +1,4 @@
+import { Usage } from './usage.js';
 import {
   addDays,
   clippedCivilIso,
@@ -45,6 +46,7 @@ export interface TurnMessageSummary {
 }
 
 export interface WritePlan {
+  addition?: boolean;
   mutation: D1PreparedStatement;
   result: unknown;
 }
@@ -207,10 +209,13 @@ export class BotStore {
   private readonly env: Pick<Env, 'DB'>;
   private readonly orm: ReturnType<typeof database>;
 
+  readonly usage: Usage;
   constructor(
     env: Env,
     private readonly userId: string,
+    channel: 'telegram' | 'shortcuts' = 'telegram',
   ) {
+    this.usage = new Usage(env, userId, channel);
     this.env = env;
     this.orm = database(env);
   }
@@ -333,6 +338,7 @@ export class BotStore {
     turn: TurnRow,
     requestedThreadId: string | null | undefined,
     language: string,
+    productHelp = false,
   ): Promise<void> {
     if (turn.user_id !== this.userId) {
       fail('Message not found.', 404);
@@ -361,7 +367,7 @@ export class BotStore {
         .from(botTurns)
         .where(pendingTurn),
     );
-    const routing = JSON.stringify({ inScope: true, threadId: targetId, language });
+    const routing = JSON.stringify({ inScope: true, threadId: targetId, language, productHelp });
     const ownedThread = exists(
       this.orm
         .select({ one: sql`1` })
@@ -674,7 +680,11 @@ export class BotStore {
       `,
     );
     try {
-      const results = await this.env.DB.batch([plan.mutation, receipt]);
+      const results = await this.env.DB.batch([
+        plan.mutation,
+        receipt,
+        ...(plan.addition ? this.usage.additions() : []),
+      ]);
       if ((results[1]?.meta.changes ?? 0) > 0) {
         return JSON.parse(resultJson) as unknown;
       }

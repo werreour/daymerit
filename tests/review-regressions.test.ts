@@ -117,7 +117,7 @@ describe('review regressions', () => {
     );
 
     // Signing in through that linked Telegram identity must retain the canonical account.
-    const login = await testJson(await call('/api/auth/request', {}));
+    const login = await testJson(await call('/api/auth/request', { termsAccepted: true }));
     const loginChallenge = new URL(login.botUrl).searchParams.get('start')!.slice(5);
     await inspectTelegramAuth(env, loginChallenge, '777');
     assert.equal(
@@ -125,7 +125,7 @@ describe('review regressions', () => {
       'approved',
     );
     assert.equal(sqlite.prepare("SELECT * FROM users WHERE id='777'").get(), undefined);
-    const denied = await testJson(await call('/api/auth/request', {}));
+    const denied = await testJson(await call('/api/auth/request', { termsAccepted: true }));
     const denyChallenge = new URL(denied.botUrl).searchParams.get('start')!.slice(5);
     await inspectTelegramAuth(env, denyChallenge, '778');
     assert.equal((await decideTelegramAuth(env, denyChallenge, '778', 'deny')).status, 'denied');

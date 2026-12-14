@@ -98,17 +98,17 @@ function RegistrationAgreement(
   props: Pick<
     EmailFormProps,
     'registering' | 'agreementRef' | 'agreementChecked' | 'onAgreementChange'
-  >,
+  > & { telegram?: boolean },
 ) {
   return (
     <label
-      id="registration-agreement-row"
+      id={props.telegram ? 'telegram-agreement-row' : 'registration-agreement-row'}
       class={styles.registrationAgreement}
       hidden={!props.registering}
     >
       <input
         ref={props.agreementRef}
-        id="registration-agreement"
+        id={props.telegram ? 'telegram-agreement' : 'registration-agreement'}
         type="checkbox"
         required={props.registering}
         disabled={!props.registering}
@@ -186,12 +186,14 @@ function EmailAuthForm(props: EmailFormProps) {
       >
         {props.strengthHint.text}
       </p>
-      <RegistrationAgreement
-        registering={props.registering}
-        agreementRef={props.agreementRef}
-        agreementChecked={props.agreementChecked}
-        onAgreementChange={props.onAgreementChange}
-      />
+      {props.registering && (
+        <RegistrationAgreement
+          registering={props.registering}
+          agreementRef={props.agreementRef}
+          agreementChecked={props.agreementChecked}
+          onAgreementChange={props.onAgreementChange}
+        />
+      )}
       <button id="email-auth-submit" type="submit" disabled={props.submitting}>
         {t(submitCopyKey(props.mode, props.purpose))}
       </button>
@@ -249,6 +251,10 @@ function AuthActions({
 }
 
 function AuthTelegramAndFeedback(props: {
+  agreement: Pick<
+    EmailFormProps,
+    'registering' | 'agreementRef' | 'agreementChecked' | 'onAgreementChange'
+  >;
   telegramAvailable: boolean;
   telegramStarting: boolean;
   waitingBotUrl: string | null;
@@ -266,6 +272,9 @@ function AuthTelegramAndFeedback(props: {
       <div class={styles.authDivider} id="auth-divider" hidden={!props.telegramAvailable}>
         <span>{t('or')}</span>
       </div>
+      {props.telegramAvailable && !props.agreement.registering && (
+        <RegistrationAgreement {...props.agreement} telegram registering />
+      )}
       <button
         ref={props.telegramStartRef}
         type="button"
@@ -392,6 +401,12 @@ function useAuthCardController() {
     authBootstrap,
     signedOut,
     telegramAllowed,
+    agreement: {
+      registering: form.registering,
+      agreementRef,
+      agreementChecked: form.agreementChecked,
+      onAgreementChange: form.setAgreementChecked,
+    },
     form,
     telegram,
     choosing,
@@ -411,6 +426,7 @@ function AuthCardContent() {
     authBootstrap,
     signedOut,
     telegramAllowed,
+    agreement,
     form,
     telegram,
     choosing,
@@ -471,6 +487,7 @@ function AuthCardContent() {
         onToggleMode={() => form.switchMode(form.mode === 'login' ? 'register' : 'login')}
       />
       <AuthTelegramAndFeedback
+        agreement={agreement}
         telegramAvailable={telegramAllowed && Boolean(authBootstrap?.telegramAvailable)}
         telegramStarting={telegram.starting}
         waitingBotUrl={telegramAllowed ? telegram.waitingBotUrl : null}
@@ -480,7 +497,7 @@ function AuthCardContent() {
         telegramStartRef={telegramStartRef}
         telegramLinkRef={telegramLinkRef}
         onTelegramStart={() => {
-          if (form.registering && !form.agreementChecked) {
+          if (!form.agreementChecked) {
             agreementRef.current?.reportValidity();
             return;
           }

@@ -1,3 +1,4 @@
+import { visitDigest } from '../../models/campaign.js';
 import { failCode, fail } from '../../../shared/errors.js';
 
 import { timestamp } from '../../core/clock.js';
@@ -82,7 +83,12 @@ export async function sendRegistrationOrVerification(
   const email = emailValue(input.email, env);
   const language = languageCode(input.language);
   await enforceMailSendLimits(request, env, email, false);
-  await queueMail(env, { email, language, kind: 'register' });
+  await queueMail(env, {
+    email,
+    language,
+    kind: 'register',
+    visit_digest: await visitDigest(env, input.campaign),
+  });
   return json({ status: 'check_email' }, 202);
 }
 

@@ -17,6 +17,10 @@ Browser sessions are stored in `browser_sessions` ([src/server/models/sessions.t
 
 Migration `0022` invalidates all existing sessions and pending login or link requests. Every approved session has a canonical account foreign key and an approval timestamp. Account deletion cascades to its sessions. Approval never infers an account from a Telegram ID.
 
+### Service report access
+
+The public `/stats` shell contains no report data. Both `/api/stats` and `/api/stats/cloudflare` check the approved login session's Daymerit account ID against the single server-side `STATS_ACCOUNT_ID` on every request. Email sessions require a verified address. Telegram sessions require a current link between the session's Telegram identity and the owner account. The deployed preview and installations without an owner deny access.
+
 ### Renewing a session
 
 The route map applies `recentAccountSession()` to account writes that always require a fresh session. OAuth consent checks freshness only on approval. Email challenge completion applies its checks after resolving the challenge purpose and the account.
@@ -51,7 +55,7 @@ All email verification, change, and recovery flows share [src/server/use-cases/a
 
 Telegram login avoids third-party login widgets by using a browser-bound challenge confirmed inside the bot's private chat:
 
-1. Browser calls `POST /api/auth/request` with the preferred UI language.
+1. The browser requires an explicit agreement checkbox before Telegram sign-in and sends `termsAccepted: true` with the preferred UI language to `POST /api/auth/request`. The server rejects a missing or false value. This applies to returning users too because account resolution happens after approval.
 2. Worker generates a `ritm_browser` cookie, derives `challenge = SHA-256("login-request:" + cookie).slice(0, 43)`, inserts a `pending` `browser_sessions` row valid for 10 minutes (`PENDING_SECONDS = 600`) with approximate edge location, `CF-Connecting-IP`, and reported browser and OS families. Unknown details use a localized unavailable label. The Worker discards the raw user agent and returns `{ status: "pending", expiresAt, botUrl }`.
 3. User opens `https://t.me/<bot>?start=auth_<challenge>` and sends `/start auth_<challenge>`.
 4. Bot calls `inspectTelegramAuth()` ([src/server/use-cases/auth/telegram-approval.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/telegram-approval.ts)), which claims the pending session for that Telegram user ID (preventing another Telegram user from hijacking it) and replies with browser/device details plus **Approve** / **Decline** inline buttons (`auth:approve:<challenge>` / `auth:deny:<challenge>`).

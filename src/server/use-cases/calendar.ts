@@ -1,3 +1,4 @@
+import { Usage } from '../models/usage.js';
 import { guideUpdate, eventInsert, eventUpdate, eventDelete } from '../models/calendar-writes.js';
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import {
@@ -43,10 +44,13 @@ export class Calendar {
   private readonly env: Pick<Env, 'DB'>;
   private readonly db: ReturnType<typeof database>;
 
+  readonly usage: Usage;
   constructor(
     env: Env,
     private readonly userId: string,
+    channel: 'web' | 'mcp' = 'web',
   ) {
+    this.usage = new Usage(env, userId, channel);
     this.env = env;
     this.db = database(env);
   }
@@ -266,11 +270,13 @@ export class Calendar {
 
   private async insertActivity(id: string, activity: EventInput): Promise<Activity | undefined> {
     // Gate insertion on an existing users row so an adopted/deleted account cannot receive ghost events.
-    const row = await prepareSql(
-      this.env,
-      eventInsert(this.userId, id, activity),
-    ).first<Activity>();
-    return row ?? undefined;
+    const insert = prepareSql(this.env, eventInsert(this.userId, id, activity));
+    const additions = this.usage.additions();
+    if (!additions.length) {
+      return (await insert.first<Activity>()) ?? undefined;
+    }
+    const [result] = await this.env.DB.batch<Activity>([insert, ...additions]);
+    return result?.results[0];
   }
   private writeActivity(id: string, version: number, activity: EventInput) {
     return eventUpdate(this.db, this.userId, id, version, activity).returning().get();

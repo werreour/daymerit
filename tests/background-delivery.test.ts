@@ -359,3 +359,26 @@ test('recovery wakes stranded work once per interval, tolerates corrupt predeces
   assert.equal(q.sent.length, 4);
   assert.equal(q.models(), 1);
 });
+
+test('private stats is an owner-only control without account creation or AI', async () => {
+  const q = scoring();
+  q.env.STATS_ACCOUNT_ID = '123';
+  await q.submit(301, 123, '/stats');
+  assert.deepEqual(q.replies, []);
+  assert.equal(q.sqlite.prepare("SELECT id FROM users WHERE id='123'").get(), undefined);
+  q.sqlite.exec(
+    "INSERT INTO users (id) VALUES ('123'),('789'); INSERT INTO linked_accounts VALUES ('telegram','456','123')",
+  );
+  await q.submit(302, 456, '/stats');
+  assert.equal(q.replies.length, 1);
+  assert.match(q.replies[0] ?? '', /Users · 1/);
+  await q.submit(303, 456, '/stats 7');
+  q.sqlite.exec("UPDATE linked_accounts SET user_id='789' WHERE provider_id='456'");
+  await q.submit(304, 456, '/stats');
+  await q.submit(305, 123, '/stats');
+  assert.equal(q.replies.length, 2);
+  assert.match(q.replies[1] ?? '', /Last 7 days/);
+  assert.match(q.replies[0] ?? '', /ritm.test\/stats/);
+  assert.equal(q.models(), 0);
+  assert.equal(q.sent.length, 0);
+});

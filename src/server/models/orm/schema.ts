@@ -12,6 +12,7 @@ export const users = sqliteTable('users', {
   time_zone: text(),
   created_at: createdAt(),
   theme: text({ enum: THEMES }),
+  service: integer({ mode: 'boolean' }).notNull().default(false),
 });
 export const userTargets = sqliteTable('user_targets', {
   user_id: text()
@@ -141,6 +142,7 @@ export const requestLimits = sqliteTable('request_limits', {
   reset_at: integer().notNull(),
 });
 export const emailChallenges = sqliteTable('email_challenges', {
+  visit_digest: text(),
   source_email: text(),
   hash: text().primaryKey().notNull(),
   purpose: text().notNull(),
@@ -214,6 +216,7 @@ export const telegramDeliveries = sqliteTable(
 );
 
 export const mailJobs = sqliteTable('mail_jobs', {
+  visit_digest: text(),
   id: text().primaryKey().notNull(),
   kind: text({
     enum: [

@@ -304,7 +304,8 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
   });
 
   test('logs an activity, auto-sets timezone, supports Idempotency-Key replay, and rejects invalid inputs', async () => {
-    const { fetch, sqlite, userId, cookie } = await setupAuthenticatedFixture('shortcut-flow');
+    const { env, fetch, sqlite, userId, cookie } = await setupAuthenticatedFixture('shortcut-flow');
+    env.STATS_ACCOUNT_ID = '123';
     const currentGuideRes = await fetch(`${origin}/api/rubric`, {
       headers: { Cookie: `ritm_browser=${cookie}` },
     });
@@ -364,7 +365,12 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
     });
     assert.equal(badIdempotency.status, 400);
 
-    const restoreFetch = mockXaiResponses(runTurnResponses(savedGuide.version));
+    const restoreFetch = mockXaiResponses(
+      runTurnResponses(savedGuide.version).map((item) => ({
+        ...item,
+        usage: { cost_in_usd_ticks: 12345 },
+      })),
+    );
     cleanups.push(restoreFetch);
 
     const msgRes = await fetch(`${origin}/shortcuts/message`, {
@@ -401,6 +407,14 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
     assert.equal(replayRes.status, 200);
     const replayed = shortcutMessageResponseSchema.parse(await replayRes.json());
     assert.equal(replayed.reply, body.reply);
+    assert.deepEqual(
+      {
+        ...sqlite
+          .prepare('SELECT channel,additions,usd_ticks FROM daily_usage WHERE user_id=?')
+          .get(userId),
+      },
+      { channel: 'shortcuts', additions: 1, usd_ticks: 4 * 12345 },
+    );
 
     const savedEvents = sqlite
       .prepare('SELECT title, points FROM events WHERE user_id = ?')

@@ -1,3 +1,4 @@
+import { pruneUsage } from './models/usage.js';
 import { isCurrentGeneration } from './models/preview.js';
 import type { ExecutionContext, MessageBatch } from '@cloudflare/workers-types';
 import { app } from './routes.js';
@@ -46,6 +47,6 @@ export default {
       await pruneBotHistory(env);
       return;
     }
-    await Promise.all([recoverScoring(env), recoverMail(env)]);
+    await Promise.all([recoverScoring(env), recoverMail(env), pruneUsage(env)]);
   },
 };

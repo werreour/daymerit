@@ -17,7 +17,7 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 ### Release validation failed or incorrect Worker routing
 
 - Check the last phase, issue code and field path. For `name` or `uuid` during D1 verification, [check the target database](../deployment/recovery.md#identify-the-failing-resource). The deploy command reports `Release validation failed` for schema errors. Standalone preflight may show a Zod error. Check `workers_dev`, `preview_urls` and `assets.run_worker_first` when troubleshooting routing.
-- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
+- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/", "/landing", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
 
 ### `Missing release setting: TELEGRAM_BOT_TOKEN` (or `XAI_API_KEY` / `PASSWORD_PEPPER`)
 
@@ -35,6 +35,10 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 - Check DNS and the published build ID before retrying. For production only, `npm run webhook:setup` can verify and register the webhook once the expected build is live. This command does not finish a preview reset. A failed preview release requires a fresh verified preview deploy.
 
 ## Email and authentication issues
+
+### Telegram sign-in asks for agreement but no checkbox appears
+
+A tab opened before the Telegram agreement update can still be using an older sign-in form. Reload the page to pick up the current release. Select the agreement checkbox before continuing with Telegram.
 
 ### `Could not send email. Please try again.` (`503`, `MAIL_SEND_FAILED`)
 

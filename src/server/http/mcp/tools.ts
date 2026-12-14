@@ -55,7 +55,15 @@ export function registerCalendarTools(
   const allowed = new Set(scopes.split(' '));
   const register: Register = (name, configure) => {
     if (allowed.has(permissions[name])) {
-      configure(name, (operation) => reply(name, operation));
+      configure(name, (operation) =>
+        reply(name, async () => {
+          const result = await operation();
+          if (name === 'get_event' || name === 'list_events') {
+            await calendar.usage.record('read');
+          }
+          return result;
+        }),
+      );
     }
   };
   registerReadTools(server, calendar, origin, register);

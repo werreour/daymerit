@@ -34,6 +34,10 @@ Restarting the server recreates both accounts. First day preferences stay in bro
 
 Playwright E2E tests (`npm run test:e2e`) automatically start `npm run build && npm run dev:test` on port `8770`.
 
+### Operator report preview
+
+Run `npm run dev:stats` and open `http://127.0.0.1:8767/__fixtures/stats`. Only this opt-in local process offers the synthetic Telegram owner session. Both the D1 records and the Cloudflare responses are simulated. No live token is needed.
+
 ## Option 2: Local Wrangler + D1 Runtime (`npm run dev`)
 
 To test against Wrangler's local D1 runtime and local environment variables:
@@ -59,6 +63,14 @@ Key behaviors of `npm run dev`:
 - Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.
 
 Wrangler uses the configured queue bindings locally. The isolated `npm run dev:test` HTTP harness omits both queue bindings and the deployment environment, so mail and Telegram scoring run inline with test doubles. This harness cannot reproduce delayed delivery. Use `tests/background-delivery.test.ts`, `tests/mail-recovery.test.ts` and `tests/identity-workflows.test.ts` to exercise queue handoff, redelivery and recovery.
+
+### Local report with live Cloudflare metrics
+
+Use `npm run dev:stats:live` to run the same persistent Wrangler database and normal sign-in as `npm run dev`. Open `http://127.0.0.1:8766/stats` after signing in. The local database starts empty. No sample account, automatic owner login or product data is created.
+
+Set `STATS_ACCOUNT_ID` in the ignored `.env` to the top-level `id` from the local owner's `/api/profile`. This authorizes an existing account and enables product counters. Local email registrations receive independent IDs. For live Cloudflare aggregates, set the four `CF_ANALYTICS_*` bindings shown in `.env.example`. Use the read-only API token, Cloudflare account ID, Worker name and D1 database ID. D1 metrics come from the GraphQL Analytics API. The application database binding stays local.
+
+Restart Wrangler after editing `.env`. Run `npm run check:analytics` for a read-only check across all three periods. Keep production credentials separate. The GitHub Deploy workflow uses its environment secrets.
 
 ### Minimal Local `.env`
 

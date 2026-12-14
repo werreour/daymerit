@@ -192,3 +192,51 @@ describe('bot scope routing', () => {
     assert.ok(findTool.parameters.required.includes('limit'));
   });
 });
+
+test('product questions reach a read-only model with the real guide even without an activity', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { bot } = await createTestBotService(env, '123');
+  sqlite
+    .prepare("UPDATE user_rubrics SET document=? WHERE user_id='123'")
+    .run(JSON.stringify({ notes: 'Weekend walks count double', rules: [] }));
+  for (const [i, text] of ['что ты умеешь', 'расскажи про скоринг гайд'].entries()) {
+    const result = await processScoringMessage({
+      turnId: `telegram-${i + 123}`,
+      chatId: 123,
+      bot,
+      text,
+      publicUrl: 'https://example.test',
+      send: async () => {},
+      ai: {
+        route: async () => ({
+          inScope: false,
+          productHelp: true,
+          language: 'Russian',
+          threadId: null,
+        }),
+        respond: async (options) => {
+          assert.equal(options.tools, undefined);
+          assert.match(String(options.instructions), /introductory tour/);
+          assert.match(String(options.instructions), /Reply in en\./);
+          assert.match(String(options.instructions), /Weekend walks count double/);
+          assert.match(String(options.instructions), /https:\/\/example.test\/rubric/);
+          return {
+            output: [
+              {
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: 'Your guide doubles weekend walks.' }],
+              },
+            ],
+          };
+        },
+        summarize: async () => 'Explained scoring.',
+      },
+    });
+    assert.match(result.reply, /weekend walks/);
+  }
+  assert.equal(sqlite.prepare('select * from events').get(), undefined);
+});

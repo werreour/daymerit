@@ -1,3 +1,8 @@
+import { arrivalPage } from './http/arrivals.js';
+import { periodSchema } from '../shared/stats.js';
+import { readCloudflare } from './use-cases/cloudflare.js';
+import { readServiceStats } from './models/usage.js';
+import { countVisit } from './models/campaign.js';
 import { isCurrentGeneration } from './models/preview.js';
 import { renewSession, readProofStatus } from './http/auth/reauth.js';
 import { previewConfigured, queueGeneration } from './core/preview.js';
@@ -44,6 +49,7 @@ import { mcpRoute } from './http/mcp/endpoint.js';
 import {
   accountSession,
   verifiedEmailSession,
+  statsSession,
   recentAccountSession,
 } from './http/middlewares/access-gate.js';
 import { mcpOAuth } from './http/middlewares/oauth.js';
@@ -63,7 +69,7 @@ import {
   deleteConnection,
 } from './http/oauth.js';
 import { profileRoute } from './http/profile.js';
-import { json, privateResponse } from './http/responses.js';
+import { json, privateResponse, readBody } from './http/responses.js';
 import {
   deleteShortcutToken,
   optionalWaitUntil,
@@ -103,6 +109,8 @@ app.onError((error, c) => {
     error instanceof HttpError ? error.headers : undefined,
   );
 });
+
+app.get('/landing', (c) => arrivalPage(c.req.raw, c.env, optionalWaitUntil(c)));
 
 // Public protocol endpoints use their own bearer or webhook-secret authentication.
 app.post('/mcp', rateLimitPolicy('mcpPreAuth'), mcpOAuth, rateLimitPolicy('mcpUser'), async (c) =>
@@ -162,6 +170,10 @@ for (const path of ['/oauth/register', '/oauth/authorize', '/oauth/revoke', '/oa
 
 // Every browser API checks Origin before public authentication or account handlers.
 app.use('/api/*', apiOrigin);
+app.post('/api/visit', rateLimitPolicy('visit'), async (c) => {
+  await countVisit(c.env, await readBody(c.req.raw, 1024));
+  return privateResponse(new Response(null, { status: 204 }));
+});
 app.get('/api/auth/email-preview', (c) => readEmailPreview(c.req.raw, c.env));
 app.all('/api/auth/email-preview', () => fail('Method not allowed.', 405));
 postOnly('/api/auth/register', sendRegistrationOrVerification, rateLimitPolicy('mailSendBurst'));
@@ -186,6 +198,19 @@ app.all('/api/auth/*', () => fail('Route not found.', 404));
 // Resolve the account once. Email sessions must verify before accessing account data.
 app.use('/api/*', rateLimitPolicy('browserPreAuth'));
 const accountCookie = [accountSession, verifiedEmailSession] as const;
+function statsPeriod(value: string | undefined) {
+  const parsed = periodSchema.safeParse(value ?? '30');
+  if (!parsed.success) {
+    fail('Invalid report period.');
+  }
+  return parsed.data;
+}
+app.get('/api/stats/cloudflare', ...accountCookie, statsSession, async (c) =>
+  json(await readCloudflare(c.env, statsPeriod(c.req.query('days')))),
+);
+app.get('/api/stats', ...accountCookie, statsSession, async (c) =>
+  json(await readServiceStats(c.env, statsPeriod(c.req.query('days')))),
+);
 app.patch('/api/profile', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   profileRoute(c.req.raw, c.env, c.get('user')),
 );
@@ -270,18 +295,26 @@ app.delete(
   recentAccountSession('Sign in again before deleting your account.'),
   (c) => deleteCurrentAccount(c.req.raw, c.env, c.get('user')),
 );
-app.get('/api/calendar', ...accountCookie, (c) =>
+const calendarRead: MiddlewareHandler<AppContext> = async (c, next) => {
+  await next();
+  if (c.req.method === 'GET' && (c.res.status === 200 || c.res.status === 304)) {
+    await c.get('calendar').usage.record('read');
+  }
+};
+app.get('/api/calendar', ...accountCookie, calendarRead, (c) =>
   readCalendarOverview(c.req.raw, c.get('calendar')),
 );
 app.get('/api/rubric', ...accountCookie, (c) => readGuide(c.req.raw, c.get('calendar')));
 app.put('/api/rubric', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   saveGuide(c.req.raw, c.get('calendar')),
 );
-app.get('/api/events', ...accountCookie, (c) => listActivities(c.req.raw, c.get('calendar')));
+app.get('/api/events', ...accountCookie, calendarRead, (c) =>
+  listActivities(c.req.raw, c.get('calendar')),
+);
 app.post('/api/events', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   createActivity(c.req.raw, c.get('calendar')),
 );
-app.get('/api/events/:id', ...accountCookie, (c) =>
+app.get('/api/events/:id', ...accountCookie, calendarRead, (c) =>
   readActivity(c.req.param('id'), c.get('calendar')),
 );
 app.patch('/api/events/:id', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
@@ -299,7 +332,7 @@ app.all('*', (c) => {
   const rawPathname = new URL(c.req.url).pathname;
   if ((method === 'GET' || method === 'HEAD') && isAppShellRoute(rawPathname)) {
     const shellUrl = new URL('/', c.req.url);
-    return c.env.ASSETS.fetch(new Request(shellUrl, c.req.raw));
+    return arrivalPage(c.req.raw, c.env, optionalWaitUntil(c), new Request(shellUrl, c.req.raw));
   }
   return c.env.ASSETS.fetch(c.req.raw);
 });

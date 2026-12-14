@@ -36,6 +36,7 @@ export interface BotTurnPayload {
 }
 
 export interface BotRoutePayload {
+  productHelp?: boolean | undefined;
   id: string;
   threadId?: string | null | undefined;
   language: string;

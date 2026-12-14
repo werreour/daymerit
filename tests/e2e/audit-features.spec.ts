@@ -30,12 +30,19 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
 
   await page.route('**/api/profile', (route) =>
     authenticated
-      ? route.fulfill({ json: makeProfile('user-1') })
+      ? route.fulfill({
+          json: {
+            ...makeProfile('user-1'),
+            email: null,
+            telegram: { id: '123' },
+            hasMcpConnection: false,
+          },
+        })
       : route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
   );
   await page.route('**/api/calendar**', (route) =>
     route.fulfill({
-      json: { month: '2026-12', days: [], months: ['2026-12'], snapshot: 1 },
+      json: { month: '2026-12', days: [], months: [], snapshot: 1 },
     }),
   );
   await page.route('**/api/rubric', (route) =>
@@ -70,6 +77,7 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
   await page.goto('/');
   const startButton = page.locator('#telegram-start');
   await expect(startButton).toBeVisible();
+  await page.locator('#telegram-agreement').check();
   await startButton.click();
   await expect(page.locator('#telegram-login')).toBeVisible();
 
@@ -94,6 +102,8 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
   await pendingResponse;
   await page.clock.runFor(3000);
   await expect(page.locator('#calendar-widget')).toBeVisible();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
+  await expect(page.locator('#first-day-connect-messengers')).toContainText('Telegram · Connected');
   expect(requestCalls).toBe(1);
   expect(statusCalls).toBeGreaterThanOrEqual(2);
 });

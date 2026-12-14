@@ -1,3 +1,5 @@
+import { statsCommand, statsMessage } from '../../use-cases/stats.js';
+import { recordCharge } from '../../models/usage.js';
 import { isCurrentGeneration } from '../../models/preview.js';
 import { z } from 'zod';
 import { timestamp } from '../../core/clock.js';
@@ -147,7 +149,13 @@ function createWebhookRuntime(
   fetcher: typeof fetch,
   work?: PendingScoring,
 ): TelegramRuntime {
+  let store: BotStore | undefined;
   const ai = createXai({
+    async onResponse(payload) {
+      if (store) {
+        await recordCharge(store.usage, payload);
+      }
+    },
     key: config.xaiApiKey,
     model: config.xaiModel,
     routerModel: config.xaiRouterModel,
@@ -158,6 +166,7 @@ function createWebhookRuntime(
     token: config.botToken,
     allowedIds: null,
     services: {
+      stats: (sender, command) => statsMessage(env, sender, command),
       auth: {
         async inspect(challenge, userId) {
           await renew();
@@ -176,7 +185,8 @@ function createWebhookRuntime(
         if (!profile) {
           throw Error('Scoring account no longer available');
         }
-        return createDirectBotService(new BotStore(env, profile.id), profile, renew);
+        store = new BotStore(env, profile.id);
+        return createDirectBotService(store, profile, renew);
       },
     },
     ai,
@@ -203,7 +213,9 @@ function isTerminalFailure(attempt: number, error: unknown): boolean {
 
 function botLimitKind(actionable: ActionableTelegramUpdate): BotRateLimitKind {
   const text = actionable.update.message?.text;
-  return typeof text === 'string' && !START_COMMAND.test(text) ? 'scoring' : 'control';
+  return typeof text === 'string' && !START_COMMAND.test(text) && !statsCommand.test(text)
+    ? 'scoring'
+    : 'control';
 }
 
 type DeliveryOutcome = 'settled' | 'retry' | 'busy';

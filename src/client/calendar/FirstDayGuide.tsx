@@ -60,7 +60,7 @@ export function qualifiesForFirstDay(profile: Profile | null, monthCount: number
   return Boolean(
     profile &&
     monthCount === 0 &&
-    !profile.telegram &&
+    (!profile.telegram || !profile.email) &&
     !profile.shortcut?.configured &&
     !profile.hasMcpConnection,
   );
@@ -195,7 +195,10 @@ export const HIGHLIGHT_OPTIONS: readonly {
   },
 ];
 
-function ConnectorStep({ onOpenChannel }: { onOpenChannel: (channel: ConnectChannel) => void }) {
+function ConnectorStep({
+  onOpenChannel,
+  telegramConnected,
+}: Pick<FirstDayGuideProps, 'onOpenChannel' | 'telegramConnected'>) {
   return (
     <div id="first-day-connectors" class={styles.section}>
       <p class={styles.sectionLabel}>{t('1. Connect a channel')}</p>
@@ -210,7 +213,11 @@ function ConnectorStep({ onOpenChannel }: { onOpenChannel: (channel: ConnectChan
           >
             <span class={styles.connectorButtonCopy}>
               <strong>{t(option.title)}</strong>
-              <small>{option.subtitle}</small>
+              <small>
+                {telegramConnected && option.id === 'messengers'
+                  ? `Telegram · ${t('Connected')}`
+                  : option.subtitle}
+              </small>
             </span>
             <svg class={icon} aria-hidden="true">
               <use href="#icon-next" />
@@ -269,6 +276,7 @@ function FeatureTourStep({
 }
 
 export interface FirstDayGuideProps {
+  telegramConnected: boolean;
   activeHighlight: OnboardingHighlight;
   onSelectHighlight: (highlight: OnboardingHighlight, example?: TourExample) => void;
   onOpenChannel: (channel: ConnectChannel) => void;
@@ -276,6 +284,7 @@ export interface FirstDayGuideProps {
 }
 
 export function FirstDayGuide({
+  telegramConnected,
   activeHighlight,
   onSelectHighlight,
   onOpenChannel,
@@ -308,7 +317,7 @@ export function FirstDayGuide({
           'Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.',
         )}
       </p>
-      <ConnectorStep onOpenChannel={onOpenChannel} />
+      <ConnectorStep onOpenChannel={onOpenChannel} telegramConnected={telegramConnected} />
       <FeatureTourStep activeHighlight={activeHighlight} onSelectHighlight={onSelectHighlight} />
     </aside>
   );

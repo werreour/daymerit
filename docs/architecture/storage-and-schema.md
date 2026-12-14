@@ -1,9 +1,9 @@
 ---
 title: Storage and Schema
-description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0027.
+description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0029.
 ---
 
-Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0027_user_theme.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+Daymerit persists all durable state in a single Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0029_landing_referrers.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
 
 ## Core Tables
 
@@ -120,3 +120,16 @@ Migration `0026_abandoned_shortcuts.sql` indexes incomplete Shortcuts turns by c
 ## Migration `0027` for appearance
 
 `0027_user_theme.sql` adds a nullable `users.theme` column. Existing accounts start with `NULL` and can use a local browser preference. An explicit `system` choice tells every device to follow its own system appearance. The other allowed values are `light` and `dark`. GitHub Deploy applies the migration before publishing the Worker. Session, Telegram and Shortcuts account lookups also select this column. If authorized recovery returns D1 to a point before 0027, keep traffic paused until the running Worker and schema are compatible. The previous Worker can ignore the new column. This migration alone requires no session reset or write pause.
+
+## Migration `0028` for usage and campaign counters
+
+GitHub Deploy applies `0028_daily_usage.sql` before the new Worker. It creates the reporting tables and a trigger and adds nullable visit digests to mail jobs and email challenges. The previous Worker can ignore these additions. No write pause or session reset is required. Recovery to an earlier schema requires a compatible Worker before traffic resumes.
+
+- `users.service` is a manually managed reporting flag. All existing and new accounts default to `0`. Set it to `1` for service accounts. This grants no permissions and the field is omitted from profiles. Accounts without either an email or a linked Telegram identity are excluded from both counts, usage and AI rankings.
+- `daily_usage` contains a read flag, addition count and reported AI cost in USD ticks per account, UTC day and channel. The report excludes currently marked service accounts, including their earlier activity. Deleting the account cascades to its counters. No event history is scanned or backfilled.
+- `campaign_visits` receipts expire after 24 hours. Pending mail jobs, email challenges and Telegram login sessions may also hold a digest until completion or expiry. An insert increments `daily_campaigns` through a trigger. The registration batch consumes a live digest once after a successful account insert. The conversion belongs to the visit date. Campaign totals are independent of later account classification or deletion.
+- Five-minute maintenance removes expired visits and rows outside the 30-day reporting window in bounded batches.
+
+## Migration `0029` for landing and app referrers
+
+GitHub Deploy adds `daily_referrers` before publishing the Worker. Older Workers ignore this standalone table. No write pause or session reset is needed. The primary key is UTC day and source. An atomic upsert limits distinct external domains to 100 per day and counts additional domains together. The report uses every request in the selected window for percentages, including the long tail outside the top five. Maintenance removes data older than the rolling 30 days in bounded batches.

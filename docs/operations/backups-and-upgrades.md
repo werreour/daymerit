@@ -103,6 +103,10 @@ Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup sat
 
 Migration `0027_user_theme.sql` adds a nullable `theme` column to `users`. Existing rows keep a null preference and older Workers can still read and write accounts. This migration alone requires no write pause. GitHub Deploy applies it before deploying the new Worker. Session, Telegram and Shortcuts lookups also need the column. After a recovery to an earlier schema, verify Worker compatibility before reopening traffic.
 
+## Upgrading across migrations 0028–0029
+
+GitHub Deploy applies both migrations before publishing the Worker. Neither requires a write pause or session reset. Older Workers ignore the new reporting tables, `users.service` and the nullable `visit_digest` columns. After recovery to an earlier schema, verify Worker compatibility before reopening traffic. See [storage and schema](../architecture/storage-and-schema.md) for retention and the effect of deleting an account.
+
 ## Routine Operator Procedures (Manual)
 
 - **User data export**: Users can self-serve Markdown ZIP downloads (`README.md`, `account.md` including point target settings, `scoring-guide.md`, `days/*.md`) from **Settings → Your data** ([src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)). Bot conversation history (`bot_threads`, `bot_turns`, `bot_operations`) and security/session records are intentionally excluded from the browser download.

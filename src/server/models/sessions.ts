@@ -1,3 +1,4 @@
+import { userFields } from './orm/user-fields.js';
 import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { database } from './orm/client.js';
@@ -346,6 +347,7 @@ export async function recordLoginDecision(
     .update(browserSessions)
     .set({
       status: record.status,
+      metadata: sql`json_remove(metadata,'$.visit')`,
       approved_at: record.approvedAt,
       expires_at: record.expiresAt,
       user_id: record.userId,
@@ -382,7 +384,7 @@ export async function findApprovedAccountSessionByCookieHash(
   const row = await database(env)
     .select({
       session: browserSessions,
-      user: users,
+      user: userFields,
       emailVerifiedAt: accountEmails.verified_at,
     })
     .from(browserSessions)

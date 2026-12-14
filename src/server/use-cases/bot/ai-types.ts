@@ -22,6 +22,7 @@ export const modelResponse = z.looseObject({
 export type ModelResponse = z.infer<typeof modelResponse>;
 
 export const routeSchema = z.object({
+  productHelp: z.boolean().optional(),
   inScope: z.boolean(),
   threadId: z.string().nullable(),
   language: z

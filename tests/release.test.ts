@@ -113,6 +113,46 @@ test('one Telegram admin ID is required for preview and optional in production',
   }
 });
 
+test('stats accept one Daymerit account ID only in production', () => {
+  const values = (id?: string, target: 'production' | 'preview' = 'production') =>
+    runtimeValues(targetConfig(target, installation), target, {
+      ...credentials(),
+      STATS_ACCOUNT_ID: id,
+    });
+  assert.equal(values().STATS_ACCOUNT_ID, 'disabled');
+  const account = 'acct_37da34bb-b580-4779-af12-ac2e9909094c';
+  for (const id of ['102', account]) {
+    assert.equal(values(id).STATS_ACCOUNT_ID, id);
+    assert.equal(values(id, 'preview').STATS_ACCOUNT_ID, 'disabled');
+  }
+  for (const invalid of ['101,102', '0', '0101', '@admin', 'acct_', 'acct_fake', '*']) {
+    assert.throws(() => values(invalid), /STATS_ACCOUNT_ID/);
+  }
+});
+
+test('analytics credentials stay specific to the production runtime', () => {
+  const env = {
+    ...credentials(),
+    STATS_ACCOUNT_ID: '101',
+    CF_ANALYTICS_API_TOKEN: 'analytics-only',
+  };
+  const values = (target: 'production' | 'preview') =>
+    runtimeValues(targetConfig(target, installation), target, env);
+  const production = values('production');
+  assert.equal(Reflect.get(production, 'CF_ANALYTICS_API_TOKEN'), env.CF_ANALYTICS_API_TOKEN);
+  assert.equal(Reflect.get(production, 'CF_ANALYTICS_WORKER'), installation.WORKER_NAME);
+  assert.equal(Reflect.get(production, 'CF_ANALYTICS_DATABASE_ID'), installation.DATABASE_ID);
+  assert.equal(Reflect.get(values('preview'), 'CF_ANALYTICS_API_TOKEN'), undefined);
+  assert.doesNotMatch(
+    JSON.stringify(siteSettings(env, 'production', env.PUBLIC_URL)),
+    /analytics-only/,
+  );
+  env.CF_ANALYTICS_API_TOKEN = '';
+  assert.equal(Reflect.get(values('production'), 'CF_ANALYTICS_API_TOKEN'), 'disabled');
+  env.CF_ANALYTICS_API_TOKEN = env.CLOUDFLARE_API_TOKEN;
+  assert.throws(() => values('production'), /dedicated read-only/);
+});
+
 test('a fork supplies its own identities without editing the Wrangler template', () => {
   const prod = targetConfig('production', installation);
   const preview = targetConfig('preview', installation);

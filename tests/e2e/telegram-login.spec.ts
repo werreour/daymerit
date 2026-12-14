@@ -31,6 +31,10 @@ for (const blocked of [false, true]) {
     await page.goto('/');
     const button = page.getByRole('button', { name: 'Continue with Telegram', exact: true });
     await expect(button).toBeVisible();
+    await button.click();
+    expect(requests).toBe(0);
+    await expect(page.locator('#telegram-agreement')).not.toBeChecked();
+    await page.locator('#telegram-agreement').check();
     const headingBefore = await page.locator('#auth-heading').boundingBox();
     const buttonBefore = await button.boundingBox();
     const popup = blocked ? undefined : page.waitForEvent('popup');
@@ -86,6 +90,7 @@ test('returning to tab while signed out preserves active Telegram polling and em
   await page.goto('/');
   await page.locator('#auth-email').fill('keep.me@example.test');
   await page.locator('#auth-password').fill('unsaved-password-123');
+  await page.locator('#telegram-agreement').check();
   await page.getByRole('button', { name: 'Continue with Telegram', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open Telegram', exact: true })).toBeVisible();
 

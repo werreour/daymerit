@@ -62,6 +62,7 @@ async function planAddEvent(
   });
   const id = `tg-${operationId}`;
   return {
+    addition: true,
     mutation: store.insertActivityForGuideStatement(id, data, currentGuide.version),
     result: {
       event: {
@@ -169,7 +170,9 @@ export async function executeBotTool(store: BotStore, call: BotToolCall): Promis
     return document;
   }
   if (call.name === 'find_events') {
-    return store.findActivities(call.args);
+    const result = await store.findActivities(call.args);
+    await store.usage.record('read');
+    return result;
   }
   const operationId = await hash(`${call.turnId}:${call.callId}`);
   const argumentsText = store.operationArguments(call.name, call.args);

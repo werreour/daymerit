@@ -74,6 +74,7 @@ export interface ScoringMessageResult {
 interface TurnContext {
   id: string;
   message: string;
+  productHelp?: boolean;
   deadline: number;
   bot: BotService;
   ai: Ai;
@@ -138,6 +139,7 @@ export function changeLinks(state: ModelItem[], publicUrl = DEFAULT_PUBLIC_URL):
 async function resolveRouting(ai: Ai, opened: OpenedTurn, message: string): Promise<Routing> {
   if (opened.turn.thread_id) {
     return {
+      productHelp: opened.turn.routing?.productHelp,
       inScope: true,
       threadId: opened.turn.thread_id,
       language: opened.turn.routing?.language || opened.profile?.language || 'en',
@@ -188,7 +190,8 @@ async function routeTurn(
   opened: OpenedTurn,
 ): Promise<{ routed: RoutedTurn; state: ModelItem[] } | { refused: string }> {
   const routing = await resolveRouting(context.ai, opened, context.message);
-  if (!routing.inScope) {
+  context.productHelp = routing.productHelp === true;
+  if (!routing.inScope && !context.productHelp) {
     const refused = await refuseOutOfScope(context, routing.language);
     return { refused };
   }
@@ -196,6 +199,7 @@ async function routeTurn(
     id: context.id,
     threadId: opened.turn.thread_id || routing.threadId,
     language: routing.language,
+    productHelp: context.productHelp,
   });
   const state = buildInitialState(opened.turn.state, routed.history, context.message);
   return { routed, state };
@@ -394,14 +398,16 @@ async function runModelSteps(
     const result = await context.ai.respond({
       instructions,
       input: state,
-      tools,
-      parallel_tool_calls: false,
+      ...(context.productHelp ? {} : { tools, parallel_tool_calls: false }),
       max_output_tokens: 2000,
     });
     if (jsonUtf8Bytes(result.output) > MAX_MODEL_OUTPUT_BYTES) {
       throw Error('Model output is too large.');
     }
     const incomingCalls = validateModelOutputCalls(state, result.output);
+    if (context.productHelp && incomingCalls.length) {
+      throw Error('Unexpected tool call in a help reply.');
+    }
     const exceedsBudget =
       priorRounds + 1 >= MAX_MODEL_STEPS ||
       countToolCalls(state) + incomingCalls.length > MAX_TOTAL_TOOL_CALLS;
@@ -439,7 +445,9 @@ async function executeTurn(
   state: ModelItem[],
 ): Promise<ScoringMessageResult> {
   const instructions = systemPrompt(
-    routed.thread.language,
+    context.productHelp
+      ? (opened.profile?.language ?? routed.thread.language)
+      : routed.thread.language,
     opened.rubric,
     routed.thread.summary,
     opened.profile?.time_zone ?? null,
@@ -448,7 +456,10 @@ async function executeTurn(
   );
   let reply: string;
   try {
-    reply = await runModelSteps(context, instructions, state);
+    const prompt = context.productHelp
+      ? `${instructions}\nThis is a read-only product question. When asked what is new, you can mention that Telegram sign-in now includes the terms agreement and the introductory tour for an empty Telegram-only calendar, and that you can explain the current scoring guide without changing it. For limits, you can process up to ${MAX_MESSAGE_LENGTH} characters of a message. You cannot publish a public calendar or guide, schedule reminders or send announcements to other people. Answer it, without requesting a timezone, asking to adjust a target or trying to save anything. The current guide is above. When useful share its private web link ${new URL('/rubric', context.publicUrl || DEFAULT_PUBLIC_URL).href}. The link requires sign-in. Never claim to publish a guide.`
+      : instructions;
+    reply = await runModelSteps(context, prompt, state);
   } catch (error) {
     if (!(error instanceof BotExecutionLimitError) || !hasCommittedWrite(state)) {
       throw error;

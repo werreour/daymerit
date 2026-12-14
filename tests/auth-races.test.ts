@@ -818,7 +818,7 @@ async function testDeletedUserNotResurrectedByAuthStatusOrRequest(): Promise<voi
     const requestResponse = await request('/api/auth/request', {
       method: 'POST',
       cookie: sessionCookie,
-      data: {},
+      data: { termsAccepted: true },
     });
     assert.equal(requestResponse.status, 201);
     const requestData = await testJson(requestResponse);
@@ -1134,7 +1134,10 @@ async function testDeletedAccountCannotBeResurrectedByEmailOrTelegram(): Promise
 
     // 4. Deleted Telegram-linked user: telegramAccount and login approval fail 403 without recreating users.
     await assert.rejects(telegramAccount(env, '408', 'en'), { status: 403 });
-    const tgLoginStart = await request('/api/auth/request', { method: 'POST', data: {} });
+    const tgLoginStart = await request('/api/auth/request', {
+      method: 'POST',
+      data: { termsAccepted: true },
+    });
     assert.equal(tgLoginStart.status, 201);
     const tgChallenge =
       new URL((await testJson(tgLoginStart)).botUrl).searchParams.get('start')?.slice(5) ?? '';
@@ -1170,7 +1173,10 @@ async function testPasswordResetRevokesClaimedPendingTelegramLogin(): Promise<vo
     );
 
     // Start a Telegram login in another browser and claim it with linked Telegram 409 (still pending).
-    const loginStart = await request('/api/auth/request', { method: 'POST', data: {} });
+    const loginStart = await request('/api/auth/request', {
+      method: 'POST',
+      data: { termsAccepted: true },
+    });
     assert.equal(loginStart.status, 201);
     const pendingCookie = cookie(loginStart);
     const pendingChallenge =
@@ -1210,7 +1216,10 @@ async function testPasswordResetRevokesClaimedPendingTelegramLogin(): Promise<vo
 async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
   const { env, sqlite, request } = createHarness();
   try {
-    const first = await request('/api/auth/request', { method: 'POST', data: {} });
+    const first = await request('/api/auth/request', {
+      method: 'POST',
+      data: { termsAccepted: true },
+    });
     assert.equal(first.status, 201);
     const cookie1 = cookie(first);
     const challenge1 =
@@ -1220,7 +1229,7 @@ async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
     const reused = await request('/api/auth/request', {
       method: 'POST',
       cookie: cookie1,
-      data: {},
+      data: { termsAccepted: true },
     });
     assert.equal(reused.status, 200);
     assert.equal(reused.headers.get('Set-Cookie'), null);
@@ -1234,7 +1243,7 @@ async function testClaimedPendingTelegramLoginRotatesOnRetry(): Promise<void> {
     const rotated = await request('/api/auth/request', {
       method: 'POST',
       cookie: cookie1,
-      data: {},
+      data: { termsAccepted: true },
     });
     assert.equal(rotated.status, 201);
     const cookie2 = cookie(rotated);
@@ -1394,7 +1403,10 @@ async function testAccountSessionSingleQuerySemanticsAndExplain(): Promise<void>
     );
 
     // 3. Pending session -> 401 on protected API, while /api/auth/status still reads pending via browserSession.
-    const pendingStart = await request('/api/auth/request', { method: 'POST', data: {} });
+    const pendingStart = await request('/api/auth/request', {
+      method: 'POST',
+      data: { termsAccepted: true },
+    });
     assert.equal(pendingStart.status, 201);
     const pendingCookie = cookie(pendingStart);
     assert.equal((await request('/api/rubric', { cookie: pendingCookie })).status, 401);

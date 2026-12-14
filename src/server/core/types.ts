@@ -22,6 +22,12 @@ export interface Env {
   PASSWORD_PEPPER?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;
+  STATS_ACCOUNT_ID?: string;
+  CF_ANALYTICS_API_TOKEN?: string;
+  CF_ANALYTICS_ACCOUNT_ID?: string;
+  CF_ANALYTICS_WORKER?: string;
+  CF_ANALYTICS_DATABASE_ID?: string;
+  analyticsFetch?: typeof fetch;
   TELEGRAM_ADMIN_USER_ID?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   XAI_API_KEY?: string;
@@ -33,7 +39,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL_PREVIEW?: string;
 }
-export type User = typeof users.$inferSelect;
+export type User = Omit<typeof users.$inferSelect, 'service'>;
 export type EmailAccount = typeof accountEmails.$inferSelect;
 export type Session = typeof browserSessions.$inferSelect;
 export type { Rule, Guide } from '../../shared/schemas.js';

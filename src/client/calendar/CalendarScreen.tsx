@@ -296,6 +296,7 @@ function FirstDaySection({
     <>
       {eligible && !firstDay.dismissed && !firstDay.example && (
         <FirstDayGuide
+          telegramConnected={Boolean(sessionStore.profile.value?.telegram)}
           activeHighlight={
             firstDay.activeHighlight === 'finish' ? 'connections' : firstDay.activeHighlight
           }

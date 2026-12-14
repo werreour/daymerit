@@ -138,7 +138,7 @@ async function performTelegramStart(
 
   try {
     const result = await requestTelegramAuth({
-      payload: browserContextPayload(),
+      payload: { ...browserContextPayload(), termsAccepted: true },
       signal: controller.signal,
     });
     if (generation !== state.generation) {

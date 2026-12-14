@@ -110,7 +110,7 @@ export async function settleMailJob(env: Env, job: MailJob, failed: boolean) {
 export async function insertMailJob(
   env: Env,
   input: Pick<MailJob, 'kind' | 'email' | 'language'> &
-    Partial<Pick<MailJob, 'id' | 'source_email' | 'user_id'>>,
+    Partial<Pick<MailJob, 'id' | 'source_email' | 'user_id' | 'visit_digest'>>,
 ) {
   const id = input.id ?? crypto.randomUUID();
   const now = timestamp();

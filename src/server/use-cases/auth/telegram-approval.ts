@@ -75,6 +75,7 @@ export async function inspectTelegramAuth(
   }
   const metadata = readMetadata(session);
   delete metadata.session;
+  delete metadata.visit;
   return {
     purpose: session.purpose,
     status: sessionStatus(session),
@@ -111,7 +112,10 @@ async function completeLoginDecision(
     }
     fail('The decision is already final or this request is unavailable.', 409);
   }
-  const user = status === 'approved' ? await telegramAccount(env, userId, uiLanguage) : null;
+  const user =
+    status === 'approved'
+      ? await telegramAccount(env, userId, uiLanguage, readMetadata(session).visit)
+      : null;
   const now = timestamp();
   await recordLoginDecision(env, {
     requestHash,

@@ -40,7 +40,7 @@ describe('Telegram browser auth flow and runtime guards', () => {
   test('binds cookies, resumes pending challenges, enforces inspect/approve/deny rules, and revokes on logout', async () => {
     const first = await call('/api/auth/request', {
       method: 'POST',
-      data: { screen: '390 × 844', timezone: 'Europe/Lisbon' },
+      data: { termsAccepted: true, screen: '390 × 844', timezone: 'Europe/Lisbon' },
     });
     assert.equal(first.status, 201);
     assert.equal(first.data.status, 'pending');
@@ -48,7 +48,7 @@ describe('Telegram browser auth flow and runtime guards', () => {
     assert.equal((await call('/api/events', { cookie: first.cookie })).status, 401);
     const resume = await call('/api/auth/request', {
       method: 'POST',
-      data: {},
+      data: { termsAccepted: true },
       cookie: first.cookie,
     });
     assert.equal(resume.data.botUrl, first.data.botUrl);
@@ -68,7 +68,10 @@ describe('Telegram browser auth flow and runtime guards', () => {
     });
     assert.equal(inspect.metadata.screen, undefined);
     assert.equal(inspect.metadata.browserTimezone, undefined);
-    const second = await call('/api/auth/request', { method: 'POST', data: {} });
+    const second = await call('/api/auth/request', {
+      method: 'POST',
+      data: { termsAccepted: true },
+    });
     try {
       assert.notEqual(first.cookie, second.cookie);
       const approved = await decideTelegramAuth(env, challenge, userId, 'approve');
@@ -473,7 +476,7 @@ test('POST /api/auth/logout invalidates all sessions for the signed-in user with
     const pendingRes = await fetch('https://ritm.test/api/auth/request', {
       method: 'POST',
       headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ termsAccepted: true }),
     });
     assert.equal(pendingRes.status, 201);
     const pendingCookie = pendingRes.headers.get('Set-Cookie')?.split(';')[0] ?? '';
@@ -517,7 +520,7 @@ test('POST /api/auth/logout invalidates all sessions for the signed-in user with
     const linkedPendingRes = await fetch('https://ritm.test/api/auth/request', {
       method: 'POST',
       headers: { Origin: 'https://ritm.test', 'Content-Type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ termsAccepted: true }),
     });
     assert.equal(linkedPendingRes.status, 201);
     const linkedPendingCookie = linkedPendingRes.headers.get('Set-Cookie')?.split(';')[0] ?? '';

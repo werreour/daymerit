@@ -1,3 +1,4 @@
+import { statsCommand } from '../stats.js';
 import { Bot, type Api, type Context } from 'grammy/web';
 import type { BotFullInfo } from 'grammy/types';
 import { chunkText } from '../../../shared/text.js';
@@ -17,6 +18,7 @@ const TELEGRAM_API_TIMEOUT_SECONDS = 35;
 const TELEGRAM_CHUNK_SIZE = 3800;
 
 export interface TelegramBotServices {
+  stats?: (sender: string, command: string) => Promise<string | null>;
   auth: TelegramAuthService;
   account: (senderId: string, language: string) => Promise<BotService>;
 }
@@ -81,6 +83,16 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
     const language = sender.language_code ?? 'en';
     if (/^\/start(?:@\w+)?(?:\s|$)/.test(ctx.message.text)) {
       await ctx.reply(botText(language, 'activityHelp'));
+      return;
+    }
+    if (statsCommand.test(ctx.message.text)) {
+      const message = await services.stats?.(senderId, ctx.message.text);
+      if (message) {
+        await ctx.reply(message, {
+          link_preview_options: { is_disabled: true },
+          protect_content: true,
+        });
+      }
       return;
     }
     // Resolve and bind the authenticated account once outside the model/tool layer.

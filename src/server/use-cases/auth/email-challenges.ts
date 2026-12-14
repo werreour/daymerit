@@ -1,3 +1,4 @@
+import { signupStatements } from '../../models/campaign.js';
 import { userBrowserSessionsWhere } from '../../models/sessions.js';
 import { allowPreviewEmail } from '../../core/preview.js';
 import { notificationStatement } from '../../models/mail.js';
@@ -48,6 +49,7 @@ const VERIFY_CHALLENGE_SECONDS = 86400;
 const PRUNE_BATCH_SIZE = 100;
 
 export interface Challenge {
+  visit_digest?: string | null;
   source_email?: string | null;
   hash: string;
   purpose: EmailChallengePurpose;
@@ -147,7 +149,12 @@ export async function deliver(
   purpose: Challenge['purpose'],
   language: string,
   userId: string | null,
-  job?: { token: string; created_at: number; source_email: string | null },
+  job?: {
+    visit_digest?: string | null;
+    token: string;
+    created_at: number;
+    source_email: string | null;
+  },
 ): Promise<void> {
   const token = job?.token ?? randomSecret();
   const now = timestamp();
@@ -160,6 +167,7 @@ export async function deliver(
       .insert(emailChallenges)
       .values({
         hash: digest,
+        visit_digest: purpose === 'register' ? (job?.visit_digest ?? null) : null,
         source_email: job?.source_email ?? null,
         purpose,
         email,
@@ -214,6 +222,7 @@ export async function findActiveChallenge(env: Env, token: string): Promise<Chal
   }
   return {
     hash: row.hash,
+    visit_digest: row.visit_digest,
     source_email: row.source_email,
     purpose: row.purpose,
     email: row.email,
@@ -265,6 +274,7 @@ export function registrationStatements(
       env,
       sql`INSERT INTO users(id, language) SELECT ${userId}, ${challenge.language} WHERE ${active}`,
     ),
+    ...signupStatements(env, challenge.visit_digest),
     prepareSql(env, sql`INSERT INTO user_revisions(user_id) SELECT ${userId} WHERE ${active}`),
     prepareSql(
       env,
@@ -518,7 +528,7 @@ export function consumeChallengeStatement(
     env,
     database(env)
       .update(emailChallenges)
-      .set({ used_at: now })
+      .set({ used_at: now, visit_digest: null })
       .where(
         and(
           eq(emailChallenges.hash, challengeHash),

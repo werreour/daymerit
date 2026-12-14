@@ -16,6 +16,10 @@ Save each value under **Environment secrets** unless a step says **variable** or
 
 For a **new database**, follow [Create your D1 database](quickstart.md#2-create-your-d1-database). For an existing one, run `npx wrangler whoami` and `npx wrangler d1 list` after signing in, then match the name and UUID. Under [repository variables](../deployment/environments.md#repository-variables), store the production UUID as `DATABASE_ID` and set `DATABASE_NAME` if it differs from `WORKER_NAME`. Store the separate preview UUID as `PREVIEW_DATABASE_ID` in the same place.
 
+## Product statistics (optional)
+
+Sign in to the app and copy the top-level `id` from `/api/profile` into the production secret `STATS_ACCOUNT_ID`. For Worker and D1 metrics, create a separate Account Analytics Read token scoped to the installation's Cloudflare account. Save it as `CF_ANALYTICS_API_TOKEN` in production. See [product statistics and referrals](configuration.md#product-statistics-and-referrals).
+
 ## Telegram bot
 
 1. Open the official [@BotFather](https://t.me/BotFather) in Telegram, send `/newbot` and follow the [bot creation steps](https://core.telegram.org/bots/tutorial). Choose a display name and a unique bot username.

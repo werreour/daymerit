@@ -1,3 +1,5 @@
+import { userFields } from './orm/user-fields.js';
+import { signupStatements } from './campaign.js';
 import { userBrowserSessionsWhere } from './sessions.js';
 import { notificationStatement } from './mail.js';
 import { and, eq, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
@@ -45,7 +47,7 @@ export async function ensureUser(
   language: unknown = 'en',
 ): Promise<User> {
   const db = database(env);
-  const existing = await db.select().from(users).where(eq(users.id, userId)).get();
+  const existing = await db.select(userFields).from(users).where(eq(users.id, userId)).get();
   if (existing) {
     return existing;
   }
@@ -63,7 +65,7 @@ export async function ensureUser(
       .values({ user_id: userId, document: JSON.stringify(emptyGuide) })
       .onConflictDoNothing({ target: userRubrics.user_id }),
   ]);
-  const created = await db.select().from(users).where(eq(users.id, userId)).get();
+  const created = await db.select(userFields).from(users).where(eq(users.id, userId)).get();
   if (!created) {
     throw Error('Account could not be created.');
   }
@@ -74,7 +76,7 @@ export async function findUser(env: Env, userId: string): Promise<User | null> {
   if (!userId) {
     return null;
   }
-  const row = await database(env).select().from(users).where(eq(users.id, userId)).get();
+  const row = await database(env).select(userFields).from(users).where(eq(users.id, userId)).get();
   return row ?? null;
 }
 
@@ -152,6 +154,7 @@ async function createTelegramLinkedAccount(
   telegramId: string,
   candidateId: string,
   language: string,
+  visit?: string,
 ): Promise<void> {
   const guard = newTelegramLinkGuard(database(env), telegramId, candidateId);
   await env.DB.batch([
@@ -164,6 +167,7 @@ async function createTelegramLinkedAccount(
         ON CONFLICT(id) DO NOTHING
       `,
     ),
+    ...signupStatements(env, visit),
     prepareSql(
       env,
       sql`
@@ -198,6 +202,7 @@ export async function telegramAccount(
   env: Env,
   telegramId: string,
   language: unknown = 'en',
+  visit?: string,
 ): Promise<User> {
   const id = String(telegramId);
   if (!/^[1-9]\d{0,19}$/.test(id)) {
@@ -214,10 +219,16 @@ export async function telegramAccount(
   const normalizedLanguage = languageCode(language);
   const reserved = await isNumericAccountReserved(env, id);
   const candidateId = reserved ? `acct_${crypto.randomUUID()}` : id;
-  await createTelegramLinkedAccount(env, id, candidateId, normalizedLanguage);
+  await createTelegramLinkedAccount(env, id, candidateId, normalizedLanguage, visit);
   let resolved = await findTelegramLinkedUserId(env, id);
   if (!resolved && !reserved) {
-    await createTelegramLinkedAccount(env, id, `acct_${crypto.randomUUID()}`, normalizedLanguage);
+    await createTelegramLinkedAccount(
+      env,
+      id,
+      `acct_${crypto.randomUUID()}`,
+      normalizedLanguage,
+      visit,
+    );
     resolved = await findTelegramLinkedUserId(env, id);
   }
   if (!resolved) {

@@ -45,6 +45,7 @@ async function bundleClient() {
   await build({
     entryPoints: {
       app: 'src/client/app.tsx',
+      stats: 'src/client/stats/index.tsx',
       landing: 'src/client/landing/index.tsx',
       'connect-page': 'src/client/connect-page.ts',
       'sw-update': 'src/sw/browser/update.ts',
@@ -102,6 +103,15 @@ async function writePagesAndAssets() {
     );
   }
 
+  const stats = await readFile('src/client/stats.html', 'utf8');
+  const statsCss = await readFile('dist/stats.css', 'utf8');
+  await writeFile(
+    'dist/stats.html',
+    stats
+      .replace('<!-- app-icons -->', FAVICON_LINKS)
+      .replace('<link rel="stylesheet" href="/stats.css" />', `<style>${statsCss}</style>`),
+  );
+  await rm('dist/stats.css');
   await writeLandingPage();
   await copyFingerprintedMedia('connect-media');
   for (const page of ['terms.html', 'privacy.html']) {

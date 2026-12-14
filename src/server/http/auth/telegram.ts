@@ -1,3 +1,4 @@
+import { visitDigest } from '../../models/campaign.js';
 import { telegramAuthUrl } from '../../../shared/config.js';
 import { fail } from '../../../shared/errors.js';
 import { sliceSafe } from '../../../shared/text.js';
@@ -77,6 +78,9 @@ export async function createLoginRequest(request: Request, env: Env): Promise<Re
     fail('Telegram sign-in is not configured.', 503);
   }
   const client = await readBody(request);
+  if (client.termsAccepted !== true) {
+    fail('Accept the Terms of use and read the Privacy notice before continuing.');
+  }
   const existing = await browserSession(request, env);
   if (sessionStatus(existing) === 'approved') {
     const user = await loadApprovedProfile(env, existing);
@@ -96,13 +100,17 @@ export async function createLoginRequest(request: Request, env: Env): Promise<Re
   const cookie = randomSecret();
   const challenge = (await hash(`login-request:${cookie}`)).slice(0, 43);
   const now = timestamp();
+  const visit = await visitDigest(env, client.campaign);
   await createPendingLoginSession(
     env,
     {
       cookieHash: await hash(cookie),
       requestHash: await hash(challenge),
       now,
-      metadata: JSON.stringify(requestMetadata(request, client)),
+      metadata: JSON.stringify({
+        ...requestMetadata(request, client),
+        ...(visit ? { visit } : {}),
+      }),
     },
     { replaceCookieHash: existing?.cookie_hash },
   );

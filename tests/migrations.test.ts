@@ -83,6 +83,10 @@ describe('additive SQLite migrations and backup/restore', () => {
     for (const name of migrations.filter((name) => name >= '0018')) {
       original.exec(readFileSync(`migrations/${name}`, 'utf8'));
     }
+    assert.equal(
+      original.prepare("SELECT service FROM users WHERE id='legacy-email'").get()?.service,
+      0,
+    );
     assert.equal(original.prepare('SELECT * FROM browser_sessions').get(), undefined);
     assert.ok(
       original

@@ -1,3 +1,4 @@
+import { appVisit } from '../campaign.js';
 import { z } from 'zod';
 import { emailInspectResponseSchema } from '../../shared/account-api.js';
 import {
@@ -8,6 +9,7 @@ import {
   responseError,
 } from './transport.js';
 
+const campaign = appVisit();
 export const AUTH_TIMEOUT_MS = 20_000;
 const TELEGRAM_STATUS_TIMEOUT_MS = 10_000;
 export const AUTH_ERROR = 'Could not connect to the server.';
@@ -96,6 +98,7 @@ export async function submitEmailFlow(params: {
   const { response, data } = await fetchRawJson(`/api/auth/${params.endpoint}`, {
     method: 'POST',
     data: {
+      campaign: params.endpoint === 'register' ? campaign : undefined,
       email: params.email,
       clientHash: params.clientHash,
       language: params.language,
@@ -127,7 +130,11 @@ export function resendEmailAuth(params: {
 }): Promise<unknown> {
   return requestJson(`/api/auth/${params.endpoint}`, {
     method: 'POST',
-    data: { email: params.email, language: params.language },
+    data: {
+      email: params.email,
+      language: params.language,
+      campaign: params.endpoint === 'resend' ? campaign : undefined,
+    },
     timeoutMs: AUTH_TIMEOUT_MS,
     fallbackError: AUTH_ERROR,
     signal: params.signal,
@@ -140,7 +147,7 @@ export function requestTelegramAuth(params: {
 }): Promise<TelegramAuthResponse> {
   return requestJson('/api/auth/request', {
     method: 'POST',
-    data: params.payload,
+    data: { ...params.payload, campaign },
     schema: telegramAuthResponseSchema,
     signal: params.signal,
   });

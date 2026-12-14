@@ -97,7 +97,10 @@ export function createHarness() {
   }
 
   async function loginWithTelegram(telegramId: string) {
-    const started = await request('/api/auth/request', { method: 'POST', data: {} });
+    const started = await request('/api/auth/request', {
+      method: 'POST',
+      data: { termsAccepted: true },
+    });
     assert.equal(started.status, 201);
     const sessionCookie = cookie(started);
     const startedData = await testJson(started);

@@ -1,3 +1,4 @@
+import { recordCharge } from '../models/usage.js';
 import { reserveShortcutUsage } from './middlewares/rate-limit.js';
 import type { Context } from 'hono';
 import { fail } from '../../shared/errors.js';
@@ -82,13 +83,15 @@ async function runShortcutTurn(
       fail('Invalid or revoked shortcut token.', 401);
     }
   };
+  const store = new BotStore(env, profile.id, 'shortcuts');
   const ai = createXai({
+    onResponse: (payload) => recordCharge(store.usage, payload),
     key: xaiKey,
     model: env.XAI_MODEL || DEFAULT_XAI_MODEL,
     routerModel: env.XAI_ROUTER_MODEL || DEFAULT_XAI_ROUTER_MODEL,
     beforeRequest: verifyToken,
   });
-  const bot = createDirectBotService(new BotStore(env, profile.id), profile, verifyToken);
+  const bot = createDirectBotService(store, profile, verifyToken);
   try {
     return await processScoringMessage({
       turnId,

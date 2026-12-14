@@ -1,4 +1,4 @@
-// In-memory local preview. Never load .env, send email, call AI, or connect to production.
+// Isolated in-memory preview. Never load .env, send email, call AI, or connect to production.
 import '../node-crypto.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -20,6 +20,7 @@ import {
   optionalAsset,
 } from '../../src/sw/shared/cache-policy.js';
 import { database } from '../database.js';
+import { seedStats, mockCloudflare } from './stats.js';
 import { readAssetHeaders } from './asset-headers.js';
 import { createMemoryRateLimits } from './rate-limit.js';
 
@@ -134,6 +135,8 @@ const demoActivities = [
 ] as const;
 
 const previewFiles: Record<string, string> = {
+  '/stats': 'stats.html',
+  '/stats.js': 'stats.js',
   ...Object.fromEntries(
     [...PUBLIC_SHELL_FILES, '/sw.js', '/version.json', '/sw-update.html', '/sw-update.js'].map(
       (path) => [path, path.slice(1)],
@@ -307,7 +310,27 @@ const env: Env = {
 };
 const previewSessionCookie = await seedPreviewDatabase(env, sqlite);
 
+const statsDemo = process.env.DAYMERIT_STATS_PREVIEW === '1';
+if (statsDemo) {
+  seedStats(env, sqlite);
+  mockCloudflare(env);
+}
+
 async function handlePreviewRequest(request: Request): Promise<Response> {
+  if (statsDemo && request.method === 'GET' && request.url === `${origin}/__fixtures/stats`) {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: '/stats?demo=1',
+        'Set-Cookie': serialize('ritm_browser', previewSessionCookie, {
+          path: '/api',
+          httpOnly: true,
+          sameSite: 'Strict',
+        }),
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
   if (
     request.method === 'POST' &&
     ['recovery', 'verified'].includes(request.headers.get('x-preview-fixture') ?? '') &&
@@ -330,7 +353,11 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
   if (request.headers.get('x-preview-fixture') === 'true') {
     headers.set('Cookie', `ritm_browser=${previewSessionCookie}`);
   }
+  const url = new URL(request.url);
   const response = await worker.fetch(new Request(request, { headers }), env);
+  if (statsDemo && url.pathname === '/api/stats' && response.ok) {
+    response.headers.set('X-Daymerit-Preview', 'sample');
+  }
   return appendPreviewCookie(response, previewCookie);
 }
 

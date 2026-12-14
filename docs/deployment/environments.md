@@ -61,6 +61,12 @@ Under **Environment secrets** in each target, use the names below exactly. For e
 | `EMAIL_FROM`                       | Verified sender, for example `Daymerit Preview <preview@notify.example.org>`. Required in both environments.                                       |
 | `RESEND_API_KEY`                   | Sending key for that domain. Required in both environments. Use separate Resend keys.                                                              |
 
+### Optional production statistics
+
+Set `STATS_ACCOUNT_ID` in the **production** environment to the top-level `id` from the signed-in owner's `/api/profile`. Both verified email and linked Telegram sign-in work for that account. The separate `users.service` reporting flag grants no access. Preview disables the report and needs no analytics credentials.
+
+To include live Cloudflare metrics, store a dedicated Account Analytics Read token in the production secret `CF_ANALYTICS_API_TOKEN`. Deploy uses the analytics token only when `STATS_ACCOUNT_ID` is set. Never reuse the deployment token. Deploy after changing or removing secrets. See [product statistics and referrals](../self-hosting/configuration.md#product-statistics-and-referrals).
+
 ### Preview access
 
 Set `TELEGRAM_ADMIN_USER_ID` in the preview environment. You can also supply the same ID in production, where it grants no additional privileges and places no restriction on Telegram users. Only preview requires the email domain below.

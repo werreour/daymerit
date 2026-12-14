@@ -1,3 +1,4 @@
+import { statsAccountId } from '../../src/shared/stats.js';
 import { ReleaseError, required, targetOrigin } from './installation.js';
 import { mailSender } from '../../src/shared/mail-sender.js';
 import { type Target, type WorkerConfig } from './worker-config.js';
@@ -25,6 +26,23 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
   if (adminId && !/^[1-9]\d{0,19}$/.test(adminId)) {
     throw new ReleaseError('TELEGRAM_ADMIN_USER_ID must be one positive numeric Telegram user ID.');
   }
+  const statsId = target === 'production' ? env.STATS_ACCOUNT_ID?.trim() : undefined;
+  if (statsId && !statsAccountId.safeParse(statsId).success) {
+    throw new ReleaseError('STATS_ACCOUNT_ID must be one Daymerit account ID.');
+  }
+  // Wrangler preserves omitted secrets. Overwrite a previously deployed token on removal.
+  const analytics: Record<string, string> =
+    target === 'production' ? { CF_ANALYTICS_API_TOKEN: 'disabled' } : {};
+  if (target === 'production' && statsId && env.CF_ANALYTICS_API_TOKEN?.trim()) {
+    const token = read('CF_ANALYTICS_API_TOKEN');
+    if (token === env.CLOUDFLARE_API_TOKEN?.trim()) {
+      throw new ReleaseError('Use a dedicated read-only CF_ANALYTICS_API_TOKEN.');
+    }
+    analytics.CF_ANALYTICS_API_TOKEN = token;
+    analytics.CF_ANALYTICS_ACCOUNT_ID = read('CLOUDFLARE_ACCOUNT_ID');
+    analytics.CF_ANALYTICS_WORKER = config.name;
+    analytics.CF_ANALYTICS_DATABASE_ID = config.d1_databases[0].database_id;
+  }
   const preview: Record<string, string> = {};
   if (target === 'preview') {
     const domain = read('PREVIEW_ALLOWED_EMAIL_DOMAIN').toLowerCase().replace(/^@/, '');
@@ -41,6 +59,9 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
   }
   return {
     ...preview,
+    ...analytics,
+    // Explicitly replace any earlier owner when the environment secret is removed.
+    STATS_ACCOUNT_ID: statsId || 'disabled',
     DEPLOY_ENV: target,
     TELEGRAM_BOT_TOKEN: read('TELEGRAM_BOT_TOKEN'),
     TELEGRAM_BOT_USERNAME: username,
