@@ -188,10 +188,10 @@ for (const rejectPhoto of [false, true]) {
     await runtime.handle(update);
     assert.deepEqual(sent, rejectPhoto ? ['sendPhoto', 'sendMessage'] : ['sendPhoto']);
     assert.equal(steps, 2);
-    assert.equal(
-      sqlite.prepare('SELECT reply FROM bot_turns').get()?.reply,
-      '7\u2009–\u200913 Dec 2026 · 0 points',
-    );
+    // ICU versions differ on thin spaces around the date range separator.
+    const saved = sqlite.prepare('SELECT reply FROM bot_turns').get()?.reply;
+    assert.ok(typeof saved === 'string');
+    assert.equal(saved.replaceAll('\u2009–\u2009', '–'), '7–13 Dec 2026 · 0 points');
   });
 }
 
@@ -492,7 +492,7 @@ test('caption dates, totals and daily scores come from the same receipt as the c
   const [photo] = telegramReply(outputText(week), [], 'ru', true);
   assert.ok(photo);
   assert.equal(
-    photo.text,
+    photo.text.replace('2026\u202fг.', '2026 г.'),
     '8–14 дек. 2026 г. · 8 баллов\n\nНа улице\n• Прогулка\n• Чай на балконе\n\nБассейн\n• Проплыл 8 отрезков по 200 м',
   );
   assert.deepEqual(
