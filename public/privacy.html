@@ -249,7 +249,7 @@
         <a href="/terms">Terms of use</a><a href="/privacy" aria-current="page">Privacy</a>
       </nav>
       <main>
-        <p class="eyebrow">English · Updated 14 December 2026</p>
+        <p class="eyebrow">English · Updated 15 December 2026</p>
         <h1>Privacy notice</h1>
         <p class="summary">What we keep, why we need it, and what you control.</p>
         <section>
@@ -282,9 +282,9 @@
               descriptions, scoring rules and general instructions.
             </li>
             <li>
-              <strong>Bot conversations:</strong> messages, replies and conversation summaries used
-              to understand follow-ups and carry out your requests, plus operation receipts
-              containing tool arguments and results to prevent duplicate changes.
+              <strong>Bot conversations:</strong> messages, audio transcripts, replies and
+              conversation summaries used to understand follow-ups and carry out your requests, plus
+              operation receipts containing tool arguments and results to prevent duplicate changes.
             </li>
             <li>
               <strong>Connection and security information:</strong> browser sessions, assistant
@@ -354,12 +354,14 @@
             <li>
               <strong>xAI:</strong> processes relevant bot messages, conversation context and
               scoring-guide or activity information to interpret your request and produce a reply.
-              This does not happen merely because you view the calendar. These requests use the API
-              under the provider’s
+              When you send the bot a Telegram voice message or audio file, Daymerit sends the audio
+              to xAI for transcription. Daymerit processes the audio in memory and keeps the
+              transcript as a bot message. Viewing the calendar alone does not send this information
+              to xAI. These requests use the API under the provider’s
               <a href="https://x.ai/legal/terms-of-service-enterprise" rel="noopener noreferrer"
                 >API terms</a
-              >. Our requests disable saved response history; this does not guarantee that the
-              provider keeps no safety or operational records.
+              >. For text generation we disable saved response history. The provider may keep safety
+              or operational records.
             </li>
             <li>
               <strong>Assistants you authorize:</strong> receive information through MCP within
@@ -438,13 +440,14 @@
             Activity records and scoring guides remain while your account is active unless you
             delete records or request account deletion. Completed bot conversations and associated
             write receipts become eligible for daily cleanup after 14 days. Incomplete requests and
-            summaries still needed for follow-ups may stay longer. To prevent duplicate changes, we
-            keep a digest of expired Shortcuts request keys until account deletion. We may retain
-            delivery details temporarily to send a final account notification. Account and
-            authorization information remains as needed to provide access. Verification and recovery
-            links expire; expiration stops their use and does not mean every related database record
-            is immediately erased. Security records and provider-held data can have separate
-            retention periods.
+            summaries still needed for follow-ups may stay longer. To show the Telegram introduction
+            once, we keep the request and answer identifiers and your decision until account
+            deletion. To prevent duplicate changes, we keep a digest of expired Shortcuts request
+            keys until account deletion. We may retain delivery details temporarily to send a final
+            account notification. Account and authorization information remains as needed to provide
+            access. Verification and recovery links expire; expiration stops their use and does not
+            mean every related database record is immediately erased. Security records and
+            provider-held data can have separate retention periods.
           </p>
           <p>
             Before deleting an account for inactivity, or a planned permanent shutdown, we will give

@@ -1,3 +1,4 @@
+import { TelegramIntroductionStore } from './telegram-introduction.js';
 import { Usage } from './usage.js';
 import {
   addDays,
@@ -7,7 +8,7 @@ import {
   DAY_MS,
 } from '../../shared/civil-date.js';
 import { guideUpdate, eventInsert, eventUpdate, eventDelete } from './calendar-writes.js';
-import { and, desc, eq, exists, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, lt, lte, desc, eq, exists, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   decodeEventCursor,
   encodeEventCursor,
@@ -24,11 +25,13 @@ import {
   botThreads,
   botTurns,
   events,
+  userDailySummaries,
   userRevisions,
   userRubrics,
   users,
 } from './orm/schema.js';
 
+export const BOT_PERIOD_SUMMARY_LIMIT = 124;
 export const BOT_FIND_EVENTS_LIMIT = 20;
 export const BOT_FIND_EVENTS_RANGE_MAX_LIMIT = 200;
 export const BOT_FIND_EVENTS_RANGE_MAX_DAYS = 36;
@@ -210,12 +213,14 @@ export class BotStore {
   private readonly orm: ReturnType<typeof database>;
 
   readonly usage: Usage;
+  readonly introductions: TelegramIntroductionStore;
   constructor(
     env: Env,
     private readonly userId: string,
     channel: 'telegram' | 'shortcuts' = 'telegram',
   ) {
     this.usage = new Usage(env, userId, channel);
+    this.introductions = new TelegramIntroductionStore(env, userId);
     this.env = env;
     this.orm = database(env);
   }
@@ -223,6 +228,53 @@ export class BotStore {
   operationArguments(name: string, args: unknown): string {
     return JSON.stringify({ userId: this.userId, name, args });
   }
+  async periodData(from: string, to: string, historyFrom: string, previousFrom: string) {
+    const daily = userDailySummaries;
+    const totals = this.orm
+      .select({ date: daily.date, points: daily.points, count: daily.count })
+      .from(daily)
+      .where(and(eq(daily.user_id, this.userId), gte(daily.date, historyFrom), lte(daily.date, to)))
+      .orderBy(asc(daily.date))
+      .limit(BOT_PERIOD_SUMMARY_LIMIT);
+    const single = from === to;
+    const order = single ? asc : desc;
+    const details = this.orm
+      .select({
+        date: events.date,
+        time: events.time,
+        points: events.points,
+        title: events.title,
+        context: sql<string>`substr(${events.context}, 1, 180)`,
+        description: sql<string>`substr(${events.description}, 1, 120)`,
+      })
+      .from(events)
+      .where(and(eq(events.user_id, this.userId), gte(events.date, from), lte(events.date, to)))
+      .orderBy(order(events.date), order(events.time), order(events.id))
+      .limit(BOT_FIND_EVENTS_RANGE_MAX_LIMIT);
+    // Read the start of the preceding period first for like-for-like comparisons
+    // early in a week or month. Never fetch historical notes or descriptions.
+    const previous = this.orm
+      .select({ date: events.date, title: events.title, points: events.points })
+      .from(events)
+      .where(
+        and(eq(events.user_id, this.userId), gte(events.date, previousFrom), lt(events.date, from)),
+      )
+      .orderBy(asc(events.date), asc(events.time), asc(events.id))
+      .limit(BOT_FIND_EVENTS_RANGE_MAX_LIMIT);
+    const zone = this.orm
+      .select({ timeZone: users.time_zone })
+      .from(users)
+      .where(eq(users.id, this.userId))
+      .limit(1);
+    const [summaries, activities, priorActivities, profile] = await this.orm.batch([
+      totals,
+      details,
+      previous,
+      zone,
+    ]);
+    return { summaries, activities, priorActivities, timeZone: profile[0]?.timeZone };
+  }
+
   readTarget() {
     return new TargetStore(this.env, this.userId).read();
   }
@@ -334,12 +386,7 @@ export class BotStore {
       .reverse();
   }
 
-  async bindTurnToThread(
-    turn: TurnRow,
-    requestedThreadId: string | null | undefined,
-    language: string,
-    productHelp = false,
-  ): Promise<void> {
+  private async resolveThreadId(turn: TurnRow, requestedThreadId: string | null | undefined) {
     if (turn.user_id !== this.userId) {
       fail('Message not found.', 404);
     }
@@ -355,6 +402,16 @@ export class BotStore {
     if (requestedThreadId && !existing) {
       fail('Thread not found.', 404);
     }
+    return targetId;
+  }
+
+  async bindTurnToThread(
+    turn: TurnRow,
+    requestedThreadId: string | null | undefined,
+    language: string,
+    productHelp = false,
+  ): Promise<void> {
+    const targetId = await this.resolveThreadId(turn, requestedThreadId);
     const pendingTurn = and(
       eq(botTurns.id, turn.id),
       eq(botTurns.user_id, this.userId),
@@ -367,7 +424,12 @@ export class BotStore {
         .from(botTurns)
         .where(pendingTurn),
     );
-    const routing = JSON.stringify({ inScope: true, threadId: targetId, language, productHelp });
+    const routing = JSON.stringify({
+      inScope: true,
+      threadId: targetId,
+      language,
+      productHelp,
+    });
     const ownedThread = exists(
       this.orm
         .select({ one: sql`1` })

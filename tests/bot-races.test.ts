@@ -31,7 +31,7 @@ import { botToolCallSchema } from '../src/server/use-cases/bot/tool-definitions.
 import { MAX_AI_RESPONSE_BYTES } from '../src/server/use-cases/bot/xai.js';
 import { guide, parse, storedGuide, type EventInput } from '../src/shared/schemas.js';
 
-import { createTestBotService, fixture, sqlRow } from './support.js';
+import { createTestBotService, fixture, sqlRow, returningTelegramUser } from './support.js';
 
 let env: ReturnType<typeof fixture>['env'];
 let sqlite: ReturnType<typeof fixture>['sqlite'];
@@ -241,7 +241,7 @@ async function testCommittedRoutingRecovery(): Promise<void> {
     },
     summarize: async () => 'Recorded Committed Walk.',
   };
-  await processScoringMessage({
+  const recovery = await processScoringMessage({
     turnId: `telegram-${501}`,
     chatId: 201,
     text: 'I went for a walk',
@@ -253,7 +253,8 @@ async function testCommittedRoutingRecovery(): Promise<void> {
   });
   assert.equal(routeCalls, 1);
   assert.match(delivered, /Recorded Committed Walk \(\+5\)/);
-  assert.match(delivered, /day\/2026-12-08\/review/);
+  assert.doesNotMatch(delivered, /https?:/);
+  assert.ok(recovery.links.some((url) => url.endsWith('/day/2026-12-08/review')));
   assert.equal(
     sqlite.prepare('SELECT id FROM events WHERE user_id=?').all(userId).length,
     1,
@@ -949,7 +950,7 @@ async function testDirectWebhookAndBotService(): Promise<void> {
   const profile906 = await acceptBotRegistration(env, '906');
   let directReply = '';
   let directStep = 0;
-  await processScoringMessage({
+  const directResult = await processScoringMessage({
     turnId: `telegram-${9060}`,
     chatId: 906,
     text: 'Set UTC and log walk',
@@ -999,7 +1000,8 @@ async function testDirectWebhookAndBotService(): Promise<void> {
     },
   });
   assert.match(directReply, /Direct service saved walk \(\+5\)/);
-  assert.match(directReply, /day\/2026-12-08\/review/);
+  assert.doesNotMatch(directReply, /https?:/);
+  assert.ok(directResult.links.some((url) => url.endsWith('/day/2026-12-08/review')));
   assert.equal(
     sqlRow(sqlite.prepare('SELECT time_zone FROM users WHERE id=?').get(profile906.id)).time_zone,
     'UTC',
@@ -1008,8 +1010,8 @@ async function testDirectWebhookAndBotService(): Promise<void> {
   // Full webhook scoring flow runs directly through account-bound services.
   let xaiCalls = 0;
   const telegramSent: string[] = [];
-  await acceptBotRegistration(directEnv, '907');
-  await acceptBotRegistration(directEnv, '905');
+  await returningTelegramUser(directEnv, '907');
+  await returningTelegramUser(directEnv, '905');
   const fullWebhookRes = await telegramWebhook(
     makeRequest({
       update_id: 9070,
@@ -1277,7 +1279,7 @@ async function testBotResourceBoundsAndSummarizeCaps(): Promise<void> {
   });
 
   let delivered = '';
-  await processScoringMessage({
+  const boundedResult = await processScoringMessage({
     turnId: `telegram-${9501}`,
     chatId: 950,
     text: 'Check my events and log a walk',
@@ -1288,7 +1290,8 @@ async function testBotResourceBoundsAndSummarizeCaps(): Promise<void> {
     },
   });
   assert.match(delivered, /Recorded Bounded Walk \(\+5\)/);
-  assert.match(delivered, /day\/2026-12-08\/review/);
+  assert.doesNotMatch(delivered, /https?:/);
+  assert.ok(boundedResult.links.some((url) => url.endsWith('/day/2026-12-08/review')));
   assert.ok(seenRespondInputBytes.length >= 5);
   for (const bytes of seenRespondInputBytes) {
     assert.ok(bytes <= MAX_TURN_STATE_BYTES, `Retransmitted state exceeded cap: ${bytes}`);
@@ -1779,7 +1782,7 @@ test('recovers all reply items without rerunning the model', async () => {
       JSON.stringify({ inScope: true, threadId: 'telegram-9523', language: 'English' }),
     );
   let recoveredMulti = '';
-  await processScoringMessage({
+  const multiResult = await processScoringMessage({
     turnId: `telegram-${9523}`,
     chatId: 952,
     text: 'Multi-item reply recovery',
@@ -1798,7 +1801,8 @@ test('recovers all reply items without rerunning the model', async () => {
     },
   });
   assert.match(recoveredMulti, /First paragraph\.\nSecond paragraph\./);
-  assert.match(recoveredMulti, /day\/2026-12-08\/review/);
+  assert.doesNotMatch(recoveredMulti, /https?:/);
+  assert.ok(multiResult.links.some((url) => url.endsWith('/day/2026-12-08/review')));
 });
 test('skips operation reads for read-only tools', async () => {
   const userId = '952';

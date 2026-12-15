@@ -20,7 +20,17 @@ const telegramChat = z.looseObject({
   username: z.string().optional(),
 });
 
+const telegramAudio = z.object({
+  file_id: z.string().min(1).max(1024),
+  file_unique_id: z.string().min(1).max(1024),
+  duration: z.int().nonnegative(),
+  file_size: z.int().nonnegative().optional(),
+});
+
 const telegramMessage = z.looseObject({
+  voice: telegramAudio.optional(),
+  audio: telegramAudio.optional(),
+  caption: z.string().max(4096).optional(),
   chat: telegramChat,
   from: telegramUser.optional(),
   text: z.string().max(4096).optional(),
@@ -117,11 +127,14 @@ function toPrivateCallbackUpdate(
   };
 }
 
-function toPrivateTextUpdate(
+function toPrivateMessageUpdate(
   updateId: number,
   message: ParsedMessage,
 ): ActionableTelegramUpdate | null {
-  if (!message.from || typeof message.text !== 'string') {
+  if (
+    !message.from ||
+    [message.text, message.audio, message.voice].filter((value) => value !== undefined).length !== 1
+  ) {
     return null;
   }
   if (!isValidPrivateSender(message.from, message.chat)) {
@@ -129,12 +142,22 @@ function toPrivateTextUpdate(
   }
   const chat = toPrivateChat(message.chat);
   const from = toTelegramUser(message.from);
+  const media = message.voice ?? message.audio;
+  const audio = media && {
+    file_id: media.file_id,
+    file_unique_id: media.file_unique_id,
+    duration: media.duration,
+    ...(media.file_size !== undefined ? { file_size: media.file_size } : {}),
+  };
   const textMessage: Message & Update.NonChannel = {
     message_id: message.message_id ?? 0,
     date: message.date ?? 0,
     chat,
     from,
-    text: message.text,
+    ...(message.text !== undefined ? { text: message.text } : {}),
+    ...(audio && message.voice ? { voice: audio } : {}),
+    ...(audio && message.audio ? { audio } : {}),
+    ...(audio && message.caption ? { caption: message.caption } : {}),
   };
   return {
     update: { update_id: updateId, message: textMessage },
@@ -161,7 +184,7 @@ export function toActionableTelegramUpdate(
     return toPrivateCallbackUpdate(updateId, callback);
   }
   if (message) {
-    return toPrivateTextUpdate(updateId, message);
+    return toPrivateMessageUpdate(updateId, message);
   }
   return null;
 }

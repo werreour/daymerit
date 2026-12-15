@@ -4,11 +4,13 @@ import {
   createFixedCatalogTranslator,
   type TranslationResources,
 } from '../../../shared/i18n/engine.js';
-import { normalizeLanguageOrName } from '../../../shared/i18n/languages.js';
+import { localeForLanguage, normalizeLanguageOrName } from '../../../shared/i18n/languages.js';
 import { languageCode } from '../../models/users.js';
 
 export type BotMessageKey =
   | 'signInTitle'
+  | 'guideLabel'
+  | 'settingsLabel'
   | 'siteLabel'
   | 'requestedAtLabel'
   | 'locationLabel'
@@ -73,6 +75,8 @@ export interface TelegramAuthCopy {
 
 const catalogs: TranslationResources<BotResourceKey> = {
   en: {
+    guideLabel: 'Scoring guide',
+    settingsLabel: 'Settings',
     signInTitle: 'Sign in to Daymerit',
     siteLabel: 'Site',
     requestedAtLabel: 'Requested',
@@ -126,6 +130,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'This request is invalid or unavailable. Create a new request on the website.',
   },
   zh: {
+    guideLabel: '评分指南',
+    settingsLabel: '设置',
     signInTitle: '登录Daymerit',
     siteLabel: '网站',
     requestedAtLabel: '请求时间',
@@ -175,6 +181,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestInvalid: '此请求无效或不可用，请在网站重新发起请求。',
   },
   es: {
+    guideLabel: 'Guía de puntos',
+    settingsLabel: 'Ajustes',
     signInTitle: 'Acceso a Daymerit',
     siteLabel: 'Sitio',
     requestedAtLabel: 'Solicitud',
@@ -229,6 +237,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'Esta solicitud no es válida o no está disponible. Crea una nueva en la web.',
   },
   fr: {
+    guideLabel: 'Barème',
+    settingsLabel: 'Paramètres',
     signInTitle: 'Connexion à Daymerit',
     siteLabel: 'Site',
     requestedAtLabel: 'Demande',
@@ -283,6 +293,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'Cette demande est invalide ou indisponible. Créez une nouvelle demande sur le site.',
   },
   pt: {
+    guideLabel: 'Guia de pontos',
+    settingsLabel: 'Definições',
     signInTitle: 'Acesso ao Daymerit',
     siteLabel: 'Site',
     requestedAtLabel: 'Pedido',
@@ -335,6 +347,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestInvalid: 'Este pedido é inválido ou está indisponível. Cria um novo pedido no site.',
   },
   ru: {
+    guideLabel: 'Правила оценки',
+    settingsLabel: 'Настройки',
     signInTitle: 'Вход в Daymerit',
     siteLabel: 'Сайт',
     requestedAtLabel: 'Время запроса',
@@ -388,6 +402,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'Этот запрос недействителен или недоступен. Создайте новый запрос на сайте.',
   },
   de: {
+    guideLabel: 'Punkteregeln',
+    settingsLabel: 'Einstellungen',
     signInTitle: 'Bei Daymerit anmelden',
     siteLabel: 'Website',
     requestedAtLabel: 'Anfrage',
@@ -443,6 +459,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'Diese Anfrage ist ungültig oder nicht verfügbar. Erstelle eine neue Anfrage auf der Website.',
   },
   ja: {
+    guideLabel: 'スコアガイド',
+    settingsLabel: '設定',
     signInTitle: 'Daymeritへのログイン',
     siteLabel: 'サイト',
     requestedAtLabel: 'リクエスト日時',
@@ -498,6 +516,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'このリクエストは無効か利用できません。サイトで新しいリクエストを作成してください。',
   },
   it: {
+    guideLabel: 'Guida ai punti',
+    settingsLabel: 'Impostazioni',
     signInTitle: 'Accesso a Daymerit',
     siteLabel: 'Sito',
     requestedAtLabel: 'Richiesta',
@@ -552,6 +572,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'Questa richiesta non è valida o non è disponibile. Creane una nuova sul sito.',
   },
   uk: {
+    guideLabel: 'Довідник балів',
+    settingsLabel: 'Налаштування',
     signInTitle: 'Вхід до Daymerit',
     siteLabel: 'Сайт',
     requestedAtLabel: 'Час запиту',
@@ -695,4 +717,196 @@ export function telegramAuthErrorText(error: unknown, language: unknown, purpose
     }
   }
   return translate(code, 'requestFailed');
+}
+
+const recapUnits = {
+  en: [
+    ['point', 'points'],
+    ['entry', 'entries'],
+  ],
+  zh: [
+    ['分', '分'],
+    ['条记录', '条记录'],
+  ],
+  es: [
+    ['punto', 'puntos'],
+    ['registro', 'registros'],
+  ],
+  fr: [
+    ['point', 'points'],
+    ['entrée', 'entrées'],
+  ],
+  pt: [
+    ['ponto', 'pontos'],
+    ['registo', 'registos'],
+  ],
+  ru: [
+    ['балл', 'баллов', 'балла'],
+    ['запись', 'записей', 'записи'],
+  ],
+  de: [
+    ['Punkt', 'Punkte'],
+    ['Eintrag', 'Einträge'],
+  ],
+  ja: [
+    ['ポイント', 'ポイント'],
+    ['件', '件'],
+  ],
+  it: [
+    ['punto', 'punti'],
+    ['voce', 'voci'],
+  ],
+  uk: [
+    ['бал', 'балів', 'бали'],
+    ['запис', 'записів', 'записи'],
+  ],
+} as const;
+
+export function recapCount(language: string, value: number, unit: 'points' | 'entries') {
+  const code = normalizeLanguageOrName(language);
+  const forms = recapUnits[code][unit === 'points' ? 0 : 1];
+  const plural = new Intl.PluralRules(localeForLanguage(code)).select(value);
+  const word = plural === 'one' ? forms[0] : plural === 'few' ? forms[2] : forms[1];
+  const gap = code === 'zh' || code === 'ja' ? '' : ' ';
+  return `${value}${gap}${word ?? forms[1]}`;
+}
+
+const introductions = {
+  ru: [
+    'Привет! Я **Daymerit** 👋 Пиши мне или присылай **голосовые**. Я буду записывать события твоего дня в календарь и считать баллы по твоим правилам.\n\nПо умолчанию цель — **20 баллов в день**. Привычнее считать до **100**? Тогда настроим цель и баллы за каждое занятие под тебя.',
+    '**Ты задаёшь правила**\nДопустим, ты хочешь бегать по вторникам. Попроси меня засчитывать только такие пробежки и добавлять 2 балла, если в тот же день была ещё и силовая тренировка. Потом достаточно сказать «Пробежка, 5 км».',
+    '**Я помогу вспомнить детали**\nЧерез месяц спроси, сколько было пробежек по вторникам и сколько из них совпало с силовой. А ещё могу найти дни, когда было время на чтение, перечислить досмотренные сериалы или напомнить, что уже записано за сегодня.',
+    '**Вместе подведём итоги**\nМожем разобрать день, последние 10 дней или целый месяц. Я покажу на графике, как менялись баллы, и расскажу, что повлияло на результат. Потом можешь уточнить, за что списывались баллы и какая цель тебе по силам в таком темпе.',
+    'Расскажешь, как проходит твой день?',
+    'Начнём с этого? Если что-то не так, поправь меня.',
+    'Хорошо, ничего не делаю.',
+    'Пришли, пожалуйста, просьбу ещё раз.',
+    'Не удалось разобрать аудио. Пришли короткое голосовое или напиши текстом.',
+    'Уточни, пожалуйста, выполнить твою первую просьбу или отменить?',
+  ],
+  en: [
+    'Hi, I’m **Daymerit** 👋 You can type or send me **voice messages**. Tell me about your day and I’ll add the activities to your calendar and tally the points.\n\nThe default goal is **20 points a day**. If you prefer a scale of **100**, we can adjust the goal and scoring rules together.',
+    '**You set the rules**\nSay you want to run on Tuesdays. Just tell me “Only count my Tuesday runs. If I do strength training that day too, give me 2 extra points.”',
+    '**I’ll help you remember**\nA month later, ask how many Tuesdays you went running. I can also tell you how often you read, which shows you finished or what you’ve already logged today.',
+    '**Let’s look back together**\nAsk how the last 10 days went. I’ll show you a chart and what earned you the most points. Then we can look at what cost you points and whether your goal fits your pace. We can do the same for a single day or a whole month.',
+    'How’s your day going? Tell me about one thing you’ve done so far.',
+    'Shall we start with this? Let me know if I got anything wrong.',
+    'Okay, I won’t do anything with that.',
+    'Please send that request again.',
+    'I couldn’t transcribe that audio. Try a short voice note or type your message.',
+    'Just to check, should I go ahead with your first request or cancel it?',
+  ],
+  es: [
+    '¡Hola! Soy **Daymerit** 👋 Puedes escribirme o enviarme **notas de voz**. Cuéntame cómo te fue el día y anotaré las actividades en tu calendario y sumaré los puntos.\n\nLa meta inicial es de **20 puntos al día**. Si prefieres una escala de **100**, podemos ajustar la meta y las reglas.',
+    '**Tú pones las reglas**\nImagina que quieres salir a correr los martes. Basta con decirme «Cuenta solo las carreras de los martes. Si ese día también hago ejercicios de fuerza, suma 2 puntos extra».',
+    '**Te ayudo a recordar los detalles**\nAl cabo de un mes puedes preguntarme cuántos martes saliste a correr. También te diré con qué frecuencia leíste, qué series terminaste o qué llevas anotado hoy.',
+    '**Repasemos cómo te ha ido**\nPregúntame por los últimos 10 días. Te enseñaré un gráfico y te contaré qué te dio más puntos. Luego podemos ver dónde perdiste puntos y si la meta encaja con tu ritmo. También podemos repasar un día o un mes entero.',
+    '¿Cómo va tu día? Cuéntame algo que hayas hecho hoy.',
+    '¿Empezamos por aquí? Si entendí algo mal, corrígeme.',
+    'De acuerdo, no haré nada.',
+    'Vuelve a enviarme tu petición, por favor.',
+    'No pude transcribir el audio. Prueba con un mensaje de voz corto o escríbeme.',
+    '¿Quieres que haga lo que pediste al principio o que lo cancele?',
+  ],
+  pt: [
+    'Olá! Sou o **Daymerit** 👋 Podes escrever-me ou enviar **mensagens de voz**. Conta-me como correu o teu dia e eu registo as atividades no calendário e somo os pontos.\n\nA meta inicial é de **20 pontos por dia**. Se preferires uma escala de **100**, podemos ajustar a meta e as regras.',
+    '**Tu defines as regras**\nImagina que queres correr às terças-feiras. Basta dizeres «Conta só as corridas de terça-feira. Se nesse dia também fizer treino de força, soma mais 2 pontos.»',
+    '**Ajudo-te a recordar os detalhes**\nAo fim de um mês, pergunta-me em quantas terças-feiras foste correr. Também te posso dizer com que frequência leste, que séries acabaste de ver ou o que já registaste hoje.',
+    '**Vamos fazer um balanço**\nPergunta-me como correram os últimos 10 dias. Mostro-te um gráfico e conto-te o que te deu mais pontos. Depois podemos ver onde perdeste pontos e se a meta se ajusta ao teu ritmo. Também podemos rever um dia ou um mês inteiro.',
+    'Como está a correr o teu dia? Conta-me uma coisa que tenhas feito hoje.',
+    'Começamos por aqui? Se percebi alguma coisa mal, corrige-me.',
+    'Está bem, não faço nada.',
+    'Envia o pedido de novo, por favor.',
+    'Não consegui transcrever o áudio. Tenta uma mensagem de voz curta ou escreve-me.',
+    'Queres que avance com o pedido inicial ou que o cancele?',
+  ],
+  fr: [
+    'Bonjour, je suis **Daymerit** 👋 Vous pouvez m’écrire ou m’envoyer des **messages vocaux**. Racontez-moi votre journée et je noterai vos activités dans le calendrier en comptant les points.\n\nL’objectif par défaut est de **20 points par jour**. Si vous préférez une échelle de **100**, on peut adapter l’objectif et le barème.',
+    '**Vous fixez les règles**\nImaginons que vous souhaitiez courir le mardi. Il suffit de me dire «\u00a0Compte seulement les courses du mardi. Si je fais aussi de la musculation ce jour-là, ajoute 2 points.\u00a0»',
+    '**Je vous aide à retrouver les détails**\nUn mois plus tard, demandez-moi combien de mardis vous avez couru. Je peux aussi vous dire à quelle fréquence vous avez lu, quelles séries vous avez terminées ou ce qui est déjà noté pour aujourd’hui.',
+    '**Faisons le point ensemble**\nDemandez-moi le bilan des 10 derniers jours. Je vous montrerai un graphique et ce qui vous a rapporté le plus de points. Ensuite, on pourra voir où vous avez perdu des points et si l’objectif convient à votre rythme. On peut aussi faire le bilan d’un jour ou d’un mois entier.',
+    'Comment se passe votre journée\u202f? Racontez-moi une chose que vous avez faite aujourd’hui.',
+    'On commence par là\u202f? Si j’ai mal compris, dites-le-moi.',
+    'D’accord, je ne fais rien.',
+    'Renvoyez votre demande, s’il vous plaît.',
+    'Je n’ai pas pu transcrire cet audio. Essayez un message vocal court ou écrivez-moi.',
+    'Voulez-vous que je donne suite à votre première demande ou que je l’annule\u202f?',
+  ],
+  de: [
+    'Hallo, ich bin **Daymerit** 👋 Du kannst mir schreiben oder **Sprachnachrichten** schicken. Erzähl mir von deinem Tag. Ich trage deine Aktivitäten in den Kalender ein und zähle die Punkte zusammen.\n\nDas Tagesziel liegt anfangs bei **20 Punkten**. Wenn du lieber mit **100** rechnest, passen wir Ziel und Regeln an.',
+    '**Du legst die Regeln fest**\nAngenommen, du möchtest dienstags laufen gehen. Sag mir einfach „Zähle nur meine Läufe am Dienstag. Wenn ich am selben Tag auch Krafttraining mache, gib mir 2 Extrapunkte.“',
+    '**Ich helfe dir, dich zu erinnern**\nEinen Monat später kannst du mich fragen, an wie vielen Dienstagen du laufen warst. Ich kann dir auch sagen, wie oft du gelesen hast, welche Serien du zu Ende geschaut hast oder was für heute schon eingetragen ist.',
+    '**Wir schauen gemeinsam zurück**\nFrag mich, wie die letzten 10 Tage liefen. Ich zeige dir ein Diagramm und erzähle dir, was dir die meisten Punkte gebracht hat. Dann können wir schauen, wo du Punkte verloren hast und ob dein Ziel zu deinem Tempo passt. Das geht auch für einen Tag oder einen ganzen Monat.',
+    'Wie läuft dein Tag? Erzähl mir von einer Sache, die du heute schon gemacht hast.',
+    'Fangen wir damit an? Sag Bescheid, falls ich etwas falsch verstanden habe.',
+    'Okay, ich lasse es dabei.',
+    'Schick die Anfrage bitte noch einmal.',
+    'Ich konnte die Aufnahme nicht verstehen. Versuch es mit einer kurzen Sprachnachricht oder schreib mir.',
+    'Soll ich deine erste Anfrage ausführen oder verwerfen?',
+  ],
+  it: [
+    'Ciao, sono **Daymerit** 👋 Puoi scrivermi o mandarmi **messaggi vocali**. Raccontami la tua giornata e io annoterò le attività sul calendario e sommerò i punti.\n\nL’obiettivo iniziale è di **20 punti al giorno**. Se preferisci una scala da **100**, possiamo adattare l’obiettivo e le regole.',
+    '**Le regole le decidi tu**\nMettiamo che tu voglia correre il martedì. Basta dirmi «Conta solo le corse del martedì. Se quel giorno faccio anche allenamento di forza, aggiungi 2 punti».',
+    '**Ti aiuto a ricordare i dettagli**\nDopo un mese puoi chiedermi quanti martedì hai corso. Posso anche dirti quanto spesso hai letto, quali serie hai finito di vedere o cosa hai già registrato oggi.',
+    '**Facciamo il punto insieme**\nChiedimi come sono andati gli ultimi 10 giorni. Ti mostrerò un grafico e ti dirò cosa ti ha fatto guadagnare più punti. Poi possiamo vedere dove hai perso punti e se l’obiettivo è adatto al tuo ritmo. Possiamo anche rivedere una giornata o un mese intero.',
+    'Come sta andando la giornata? Raccontami una cosa che hai fatto oggi.',
+    'Cominciamo da qui? Se ho capito male, correggimi.',
+    'Va bene, non faccio nulla.',
+    'Rimandami la richiesta, per favore.',
+    'Non sono riuscito a trascrivere l’audio. Prova con un vocale breve o scrivimi.',
+    'Vuoi che proceda con la prima richiesta o che la annulli?',
+  ],
+  uk: [
+    'Привіт! Я **Daymerit** 👋 Можеш писати мені або надсилати **голосові повідомлення**. Розкажи, як минув день, а я запишу події в календар і порахую бали.\n\nПочаткова ціль — **20 балів на день**. Якщо зручніше рахувати до **100**, можемо змінити ціль і правила.',
+    '**Ти задаєш правила**\nСкажімо, ти хочеш бігати щовівторка. Просто скажи мені «Зараховуй пробіжки лише у вівторок. Якщо того ж дня було ще й силове тренування, додай 2 бали».',
+    '**Я допоможу згадати деталі**\nЗа місяць можеш запитати, скільки вівторків вдалося не пропустити. Ще я можу нагадати, у які дні був час на читання, які серіали вдалося додивитися або що вже записано за сьогодні.',
+    '**Разом підіб’ємо підсумки**\nЗапитай, як минули останні 10 днів. Покажу графік і розповім, що принесло найбільше балів. Потім обговоримо, за що знімалися бали й чи підходить тобі ціль. Так само можна розібрати один день або цілий місяць.',
+    'Як минає твій день? Розкажи, що вже вдалося зробити.',
+    'Почнемо з цього? Якщо щось не так, виправ мене.',
+    'Добре, нічого не роблю.',
+    'Надішли, будь ласка, прохання ще раз.',
+    'Не вдалося розібрати аудіо. Надішли коротке голосове повідомлення або напиши текстом.',
+    'Уточни, будь ласка, виконати перше прохання чи скасувати його?',
+  ],
+  ja: [
+    'こんにちは、**Daymerit**です 👋 テキストでも**音声メッセージ**でも、今日の出来事を聞かせてください。カレンダーに記録して、ポイントを計算します。\n\n最初の目標は**1日20ポイント**です。**100ポイント**のほうが分かりやすければ、目標も配点も調整できます。',
+    '**ルールは自分で決められます**\n例えば毎週火曜日に走りたいなら、「火曜日のランニングだけ数えて。同じ日に筋トレもしたら2ポイント追加して」と伝えてください。',
+    '**過去の記録もすぐ調べられます**\n1か月後には、火曜日に何回走れたかを聞けます。読書の頻度や見終えたドラマ、今日すでに記録したことも調べられます。',
+    '**一緒に振り返りましょう**\n「最近の10日間はどうだった？」と聞くと、グラフを示し、何で一番ポイントを獲得したかをお伝えします。続けて、何で減点されたか、今のペースに目標が合っているかも話し合えます。1日でも1か月でも振り返れます。',
+    '今日はどんな一日ですか？ これまでにしたことを一つ教えてください。',
+    'ここから始めましょうか？ 間違っていたら教えてください。',
+    'わかりました。今回は何もしません。',
+    'もう一度依頼を送ってください。',
+    '音声を聞き取れませんでした。短い音声かテキストで送ってください。',
+    '最初の依頼を進めますか？ それとも取り消しますか？',
+  ],
+  zh: [
+    '你好，我是**Daymerit** 👋 你可以打字，也可以发**语音消息**。告诉我今天做了什么，我会把这些事记在日历里，帮你算好分数。\n\n默认目标是**每天20分**。如果你更习惯用**100分**，我们可以一起调整目标和计分规则。',
+    '**规则由你来定**\n比如你想每周二跑步，就可以告诉我“只算周二的跑步。如果当天还做了力量训练，就再加2分。”',
+    '**我帮你回忆细节**\n一个月后，你可以问我有几个周二去跑了步。你也可以问我多久读一次书、看完了哪些剧，或者今天已经记了什么。',
+    '**一起看看进展**\n问问我最近10天过得怎么样。我会画出图表，告诉你哪些活动得分最多。接下来，我们可以聊聊哪些事扣了分，现在的目标是否适合你的节奏。也可以回顾一天或整个月。',
+    '今天过得怎么样？说说你今天做过的一件事吧。',
+    '我们从这件事开始好吗？要是我理解错了，请告诉我。',
+    '好的，不执行这条请求。',
+    '请重新发送这条请求。',
+    '没听清这段音频。请发一条短语音或打字告诉我。',
+    '你想让我继续处理最初的请求，还是取消它？',
+  ],
+} as const;
+
+export function telegramIntroductionCopy(language: string) {
+  const [hello, entry, history, recap, invite, confirm, cancelled, expired, audioFailed, clarify] =
+    introductions[normalizeLanguageOrName(language)];
+  return {
+    hello,
+    entry,
+    history,
+    recap,
+    invite,
+    confirm,
+    cancelled,
+    expired,
+    audioFailed,
+    clarify,
+  };
 }

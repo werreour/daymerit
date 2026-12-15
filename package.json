@@ -63,6 +63,7 @@
     "@linaria/core": "^8.4.0",
     "@modelcontextprotocol/server": "^2.5.0",
     "@preact/signals": "^2.11.4",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@zxcvbn-ts/core": "^4.3.0",
     "@zxcvbn-ts/language-common": "^4.2.0",
     "@zxcvbn-ts/language-en": "^4.1.2",

@@ -113,6 +113,14 @@ GitHub Deploy adds `users.terms_accepted` and backfills existing users before pu
 
 On rollback, reset the browser shell at `/?reset-sw=1` to match the Worker. In particular, a Worker requiring agreement at Telegram request time rejects the new client's initial request. Workers predating the agreement flow do not enforce it. Restart unfinished registrations after rollback.
 
+## Upgrading across migration 0031
+
+GitHub Deploy creates `telegram_introductions` and two triggers before publishing the Worker. No write pause or session reset is required. Existing accounts receive the introduction on their next eligible Telegram message. Unlinking or moving a Telegram identity closes pending confirmations.
+
+For a planned rollback across this release, [pause incoming Telegram updates](#plan-the-write-pause), preserve pending updates and keep the deployment probes reachable. Stop any local pollers for this installation. Let the current Worker drain the scoring queue and verify that no unfinished `scoring_work` remains before switching versions. An older Worker cannot process queued audio or resume a partially completed batch safely. It ignores the introduction table and cannot act on pending confirmations.
+
+Deploy runs the publisher from the dispatch commit on `main`. Its package checks require the renderer, four font modules and the matching Wrangler rules. Selecting a branch built before this release fails those checks. Prepare a reviewed rollback commit on `main` that reverts the incompatible application and release tooling together. Keep the applied migration file and its schema intact. Dispatch Deploy from that commit with `main` as the application branch. Verify the Worker, queues and webhook before restoring traffic.
+
 ## Routine Operator Procedures (Manual)
 
 - **User data export**: Users can self-serve Markdown ZIP downloads (`README.md`, `account.md` including point target settings, `scoring-guide.md`, `days/*.md`) from **Settings → Your data** ([src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)). Bot conversation history (`bot_threads`, `bot_turns`, `bot_operations`) and security/session records are intentionally excluded from the browser download.

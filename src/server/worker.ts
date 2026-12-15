@@ -1,52 +1,16 @@
-import { pruneUsage } from './models/usage.js';
-import { isCurrentGeneration } from './models/preview.js';
-import type { ExecutionContext, MessageBatch } from '@cloudflare/workers-types';
-import { app } from './routes.js';
-import type { Env } from './core/types.js';
-import { queueGeneration } from './core/preview.js';
-import { consumeScoring } from './http/telegram/webhook.js';
-import { consumeMail, recoverMail } from './use-cases/auth/mail-queue.js';
-import { recoverScoring } from './models/scoring-work.js';
-import { pruneBotHistory } from './models/retention.js';
+import calendar from './fonts/calendar-cjk.ttf';
+import wasm from '@resvg/resvg-wasm/index_bg.wasm';
+import latin from '@fontsource-variable/onest/files/onest-latin-wght-normal.woff2';
+import extended from '@fontsource-variable/onest/files/onest-latin-ext-wght-normal.woff2';
+import cyrillic from '@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2';
+import { warmStatisticsRenderer } from './use-cases/bot/statistics-renderer.js';
 
-export default {
-  fetch: (request: Request, env: Env, ctx?: ExecutionContext) => app.fetch(request, env, ctx),
-  async queue(batch: MessageBatch<unknown>, env: Env) {
-    const mail = batch.queue.endsWith('-mail');
-    if (!mail && !batch.queue.endsWith('-scoring')) {
-      throw Error('Unexpected queue binding');
-    }
-    for (const message of batch.messages) {
-      try {
-        if (mail) {
-          await consumeMail(env, message.body);
-          message.ack();
-          continue;
-        }
-        const settled = await consumeScoring(env, message.body);
-        if (settled) {
-          message.ack();
-        } else {
-          message.retry({ delaySeconds: Math.min(60, 5 * message.attempts) });
-        }
-      } catch {
-        console.error('Background delivery failed', {
-          queue: batch.queue,
-          attempt: message.attempts,
-        });
-        message.retry({ delaySeconds: 30 });
-      }
-    }
-  },
-  async scheduled(event: { cron: string }, env: Env) {
-    const current = await isCurrentGeneration(env, queueGeneration(env));
-    if (!current) {
-      return;
-    }
-    if (event.cron === '0 3 * * *') {
-      await pruneBotHistory(env);
-      return;
-    }
-    await Promise.all([recoverScoring(env), recoverMail(env), pruneUsage(env)]);
-  },
-};
+// Deliberately warm once per isolate. The first chart should not pay for
+// WASM setup or the initial font and PNG probe in its delivery CPU budget.
+// Keep the probe tiny because this entry also serves web and Siri requests.
+await warmStatisticsRenderer(
+  wasm,
+  [latin, extended, cyrillic, calendar].map((bytes) => new Uint8Array(bytes)),
+);
+
+export { default } from './worker-handlers.js';

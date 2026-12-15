@@ -43,7 +43,7 @@ node -p "require('node:crypto').randomBytes(32).toString('hex')"
 
 Open [API Keys in the xAI console](https://console.x.ai/team/default/api-keys), select the team for this deployment and [create an API key](https://docs.x.ai/developers/quickstart). Save it as `XAI_API_KEY`. Check that the team has API access and the key can use the Responses API with both [configured models](configuration.md#environment-variables-and-secrets). Leave `XAI_MODEL` and `XAI_ROUTER_MODEL` unset to use the defaults.
 
-The release helper requires the bot and xAI settings even for an installation that plans to use only email and MCP. Telegram scoring and Apple Shortcuts can incur API charges.
+The release helper requires the bot and xAI settings even for an installation that plans to use only email and MCP. Telegram scoring, voice and audio transcription, and Apple Shortcuts can incur API charges. The same xAI key needs access to `grok-voice-transcribe-2.0` for transcription. If text works but every recording fails, check model access and the [audio limits](../reference/limits.md). Users see the same retry prompt for rejected credentials and unreadable audio.
 
 ## Email sender and key
 

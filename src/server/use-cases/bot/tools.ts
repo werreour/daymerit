@@ -1,3 +1,4 @@
+import { periodStats } from './period-stats.js';
 import { fail } from '../../../shared/errors.js';
 import { scoreForRule } from '../../../shared/rubric.js';
 import { formatDateTimeInZone } from '../../../shared/time-zone.js';
@@ -8,7 +9,7 @@ import type { BotStore, WritePlan } from '../../models/bot.js';
 import { jsonUtf8Bytes, MAX_RUBRIC_TOOL_OUTPUT_BYTES } from './state-budget.js';
 import type { BotToolCall } from './tool-definitions.js';
 
-type WriteToolCall = Exclude<BotToolCall, { name: 'read_rubric' | 'find_events' }>;
+type WriteToolCall = Exclude<BotToolCall, { name: 'read_rubric' | 'find_events' | 'period_stats' }>;
 
 async function requireOwnedActivity(
   store: BotStore,
@@ -169,8 +170,11 @@ export async function executeBotTool(store: BotStore, call: BotToolCall): Promis
     }
     return document;
   }
-  if (call.name === 'find_events') {
-    const result = await store.findActivities(call.args);
+  if (call.name === 'find_events' || call.name === 'period_stats') {
+    const result =
+      call.name === 'find_events'
+        ? await store.findActivities(call.args)
+        : await periodStats(store, call.args.period, call.args.date);
     await store.usage.record('read');
     return result;
   }

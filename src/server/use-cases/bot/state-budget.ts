@@ -20,7 +20,7 @@ export const COMPACT_STATE_TARGET_BYTES = 64_000;
 export const MAX_TURN_STATE_BYTES = 150_000;
 export const MAX_SUMMARIZE_INPUT_BYTES = 24_000;
 
-const READ_ONLY_TOOLS = new Set(['read_rubric', 'find_events']);
+const READ_ONLY_TOOLS = new Set(['read_rubric', 'find_events', 'period_stats']);
 export function isReadOnlyTool(name: string | undefined) {
   return name !== undefined && READ_ONLY_TOOLS.has(name);
 }
@@ -55,7 +55,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-function parseJsonObject(raw: string | undefined): Record<string, unknown> | null {
+export function parseJsonObject(raw: string | undefined): Record<string, unknown> | null {
   if (!raw) {
     return null;
   }
@@ -114,7 +114,9 @@ export function serializeToolOutput(
   const raw = JSON.stringify(result);
   // The receipt is itself a JSON string inside the turn. Account for escaping
   // at both layers and omit optional prose before it can exhaust the reservation.
-  if (!isReadOnlyTool(toolName) && jsonUtf8Bytes(raw) > WRITE_RECEIPT_BYTES) {
+  const batch = toolName === 'batch_events' && asRecord(result)?.results;
+  const reserved = WRITE_RECEIPT_BYTES * (Array.isArray(batch) ? Math.max(1, batch.length) : 1);
+  if (!isReadOnlyTool(toolName) && jsonUtf8Bytes(raw) > reserved) {
     return JSON.stringify(result, (key, value: unknown) =>
       key === 'rule' || key === 'title' ? undefined : value,
     );
@@ -272,6 +274,21 @@ function compactOlderReadOutput(name: string, raw: string | undefined): string {
   if (!parsed || parsed.error || parsed.compacted === true) {
     return raw ?? '';
   }
+  if (name === 'period_stats') {
+    const activities = Array.isArray(parsed.activities)
+      ? parsed.activities.map((value) => {
+          const row = asRecord(value);
+          return { time: row?.time, points: row?.points };
+        })
+      : undefined;
+    return JSON.stringify({
+      ...parsed,
+      activities,
+      sampleActivities: undefined,
+      reflectionEvidence: undefined,
+      compacted: true,
+    });
+  }
   if (name === 'read_rubric') {
     const ruleCount = Array.isArray(parsed.rules) ? parsed.rules.length : 0;
     return JSON.stringify({ version: parsed.version, ruleCount, compacted: true });
@@ -373,6 +390,19 @@ function summarizeToolResult(name: string, raw: string | undefined): Record<stri
       error: truncateUtf8(message, 300),
     };
   }
+  if (name === 'batch_events' && Array.isArray(parsed.results)) {
+    return {
+      type: 'tool',
+      name,
+      results: parsed.results.map((entry) => {
+        const action = asRecord(entry);
+        if (!action || !['add_event', 'edit_event', 'delete_event'].includes(str(action, 'name'))) {
+          return { ok: false };
+        }
+        return summarizeToolResult(str(action, 'name'), JSON.stringify(action.result));
+      }),
+    };
+  }
   if (name === 'add_event' || name === 'edit_event') {
     return {
       type: 'tool',
@@ -399,6 +429,18 @@ function summarizeToolResult(name: string, raw: string | undefined): Record<stri
       version: parsed.version,
       ruleCount: typeof parsed.ruleCount === 'number' ? parsed.ruleCount : rules.length,
       ...(hasRules ? { ruleIds } : {}),
+    };
+  }
+  if (name === 'period_stats') {
+    return {
+      type: 'tool',
+      name,
+      ok: true,
+      from: parsed.from,
+      to: parsed.to,
+      totalPoints: parsed.totalPoints,
+      eventCount: parsed.eventCount,
+      target: parsed.target,
     };
   }
   if (name === 'find_events') {

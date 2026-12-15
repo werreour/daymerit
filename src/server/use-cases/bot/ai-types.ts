@@ -1,3 +1,5 @@
+import { isoDateSchema } from '../../../shared/calendar-api.js';
+import { pointTargetSchema } from '../../../shared/targets.js';
 import { z } from 'zod';
 import type { Guide } from '../../../shared/schemas.js';
 
@@ -20,6 +22,11 @@ export const modelResponse = z.looseObject({
   incomplete_details: z.object({ reason: z.string().optional() }).nullable().optional(),
 });
 export type ModelResponse = z.infer<typeof modelResponse>;
+
+export const recapSchema = z.strictObject({
+  period: z.union([pointTargetSchema.shape.period, z.int().min(1).max(31)]),
+  date: isoDateSchema,
+});
 
 export const routeSchema = z.object({
   productHelp: z.boolean().optional(),
@@ -63,6 +70,18 @@ export interface OpenedTurn {
 export interface RoutedTurn {
   thread: BotThread;
   history: { user_text: string; reply: string }[];
+}
+
+export const introductionIntent = z.strictObject({
+  intent: z.enum(['confirm', 'amend', 'cancel', 'replace', 'clarify']),
+});
+export type ClassifyIntroduction = (
+  reply: string,
+) => Promise<z.infer<typeof introductionIntent>['intent']>;
+
+export interface IntroductionAi {
+  hasIntroductionTask: (message: string, previousReply?: string) => Promise<boolean>;
+  classifyIntroduction: ClassifyIntroduction;
 }
 
 export interface Ai {

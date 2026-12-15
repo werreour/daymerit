@@ -1,6 +1,4 @@
-import { dayReviewPath, RUBRIC_PATH, SETTINGS_PATH } from '../../../shared/app-routes.js';
-import { DEFAULT_PUBLIC_URL } from '../../../shared/config.js';
-import { parse } from '../../../shared/schemas.js';
+import { supportedLanguageOrName } from '../../../shared/i18n/languages.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type { Ai, ModelItem, OpenedTurn, RoutedTurn, Routing } from './ai-types.js';
 import { routeSchema } from './ai-types.js';
@@ -13,10 +11,17 @@ import {
   jsonUtf8Bytes,
   MAX_MODEL_OUTPUT_BYTES,
   MAX_TURN_STATE_BYTES,
+  parseJsonObject,
   serializeToolOutput,
   WRITE_RECEIPT_BYTES,
 } from './state-budget.js';
-import { botToolCallSchema } from './tool-definitions.js';
+import { telegramTools } from './tool-definitions.js';
+import { actionCount, runTool } from './tool-execution.js';
+import { telegramErrorCode } from './telegram-client.js';
+import { checkpointTelegramDelivery, plainTelegramReply } from './telegram-reply.js';
+import { recapContract, recapInstructions, unpackRecap } from './statistics-reply.js';
+import { statisticsForReply, type Statistics } from './statistics-card.js';
+import { changeLinks, receiptLinks, writes } from './write-receipts.js';
 import {
   createXai,
   DEFAULT_XAI_MODEL,
@@ -26,7 +31,14 @@ import {
   tools,
 } from './xai.js';
 
-export { BotExecutionLimitError, createXai, DEFAULT_XAI_MODEL, DEFAULT_XAI_ROUTER_MODEL, tools };
+export {
+  changeLinks,
+  BotExecutionLimitError,
+  createXai,
+  DEFAULT_XAI_MODEL,
+  DEFAULT_XAI_ROUTER_MODEL,
+  tools,
+};
 
 export class PostDeliveryError extends Error {
   readonly delivered: ScoringMessageResult | undefined;
@@ -43,15 +55,21 @@ const MAX_MESSAGE_LENGTH = 4000;
 const MAX_MODEL_STEPS = 8;
 const MAX_PENDING_TOOL_CALLS = 8;
 const MAX_TOTAL_TOOL_CALLS = 16;
-const EVENT_MUTATION_TOOLS = new Set(['add_event', 'edit_event', 'delete_event']);
-
-interface ToolOutput {
-  usesDefaultTarget?: boolean;
-  error?: unknown;
-  version?: number;
-  event?: { date: string };
-  deleted?: { date: string };
-  previousDate?: string;
+export interface ChartDelivery {
+  data: Statistics;
+  reflection: string;
+  sentParts: number;
+  checkpoint: (count: number) => Promise<void>;
+}
+type SendReply = (
+  reply: string,
+  links: string[],
+  language: string,
+  chart?: ChartDelivery,
+) => Promise<void>;
+interface TelegramDelivery {
+  start: () => void;
+  progress: SendReply;
 }
 
 export interface ScoringMessageInput {
@@ -60,9 +78,9 @@ export interface ScoringMessageInput {
   text: string;
   bot: BotService;
   ai: Ai;
-  send: (reply: string) => Promise<void>;
+  send: SendReply;
   publicUrl?: string | undefined;
-  appendLinks?: boolean | undefined;
+  telegram?: TelegramDelivery;
   deferMemory?: ((task: Promise<void>) => void) | undefined;
 }
 
@@ -78,65 +96,13 @@ interface TurnContext {
   deadline: number;
   bot: BotService;
   ai: Ai;
-  send: (reply: string) => Promise<void>;
+  send: SendReply;
   publicUrl?: string | undefined;
-  appendLinks: boolean;
+  telegram: TelegramDelivery | undefined;
+  language: string;
 }
 
-function parseToolOutput(raw: string | undefined): ToolOutput | null {
-  try {
-    return JSON.parse(raw || 'null') as ToolOutput | null;
-  } catch {
-    return null;
-  }
-}
-
-function dayLink(date: string, publicUrl: string): string {
-  return new URL(dayReviewPath(date), publicUrl).href;
-}
-
-function collectMutationLinks(
-  toolName: string | undefined,
-  result: ToolOutput,
-  publicUrl: string,
-  urls: Set<string>,
-): void {
-  if (toolName === 'update_rubric' && Number.isInteger(result.version)) {
-    urls.add(new URL(RUBRIC_PATH, publicUrl).href);
-  }
-  if (toolName === 'set_point_target' && result.usesDefaultTarget === false) {
-    urls.add(new URL(SETTINGS_PATH, publicUrl).href);
-  }
-  if (!toolName || !EVENT_MUTATION_TOOLS.has(toolName)) {
-    return;
-  }
-  const dates = [result.event?.date, result.deleted?.date, result.previousDate];
-  for (const date of dates) {
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      urls.add(dayLink(date, publicUrl));
-    }
-  }
-}
-
-export function changeLinks(state: ModelItem[], publicUrl = DEFAULT_PUBLIC_URL): string[] {
-  const calls = new Map(
-    state.filter((item) => item.type === 'function_call').map((item) => [item.call_id, item.name]),
-  );
-  const urls = new Set<string>();
-  for (const item of state) {
-    if (item.type !== 'function_call_output') {
-      continue;
-    }
-    const result = parseToolOutput(item.output);
-    if (!result || result.error) {
-      continue;
-    }
-    collectMutationLinks(calls.get(item.call_id), result, publicUrl, urls);
-  }
-  return [...urls];
-}
-
-async function resolveRouting(ai: Ai, opened: OpenedTurn, message: string): Promise<Routing> {
+async function resolveRouting(context: TurnContext, opened: OpenedTurn): Promise<Routing> {
   if (opened.turn.thread_id) {
     return {
       productHelp: opened.turn.routing?.productHelp,
@@ -148,10 +114,10 @@ async function resolveRouting(ai: Ai, opened: OpenedTurn, message: string): Prom
   if (opened.turn.routing?.inScope !== undefined) {
     return routeSchema.parse(opened.turn.routing);
   }
-  return ai.route({
+  return context.ai.route({
     threads: opened.threads,
     recent: opened.recent,
-    message,
+    message: context.message,
     preferredLanguage: opened.profile?.language || 'en',
   });
 }
@@ -160,7 +126,7 @@ async function refuseOutOfScope(context: TurnContext, language: string): Promise
   const refused = scopeReply(language);
   const base = { id: context.id, state: [] as unknown[], reply: refused };
   await context.bot.saveState({ ...base, memorySaved: true });
-  await context.send(refused);
+  await context.send(refused, [], language);
   await context.bot.saveState({ ...base, delivered: true, memorySaved: true });
   return refused;
 }
@@ -189,7 +155,7 @@ async function routeTurn(
   context: TurnContext,
   opened: OpenedTurn,
 ): Promise<{ routed: RoutedTurn; state: ModelItem[] } | { refused: string }> {
-  const routing = await resolveRouting(context.ai, opened, context.message);
+  const routing = await resolveRouting(context, opened);
   if (!routing.inScope) {
     const refused = await refuseOutOfScope(context, routing.language);
     return { refused };
@@ -201,6 +167,8 @@ async function routeTurn(
     language: routing.language,
     productHelp: context.productHelp,
   });
+  context.language =
+    supportedLanguageOrName(routed.thread.language) ?? opened.profile?.language ?? 'en';
   const state = buildInitialState(opened.turn.state, routed.history, context.message);
   return { routed, state };
 }
@@ -243,15 +211,21 @@ function countToolRounds(state: ModelItem[]): number {
 }
 
 function countToolCalls(state: ModelItem[]): number {
-  return state.filter((item) => item.type === 'function_call').length;
+  return state.reduce(
+    (sum, item) => sum + (item.type === 'function_call' ? actionCount(item) : 0),
+    0,
+  );
 }
 
 function validateModelOutputCalls(state: ModelItem[], output: ModelItem[]): ModelItem[] {
+  if (output.some((item) => item.type === 'function_call_output')) {
+    throw Error('A model response cannot supply tool receipts.');
+  }
   const incomingCalls = output.filter((item) => item.type === 'function_call');
   if (incomingCalls.length === 0) {
     return incomingCalls;
   }
-  if (incomingCalls.length > MAX_PENDING_TOOL_CALLS) {
+  if (countToolCalls(incomingCalls) > MAX_PENDING_TOOL_CALLS) {
     throw new BotExecutionLimitError('Too many tool operations in one response.');
   }
   const existingCallIds = new Set<string>();
@@ -273,56 +247,12 @@ function validateModelOutputCalls(state: ModelItem[], output: ModelItem[]): Mode
   return incomingCalls;
 }
 
-function parseToolArguments(raw: string | undefined): Record<string, unknown> | null {
-  if (!raw) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return null;
-    }
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-function toolErrorStatus(error: unknown): number | null {
-  if (!(error instanceof Error) || !('status' in error)) {
-    return null;
-  }
-  return typeof error.status === 'number' ? error.status : null;
-}
-
-async function runSingleTool(context: TurnContext, call: ModelItem): Promise<unknown> {
-  if (!call.call_id) {
-    throw Error('Invalid model tool call.');
-  }
-  const args = parseToolArguments(call.arguments);
-  if (!call.name || !args) {
-    return { error: 'Invalid tool call arguments.', status: 400 };
-  }
-  try {
-    const parsed = parse(botToolCallSchema, {
-      turnId: context.id,
-      callId: call.call_id,
-      name: call.name,
-      args,
-    });
-    return await context.bot.runTool(parsed);
-  } catch (error) {
-    const status = toolErrorStatus(error);
-    if (error instanceof Error && status !== null && status >= 400 && status < 500) {
-      return { error: error.message, status };
-    }
-    throw error;
-  }
-}
-
 async function executePendingTools(context: TurnContext, state: ModelItem[]): Promise<void> {
   const pending = pendingToolCalls(state);
-  if (pending.length > MAX_PENDING_TOOL_CALLS) {
+  if (
+    countToolCalls(pending) > MAX_PENDING_TOOL_CALLS ||
+    countToolCalls(state) > MAX_TOTAL_TOOL_CALLS
+  ) {
     throw new BotExecutionLimitError('Too many tool operations in one response.');
   }
   for (const call of pending) {
@@ -334,11 +264,11 @@ async function executePendingTools(context: TurnContext, state: ModelItem[]): Pr
         {
           type: 'function_call_output',
           call_id: call.call_id ?? '',
-          output: ' '.repeat(WRITE_RECEIPT_BYTES),
+          output: ' '.repeat(WRITE_RECEIPT_BYTES * actionCount(call)),
         },
       ]);
     }
-    const result = await runSingleTool(context, call);
+    const result = await runTool(context.bot, context.id, call, Boolean(context.telegram));
     const outputItem: ModelItem = {
       type: 'function_call_output',
       ...(call.call_id ? { call_id: call.call_id } : {}),
@@ -371,6 +301,56 @@ function checkpointedReply(state: ModelItem[]): string | null {
   return outputText({ output: trailing }) || null;
 }
 
+function takeConfirmation(calls: ModelItem[]) {
+  let confirmation = '';
+  for (const call of calls) {
+    const args = parseJsonObject(call.arguments);
+    if (!args || !('confirmation' in args)) {
+      continue;
+    }
+    const { confirmation: text, ...rest } = args;
+    call.arguments = JSON.stringify(rest);
+    if (typeof text === 'string' && text.length <= 700) {
+      confirmation ||= text.trim();
+    }
+  }
+  return confirmation;
+}
+
+async function notifyProgress(context: TurnContext, state: ModelItem[], text: string) {
+  const plain = plainTelegramReply(text);
+  if (!context.telegram || !plain) {
+    return;
+  }
+  const write = writes(state).at(-1);
+  if (!write?.item.output) {
+    return;
+  }
+  const last = write.item;
+  const updated = JSON.stringify({ ...parseJsonObject(last.output), telegramConfirmation: plain });
+  if (
+    jsonUtf8Bytes(state) + jsonUtf8Bytes(updated) - jsonUtf8Bytes(write.item.output) >
+    MAX_TURN_STATE_BYTES
+  ) {
+    return;
+  }
+  try {
+    await context.telegram.progress(
+      text,
+      receiptLinks(write.saved, context.publicUrl),
+      context.language,
+    );
+  } catch (error) {
+    if (telegramErrorCode(error) === 403) {
+      throw error;
+    }
+    // Leave this change unconfirmed for the final reply.
+    return;
+  }
+  last.output = updated;
+  await checkpointTelegramDelivery(() => context.bot.saveState({ id: context.id, state }));
+}
+
 async function runModelSteps(
   context: TurnContext,
   instructions: string,
@@ -395,47 +375,51 @@ async function runModelSteps(
       appendBoundedState(state, []);
       await context.bot.saveState({ id: context.id, state });
     }
-    const result = await context.ai.respond({
-      instructions,
+    const available = context.telegram ? telegramTools : tools;
+    const statistics = context.telegram && statisticsForReply(state);
+    const recap = statistics && recapContract(statistics.period);
+    // A statistics read is not a terminal action. The assistant may still
+    // need to complete another explicit request before composing the recap.
+    const response = await context.ai.respond({
+      instructions: recap ? `${instructions}\n${recapInstructions()}` : instructions,
       input: state,
-      ...(context.productHelp ? {} : { tools, parallel_tool_calls: false }),
+      ...(recap ? { text: { format: recap.format } } : {}),
+      ...(context.productHelp ? {} : { tools: available, parallel_tool_calls: false }),
       max_output_tokens: 2000,
     });
-    if (jsonUtf8Bytes(result.output) > MAX_MODEL_OUTPUT_BYTES) {
+    if (jsonUtf8Bytes(response.output) > MAX_MODEL_OUTPUT_BYTES) {
       throw Error('Model output is too large.');
     }
-    const incomingCalls = validateModelOutputCalls(state, result.output);
+    const incomingCalls = validateModelOutputCalls(state, response.output);
     if (context.productHelp && incomingCalls.length) {
-      throw Error('Unexpected tool call in a help reply.');
+      throw Error('Unexpected tool call in a final reply.');
     }
     const exceedsBudget =
       priorRounds + 1 >= MAX_MODEL_STEPS ||
-      countToolCalls(state) + incomingCalls.length > MAX_TOTAL_TOOL_CALLS;
+      countToolCalls(state) + countToolCalls(incomingCalls) > MAX_TOTAL_TOOL_CALLS;
     if (incomingCalls.length > 0 && exceedsBudget) {
       throw new BotExecutionLimitError('The assistant did not finish this request.');
     }
+    const candidate = context.telegram ? takeConfirmation(incomingCalls) : '';
+    const pending = context.telegram ? writes(state).filter((write) => !write.confirmation) : [];
+    const confirmation =
+      candidate && pending.some((write) => write.item === state.at(-1)) ? candidate : '';
+    const result =
+      statistics && !incomingCalls.length
+        ? unpackRecap(response, statistics, context.language, pending.length > 0)
+        : response;
     appendBoundedState(state, result.output);
     await context.bot.saveState({ id: context.id, state });
     if (incomingCalls.length === 0) {
       return outputText(result);
     }
+    // Only fresh responses emit progress. A retry resumes the checkpointed
+    // calls without re-sending a message or treating it as the final reply.
+    if (confirmation) {
+      await notifyProgress(context, state, confirmation);
+    }
   }
   throw new BotExecutionLimitError('The assistant did not finish this request.');
-}
-
-function hasCommittedWrite(state: ModelItem[]) {
-  const writes = new Set(
-    state
-      .filter((item) => item.type === 'function_call' && !isReadOnlyTool(item.name))
-      .map((item) => item.call_id),
-  );
-  return state.some((item) => {
-    if (item.type !== 'function_call_output' || !writes.has(item.call_id)) {
-      return false;
-    }
-    const result = parseToolOutput(item.output);
-    return !!result && !result.error;
-  });
 }
 
 async function executeTurn(
@@ -445,20 +429,24 @@ async function executeTurn(
   state: ModelItem[],
 ): Promise<ScoringMessageResult> {
   const instructions = systemPrompt(
-    context.productHelp
-      ? (opened.profile?.language ?? routed.thread.language)
-      : routed.thread.language,
+    context.productHelp ? (opened.profile?.language ?? context.language) : routed.thread.language,
     opened.rubric,
     routed.thread.summary,
     opened.profile?.time_zone ?? null,
     undefined,
-    { language: opened.profile?.language ?? 'en', target: opened.target },
+    {
+      language: opened.profile?.language ?? 'en',
+      target: opened.target,
+      telegram: Boolean(context.telegram),
+      continuingThread: routed.history.length > 0,
+      productHelp: context.productHelp === true,
+    },
   );
   let reply: string;
   try {
     reply = await runModelSteps(context, instructions, state);
   } catch (error) {
-    if (!(error instanceof BotExecutionLimitError) || !hasCommittedWrite(state)) {
+    if (!(error instanceof BotExecutionLimitError) || !writes(state).length) {
       throw error;
     }
     reply = botText(opened.profile?.language ?? 'en', 'requestFailed');
@@ -467,9 +455,6 @@ async function executeTurn(
     throw new Error('The assistant did not finish this request.');
   }
   const links = changeLinks(state, context.publicUrl);
-  if (context.appendLinks && links.length > 0) {
-    reply += `\n\n${links.join('\n')}`;
-  }
   await context.bot.saveState({ id: context.id, state, reply });
   return { reply, links };
 }
@@ -479,9 +464,49 @@ async function deliverReply(
   state: ModelItem[],
   delivered: ScoringMessageResult,
 ): Promise<void> {
-  await context.send(delivered.reply);
+  const links = context.telegram ? changeLinks(state, context.publicUrl, true) : delivered.links;
+  const statistics =
+    context.telegram && typeof state.at(-1)?.telegramReflection === 'string'
+      ? statisticsForReply(state)
+      : undefined;
+  const receipt = state.findLast((item) => item.type === 'function_call_output');
+  if (statistics && receipt) {
+    const note = state.at(-1)?.telegramReflection;
+    const reflection = typeof note === 'string' && statistics.eventCount > 0 ? note : '';
+    await context.send(delivered.reply, links, context.language, {
+      data: statistics,
+      reflection,
+      sentParts: typeof receipt.telegramSentParts === 'number' ? receipt.telegramSentParts : 0,
+      async checkpoint(count) {
+        receipt.telegramSentParts = count;
+        await checkpointTelegramDelivery(() =>
+          context.bot.saveState({ id: context.id, state, reply: delivered.reply }),
+        );
+      },
+    });
+    if (reflection) {
+      delivered.reply += `\n\n${reflection}`;
+    }
+  } else {
+    await context.send(delivered.reply, links, context.language);
+  }
+  if (context.telegram) {
+    delivered.reply = [
+      ...writes(state).map((write) => write.confirmation),
+      plainTelegramReply(delivered.reply),
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
   try {
-    await context.bot.saveState({ id: context.id, state, reply: delivered.reply, delivered: true });
+    const save = () =>
+      context.bot.saveState({ id: context.id, state, reply: delivered.reply, delivered: true });
+    if (context.telegram) {
+      // The final chunk and delivered flag share a single checkpoint.
+      await checkpointTelegramDelivery(save);
+    } else {
+      await save();
+    }
   } catch (error) {
     throw new PostDeliveryError(error, delivered);
   }
@@ -556,7 +581,8 @@ export async function processScoringMessage(
     ai: input.ai,
     send: input.send,
     publicUrl: input.publicUrl,
-    appendLinks: input.appendLinks ?? true,
+    telegram: input.telegram,
+    language: 'en',
   };
   const opened = await context.bot.openTurn({
     id: context.id,
@@ -564,6 +590,11 @@ export async function processScoringMessage(
     text: context.message,
   });
   const turn = opened.turn;
+  context.language =
+    supportedLanguageOrName(turn.routing?.language) ?? opened.profile?.language ?? 'en';
+  if (!turn.delivered) {
+    context.telegram?.start();
+  }
   if (turn.delivered && turn.memory_saved) {
     return { reply: turn.reply ?? '', links: changeLinks(turn.state, context.publicUrl) };
   }

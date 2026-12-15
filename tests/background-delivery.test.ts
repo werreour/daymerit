@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, afterEach } from 'vitest';
+import { test, afterEach, vi } from 'vitest';
 import { timestamp } from '../src/server/core/clock.js';
 import { hash, sameSecret } from '../src/server/core/crypto.js';
 import { allowPreviewEmail } from '../src/server/core/preview.js';
@@ -7,8 +7,9 @@ import { consumeScoring, telegramWebhook } from '../src/server/http/telegram/web
 import { recoverScoring } from '../src/server/models/scoring-work.js';
 import { pruneBotHistory } from '../src/server/models/retention.js';
 import { deleteAccount, ensureUser, acceptBotRegistration } from '../src/server/models/users.js';
+import { transcribeTelegramAudio } from '../src/server/use-cases/bot/transcription.js';
 import { BotStore } from '../src/server/models/bot.js';
-import { fixture } from './support.js';
+import { fixture, returningTelegramUser } from './support.js';
 
 const handles: { close(): void }[] = [];
 afterEach(() => {
@@ -17,7 +18,7 @@ afterEach(() => {
   }
 });
 
-function scoring() {
+function scoring(hasTask = true) {
   const { env, sqlite } = fixture();
   handles.push(sqlite);
   const sent: { id: string; generation: string }[] = [];
@@ -31,10 +32,18 @@ function scoring() {
     },
   };
   const replies: string[] = [];
+  const openings: string[] = [];
   let models = 0;
   const provider: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     if (url.startsWith('https://api.x.ai/')) {
+      if (typeof init?.body === 'string' && init.body.includes('"name":"introduction_opening"')) {
+        openings.push(init.body);
+        return mockOpening(hasTask);
+      }
+      if (typeof init?.body === 'string' && init.body.includes('"name":"introduction_intent"')) {
+        return mockIntent('confirm');
+      }
       models++;
       return Response.json({
         output: [
@@ -58,10 +67,20 @@ function scoring() {
     }
     return Response.json({ ok: true, result: { message_id: 1 } });
   };
-  function submit(id: number, sender = 123, text = 'hello', date = timestamp()) {
+  function submit(
+    id: number,
+    sender = 123,
+    text: string | Record<string, unknown> = 'hello',
+    date = timestamp(),
+  ) {
     const body = JSON.stringify({
       update_id: id,
-      message: { date, text, from: { id: sender }, chat: { id: sender, type: 'private' } },
+      message: {
+        date,
+        ...(typeof text === 'string' ? { text } : text),
+        from: { id: sender },
+        chat: { id: sender, type: 'private' },
+      },
     });
     return telegramWebhook(
       new Request('https://ritm.test/webhook', {
@@ -75,13 +94,13 @@ function scoring() {
   }
   const run = (i: number, fetcher: typeof fetch = provider) =>
     consumeScoring(env, sent[i], fetcher);
-  return { env, sqlite, sent, submit, run, provider, replies, models: () => models };
+  return { env, sqlite, sent, submit, run, provider, replies, openings, models: () => models };
 }
 
 test('scoring intake reserves the sender quota before queueing and leaves processing attempts intact', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
-  await acceptBotRegistration(q.env, '456');
+  await returningTelegramUser(q.env, '123');
+  await returningTelegramUser(q.env, '456');
   const key = await hash('bot:123');
   const count = () =>
     q.sqlite.prepare('SELECT count FROM request_limits WHERE key=?').get(key)?.count;
@@ -117,7 +136,7 @@ test('a denied scoring update never creates an account or revives after the quot
   assert.equal(q.replies.length, 1);
   assert.equal(q.sqlite.prepare('SELECT 1 FROM users').get(), undefined);
   assert.equal(q.sqlite.prepare('SELECT 1 FROM scoring_work').get(), undefined);
-  await acceptBotRegistration(q.env, '123');
+  await returningTelegramUser(q.env, '123');
   await q.submit(121);
   assert.equal(q.sent.length, 1);
   assert.equal(q.sqlite.prepare('SELECT count FROM request_limits WHERE key=?').get(key)?.count, 1);
@@ -166,9 +185,488 @@ test('first contact needs private acceptance before storage or scoring and can r
     1,
   );
   assert.equal(q.sent.length, 0);
-  await q.submit(133);
+  await q.submit(133, 123, 'Log my walk');
   assert.equal(await q.run(0), true);
+  assert.equal(q.models(), 0);
+  assert.match(q.replies.at(-1) ?? '', /Log my walk/);
+  await q.submit(134, 123, 'yes');
+  assert.equal(await q.run(1), true);
   assert.equal(q.models(), 1);
+});
+
+const sampleVoice = { file_id: 'private-id', file_unique_id: 'unique', duration: 5 };
+
+test('a voice request waits for the introduction and a spoken yes resumes it exactly once', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'ru');
+  const forms: FormData[] = [];
+  const calls: string[] = [];
+  const provider: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url.endsWith('/getFile')) {
+      return Response.json({ ok: true, result: { file_path: 'voice/file_9.oga' } });
+    }
+    if (url === 'https://api.telegram.org/file/bottest-token/voice/file_9.oga') {
+      return new Response('synthetic');
+    }
+    if (url === 'https://api.x.ai/v1/stt' && init?.body instanceof FormData) {
+      forms.push(init.body);
+      return Response.json({
+        text: forms.length === 1 ? 'Запиши прогулку.' : 'Да.',
+        language: forms.length === 1 ? 'ru-RU' : 'en',
+      });
+    }
+    if (typeof init?.body === 'string' && init.body.includes('scope and conversation router')) {
+      calls.push(typeof init?.body === 'string' ? init.body : '');
+    }
+    return q.provider(input, init);
+  };
+  await q.submit(135, 123, { voice: sampleVoice });
+  assert.equal(await q.run(0, provider), true);
+  assert.match(q.replies[0] ?? '', /Daymerit.*Запиши прогулку\./u);
+  assert.equal(q.models(), 0);
+  assert.deepEqual([...(forms[0]?.keys() ?? [])], ['model', 'file']);
+  const file = forms[0]?.get('file');
+  assert.ok(file instanceof File);
+  assert.equal(file.name, 'voice.ogg');
+  assert.equal(await file.text(), 'synthetic');
+  await q.submit(136, 123, { voice: sampleVoice });
+  assert.equal(await q.run(1, provider), true);
+  assert.equal(await q.run(1, provider), true);
+  assert.equal(forms.length, 3);
+  assert.deepEqual(
+    forms.map((form) => form.get('language')),
+    [null, null, 'ru'],
+  );
+  assert.equal(calls.length, 1);
+  assert.match(calls[0] ?? '', /Запиши прогулку/u);
+  assert.doesNotMatch(calls[0] ?? '', /private-id|test-token|Ты задаёшь правила/u);
+  await q.submit(137, 123, 'Как прошёл день?');
+  assert.equal(await q.run(2, provider), true);
+  assert.equal(q.models(), 2);
+});
+
+test('a short voice note with a language mismatch uses only the selected transcript, or asks again', async () => {
+  for (const choice of ['automatic', 'hinted', 'unclear', 'unexpected']) {
+    const q = scoring();
+    await returningTelegramUser(q.env, '123', 'ru');
+    const forms: FormData[] = [];
+    const comparisons: string[] = [];
+    const router: string[] = [];
+    let downloads = 0;
+    const provider: typeof fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.endsWith('/getFile')) {
+        return Response.json({ ok: true, result: { file_path: 'voice/file_31.oga' } });
+      }
+      if (url.includes('telegram.org/file/')) {
+        downloads++;
+        return new Response('synthetic');
+      }
+      if (url.endsWith('/stt') && init?.body instanceof FormData) {
+        forms.push(init.body);
+        const text = forms.length === 1 ? 'Regista a caminhada.' : 'Запиши чтение.';
+        return Response.json({
+          text,
+          language: forms.length === 1 ? 'pt-PT' : 'ru',
+          duration: 2.1,
+        });
+      }
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (body.includes('transcript_choice')) {
+        comparisons.push(body);
+        return Response.json({
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: JSON.stringify({ choice }) }],
+            },
+          ],
+        });
+      }
+      if (body.includes('scope and conversation router')) {
+        router.push(body);
+      }
+      return q.provider(input, init);
+    };
+    await q.submit(138, 123, { voice: sampleVoice, caption: `Вчера ${'а'.repeat(1500)}` });
+    assert.equal(await q.run(0, provider), true);
+    assert.equal(downloads, 1);
+    assert.deepEqual(
+      forms.map((form) => form.get('language')),
+      [null, 'ru'],
+    );
+    assert.deepEqual([...(forms[1]?.keys() ?? [])], ['model', 'language', 'file']);
+    assert.equal(comparisons.length, 1);
+    assert.match(comparisons[0] ?? '', /Regista a caminhada.*Запиши чтение/u);
+    assert.doesNotMatch(comparisons[0] ?? '', /Вчера|private-id|test-token|telegram.org|"tools"/u);
+    if (choice === 'automatic' || choice === 'hinted') {
+      assert.equal(router.length, 1);
+      assert.match(router[0] ?? '', /Вчера/u);
+      assert.equal(router[0]?.includes('Regista a caminhada'), choice === 'automatic');
+      assert.equal(router[0]?.includes('Запиши чтение'), choice === 'hinted');
+    } else {
+      assert.equal(router.length, 0);
+      assert.match(q.replies.at(-1) ?? '', /аудио/u);
+      assert.equal(q.sqlite.prepare('SELECT * FROM bot_turns').get(), undefined);
+    }
+  }
+});
+
+test('an audio filename can include spaces and dots and a matching full language name avoids a second pass', async () => {
+  let calls = 0;
+  const text = await transcribeTelegramAudio(
+    'mock',
+    'test-token',
+    sampleVoice,
+    async (input) => {
+      calls++;
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.endsWith('/getFile')) {
+        return Response.json({ ok: true, result: { file_path: 'music/album/song 1.v2.mp3' } });
+      }
+      if (url.includes('telegram.org/file/')) {
+        assert.ok(url.endsWith('/music/album/song%201.v2.mp3'));
+        return new Response('synthetic');
+      }
+      return Response.json({ text: 'Привет', language: 'Russian', duration: 2 });
+    },
+    {
+      language: 'ru',
+      select: async () => 'unclear',
+      renew: async () => {},
+      onResponse: async () => {},
+    },
+  );
+  assert.equal(text, 'Привет');
+  assert.equal(calls, 3);
+});
+
+test('long voice messages keep automatic detection when the speaker switches languages', async () => {
+  const q = scoring();
+  await returningTelegramUser(q.env, '123', 'ru');
+  await q.submit(139, 123, { audio: { ...sampleVoice, duration: 20 } });
+  let uploads = 0;
+  assert.equal(
+    await q.run(0, async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.endsWith('/getFile')) {
+        return Response.json({ ok: true, result: { file_path: 'music/file_31.mp3' } });
+      }
+      if (url.includes('telegram.org/file/')) {
+        return new Response('synthetic');
+      }
+      if (url.endsWith('/stt')) {
+        uploads++;
+        return Response.json({ text: 'I finished my book.', language: 'en-US', duration: 20.3 });
+      }
+      return q.provider(input, init);
+    }),
+    true,
+  );
+  assert.equal(uploads, 1);
+  assert.equal(q.models(), 1);
+});
+
+test('audio is ignored before consent and oversized or unreadable recordings never trigger scoring', async () => {
+  const q = scoring();
+  await q.submit(140, 123, { audio: sampleVoice });
+  assert.equal(q.sent.length, 0);
+  assert.match(q.replies[0] ?? '', /privacy/u);
+  await acceptBotRegistration(q.env, '123', 'ru');
+  await q.submit(141, 123, { voice: { ...sampleVoice, duration: 181 } });
+  await q.submit(142, 123, { audio: sampleVoice, caption: 'Запиши обед' });
+  let downloads = 0;
+  const provider: typeof fetch = async (input, init) => {
+    if ((input instanceof Request ? input.url : input.toString()).endsWith('/getFile')) {
+      downloads++;
+      return Response.json({ ok: true, result: { file_path: '../escape.ogg' } });
+    }
+    return q.provider(input, init);
+  };
+  assert.equal(await q.run(0, provider), true);
+  assert.equal(downloads, 0);
+  assert.equal(await q.run(1, provider), true);
+  assert.equal(downloads, 1);
+  assert.equal(q.models(), 0);
+  assert.match(q.replies.at(-1) ?? '', /аудио/u);
+  assert.equal(q.sqlite.prepare('SELECT * FROM telegram_introductions').get(), undefined);
+});
+
+test('audio downloads reject redirects and excessive bytes even without a Telegram size hint', async () => {
+  for (const response of [
+    Response.redirect('https://unexpected.example/'),
+    new Response(new Uint8Array(6 * 1024 * 1024 + 1)),
+  ]) {
+    const redirects: (RequestRedirect | undefined)[] = [];
+    const result = await transcribeTelegramAudio(
+      'mock',
+      'test-token',
+      sampleVoice,
+      async (_, init) => {
+        redirects.push(init?.redirect);
+        if (redirects.length === 1) {
+          return Response.json({ ok: true, result: { file_path: 'music/file_2.mp3' } });
+        }
+        return response;
+      },
+    );
+    assert.equal(result, null);
+    assert.deepEqual(redirects, ['manual', 'manual']);
+  }
+});
+
+test('moving the Telegram link closes the pending request for the previous owner', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'ru');
+  await ensureUser(q.env, '456');
+  await q.submit(145, 123, 'Запиши прогулку');
+  assert.equal(await q.run(0), true);
+  q.sqlite.exec(
+    "UPDATE linked_accounts SET user_id='456' WHERE provider='telegram' AND provider_id='123'",
+  );
+  await q.submit(146, 123, 'да');
+  assert.equal(await q.run(1), true);
+  assert.equal(q.models(), 0);
+  assert.doesNotMatch(q.replies.at(-1) ?? '', /Запиши прогулку/u);
+  const oldStore = new BotStore(q.env, '123');
+  assert.equal((await oldStore.introductions.read())?.decision, 'expired');
+});
+
+function mockClassification(result: { intent: string } | { hasTask: boolean }) {
+  return Response.json({
+    output: [
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: JSON.stringify(result) }],
+      },
+    ],
+  });
+}
+
+function mockIntent(intent: string) {
+  return mockClassification({ intent });
+}
+
+function mockOpening(hasTask: boolean) {
+  return mockClassification({ hasTask });
+}
+
+test('a greeting alone ends onboarding and the next message goes straight to scoring', async () => {
+  for (const greeting of [
+    'привет',
+    'Привет! 👋',
+    '👋',
+    'こんにちは！',
+    'Hello!',
+    'эм... проба связи',
+    'Рад познакомиться с тобой',
+    'Привет, а что ты умеешь?',
+  ]) {
+    const q = scoring(false);
+    await acceptBotRegistration(q.env, '123', 'ru');
+    await q.submit(141, 123, greeting);
+    assert.equal(await q.run(0), true);
+    assert.equal(await q.run(0), true);
+    assert.equal(q.replies.length, 1);
+    assert.equal(q.openings.length, 1);
+    assert.ok(q.openings[0]?.includes(greeting));
+    assert.doesNotMatch(q.openings[0] ?? '', /"tools"|user_id|chat_id/u);
+    assert.match(q.replies[0] ?? '', /голосовые.*Расскажешь/u);
+    assert.doesNotMatch(q.replies[0] ?? '', /blockquote|Начнём с этого|Сделать\?/u);
+    await q.submit(142, 123, 'Покажи неделю');
+    assert.equal(await q.run(1), true);
+    assert.equal(q.models(), 1);
+    assert.equal(q.openings.length, 1);
+    const store = new BotStore(q.env, '123');
+    const next = await store.readTurn('telegram-142');
+    assert.equal(next?.user_text, 'Покажи неделю');
+  }
+});
+
+test('the first update after an upgrade can supply the missing detail in an active chat', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'ru');
+  const store = new BotStore(q.env, '123');
+  const prior = await store.createOrReadTurn('telegram-140', '123', 'Сегодня плавание');
+  await store.bindTurnToThread(prior, null, 'ru');
+  const reply = 'Сколько минут записать?';
+  await store.updateTurnState({
+    id: prior.id,
+    reply,
+    delivered: true,
+    memorySaved: true,
+    state: [],
+  });
+  await q.submit(141, 123, '30');
+  assert.equal(await q.run(0), true);
+  assert.ok(q.openings[0]?.includes(reply));
+  assert.equal((await store.introductions.read())?.answer_id, null);
+  assert.equal(q.models(), 0);
+});
+
+test('a greeting with an activity still waits for approval and preserves the whole request', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'ru');
+  const message = 'Привет! Запиши пробежку на 5 км';
+  await q.submit(147, 123, message);
+  assert.equal(await q.run(0), true);
+  assert.equal(q.openings.length, 1);
+  assert.equal(q.models(), 0);
+  assert.ok(q.replies[0]?.includes(message));
+  assert.match(q.replies[0] ?? '', /blockquote/u);
+  await q.submit(148, 123, 'да');
+  assert.equal(await q.run(1), true);
+  const resumed = await new BotStore(q.env, '123').readTurn('telegram-148');
+  assert.equal(resumed?.user_text, message);
+});
+
+test('a failed welcome can be delivered again without leaving a pending task', async () => {
+  const q = scoring(false);
+  await acceptBotRegistration(q.env, '123', 'ru');
+  await q.submit(149, 123, 'Привет');
+  assert.equal(
+    await q.run(0, async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      return url.endsWith('/sendMessage')
+        ? new Response('unavailable', { status: 503 })
+        : q.provider(input, init);
+    }),
+    false,
+  );
+  const store = new BotStore(q.env, '123');
+  assert.equal(await store.introductions.read(), undefined);
+  assert.equal(await q.run(0), true);
+  assert.equal(q.replies.length, 1);
+  assert.equal((await store.introductions.read())?.answer_id, 'telegram-149');
+});
+
+test('retrying a failed clarification cannot reinterpret the same words as consent', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'ru');
+  await q.submit(154, 123, 'Запиши чтение сегодня');
+  assert.equal(await q.run(0), true);
+  await q.submit(155, 123, 'может быть');
+  assert.equal(
+    await q.run(1, async (input, init) => {
+      if (typeof init?.body === 'string' && init.body.includes('introduction_intent')) {
+        return mockIntent('clarify');
+      }
+      const url = input instanceof Request ? input.url : input.toString();
+      return url.endsWith('/sendMessage')
+        ? new Response('unavailable', { status: 503 })
+        : q.provider(input, init);
+    }),
+    false,
+  );
+  // The default mock would classify a second attempt as a confirmation.
+  assert.equal(await q.run(1), true);
+  const store = new BotStore(q.env, '123');
+  assert.equal((await store.introductions.read())?.answer_id, null);
+  assert.match(q.replies.at(-1) ?? '', /первую просьбу/u);
+  assert.equal(q.models(), 0);
+});
+
+test('conversational confirmation resumes the quoted task and keeps corrections on retries', async () => {
+  for (const [reply, intent] of [
+    ['хотелось бы', 'confirm'],
+    ['ага, только запиши на вчера', 'amend'],
+  ] as const) {
+    const q = scoring();
+    await acceptBotRegistration(q.env, '123', 'ru');
+    await q.submit(156, 123, 'Запиши чтение сегодня');
+    assert.equal(await q.run(0), true);
+    await q.submit(157, 123, reply);
+    const classifications: string[] = [];
+    const requests: string[] = [];
+    const provider: typeof fetch = async (input, init) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (body.includes('introduction_intent')) {
+        classifications.push(body);
+        return mockIntent(intent);
+      }
+      if (body.includes('scope and conversation router')) {
+        requests.push(body);
+        if (requests.length === 1) {
+          return new Response('temporary outage', { status: 503 });
+        }
+      }
+      return q.provider(input, init);
+    };
+    assert.equal(await q.run(1, provider), false);
+    assert.equal(await q.run(1, provider), true);
+    assert.equal(classifications.length, 1);
+    assert.ok(classifications[0]?.includes(reply));
+    assert.doesNotMatch(classifications[0] ?? '', /Запиши чтение|"tools"/u);
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.match(request, /Запиши чтение сегодня/u);
+      assert.equal(request.includes(reply), intent === 'amend');
+    }
+  }
+});
+
+test('uncertainty prompts a check without consuming the request and a natural decline cancels it', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'ru');
+  await q.submit(160, 123, 'Запиши прогулку');
+  assert.equal(await q.run(0), true);
+  const store = new BotStore(q.env, '123');
+  for (const [index, answer, intent] of [
+    [1, 'возможно', 'clarify'],
+    [2, 'нет, не хотелось бы', 'cancel'],
+  ] as const) {
+    await q.submit(160 + index, 123, answer);
+    assert.equal(
+      await q.run(index, async (input, init) => {
+        if (typeof init?.body === 'string' && init.body.includes('introduction_intent')) {
+          return mockIntent(intent);
+        }
+        return q.provider(input, init);
+      }),
+      true,
+    );
+    const marker = await store.introductions.read();
+    assert.equal(marker?.decision, index === 1 ? null : 'cancel');
+    assert.equal(q.models(), 0);
+  }
+});
+
+test('declining, replacing or letting a first request expire keeps it out of scoring', async () => {
+  for (const answer of ['нет', 'Покажи неделю', 'да']) {
+    const q = scoring();
+    await acceptBotRegistration(q.env, '123', 'ru');
+    await q.submit(150, 123, 'Запиши чтение');
+    assert.equal(await q.run(0), true);
+    if (answer === 'да') {
+      q.sqlite.exec('UPDATE bot_turns SET completed_at=completed_at-3601');
+    }
+    await q.submit(151, 123, answer);
+    const calls: string[] = [];
+    assert.equal(
+      await q.run(1, async (input, init) => {
+        if (
+          (input instanceof Request ? input.url : input.toString()).startsWith('https://api.x.ai/')
+        ) {
+          if (typeof init?.body === 'string' && init.body.includes('introduction_intent')) {
+            return mockIntent(
+              answer === 'Покажи неделю' ? 'replace' : answer === 'да' ? 'confirm' : 'cancel',
+            );
+          }
+          calls.push(typeof init?.body === 'string' ? init.body : '');
+        }
+        return q.provider(input, init);
+      }),
+      true,
+    );
+    assert.equal(q.models(), answer === 'Покажи неделю' ? 1 : 0);
+    assert.doesNotMatch(calls.join(''), /Запиши чтение/u);
+    if (answer === 'да') {
+      assert.match(q.replies.at(-1) ?? '', /ещё раз/u);
+    }
+  }
 });
 
 test('a failed prompt retried after acceptance never sends pre-agreement text to scoring', async () => {
@@ -204,8 +702,8 @@ test('a failed prompt retried after acceptance never sends pre-agreement text to
 
 test('durable handoff, duplicate and reordered wakeups, delivery fencing and unrelated senders', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
-  await acceptBotRegistration(q.env, '456');
+  await returningTelegramUser(q.env, '123');
+  await returningTelegramUser(q.env, '456');
   let enqueue!: () => void;
   const held = new Promise<void>((resolve) => {
     enqueue = resolve;
@@ -271,7 +769,7 @@ test('durable handoff, duplicate and reordered wakeups, delivery fencing and unr
 
 test('retry after failed enqueue or stale processing lease charges once, cannot replay deleted or expired work', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
+  await returningTelegramUser(q.env, '123');
   const binding = q.env.SCORING_QUEUE!;
   q.env.SCORING_QUEUE = {
     send: async () => {
@@ -302,8 +800,8 @@ test('retry after failed enqueue or stale processing lease charges once, cannot 
 
 test('a configured Telegram admin does not restrict production scoring', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
-  await acceptBotRegistration(q.env, '456');
+  await returningTelegramUser(q.env, '123');
+  await returningTelegramUser(q.env, '456');
   q.env.DEPLOY_ENV = 'production';
   q.env.TELEGRAM_ADMIN_USER_ID = '123';
   await q.submit(1, 456);
@@ -314,7 +812,7 @@ test('a configured Telegram admin does not restrict production scoring', async (
 
 test('preview blocks incomplete configuration, old work and unrelated identities', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
+  await returningTelegramUser(q.env, '123');
   q.env.DEPLOY_ENV = 'preview';
   assert.equal(allowPreviewEmail(q.env, 'a@example.test'), false);
   q.env.PREVIEW_ALLOWED_EMAIL_DOMAIN = '@example.test';
@@ -367,7 +865,7 @@ test('native secret comparison handles different UTF-8 byte lengths', () => {
 
 test('expiry waits for the current lease and retires an abandoned transcript without rerunning the model', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
+  await returningTelegramUser(q.env, '123');
   await q.submit(51);
   const now = timestamp();
   const store = new BotStore(q.env, '123');
@@ -393,7 +891,7 @@ test('expiry waits for the current lease and retires an abandoned transcript wit
 
 test('scoring stops at three processing attempts even if transport delivers more copies', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
+  await returningTelegramUser(q.env, '123');
   await q.submit(52);
   const down: typeof fetch = async () => {
     throw Error('mock service offline');
@@ -414,7 +912,7 @@ test('scoring stops at three processing attempts even if transport delivers more
 
 test('recovery wakes stranded work once per interval, tolerates corrupt predecessors and stops after completion', async () => {
   const q = scoring();
-  await acceptBotRegistration(q.env, '123');
+  await returningTelegramUser(q.env, '123');
   await q.submit(61);
   await q.submit(62);
   q.sqlite.exec("UPDATE scoring_work SET payload='malformed' WHERE update_id=61");
@@ -453,4 +951,253 @@ test('private stats is an owner-only control without account creation or AI', as
   assert.match(q.replies[0] ?? '', /ritm.test\/stats/);
   assert.equal(q.models(), 0);
   assert.equal(q.sent.length, 0);
+});
+
+test('Telegram confirms each saved group, keeps typing, and queues a correction with the finished context', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'en');
+  q.env.PUBLIC_URL = 'https://calendar.example.test';
+  await q.submit(480, 123, 'Set my walking rule and log two walks');
+  assert.equal(await q.run(0), true);
+  assert.equal(q.models(), 0);
+  assert.equal(q.sqlite.prepare('SELECT count(*) n FROM events').get()?.n, 0);
+  await q.submit(481, 123, 'yes');
+  const message = (text: string) =>
+    Response.json({
+      output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+    });
+  const tool = (name: string, args: unknown) =>
+    Response.json({
+      output: [{ type: 'function_call', name, call_id: name, arguments: JSON.stringify(args) }],
+    });
+  const walk = (title: string) => ({
+    name: 'add_event',
+    args: {
+      date: '2026-12-10',
+      time: '10:00',
+      title,
+      context: '',
+      description: '',
+      ruleId: 'walk',
+      rubricVersion: 2,
+      quantity: 1,
+      unitPoints: null,
+      scoreReason: null,
+    },
+  });
+  const methods: string[] = [];
+  const messages: string[] = [];
+  const routed: string[] = [];
+  let step = 0;
+  let entered!: () => void;
+  let resume!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const provider: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const body = typeof init?.body === 'string' ? init.body : '';
+    if (!url.startsWith('https://api.x.ai/')) {
+      methods.push(url.split('/').at(-1) ?? '');
+      if (url.endsWith('/sendMessage')) {
+        messages.push(body);
+      }
+      return Response.json({ ok: true, result: true });
+    }
+    if (body.includes('introduction_intent')) {
+      return mockIntent('confirm');
+    }
+    if (body.includes('scope and conversation router')) {
+      routed.push(body);
+      return message(
+        JSON.stringify({
+          inScope: true,
+          language: 'English',
+          threadId: routed.length === 1 ? null : 'telegram-481',
+        }),
+      );
+    }
+    if (body.includes('factual English summary')) {
+      await vi.advanceTimersByTimeAsync(8000);
+      return message('Both walks are saved.');
+    }
+    step++;
+    if (step === 1) {
+      await vi.advanceTimersByTimeAsync(8000);
+      return tool('read_rubric', {});
+    }
+    if (step === 2) {
+      return tool('update_rubric', {
+        version: 1,
+        document: {
+          notes: '',
+          rules: [{ id: 'walk', title: 'Walk', unit: 'walk', criteria: 'One walk', points: 3 }],
+        },
+      });
+    }
+    if (step === 3) {
+      assert.match(body, /"confirmation":/);
+      return tool('batch_events', {
+        confirmation: 'Walks are now worth 3 points in [your guide](rubric).',
+        actions: [walk('Park'), walk('Beach')],
+      });
+    }
+    if (step === 4) {
+      entered();
+      await held;
+      return new Response('Temporary failure', { status: 503 });
+    }
+    if (step === 5) {
+      assert.match(body, /telegramConfirmation/);
+      return message('😊 Both walks are in for [Thursday](2026-12-10), +6 together.');
+    }
+    return message('Which walk should I move?');
+  };
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const first = q.run(1, provider);
+    await Promise.race([
+      waiting,
+      first.then(() => {
+        throw Error('Turn ended before batch');
+      }),
+    ]);
+    assert.deepEqual(methods, [
+      'sendChatAction',
+      'sendChatAction',
+      'sendChatAction',
+      'sendMessage',
+      'sendChatAction',
+    ]);
+    assert.equal(q.sqlite.prepare('SELECT count(*) n FROM events').get()?.n, 2);
+    assert.equal((await q.submit(482, 123, 'Actually move one to yesterday')).status, 200);
+    assert.equal(await q.run(2, provider), false);
+    assert.equal(routed.length, 1);
+    assert.match(routed[0] ?? '', /Set my walking rule and log two walks/);
+    resume();
+    assert.equal(await first, false);
+    await vi.advanceTimersByTimeAsync(8000);
+    assert.equal(methods.length, 5);
+    assert.equal(await q.run(1, provider), true);
+    assert.deepEqual(methods.slice(5), ['sendChatAction', 'sendMessage']);
+    assert.equal(messages.length, 2);
+    assert.match(messages[0] ?? '', /"text":"Walks are now worth 3 points in your guide\."/);
+    assert.match(messages[0] ?? '', /"url":"https:\/\/calendar.example.test\/rubric"/);
+    assert.doesNotMatch(messages[1] ?? '', /rubric/);
+    assert.match(messages[1] ?? '', /"text":"😊 Both walks are in for Thursday, \+6 together\."/);
+    assert.equal(messages[1]?.match(/\/day\/2026-12-10\/review/g)?.length, 1);
+    assert.equal(q.sqlite.prepare('SELECT count(*) n FROM events').get()?.n, 2);
+    assert.equal(await q.run(2, provider), true);
+    assert.match(routed[1] ?? '', /Walks are now worth 3 points in your guide/);
+    assert.match(routed[1] ?? '', /Both walks are in for Thursday/);
+    assert.doesNotMatch(routed[1] ?? '', /calendar.example.test|\(rubric\)/);
+  } finally {
+    resume();
+    vi.useRealTimers();
+  }
+});
+
+test('STT retries a temporary outage without asking the owner to send the same recording again', async () => {
+  const q = scoring();
+  await returningTelegramUser(q.env, '123');
+  await q.submit(3240, 123, { voice: sampleVoice });
+  let uploads = 0;
+  const provider: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url.endsWith('/getFile')) {
+      return Response.json({ ok: true, result: { file_path: 'voice/file_31.oga' } });
+    }
+    if (url.endsWith('.oga')) {
+      return new Response('fake voice');
+    }
+    if (url.endsWith('/stt')) {
+      return ++uploads === 1
+        ? new Response('temporary', { status: 503 })
+        : Response.json({ text: 'Walked', language: 'en' });
+    }
+    return q.provider(input, init);
+  };
+  assert.equal(await q.run(0, provider), false);
+  assert.equal(q.replies.length, 0);
+  assert.equal(await q.run(0, provider), true);
+  assert.equal(uploads, 2);
+  assert.equal(q.models(), 1);
+  assert.equal(q.replies.length, 1);
+});
+
+test('an uncertain reply cannot keep an expired request open, but a new task still works', async () => {
+  for (const intent of ['clarify', 'replace']) {
+    const q = scoring();
+    await acceptBotRegistration(q.env, '123', 'ru');
+    await q.submit(3311, 123, 'Запиши чтение');
+    await q.run(0);
+    q.sqlite.exec('UPDATE bot_turns SET completed_at=completed_at-3601');
+    await q.submit(3312, 123, intent === 'clarify' ? 'Что?' : 'Покажи неделю');
+    await q.run(1, async (input, init) => {
+      if (typeof init?.body === 'string' && init.body.includes('introduction_intent')) {
+        return mockIntent(intent);
+      }
+      return q.provider(input, init);
+    });
+    const intro = await new BotStore(q.env, '123').introductions.read();
+    assert.equal(intro?.decision, intent === 'clarify' ? 'expired' : 'replace');
+    assert.equal(q.models(), intent === 'clarify' ? 0 : 1);
+  }
+});
+
+test('saving an amended task and claiming its confirmation roll back together', async () => {
+  const q = scoring();
+  await acceptBotRegistration(q.env, '123', 'en');
+  const store = new BotStore(q.env, '123');
+  await store.introductions.claim('telegram-301');
+  q.sqlite.exec(
+    "CREATE TRIGGER outage BEFORE INSERT ON bot_turns BEGIN SELECT RAISE(ABORT,'outage'); END",
+  );
+  const task = { chatId: '123', text: 'Went walking\n\nActually yesterday' };
+  await assert.rejects(store.introductions.decide('telegram-301', 'telegram-302', task), /outage/);
+  assert.equal((await store.introductions.read())?.answer_id, null);
+  q.sqlite.exec('DROP TRIGGER outage');
+  await store.introductions.decide('telegram-301', 'telegram-302', task);
+  await store.introductions.decide('telegram-301', 'telegram-303', task);
+  assert.equal((await store.readTurn('telegram-302'))?.user_text, task.text);
+  assert.equal(await store.readTurn('telegram-303'), null);
+});
+
+test('midnight applies only to a known local date when confirming a recent request', async () => {
+  for (const zone of [null, 'UTC']) {
+    const q = scoring();
+    const profile = await acceptBotRegistration(q.env, '123', 'ru');
+    q.sqlite.prepare('UPDATE users SET time_zone=? WHERE id=?').run(zone, profile.id);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-03-29T23:59:30Z'));
+      await q.submit(3410, 123, 'Запиши чтение');
+      await q.run(0);
+      q.sqlite.prepare('UPDATE bot_turns SET completed_at=?').run(timestamp());
+      vi.setSystemTime(new Date('2026-03-30T00:00:15Z'));
+      await q.submit(3411, 123, 'да');
+      await q.run(1);
+      const intro = await new BotStore(q.env, profile.id).introductions.read();
+      assert.equal(intro?.decision, zone ? 'expired' : 'confirm');
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+});
+
+test('retryable audio failures never include the Telegram URL in their cause', async () => {
+  await assert.rejects(
+    transcribeTelegramAudio('mock', 'secret-token', sampleVoice, async (url) => {
+      throw Error(`Network interrupted at ${url instanceof Request ? url.url : url.toString()}`);
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.doesNotMatch(error.message, /secret-token/);
+      assert.equal(error.cause, undefined);
+      return true;
+    },
+  );
 });

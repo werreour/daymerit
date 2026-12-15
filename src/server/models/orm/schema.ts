@@ -294,3 +294,13 @@ export const identityApprovals = sqliteTable('identity_approvals', {
   expires_at: integer().notNull(),
   attempts: integer().notNull().default(0),
 });
+
+export const telegramIntroductions = sqliteTable('telegram_introductions', {
+  user_id: text()
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  turn_id: text().notNull(),
+  answer_id: text(),
+  decision: text({ enum: ['confirm', 'cancel', 'replace', 'expired'] }),
+});

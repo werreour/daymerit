@@ -36,9 +36,14 @@ const supportedSet: ReadonlySet<string> = new Set(SUPPORTED_LANGUAGES);
 const languageNames: Readonly<Record<string, LanguageCode>> = {
   english: 'en',
   chinese: 'zh',
+  'simplified chinese': 'zh',
+  mandarin: 'zh',
   spanish: 'es',
   french: 'fr',
   portuguese: 'pt',
+  'brazilian portuguese': 'pt',
+  'portuguese (brazil)': 'pt',
+  'european portuguese': 'pt',
   russian: 'ru',
   german: 'de',
   japanese: 'ja',
@@ -56,13 +61,18 @@ export function normalizeLanguage(value: unknown = DEFAULT_LANGUAGE): LanguageCo
   return isSupportedLanguage(code) ? code : DEFAULT_LANGUAGE;
 }
 
-export function normalizeLanguageOrName(value: unknown = DEFAULT_LANGUAGE): LanguageCode {
+export function supportedLanguageOrName(value: unknown): LanguageCode | undefined {
   const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
   const byName = languageNames[raw];
   if (byName) {
     return byName;
   }
-  return normalizeLanguage(raw || DEFAULT_LANGUAGE);
+  const code = raw.split(/[-_,;]/)[0];
+  return isSupportedLanguage(code) ? code : undefined;
+}
+
+export function normalizeLanguageOrName(value: unknown = DEFAULT_LANGUAGE): LanguageCode {
+  return supportedLanguageOrName(value) ?? DEFAULT_LANGUAGE;
 }
 
 export function localeForLanguage(code: LanguageCode): string {

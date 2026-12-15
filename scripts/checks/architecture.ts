@@ -101,11 +101,15 @@ function resolveDependency(
   if (!resolution && specifier.endsWith('.css')) {
     return;
   }
-  if (!resolution) {
+  // Wrangler loads local font modules as bytes. Still check their path and layer.
+  const resolved =
+    resolution?.resolvedFileName ??
+    (specifier.endsWith('.ttf') ? path.resolve(path.dirname(file), specifier) : undefined);
+  if (!resolved || !ts.sys.fileExists(resolved)) {
     problems.push(`${path.relative(SRC_ROOT, file)}: unresolved module ${specifier}`);
     return;
   }
-  const target = path.resolve(resolution.resolvedFileName);
+  const target = path.resolve(resolved);
   const sourceLayer = layerOf(file);
   const targetLayer = layerOf(target);
   if (!ALLOWED_LAYERS[sourceLayer]?.includes(targetLayer)) {

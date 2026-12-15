@@ -10,6 +10,13 @@ const databaseId = z.string().regex(/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/
 const worker = z.strictObject({
   name,
   main: z.literal('src/server/worker.ts'),
+  rules: z.tuple([
+    z.strictObject({
+      type: z.literal('Data'),
+      globs: z.tuple([z.literal('**/*.woff2'), z.literal('**/*.ttf')]),
+      fallthrough: z.literal(true),
+    }),
+  ]),
   compatibility_date: z.iso.date(),
   workers_dev: z.literal(false),
   preview_urls: z.literal(false),

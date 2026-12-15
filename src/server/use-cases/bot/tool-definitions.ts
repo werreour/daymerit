@@ -1,3 +1,4 @@
+import { recapSchema } from './ai-types.js';
 import { z } from 'zod';
 import { eventCursorSchema, isoDateSchema } from '../../../shared/calendar-api.js';
 import { eventFields, guide, type EventInput } from '../../../shared/schemas.js';
@@ -88,9 +89,15 @@ const updateRubricTool = defineBotTool(
   }),
 );
 
+const periodStatsTool = defineBotTool(
+  'period_stats',
+  'Default for any overall period review, including a new date after an earlier review. Telegram attaches a chart. A date continuing a specific rule, activity or filtered search stays on that topic. Supported periods are a calendar day, Monday–Sunday week, month or the last N days. For the last N days set period to the integer N (1–31) and date to the inclusive end date (today in the account time zone unless specified). Never round a number of days to a calendar week or month. For calendar periods pass any date within that period. Returns all daily totals and goals, plus chronological previews for a day or selected activity examples for weeks and months, including the current period so far. Use as the last lookup only for a single period recap, never to locate events to edit.',
+  recapSchema,
+);
+
 const findEventsTool = defineBotTool(
   'find_events',
-  'Find existing events ordered newest first before editing, deleting, reviewing, or reflecting on history. Dates are inclusive YYYY-MM-DD. Defaults to 20 matches per call; pass limit up to 200 when both from and to are provided and span at most 36 inclusive days (ranges over 36 days or without both bounds stay capped at 20). Returns totalPoints, snapshot, nextCursor, partial, and scanned metadata. Non-empty text queries default to a recent 90-day window when from is omitted and scan at most 200 indexed candidates per call. When partial is true and nextCursor is non-null, pass cursor, snapshot, and searchedRange.from/to to continue scanning older events.',
+  'Find specific events ordered newest first for searches, text reports, comparisons, edits or deletion. Dates are inclusive YYYY-MM-DD. Defaults to 20 matches per call; pass limit up to 200 when both from and to are provided and span at most 36 inclusive days (ranges over 36 days or without both bounds stay capped at 20). Returns totalPoints, snapshot, nextCursor, partial, and scanned metadata. For topics, counts or comparisons within a date range, pass query=null and identify matching records by meaning. A non-empty query requires a literal substring and can miss translations, inflections and capitalization. Non-empty text queries default to a recent 90-day window when from is omitted and scan at most 200 indexed candidates per call. When partial is true and nextCursor is non-null, pass cursor, snapshot, and searchedRange.from/to to continue scanning older events.',
   z.strictObject({
     from: optionalModelField(isoDateSchema),
     to: optionalModelField(isoDateSchema),
@@ -165,6 +172,7 @@ export const botToolCallSchema = z.discriminatedUnion('name', [
   readRubricTool.callSchema,
   updateRubricTool.callSchema,
   findEventsTool.callSchema,
+  periodStatsTool.callSchema,
   addEventTool.callSchema,
   editEventTool.callSchema,
   deleteEventTool.callSchema,
@@ -206,4 +214,54 @@ export const advertisedBotTools = botToolList.map(({ name, description, schema }
   name,
   description,
   parameters: toStrictJsonSchema(schema),
+}));
+
+export const eventBatch = z.strictObject({
+  actions: z
+    .array(
+      z.discriminatedUnion('name', [
+        addEventTool.callSchema.omit({ turnId: true, callId: true }),
+        editEventTool.callSchema.omit({ turnId: true, callId: true }),
+        deleteEventTool.callSchema.omit({ turnId: true, callId: true }),
+      ]),
+    )
+    .min(2)
+    .max(6),
+});
+
+const telegramActions = [
+  ...advertisedBotTools,
+  {
+    type: 'function' as const,
+    name: periodStatsTool.name,
+    description: periodStatsTool.description,
+    parameters: toStrictJsonSchema(periodStatsTool.schema),
+  },
+  {
+    type: 'function' as const,
+    name: 'batch_events',
+    description:
+      'Save 2–6 related, independent event changes together. Follow the individual tool rules. Find existing events before edits or removals. Each action commits separately. Check every result and never replay successful actions.',
+    parameters: toStrictJsonSchema(eventBatch),
+  },
+];
+
+// One stable schema across steps. A confirmation travels with the next
+// call so progress needs no additional model request. The runner removes
+// it before validating the action and requires a successful prior receipt.
+export const telegramTools = telegramActions.map((tool) => ({
+  ...tool,
+  parameters: {
+    ...tool.parameters,
+    properties: {
+      confirmation: {
+        type: ['string', 'null'],
+        maxLength: 700,
+        description:
+          'Null unless the immediately preceding tool saved a change. Then give one short message confirming that result with inline links, including any batch failures.',
+      },
+      ...tool.parameters.properties,
+    },
+    required: ['confirmation', ...tool.parameters.required],
+  },
 }));

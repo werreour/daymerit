@@ -1,4 +1,3 @@
-import { acceptBotRegistration } from '../src/server/models/users.js';
 import { DEFAULT_PUBLIC_URL } from '../src/shared/config.js';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'vitest';
@@ -11,7 +10,11 @@ import { botText } from '../src/server/use-cases/bot/language.js';
 import { changeLinks, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
 import type { BotService } from '../src/server/use-cases/bot/service.js';
 import { database } from './database.js';
-import worker, { createMemoryRateLimits, issueBrowserSession } from './support.js';
+import worker, {
+  createMemoryRateLimits,
+  issueBrowserSession,
+  returningTelegramUser,
+} from './support.js';
 describe('Telegram webhook security, delivery leases, quotas, and bot resilience', () => {
   let dbCalls = 0;
   let telegramCalls = 0;
@@ -162,7 +165,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     fail = false;
   });
 
-  test('builds changeLinks and appends them when delivering checkpointed replies', async () => {
+  test('keeps change links separate from checkpointed prose', async () => {
     const call = (id: string, name: string, result: unknown): ModelItem[] => [
       { type: 'function_call', call_id: id, name },
       { type: 'function_call_output', call_id: id, output: JSON.stringify(result) },
@@ -184,7 +187,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
         x.startsWith('http://127.0.0.1:8766/'),
       ),
     );
-    // Check the actual confirmation path persists and sends links after a checkpointed mutation.
+    // The transport receives the links separately from conversation history.
     let delivered = '';
     let savedReply = '';
     const checkpointBot: BotService = {
@@ -223,7 +226,8 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       turnId: `telegram-${200}`,
       chatId: 123,
       text: 'Record activity',
-      send: async (text) => {
+      send: async (text, links) => {
+        assert.deepEqual(links, [`${DEFAULT_PUBLIC_URL}/day/2026-12-05/review`]);
         delivered = text;
       },
       ai: {
@@ -235,7 +239,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       },
       bot: checkpointBot,
     });
-    assert.ok(delivered.includes(`${DEFAULT_PUBLIC_URL}/day/2026-12-05/review`));
+    assert.equal(delivered, 'Recorded +2.');
     assert.equal(delivered, savedReply);
   });
 
@@ -432,7 +436,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
 
   test('enforces durable once-only quota admission across retries and failed D1 admission batches', async () => {
     // 1. Durable admission: retry after transient failure does NOT double-charge or falsely 429 on #12.
-    await acceptBotRegistration(env, '701', 'en');
+    await returningTelegramUser(env, '701', 'en');
     const retrySenderId = 701;
     const retryBotHash = await hash(`bot:${retrySenderId}`);
     const activeWindowReset = Math.floor(Date.now() / 1000) + 60;
@@ -817,7 +821,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
 
   test('retries expired unclaimed leases and isolates transient DB or lease-loss errors during auth callbacks', async () => {
     // An expired, unclaimed lease must retry rather than acknowledge unfinished work.
-    await acceptBotRegistration(env, '851', 'en');
+    await returningTelegramUser(env, '851', 'en');
     const lostDuringReply = await telegramWebhook(request(makeScoringUpdate(902, 851)), env, {
       fetcher: async (url, init) => {
         const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
@@ -973,7 +977,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     // Deterministic execution budget exhaustion is terminal on attempt 1 with localized notice (no paid repeats, no raw English leak).
     let loopingXaiCalls = 0;
     const terminalNoticeBodies: string[] = [];
-    await acceptBotRegistration(env, '853', 'ru');
+    await returningTelegramUser(env, '853', 'ru');
     const terminalLoopRes = await telegramWebhook(
       request({
         update_id: 905,
@@ -1077,6 +1081,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     sqlite
       .prepare('INSERT INTO linked_accounts(provider,provider_id,user_id) VALUES(?,?,?)')
       .run('telegram', '855', '855');
+    await returningTelegramUser(env, '855', 'ru');
     for (const id of ['wh-huge-1', 'wh-huge-2']) {
       sqlite
         .prepare(
@@ -1211,7 +1216,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
         '{}',
         '856',
       );
-    await acceptBotRegistration(env, '856');
+    await returningTelegramUser(env, '856');
     const oldQueryMethods: string[] = [];
     const oldQueryRes = await telegramWebhook(
       request({
@@ -1302,7 +1307,7 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
       }
       return Response.json({ ok: true, result: { message_id: 40 } });
     };
-    await acceptBotRegistration(env, '857', 'en');
+    await returningTelegramUser(env, '857', 'en');
     const postDeliveryUpdate = makeScoringUpdate(909, 857);
     for (const expectedStatus of [503, 503, 200]) {
       assert.equal(

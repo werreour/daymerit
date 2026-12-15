@@ -38,6 +38,8 @@ import {
   DEFAULT_XAI_ROUTER_MODEL,
   PostDeliveryError,
 } from '../../use-cases/bot/scoring-agent.js';
+import { prepareTelegramMessage } from '../../use-cases/bot/introduction.js';
+import { transcribeTelegramAudio } from '../../use-cases/bot/transcription.js';
 import { createDirectBotService } from '../../use-cases/bot/service.js';
 import { BotExecutionLimitError } from '../../use-cases/bot/state-budget.js';
 import {
@@ -150,12 +152,13 @@ function createWebhookRuntime(
   work?: PendingScoring,
 ): TelegramRuntime {
   let store: BotStore | undefined;
+  async function onResponse(payload: unknown) {
+    if (store) {
+      await recordCharge(store.usage, payload);
+    }
+  }
   const ai = createXai({
-    async onResponse(payload) {
-      if (store) {
-        await recordCharge(store.usage, payload);
-      }
-    },
+    onResponse,
     key: config.xaiApiKey,
     model: config.xaiModel,
     routerModel: config.xaiRouterModel,
@@ -203,8 +206,24 @@ function createWebhookRuntime(
         if (!profile) {
           throw Error('Scoring account no longer available');
         }
-        store = new BotStore(env, profile.id);
-        return createDirectBotService(store, profile, renew);
+        const bound = new BotStore(env, profile.id);
+        store = bound;
+        return {
+          ...createDirectBotService(bound, profile, renew),
+          transcribe: async (audio) => {
+            await renew();
+            const result = await transcribeTelegramAudio(
+              config.xaiApiKey,
+              config.botToken,
+              audio,
+              fetcher,
+              { language: profile.language, select: ai.selectTranscript, renew, onResponse },
+            );
+            await renew();
+            return result;
+          },
+          prepareTelegram: (request) => prepareTelegramMessage(bound, profile, request, ai, renew),
+        };
       },
     },
     ai,
@@ -230,7 +249,11 @@ function isTerminalFailure(attempt: number, error: unknown): boolean {
 }
 
 function botLimitKind(actionable: ActionableTelegramUpdate): BotRateLimitKind {
-  const text = actionable.update.message?.text;
+  const message = actionable.update.message;
+  if (message?.voice || message?.audio) {
+    return 'scoring';
+  }
+  const text = message?.text;
   return typeof text === 'string' && !START_COMMAND.test(text) && !statsCommand.test(text)
     ? 'scoring'
     : 'control';

@@ -2,6 +2,7 @@
   // Local bindings only. Deploy resolves remote identities from repository variables.
   "name": "daymerit-local",
   "main": "src/server/worker.ts",
+  "rules": [{ "type": "Data", "globs": ["**/*.woff2", "**/*.ttf"], "fallthrough": true }],
   "compatibility_date": "2026-12-05",
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "triggers": { "crons": ["0 3 * * *", "*/5 * * * *"] },

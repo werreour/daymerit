@@ -21,7 +21,7 @@ function mockXaiResponses(
   responses: Array<{
     output: unknown[];
   }>,
-  onCall?: (callIndex: number) => Promise<void> | void,
+  onCall?: (callIndex: number, init?: RequestInit) => Promise<void> | void,
 ): () => void {
   const originalFetch = globalThis.fetch;
   let index = 0;
@@ -34,7 +34,7 @@ function mockXaiResponses(
     const next = responses[callIndex];
     index += 1;
     if (onCall) {
-      await onCall(callIndex);
+      await onCall(callIndex, _init);
     }
     if (!next) {
       throw new Error(`Unexpected xAI request #${index}`);
@@ -302,6 +302,58 @@ describe('Apple Shortcuts & Siri tokens and message endpoint', () => {
       body: JSON.stringify({ text: 'Ran 5 km' }),
     });
     assert.equal(revokedAttempt.status, 401);
+  });
+
+  test('a monthly Siri recap returns one spoken reply without Telegram tools or a second message', async () => {
+    const { fetch, cookie, sqlite, userId } = await setupAuthenticatedFixture('shortcut-recap');
+    sqlite
+      .prepare(
+        'INSERT INTO events(id,date,time,title,points,context,description,user_id) VALUES(?,?,?,?,?,?,?,?)',
+      )
+      .run('one', '2026-12-10', '10:00', 'Swimming', 8, 'Pool', '', userId);
+    const issue = await fetch(`${origin}/api/account/shortcut`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: `ritm_browser=${cookie}` },
+    });
+    const issued = shortcutIssueSchema.parse(await issue.json());
+    const speech = 'За декабрь у тебя восемь баллов. Все их принесла тренировка в бассейне.';
+    const message = (text: string) => ({
+      output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+    });
+    const restore = mockXaiResponses(
+      [
+        message(JSON.stringify({ inScope: true, threadId: null, language: 'ru' })),
+        {
+          output: [
+            {
+              type: 'function_call',
+              name: 'find_events',
+              call_id: 'december',
+              arguments: JSON.stringify({ from: '2026-12-01', to: '2026-12-31' }),
+            },
+          ],
+        },
+        message(speech),
+        message('December recap.'),
+      ],
+      (index, init) => {
+        assert.ok(typeof init?.body === 'string');
+        if (index === 0) {
+          assert.doesNotMatch(init.body, /"recap":/);
+        } else if (index === 1 || index === 2) {
+          assert.doesNotMatch(init.body, /period_stats|batch_events|calendar_recap/);
+          assert.match(init.body, /find_events/);
+        }
+      },
+    );
+    cleanups.push(restore);
+    const response = await fetch(`${origin}/shortcuts/message`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${issued.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'что было за месяц', timeZone: 'Europe/Lisbon' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { reply: speech, links: [] });
   });
 
   test('logs an activity, auto-sets timezone, supports Idempotency-Key replay, and rejects invalid inputs', async () => {

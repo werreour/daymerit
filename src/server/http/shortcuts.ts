@@ -99,7 +99,6 @@ async function runShortcutTurn(
       text: payload.text,
       bot,
       ai,
-      appendLinks: false,
       ...(env.PUBLIC_URL ? { publicUrl: env.PUBLIC_URL } : {}),
       ...(waitUntil ? { deferMemory: waitUntil } : {}),
       send: () => Promise.resolve(),

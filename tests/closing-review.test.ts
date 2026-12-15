@@ -1,4 +1,3 @@
-import { acceptBotRegistration } from '../src/server/models/users.js';
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'vitest';
 import type { Profile } from '../src/client/api/account.js';
@@ -29,7 +28,7 @@ import { buildSummarizeInput, compactTurnState } from '../src/server/use-cases/b
 import type { Guide } from '../src/shared/schemas.js';
 import { cacheKey, isShellPage } from '../src/sw/shared/cache-policy.js';
 import { database } from './database.js';
-import { createMemoryRateLimits } from './support.js';
+import { createMemoryRateLimits, returningTelegramUser } from './support.js';
 
 const ORIGIN = 'https://daymerit.test';
 
@@ -662,7 +661,7 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
       .run(7002);
 
     let replySent = false;
-    let failedDeliveredSave = false;
+    let failedDeliveredSaves = 0;
     const flakyDb: D1Database = {
       ...DB,
       batch: DB.batch.bind(DB),
@@ -672,10 +671,10 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
       prepare(query: string) {
         if (
           replySent &&
-          !failedDeliveredSave &&
+          failedDeliveredSaves < 2 &&
           query.toLowerCase().includes('update "bot_turns"')
         ) {
-          failedDeliveredSave = true;
+          failedDeliveredSaves++;
           throw new Error('Simulated D1 outage on delivered=1 write');
         }
         return DB.prepare(query);
@@ -692,7 +691,7 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
     };
 
     const sentMessages: string[] = [];
-    await acceptBotRegistration(env, '702');
+    await returningTelegramUser(env, '702');
     const response = await telegramWebhook(
       new Request('https://daymerit.test/webhook', {
         method: 'POST',
@@ -744,7 +743,7 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
       },
     );
 
-    assert.equal(failedDeliveredSave, true);
+    assert.equal(failedDeliveredSaves, 2);
     assert.equal(response.status, 200);
     assert.equal(sentMessages.length, 1, 'Must not send requestFailed after real reply was sent');
     assert.ok(sentMessages[0]?.includes('Already delivered answer.'));

@@ -16,7 +16,7 @@ npm run build
 npm run dev:test
 ```
 
-[tests/server/index.ts](https://github.com/werreour/daymerit/blob/main/tests/server/index.ts) runs the real Worker (`src/server/worker.ts`) inside Node via `@hono/node-server` on `http://127.0.0.1:8767` (override with `PORT`):
+[tests/server/index.ts](https://github.com/werreour/daymerit/blob/main/tests/server/index.ts) runs the Worker handlers (`src/server/worker-handlers.ts`) inside Node via `@hono/node-server` on `http://127.0.0.1:8767` (override with `PORT`). This skips the WebAssembly and font warm-up in `src/server/worker.ts`. Use the Wrangler setup below to exercise PNG rendering.
 
 - Uses an isolated in-memory SQLite database migrated through all `migrations/*.sql` files.
 - Uses in-memory rate-limit bindings matching the three Cloudflare native burst bindings.
@@ -85,6 +85,8 @@ XAI_API_KEY=xai-your-dev-key
 > Use a **dedicated development Telegram bot** for local work. Never point local polling at your production bot token.
 
 ## Running the Local Telegram Bot (`npm run bot:dev`)
+
+Voice messages and audio attachments use the same `XAI_API_KEY` as chat. Both local polling and deployed Workers send audio to xAI for automatic language detection and transcription. For a short recording in a different language from the account, the bot may request a second transcription and compare the results. Testing a real recording incurs API usage. Use synthetic recordings with a dedicated development bot.
 
 Because Telegram cannot push webhooks directly to `127.0.0.1`, [scripts/dev/telegram.ts](https://github.com/werreour/daymerit/blob/main/scripts/dev/telegram.ts) long-polls `getUpdates` from Telegram and forwards each update as a signed `POST /webhook` request to your local Wrangler server:
 

@@ -10,7 +10,7 @@ import { randomSecret, wrapClientHash } from '../../src/server/core/passwords.js
 import type { Env } from '../../src/server/core/types.js';
 import { insertApprovedSession } from '../../src/server/models/sessions.js';
 import { ensureUser } from '../../src/server/models/users.js';
-import worker from '../../src/server/worker.js';
+import worker from '../../src/server/worker-handlers.js';
 import { isAppShellRoute } from '../../src/shared/app-routes.js';
 import { deriveClientHash } from '../../src/shared/password-kdf.js';
 import {

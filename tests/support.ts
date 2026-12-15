@@ -14,7 +14,7 @@ import {
 import type { ModelItem } from '../src/server/use-cases/bot/ai-types.js';
 import type { TelegramBotServices } from '../src/server/use-cases/bot/runtime.js';
 import { createDirectBotService, type BotService } from '../src/server/use-cases/bot/service.js';
-import realWorker from '../src/server/worker.js';
+import realWorker from '../src/server/worker-handlers.js';
 import { deriveClientHash } from '../src/shared/password-kdf.js';
 import { createMemoryRateLimits } from './server/rate-limit.js';
 import { database } from './database.js';
@@ -231,6 +231,14 @@ export async function issueBrowserSession(
     authMethod,
   });
   return `ritm_browser=${secret}`;
+}
+
+export async function returningTelegramUser(env: Env, sender: string, language = 'en') {
+  const profile = await acceptBotRegistration(env, sender, language);
+  const store = new BotStore(env, profile.id);
+  await store.introductions.claim('intro-fixture');
+  await store.introductions.decide('intro-fixture', 'answer-fixture', 'replace');
+  return profile;
 }
 
 export async function createTestBotService(

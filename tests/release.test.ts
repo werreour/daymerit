@@ -297,6 +297,11 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
       'dist/sw.js',
       'dist/app.js',
       'server/worker.mjs',
+      `server/${sha}-index_bg.wasm`,
+      `server/${sha}-calendar-cjk.ttf`,
+      `server/${sha}-onest-latin-wght-normal.woff2`,
+      `server/${sha}-onest-latin-ext-wght-normal.woff2`,
+      `server/${sha}-onest-cyrillic-wght-normal.woff2`,
       'migrations/0001_events.sql',
     ]) {
       writeFileSync(join(root, path), 'checked');
@@ -318,6 +323,13 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
         SUPPORT_EMAIL: 'changed@example.test',
       }),
     );
+    const wasm = join(root, `server/${sha}-index_bg.wasm`);
+    rmSync(wasm);
+    assert.throws(
+      () => verifyPackage(root, sha, 'production', config, contentsDigest(root), site),
+      /Worker module/,
+    );
+    writeFileSync(wasm, 'checked');
     writeFileSync(join(root, 'dist/app.js'), 'replaced');
     assert.throws(() => verifyPackage(root, sha, 'production', config, digest, site));
   } finally {

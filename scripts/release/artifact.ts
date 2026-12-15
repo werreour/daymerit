@@ -84,6 +84,28 @@ export function contentsDigest(root: string) {
   return hash.digest('hex');
 }
 
+// Wrangler emits content-addressed modules next to the bundled entry point.
+// Only the renderer and the chart fonts belong in the executable artifact.
+function workerModules(directory: string) {
+  const files = readdirSync(directory);
+  return [
+    'index_bg.wasm',
+    'calendar-cjk.ttf',
+    'onest-latin-wght-normal.woff2',
+    'onest-latin-ext-wght-normal.woff2',
+    'onest-cyrillic-wght-normal.woff2',
+  ].map((suffix) => {
+    const matches = files.filter(
+      (name) => /^[a-f0-9]{40}-/.test(name) && name.slice(41) === suffix,
+    );
+    const file = matches[0];
+    if (!file || matches.length !== 1 || !lstatSync(join(directory, file)).isFile()) {
+      throw new ReleaseError('Missing or ambiguous Worker module.');
+    }
+    return file;
+  });
+}
+
 function manifest(
   root: string,
   sha: string,
@@ -122,7 +144,7 @@ export function verifyPackage(
   const files = readdirSync(root).sort().join(',');
   if (
     files !== 'dist,manifest.json,migrations,server' ||
-    readdirSync(join(root, 'server')).join(',') !== 'worker.mjs' ||
+    readdirSync(join(root, 'server')).length !== workerModules(join(root, 'server')).length + 1 ||
     readdirSync(join(root, 'migrations')).some((path) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(path))
   ) {
     throw new ReleaseError('Unexpected artifact content.');
@@ -166,6 +188,9 @@ export function checkAndBundle(sha: string, target: Target) {
   npm('build');
   writeConfig(config, false);
   wrangler(['deploy', '--dry-run', '--outdir', 'release-bundle']);
+  for (const file of workerModules('output/release-bundle')) {
+    cpSync(join('output/release-bundle', file), join(artifact, 'server', file));
+  }
   cpSync('output/release-bundle/worker.js', join(artifact, 'server/worker.mjs'));
   cpSync('migrations', join(artifact, 'migrations'), { recursive: true });
   const assets = contentsDigest('dist');
