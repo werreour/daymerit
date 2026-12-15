@@ -111,7 +111,7 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
       : route.fulfill({ status: 401, json: {} });
   });
   await page.goto('/stats?lang=ru');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   await expect(page.locator('.metrics').first()).toContainText('157');
   await expect(page.getByRole('heading', { name: 'Worker' })).toBeVisible();
   await expect(page.getByText('20,133', { exact: true })).toBeVisible();

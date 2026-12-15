@@ -15,7 +15,7 @@ test('empty first-day account auto-opens spotlight on first load, steps through 
 
   await expect(page.locator('#first-day-replay')).toHaveAccessibleName('Replay tour');
   await expect(page.locator('#first-day-spotlight-card')).toHaveAccessibleDescription(
-    'Choose Month, Week or Day to explore a calendar with sample activities.',
+    'Choose Month, Week, or Day to explore a calendar with sample activities.',
   );
 
   await page.mouse.click(8, 8);

@@ -551,7 +551,7 @@ test('markdown export pins initial profile to displayed account when cookie alre
   await page.locator('#download-data').click();
 
   await expect(page.locator('#export-status')).toHaveText(
-    'Calendar changed. Refresh and try again.',
+    'Your calendar changed. Refresh the page and try again.',
   );
   await expect(page.locator('#download-data')).toBeEnabled();
   expect(exportProfileHeader).toBe('account-a');

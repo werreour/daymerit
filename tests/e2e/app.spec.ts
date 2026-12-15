@@ -96,7 +96,8 @@ for (const lang of ['en', 'ru', 'es', 'pt', 'fr', 'de', 'it', 'uk', 'ja', 'zh'])
     await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
     await page.goto(`/rubric?month=2026-12&lang=${lang}`);
     await expect(page.locator('.rubric-rule')).toHaveCount(2);
-    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    const tag = lang === 'en' ? 'en-US' : lang === 'pt' ? 'pt-BR' : lang;
+    await expect(page.locator('html')).toHaveAttribute('lang', tag);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

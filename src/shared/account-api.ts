@@ -15,9 +15,13 @@ export type EmailChallengePurpose = (typeof EMAIL_CHALLENGE_PURPOSES)[number];
 export const ACCOUNT_DELETE_CONFIRMATION_PHRASES: Readonly<Record<LanguageCode, string>> =
   Object.freeze(deleteConfirmationPhrases);
 
-const normalizedDeletePhrases: ReadonlySet<string> = new Set(
-  SUPPORTED_LANGUAGES.map((code) => ACCOUNT_DELETE_CONFIRMATION_PHRASES[code].trim().toLowerCase()),
-);
+const normalizedDeletePhrases: ReadonlySet<string> = new Set([
+  ...SUPPORTED_LANGUAGES.map((code) =>
+    ACCOUNT_DELETE_CONFIRMATION_PHRASES[code].trim().toLowerCase(),
+  ),
+  // An open tab may still show the previous Portuguese phrase during a release.
+  'eliminar a minha conta',
+]);
 
 export function accountDeleteConfirmationPhrase(language: unknown = 'en'): string {
   return ACCOUNT_DELETE_CONFIRMATION_PHRASES[normalizeLanguage(language)];

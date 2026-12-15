@@ -625,6 +625,9 @@ describe('account lifecycle: remove email, change email, and delete account', ()
       assert.equal(phrase, ACCOUNT_DELETE_CONFIRMATION_PHRASES[code]);
       assert.equal(isValidAccountDeleteConfirmation(`  ${phrase.toUpperCase()}  `), true);
     }
+    assert.equal(accountDeleteConfirmationPhrase('pt-BR'), 'excluir minha conta');
+    assert.equal(isValidAccountDeleteConfirmation('eliminar a minha conta'), true);
+    assert.equal(isValidAccountDeleteConfirmation('eliminar'), false);
     assert.equal(isValidAccountDeleteConfirmation('delete my account'), true);
     assert.equal(isValidAccountDeleteConfirmation('DELETE MY ACCOUNT'), true);
     assert.equal(isValidAccountDeleteConfirmation('wrong phrase'), false);

@@ -393,6 +393,8 @@ test('inline code and escaped characters remain literal in Telegram', () => {
 });
 
 test('recap labels handle regional language names and empty periods', () => {
+  assert.equal(recapCount('pt-BR', 1234, 'entries'), '1.234 registros');
+  assert.equal(recapCount('American English', 1234, 'points'), '1,234 points');
   assert.equal(recapCount('Brazilian Portuguese', 0, 'points'), '0 pontos');
   assert.equal(recapCount('Simplified Chinese', 2, 'entries'), '2条记录');
   assert.equal(recapCount('Mandarin', 1, 'points'), '1分');

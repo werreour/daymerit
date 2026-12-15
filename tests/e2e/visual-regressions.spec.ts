@@ -248,6 +248,6 @@ test('Settings error stays visible at top without scrolling, MCP section omits C
     route.fulfill({ status: 409, json: { error: 'Calendar changed. Refresh and try again.' } }),
   );
   await page.locator('#download-data').click();
-  await expect(page.locator('#export-status')).toContainText('Calendar changed');
+  await expect(page.locator('#export-status')).toContainText('Your calendar changed');
   await expect(page.locator('#export-status')).toHaveCSS('color', ERROR_COLOR);
 });

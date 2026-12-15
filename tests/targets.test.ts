@@ -15,7 +15,7 @@ import { mcpRoute } from '../src/server/http/mcp/endpoint.js';
 import { profileRoute } from '../src/server/http/profile.js';
 import { systemPrompt } from '../src/server/use-cases/bot/xai.js';
 import { catalogs, createClientI18n } from '../src/client/i18n/register.js';
-import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
+import { SUPPORTED_LANGUAGES, textLanguageTag } from '../src/shared/i18n/languages.js';
 import {
   createTestBotService,
   fixture,
@@ -166,7 +166,7 @@ describe('proportional targets and default advisory', () => {
       const document = { title: '', documentElement: { lang: '' } };
       const client = await createClientI18n({ search: `?lang=${language}`, document });
       assert.equal(document.title, catalogs[language]['Daymerit — activity calendar']);
-      assert.equal(document.documentElement.lang, language);
+      assert.equal(document.documentElement.lang, textLanguageTag(language));
       client.setLanguage('en');
       assert.equal(document.title, catalogs.en['Daymerit — activity calendar']);
     }

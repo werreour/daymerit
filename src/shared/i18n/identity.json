@@ -60,19 +60,19 @@
     "approval_subject": "Votre code de confirmation Daymerit"
   },
   "pt": {
-    "approve_change": "Introduz este código no Daymerit para aprovar a alteração do email para o endereço abaixo. Expira em 10 minutos.",
-    "approve_removal": "Introduz este código no Daymerit para aprovar a remoção do email. Expira em 10 minutos.",
-    "changed": "O teu email do Daymerit foi alterado.",
-    "removed": "O teu email foi removido do Daymerit.",
-    "deleted": "A tua conta do Daymerit foi eliminada.",
-    "unlink": "Desligar o Telegram do Daymerit?",
-    "approved": "Aprovado. Volta ao Daymerit.",
-    "declined": "Pedido recusado.",
-    "reauth": "Confirma a tua identidade no Daymerit",
-    "browser": "Navegador indicado",
-    "os": "Sistema indicado",
+    "approve_change": "Para aprovar a troca do seu e-mail pelo endereço abaixo, digite este código no Daymerit. Ele vale por 10 minutos.",
+    "approve_removal": "Para aprovar a remoção do seu e-mail, digite este código no Daymerit. Ele vale por 10 minutos.",
+    "changed": "Seu e-mail do Daymerit foi alterado.",
+    "removed": "Seu e-mail foi removido do Daymerit.",
+    "deleted": "Sua conta do Daymerit foi excluída.",
+    "unlink": "Desconectar o Telegram do Daymerit?",
+    "approved": "Solicitação aprovada. Volte ao Daymerit.",
+    "declined": "Solicitação recusada.",
+    "reauth": "Confirme sua identidade no Daymerit",
+    "browser": "Navegador informado",
+    "os": "Sistema informado",
     "approve": "Aprovar",
-    "approval_subject": "O teu código de confirmação do Daymerit"
+    "approval_subject": "Seu código de confirmação do Daymerit"
   },
   "ru": {
     "approve_change": "Введите этот код в Daymerit для смены почты на адрес ниже. Код действует 10 минут.",

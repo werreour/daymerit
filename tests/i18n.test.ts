@@ -37,6 +37,7 @@ import {
 } from '../src/shared/i18n/engine.js';
 import {
   SUPPORTED_LANGUAGES,
+  displayLocale,
   isSupportedLanguage,
   localeForLanguage,
   normalizeLanguage,
@@ -153,6 +154,23 @@ function flattenText(node: ComponentChildren): string {
 }
 
 describe('i18n engine, snapshots, rich-text helper, and error normalization', () => {
+  test('regional point formats keep account codes and calendar dates independent', async () => {
+    for (const [language, points, date] of [
+      ['en', '1,234.5', '14 December'],
+      ['pt', '1.234,5', '14 de dezembro'],
+    ] as const) {
+      const client = await createClientI18n({ search: `?lang=${language}` });
+      assert.equal(client.getLanguage(), language);
+      assert.equal(new Intl.NumberFormat(displayLocale(language)).format(1234.5), points);
+      const format = new Intl.DateTimeFormat(client.getLocale(), {
+        day: 'numeric',
+        month: 'long',
+        timeZone: 'UTC',
+      });
+      assert.equal(format.format(new Date('2026-12-14')), date);
+    }
+  });
+
   test('prefers stable application codes over changed server wording', () => {
     assert.equal(
       responseError({ code: 'INVALID_CREDENTIALS', error: 'New backend diagnostic' }, 'fallback'),
@@ -544,8 +562,8 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       }
     }
 
-    assert.equal(bootstrapCopy.pt.updating, 'A atualizar…');
-    assert.ok(bootstrapCopy.pt.updateFailed.includes('Verifica a tua ligação'));
+    assert.equal(bootstrapCopy.pt.updating, 'Atualizando…');
+    assert.ok(bootstrapCopy.pt.updateFailed.includes('Verifique sua conexão'));
 
     assert.equal(catalogs.zh['Your data'], '您的数据');
     assert.ok(
@@ -571,7 +589,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       ]?.includes('déconnectez-le'),
     );
     assert.ok(catalogs.fr['Verify your email']?.includes('e\u2011mail'));
-    assert.equal(catalogs.pt['Paste the connection URL'], 'Cola o URL de ligação');
+    assert.equal(catalogs.pt['Paste the connection URL'], 'Cole a URL de conexão');
     assert.ok(
       catalogs.pt[
         'Download your activity log and scoring guide as Markdown files in a ZIP archive.'
@@ -627,7 +645,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
       zh: '我同意使用条款并已阅读隐私声明。',
       es: 'Acepto las Condiciones de uso y he leído el Aviso de privacidad.',
       fr: 'J’accepte les Conditions d’utilisation et j’ai lu la Notice de confidentialité.',
-      pt: 'Aceito os Termos de utilização e li o Aviso de privacidade.',
+      pt: 'Aceito os Termos de uso e li o Aviso de privacidade.',
       ru: 'Я принимаю Условия использования и подтверждаю ознакомление с Политикой конфиденциальности.',
       de: 'Ich akzeptiere die Nutzungsbedingungen und habe die Datenschutzhinweise gelesen.',
       ja: '利用規約に同意し、プライバシー通知を確認しました。',

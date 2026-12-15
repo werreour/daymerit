@@ -20,6 +20,7 @@ import {
   isSupportedLanguage,
   languages,
   localeForLanguage,
+  textLanguageTag,
   type LanguageCode,
 } from '../../shared/i18n/languages.js';
 
@@ -73,7 +74,7 @@ export async function createClientI18n(environment: ClientI18nEnvironment = {}) 
     if (!targetDocument) {
       return;
     }
-    targetDocument.documentElement.lang = currentLanguage.peek();
+    targetDocument.documentElement.lang = textLanguageTag(currentLanguage.peek());
     targetDocument.title = translateWith(
       instance.getFixedT(currentLanguage.peek()),
       DOCUMENT_TITLE_KEY,

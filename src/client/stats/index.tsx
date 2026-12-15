@@ -24,7 +24,6 @@ const dateFormat = new Intl.DateTimeFormat(language, {
   timeZone: 'UTC',
 });
 const date = (day: string) => dateFormat.format(new Date(day));
-document.documentElement.lang = language;
 document.title = `${t('title')} · Daymerit`;
 
 function Activity({ data }: { data: ServiceStats }) {

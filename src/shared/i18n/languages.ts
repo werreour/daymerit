@@ -35,6 +35,12 @@ const supportedSet: ReadonlySet<string> = new Set(SUPPORTED_LANGUAGES);
 
 const languageNames: Readonly<Record<string, LanguageCode>> = {
   english: 'en',
+  'british english': 'en',
+  'uk english': 'en',
+  'english (uk)': 'en',
+  'american english': 'en',
+  'us english': 'en',
+  'english (us)': 'en',
   chinese: 'zh',
   'simplified chinese': 'zh',
   mandarin: 'zh',
@@ -77,4 +83,18 @@ export function normalizeLanguageOrName(value: unknown = DEFAULT_LANGUAGE): Lang
 
 export function localeForLanguage(code: LanguageCode): string {
   return languageMetadata[code].locale;
+}
+
+// Account codes and calendar formats stay stable when the regional copy changes.
+const regionalTextTags: Partial<Record<LanguageCode, string>> = {
+  en: 'en-US',
+  pt: 'pt-BR',
+};
+
+export function textLanguageTag(language: LanguageCode): string {
+  return regionalTextTags[language] ?? language;
+}
+
+export function displayLocale(language: LanguageCode): string {
+  return regionalTextTags[language] ?? localeForLanguage(language);
 }

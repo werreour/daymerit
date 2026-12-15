@@ -291,12 +291,12 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
       ]?.includes('dans les paramètres\u202f;'),
     );
 
-    assert.equal(catalogs.pt['Reset your password'], 'Repõe a tua palavra-passe');
-    assert.equal(emailCopy('pt', true).subject, 'Repõe a tua palavra-passe');
+    assert.equal(catalogs.pt['Reset your password'], 'Redefina sua senha');
+    assert.equal(emailCopy('pt', true).subject, 'Redefina sua senha');
     assert.ok(
       catalogs.pt[
         'Download your activity log and scoring guide as Markdown files in a ZIP archive.'
-      ]?.includes('ficheiro ZIP'),
+      ]?.includes('arquivo ZIP'),
     );
     assert.ok(
       catalogs.pt[
@@ -380,16 +380,18 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
     assert.equal(normalizeTelegramAuthPurpose('other'), 'login');
 
     assert.equal(botText('en', 'signInTitle'), 'Sign in to Daymerit');
-    assert.ok(botText('en', 'activityHelp').includes('change scoring rules, and edit or remove'));
+    assert.ok(
+      botText('en', 'activityHelp').includes('change scoring rules, edit entries, or remove'),
+    );
     assert.ok(botText('en', 'activityHelp').includes('sign in to the website'));
     assert.equal(botText('zh', 'requestedAtLabel'), '请求时间');
     assert.equal(botText('zh', 'unavailable'), '未知');
     assert.ok(scopeReply('zh').includes('账户设置'));
     assert.ok(telegramLinkConsent('es', 'a@b.test').includes('Autoriza solo si'));
     assert.ok(telegramLinkConsent('fr', 'a@b.test').includes('N’autorisez que si'));
-    assert.ok(telegramLinkConsent('pt', 'a@b.test').includes('Autoriza apenas se'));
+    assert.ok(telegramLinkConsent('pt', 'a@b.test').includes('Só autorize se você'));
     assert.ok(telegramLinkConsent('it', 'a@b.test').includes('Autorizza solo se'));
-    assert.ok(botText('pt', 'activityHelp').includes('iniciar sessão no site'));
+    assert.ok(botText('pt', 'activityHelp').includes('entrar no site'));
     assert.equal(botText('ru', 'signInWarning').includes('Подтвердите вход'), false);
     assert.ok(botText('ru', 'signInExpired').includes('Срок действия запроса на вход'));
     assert.equal(botText('ja', 'requestedAtLabel'), 'リクエスト日時');

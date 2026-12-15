@@ -1,3 +1,4 @@
+import { displayLocale } from '../../shared/i18n/languages.js';
 import { cx } from '@linaria/core';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -9,7 +10,7 @@ import {
 import { type Profile } from '../api/account.js';
 import { bounds } from '../calendar/model.js';
 import { decimalFormatter } from '../i18n/formatters.js';
-import { getLocale, t } from '../i18n/register.js';
+import { getLanguage, t } from '../i18n/register.js';
 import { navigationStore, sessionStore } from '../stores/index.js';
 import { icon } from '../ui/controls.styles.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
@@ -18,7 +19,7 @@ import * as styles from './TargetSettings.styles.js';
 
 const periods = ['day', 'week', 'month'] as const;
 const periodLabels = { day: 'Day', week: 'Week', month: 'Month' };
-const number = (value: number) => decimalFormatter(getLocale()).format(value);
+const number = (value: number) => decimalFormatter(displayLocale(getLanguage())).format(value);
 
 interface TargetProps {
   profile: Profile;

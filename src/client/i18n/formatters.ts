@@ -1,3 +1,4 @@
+import { displayLocale, type LanguageCode } from '../../shared/i18n/languages.js';
 const PT_WEEKDAYS: readonly string[] = ['seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.', 'dom.'];
 const REFERENCE_WEEK_START = new Date(Date.UTC(2026, 0, 5));
 const REFERENCE_WEEK_END = new Date(Date.UTC(2026, 0, 11));
@@ -89,13 +90,14 @@ export function decimalFormatter(locale: string): Intl.NumberFormat {
   return formatter;
 }
 
-export function warmFormatters(language: string, locale: string): void {
+export function warmFormatters(language: LanguageCode, locale: string): void {
   const dm = shortDayFormatter(locale);
   dm.format(REFERENCE_WEEK_START);
   dm.formatRange(REFERENCE_WEEK_START, REFERENCE_WEEK_END);
   monthLongFormatter(locale).format(REFERENCE_WEEK_START);
   monthYearFormatter(locale).formatToParts(REFERENCE_WEEK_START);
   cachedWeekdayNames(language, locale);
-  integerFormatter(locale).format(0);
-  decimalFormatter(locale).format(0);
+  const numbers = displayLocale(language);
+  integerFormatter(numbers).format(0);
+  decimalFormatter(numbers).format(0);
 }

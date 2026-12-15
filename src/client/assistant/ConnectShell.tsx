@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { ThemeToggle } from '../theme/ThemeControls.js';
+import { textLanguageTag } from '../../shared/i18n/languages.js';
 import { SOURCE_URL } from '../../shared/config.js';
 import { getLanguage, t } from '../i18n/register.js';
 import { brandMark, icon, iconButton } from '../ui/controls.styles.js';
@@ -39,7 +40,7 @@ export function ConnectShell({
       class={styles.assistantShell}
       data-channel={dataChannel}
       data-assistant={dataAssistant}
-      lang={language}
+      lang={textLanguageTag(language)}
     >
       <header class={styles.assistantHeader}>
         <button

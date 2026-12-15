@@ -1,7 +1,8 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../site.js';
 import { SOURCE_URL } from '../../shared/config.js';
-import { campaignLanguage, currentLanguage, text } from './copy.js';
+import { textLanguageTag } from '../../shared/i18n/languages.js';
+import { currentLanguage, text } from './copy.js';
 import { Actor, MotionContext, useLandingMotion } from './Actor.js';
 import { Brand, Header } from './Header.js';
 import { Symbols } from './Symbols.js';
@@ -139,7 +140,7 @@ export function LandingPage() {
   const [running, toggle] = useLandingMotion();
   useLayoutEffect(() => {
     document.title = text('Page title');
-    document.documentElement.lang = campaignLanguage(language);
+    document.documentElement.lang = textLanguageTag(language);
     document
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', text('Page description'));

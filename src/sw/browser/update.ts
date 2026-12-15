@@ -2,7 +2,7 @@ import { initializeTheme } from './theme.js';
 import { localDestination } from '../shared/cache-policy.js';
 import { recoverShell } from './reset-shell.js';
 import copy from '../../shared/i18n/bootstrap.json' with { type: 'json' };
-import { normalizeLanguage } from '../../shared/i18n/languages.js';
+import { normalizeLanguage, textLanguageTag } from '../../shared/i18n/languages.js';
 
 function initialLanguage() {
   try {
@@ -16,7 +16,7 @@ initializeTheme();
 const language = initialLanguage();
 const messages = copy[language];
 const message = document.querySelector('p');
-document.documentElement.lang = language;
+document.documentElement.lang = textLanguageTag(language);
 if (message) {
   message.textContent = messages.updating;
 }

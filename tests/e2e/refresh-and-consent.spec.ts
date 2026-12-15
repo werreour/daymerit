@@ -343,14 +343,14 @@ test('delayed refresh from a previous account does not commit data, language, or
   await page.locator('#auth-password').fill('account-b-password-123');
   await page.getByRole('button', { name: 'Verify your email', exact: true }).click();
   await expect(page.locator('#calendar-screen')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   await expect(page.locator('[data-date="2026-12-07"]')).toHaveAttribute('aria-current', 'date');
   await expect(page.locator('[data-date="2026-12-06"] .date-points')).toHaveText('+3');
   await expect(page.locator('[data-date="2026-12-05"] .date-points')).toHaveCount(0);
 
   // Release Account A's stale delayed response and verify it commits nothing.
   await delayed.release();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   expect(await page.evaluate(() => localStorage.getItem('ritm-language'))).toBe('en');
   await expect(page.locator('[data-date="2026-12-07"]')).toHaveAttribute('aria-current', 'date');
   await expect(page.locator('[data-date="2026-12-08"]')).not.toHaveAttribute('aria-current');
@@ -447,7 +447,7 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
 
   await page.goto('/?month=2026-12');
   await expect(page.locator('#calendar-screen')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
 
   // Trigger a focus refresh whose response wants to switch language to German.
   holdProfile = true;
@@ -466,7 +466,7 @@ test('sign-out cancels an in-flight refresh before it can write previous-account
 
   releaseLogout();
   await expect(page.locator('#auth-heading')).toHaveText('Welcome back');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
 });
 
 test('mid-flight account change between profile and calendar retries cleanly without mixing data', async ({

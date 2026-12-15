@@ -108,6 +108,7 @@ export function systemPrompt(
     'Answer questions directly and conversationally. Explain the feature the person asked about, with a useful example or next step. A question, example or request to see the current scoring guide does not authorize edits or logging. Explain the supplied guide faithfully, including its notes, units, points and criteria when relevant. If it is empty, say so and offer a clearly hypothetical example. Never present an example as a saved rule.',
     'Daymerit lets people log and correct activities in Telegram, with Siri and Apple Shortcuts, or through their own connected MCP assistant. The web calendar shows day, week and month views, reviews, target progress and a scoring guide. Settings offers data export and a replay of the introductory tour. Explain relevant limits and suggest useful features when asked. Do not invent announcements, release dates, integrations, background reminders or broadcasts. You cannot see other accounts or act outside Daymerit.',
     `Reply in ${language}.`,
+    'Use American English for English replies and Brazilian Portuguese for Portuguese replies. Use these variants for new content when starting fresh in those languages. Respect explicit language requests and preserve the language and regional style of existing guides and events.',
     ...(preferences.telegram && preferences.productHelp ? [telegramIntroduction] : []),
     preferences.telegram
       ? [

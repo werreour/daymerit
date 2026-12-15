@@ -4,7 +4,11 @@ import {
   createFixedCatalogTranslator,
   type TranslationResources,
 } from '../../../shared/i18n/engine.js';
-import { localeForLanguage, normalizeLanguageOrName } from '../../../shared/i18n/languages.js';
+import {
+  displayLocale,
+  localeForLanguage,
+  normalizeLanguageOrName,
+} from '../../../shared/i18n/languages.js';
 import { languageCode } from '../../models/users.js';
 
 export type BotMessageKey =
@@ -85,8 +89,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     networkLabel: 'Network',
     deviceLabel: 'Device and browser',
     platformLabel: 'Platform',
-    browserTimezoneLabel: 'Browser timezone',
-    networkTimezoneLabel: 'Network timezone',
+    browserTimezoneLabel: 'Browser time zone',
+    networkTimezoneLabel: 'Network time zone',
     languageLabel: 'Language',
     screenLabel: 'Screen',
     unavailable: 'Unavailable',
@@ -102,14 +106,14 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'To create your Daymerit account, read the Terms of use and Privacy notice. Tap below to agree to the Terms and confirm you have read the Privacy notice. Then send the activity you want to record.',
     acceptTerms: 'I agree and have read the notice',
     activityHelp:
-      'Tell me what you want to record. I will use your scoring guide to save it. You can also change scoring rules, and edit or remove entries. To sign in to the website, open its Telegram link.',
+      'Tell me what you did and I’ll log it using your scoring guide. You can also change scoring rules, edit entries, or remove them. To sign in to the website, open its Telegram link.',
     requestFailed:
-      'I could not finish this request. Any completed changes are saved; please check the calendar before asking me to retry.',
+      'I couldn’t finish your request. Any completed changes were saved. Check your calendar before asking me to try again.',
     rateLimited: 'Too many messages right now. Please wait a minute and try again.',
     signInExpired: 'This sign-in request has expired. Create a new request on the website.',
     linkTitle: 'Link Telegram to Daymerit',
     scopeReply:
-      'I can help with Daymerit activities, points, your scoring guide and account setup. What would you like to record or change?',
+      'I can help with Daymerit activities, points, your scoring guide, and account setup. What would you like to record or change?',
     linkConsent:
       'Email gaining access: {email}\nApproving lets this email and its password access your calendar. Approve only if you started this link request.',
     linkWarning: 'This link expires in 10 minutes.',
@@ -121,7 +125,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     linkExpired: 'This link request has expired. Start linking again in Connections.',
     authRequestExpired: 'This request has expired. Create a new request on the website.',
     telegramAlreadyHasCalendar:
-      'This Telegram account already has a calendar. Sign in with Telegram and add email in Settings; existing calendars are not merged.',
+      'This Telegram account already has a calendar. Sign in with Telegram and add your email in Settings. Existing calendars won’t be merged.',
     disconnectCurrentTelegramFirst: 'Disconnect your current Telegram account first.',
     linkAccountChanged: 'The account changed. Start linking again.',
     requestDifferentTelegramAccount: 'This request belongs to a different Telegram account.',
@@ -294,10 +298,10 @@ const catalogs: TranslationResources<BotResourceKey> = {
   },
   pt: {
     guideLabel: 'Guia de pontos',
-    settingsLabel: 'Definições',
-    signInTitle: 'Acesso ao Daymerit',
+    settingsLabel: 'Configurações',
+    signInTitle: 'Entrar no Daymerit',
     siteLabel: 'Site',
-    requestedAtLabel: 'Pedido',
+    requestedAtLabel: 'Solicitado em',
     locationLabel: 'Localização aproximada por IP',
     ipLabel: 'IP',
     networkLabel: 'Rede',
@@ -306,45 +310,45 @@ const catalogs: TranslationResources<BotResourceKey> = {
     browserTimezoneLabel: 'Fuso horário do navegador',
     networkTimezoneLabel: 'Fuso horário da rede',
     languageLabel: 'Idioma',
-    screenLabel: 'Ecrã',
+    screenLabel: 'Tela',
     unavailable: 'Indisponível',
     signInWarning:
-      'Estes dados foram fornecidos pelo navegador. Autoriza apenas se abriste este pedido. A ligação expira em 10 minutos.',
+      'O navegador forneceu estes dados. Só autorize o acesso se você fez esta solicitação. O link expira em 10 minutos.',
     approveSignIn: 'Autorizar acesso',
     declineSignIn: 'Recusar',
-    signInApproved: 'Acesso autorizado. Volta ao navegador.',
+    signInApproved: 'Acesso autorizado. Volte ao navegador.',
     signInDeclined: 'Acesso recusado.',
     signInAlreadyApproved: 'Este acesso já foi autorizado.',
     signInAlreadyDeclined: 'Este acesso foi recusado.',
     agreement:
-      'Para criares a tua conta Daymerit, lê os termos de utilização e o aviso de privacidade. Toca abaixo para aceitares os termos e confirmares que leste o aviso. Depois, envia a atividade que queres registar.',
+      'Para criar sua conta no Daymerit, leia os Termos de uso e o Aviso de privacidade. Toque abaixo para aceitar os termos e confirmar que leu o aviso. Depois, envie a atividade que quer registrar.',
     acceptTerms: 'Aceito os termos e li o aviso',
     activityHelp:
-      'Diz-me o que queres registar. Vou usar o teu guia de pontos para guardar a atividade. Também podes alterar regras, editar ou remover registos. Para iniciar sessão no site, abre a ligação de Telegram do site.',
+      'Me conte o que você quer registrar. Vou calcular os pontos de acordo com seu guia. Você também pode mudar as regras, editar registros ou excluir atividades. Para entrar no site, abra o link do Telegram que aparece lá.',
     requestFailed:
-      'Não consegui concluir o pedido. As alterações concluídas estão guardadas; verifica o calendário antes de pedir para tentar novamente.',
-    rateLimited: 'Demasiadas mensagens seguidas. Espera um minuto e tenta novamente.',
-    signInExpired: 'Este pedido expirou. Cria um novo pedido no site.',
-    linkTitle: 'Associar Telegram ao Daymerit',
+      'Não consegui terminar. Se concluí alguma alteração, ela ficou salva. Confira o calendário antes de pedir para eu tentar de novo.',
+    rateLimited: 'Recebi muitas mensagens de uma vez. Espere um minuto e tente de novo.',
+    signInExpired: 'Esta solicitação de acesso expirou. Faça outra pelo site.',
+    linkTitle: 'Vincular o Telegram ao Daymerit',
     scopeReply:
-      'Posso ajudar com atividades, pontos, regras e a conta do Daymerit. O que queres registar ou alterar?',
+      'Posso ajudar com suas atividades, seus pontos, as regras e as configurações da sua conta no Daymerit. O que você quer registrar ou mudar?',
     linkConsent:
-      'Email que terá acesso: {email}\nAo autorizares, permites que este email e a respetiva palavra-passe acedam ao teu calendário. Autoriza apenas se iniciaste esta associação.',
-    linkWarning: 'Esta ligação expira em 10 minutos.',
-    approveLink: 'Autorizar associação',
-    linkApproved: 'Telegram associado. Volta ao navegador.',
-    linkDeclined: 'Associação recusada.',
-    linkAlreadyApproved: 'Esta associação já foi autorizada.',
-    linkAlreadyDeclined: 'Esta associação foi recusada.',
-    linkExpired: 'Este pedido de associação expirou. Inicia a associação novamente nas Ligações.',
-    authRequestExpired: 'Este pedido expirou. Cria um novo pedido no site.',
+      'E-mail que terá acesso: {email}\nSe você autorizar, quem tiver esse e-mail e a senha poderá acessar seu calendário. Só autorize se você solicitou a vinculação.',
+    linkWarning: 'Este link expira em 10 minutos.',
+    approveLink: 'Autorizar vinculação',
+    linkApproved: 'Telegram vinculado. Volte ao navegador.',
+    linkDeclined: 'Vinculação recusada.',
+    linkAlreadyApproved: 'Esta vinculação já foi autorizada.',
+    linkAlreadyDeclined: 'Esta vinculação foi recusada.',
+    linkExpired: 'Esta solicitação expirou. Reinicie a vinculação em Conexões.',
+    authRequestExpired: 'Esta solicitação expirou. Faça outra pelo site.',
     telegramAlreadyHasCalendar:
-      'Esta conta Telegram já tem um calendário. Inicia sessão com o Telegram e adiciona o email nas Definições; os calendários existentes não são combinados.',
-    disconnectCurrentTelegramFirst: 'Desliga primeiro a tua conta Telegram atual.',
-    linkAccountChanged: 'A conta mudou. Inicia a associação novamente.',
-    requestDifferentTelegramAccount: 'Este pedido pertence a outra conta Telegram.',
-    decisionAlreadyFinal: 'A decisão já é definitiva ou este pedido deixou de estar disponível.',
-    authRequestInvalid: 'Este pedido é inválido ou está indisponível. Cria um novo pedido no site.',
+      'Esta conta do Telegram já tem um calendário. Entre pelo Telegram e adicione seu e-mail em Configurações. Os calendários existentes não são combinados.',
+    disconnectCurrentTelegramFirst: 'Primeiro, desconecte sua conta atual do Telegram.',
+    linkAccountChanged: 'A conta mudou. Reinicie a vinculação.',
+    requestDifferentTelegramAccount: 'Esta solicitação é de outra conta do Telegram.',
+    decisionAlreadyFinal: 'A solicitação já foi respondida ou não está mais disponível.',
+    authRequestInvalid: 'Esta solicitação é inválida ou não está disponível. Faça outra pelo site.',
   },
   ru: {
     guideLabel: 'Правила оценки',
@@ -738,7 +742,7 @@ const recapUnits = {
   ],
   pt: [
     ['ponto', 'pontos'],
-    ['registo', 'registos'],
+    ['registro', 'registros'],
   ],
   ru: [
     ['балл', 'баллов', 'балла'],
@@ -765,10 +769,12 @@ const recapUnits = {
 export function recapCount(language: string, value: number, unit: 'points' | 'entries') {
   const code = normalizeLanguageOrName(language);
   const forms = recapUnits[code][unit === 'points' ? 0 : 1];
+  // Keep the plural for zero points in Portuguese. pt-BR would select the singular.
   const plural = new Intl.PluralRules(localeForLanguage(code)).select(value);
   const word = plural === 'one' ? forms[0] : plural === 'few' ? forms[2] : forms[1];
   const gap = code === 'zh' || code === 'ja' ? '' : ' ';
-  return `${value}${gap}${word ?? forms[1]}`;
+  const count = code === 'pt' || code === 'en' ? value.toLocaleString(displayLocale(code)) : value;
+  return `${count}${gap}${word ?? forms[1]}`;
 }
 
 const introductions = {
@@ -787,10 +793,10 @@ const introductions = {
   en: [
     'Hi, I’m **Daymerit** 👋 You can type or send me **voice messages**. Tell me about your day and I’ll add the activities to your calendar and tally the points.\n\nThe default goal is **20 points a day**. If you prefer a scale of **100**, we can adjust the goal and scoring rules together.',
     '**You set the rules**\nSay you want to run on Tuesdays. Just tell me “Only count my Tuesday runs. If I do strength training that day too, give me 2 extra points.”',
-    '**I’ll help you remember**\nA month later, ask how many Tuesdays you went running. I can also tell you how often you read, which shows you finished or what you’ve already logged today.',
+    '**I’ll help you remember**\nA month later, ask how many Tuesdays you went running. I can also tell you how often you read, which shows you finished, or what you’ve already logged today.',
     '**Let’s look back together**\nAsk how the last 10 days went. I’ll show you a chart and what earned you the most points. Then we can look at what cost you points and whether your goal fits your pace. We can do the same for a single day or a whole month.',
     'How’s your day going? Tell me about one thing you’ve done so far.',
-    'Shall we start with this? Let me know if I got anything wrong.',
+    'Want me to start with this? Let me know if I got anything wrong.',
     'Okay, I won’t do anything with that.',
     'Please send that request again.',
     'I couldn’t transcribe that audio. Try a short voice note or type your message.',
@@ -809,16 +815,16 @@ const introductions = {
     '¿Quieres que haga lo que pediste al principio o que lo cancele?',
   ],
   pt: [
-    'Olá! Sou o **Daymerit** 👋 Podes escrever-me ou enviar **mensagens de voz**. Conta-me como correu o teu dia e eu registo as atividades no calendário e somo os pontos.\n\nA meta inicial é de **20 pontos por dia**. Se preferires uma escala de **100**, podemos ajustar a meta e as regras.',
-    '**Tu defines as regras**\nImagina que queres correr às terças-feiras. Basta dizeres «Conta só as corridas de terça-feira. Se nesse dia também fizer treino de força, soma mais 2 pontos.»',
-    '**Ajudo-te a recordar os detalhes**\nAo fim de um mês, pergunta-me em quantas terças-feiras foste correr. Também te posso dizer com que frequência leste, que séries acabaste de ver ou o que já registaste hoje.',
-    '**Vamos fazer um balanço**\nPergunta-me como correram os últimos 10 dias. Mostro-te um gráfico e conto-te o que te deu mais pontos. Depois podemos ver onde perdeste pontos e se a meta se ajusta ao teu ritmo. Também podemos rever um dia ou um mês inteiro.',
-    'Como está a correr o teu dia? Conta-me uma coisa que tenhas feito hoje.',
-    'Começamos por aqui? Se percebi alguma coisa mal, corrige-me.',
-    'Está bem, não faço nada.',
-    'Envia o pedido de novo, por favor.',
-    'Não consegui transcrever o áudio. Tenta uma mensagem de voz curta ou escreve-me.',
-    'Queres que avance com o pedido inicial ou que o cancele?',
+    'Oi, eu sou o **Daymerit** 👋 Pode me escrever ou mandar **mensagens de voz**. Me conte como foi seu dia e eu registro as atividades no calendário e somo os pontos.\n\nA meta inicial é de **20 pontos por dia**. Prefere uma escala de **100**? A gente pode ajustar a meta e as regras.',
+    '**Você define as regras**\nVocê pode me pedir algo como “Conte só as corridas de terça-feira. Se eu também fizer musculação no mesmo dia, some mais 2 pontos.”',
+    '**Eu ajudo você a lembrar**\nDaqui a um mês, pergunte em quantas terças você correu. Também posso dizer quantas vezes você leu, quais séries terminou de assistir ou o que já registrou hoje.',
+    '**Vamos fazer um balanço juntos?**\nPergunte como foram os últimos 10 dias. Vou mostrar um gráfico e contar o que mais rendeu pontos. Aí podemos ver onde você perdeu pontos e se a meta combina com seu ritmo. Também dá para fazer isso com um dia ou um mês inteiro.',
+    'Como está seu dia? Me conte uma coisa que você já fez hoje.',
+    'Quer que eu comece por aqui? Se entendi algo errado, pode me corrigir.',
+    'Tudo bem, vou deixar como está.',
+    'Pode mandar seu pedido de novo?',
+    'Não consegui transcrever o áudio. Tente mandar uma mensagem de voz curta ou escreva aqui.',
+    'Só para confirmar, você quer que eu siga com o pedido inicial ou cancele?',
   ],
   fr: [
     'Bonjour, je suis **Daymerit** 👋 Vous pouvez m’écrire ou m’envoyer des **messages vocaux**. Racontez-moi votre journée et je noterai vos activités dans le calendrier en comptant les points.\n\nL’objectif par défaut est de **20 points par jour**. Si vous préférez une échelle de **100**, on peut adapter l’objectif et le barème.',

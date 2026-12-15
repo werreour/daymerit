@@ -1,10 +1,11 @@
+import { displayLocale } from '../../shared/i18n/languages.js';
 import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
 import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Activity } from '../api/calendar.js';
 import { decimalFormatter, integerFormatter } from '../i18n/formatters.js';
-import { getLanguage, getLocale, t } from '../i18n/register.js';
+import { getLanguage, t } from '../i18n/register.js';
 import { actionButton } from '../ui/controls.styles.js';
 import { DEFAULT_TARGET, dailyTarget, periodTarget } from '../../shared/targets.js';
 import { sessionStore } from '../stores/index.js';
@@ -359,7 +360,7 @@ export const StatsPanel = memo(function StatsPanel({
       total += points;
     }
   }
-  const locale = getLocale();
+  const locale = displayLocale(getLanguage());
   const target = periodTarget(
     example ? DEFAULT_TARGET : (sessionStore.profile.value?.target ?? DEFAULT_TARGET),
     start,
@@ -406,7 +407,7 @@ const WeekChart = memo(function WeekChart({
   void language;
   const start = new Date(`${startIso}T00:00:00Z`);
   const monthAnchor = monthAnchorIso ? new Date(`${monthAnchorIso}T00:00:00Z`) : undefined;
-  const locale = getLocale();
+  const locale = displayLocale(getLanguage());
   const weekdays = weekdayNames();
   const dates = weekdays.map((_, offset) => shift(start, offset));
   const values = dates.map((date) => totals.get(iso(date)));

@@ -5,7 +5,7 @@ import {
 import { signal } from '@preact/signals';
 import {
   isSupportedLanguage,
-  localeForLanguage,
+  displayLocale,
   type LanguageCode,
 } from '../../shared/i18n/languages.js';
 import {
@@ -17,19 +17,8 @@ import { landingCatalogs, type LandingKey } from './catalogs.js';
 export type { LandingKey } from './catalogs.js';
 
 export const currentLanguage = signal<LanguageCode>('en');
-// The landing page follows the campaign's regional variants without changing account locales.
-export function campaignLanguage(language: LanguageCode) {
-  if (language === 'en') {
-    return 'en-US';
-  }
-  return language === 'pt' ? 'pt-BR' : language;
-}
-
 export function landingLocale() {
-  const language = currentLanguage.value;
-  return language === 'pt' || language === 'en'
-    ? campaignLanguage(language)
-    : localeForLanguage(language);
+  return displayLocale(currentLanguage.value);
 }
 
 const translate = await createFixedCatalogTranslator(landingCatalogs);
