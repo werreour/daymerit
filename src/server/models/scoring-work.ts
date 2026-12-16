@@ -1,3 +1,6 @@
+import { database } from './orm/client.js';
+import { whatsappMessages } from './orm/schema.js';
+import { messengerFor } from '../core/messenger.js';
 import { hash } from '../core/crypto.js';
 import { timestamp } from '../core/clock.js';
 import { queueGeneration } from '../core/preview.js';
@@ -7,7 +10,7 @@ import { maybePruneRateLimits, type D1RateLimitEntry } from './rate-limits.js';
 export const SCORING_LIFETIME = 86400;
 const RECHECK_SECONDS = 1200;
 interface Input {
-  update: { update_id: number };
+  update: { update_id: number; message?: unknown };
   senderId: string;
   accountId: string;
 }
@@ -44,7 +47,7 @@ async function reserveScoring(env: Env, input: Input, policy: D1RateLimitEntry) 
     INSERT INTO scoring_work(update_id,generation,sender_id,user_id,payload,created_at,wake_after)
     SELECT d.update_id,?,?,l.user_id,?,?,?
     FROM telegram_deliveries d
-    JOIN linked_accounts l ON l.provider='telegram' AND l.provider_id=?
+    JOIN linked_accounts l ON l.provider=? AND l.provider_id=?
     JOIN users u ON u.id=l.user_id AND u.terms_accepted=1 AND u.id=?
     WHERE d.update_id=? AND changes()=1 AND d.rate_admitted=1
   `,
@@ -54,6 +57,7 @@ async function reserveScoring(env: Env, input: Input, policy: D1RateLimitEntry) 
     JSON.stringify(input.update),
     now,
     now + RECHECK_SECONDS,
+    messengerFor(input.senderId),
     input.senderId,
     input.accountId,
     id,
@@ -121,11 +125,11 @@ export async function oldestScoring(env: Env, id: number) {
 export async function assertScoringOwner(env: Env, work: PendingScoring) {
   const owned = await env.DB.prepare(
     `SELECT 1 FROM scoring_work w JOIN linked_accounts l
- ON l.user_id=w.user_id AND l.provider='telegram' AND l.provider_id=w.sender_id
+ ON l.user_id=w.user_id AND l.provider=? AND l.provider_id=w.sender_id
  JOIN users u ON u.id=w.user_id AND u.terms_accepted=1
  WHERE w.update_id=? AND w.user_id=? AND w.generation=? AND w.completed_at IS NULL`,
   )
-    .bind(work.update_id, work.user_id, queueGeneration(env))
+    .bind(messengerFor(work.sender_id), work.update_id, work.user_id, queueGeneration(env))
     .first();
   if (!owned) {
     throw Error('Queued account is no longer linked');
@@ -172,4 +176,18 @@ export async function recoverScoring(env: Env, now = timestamp()) {
       console.error('Scoring recovery handoff failed');
     }
   }
+}
+
+// Never truncate Meta's opaque identifiers or coerce phone numbers into Telegram IDs.
+export async function messengerDeliveryId(env: Env, business: string, messageId: string) {
+  const digest = await hash(`${business}:${messageId}`);
+  const [row] = await database(env)
+    .insert(whatsappMessages)
+    .values({ digest })
+    .onConflictDoUpdate({ target: whatsappMessages.digest, set: { digest } })
+    .returning();
+  if (!row) {
+    throw Error('Missing messenger receipt');
+  }
+  return -row.sequence;
 }

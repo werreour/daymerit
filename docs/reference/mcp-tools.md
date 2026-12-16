@@ -26,7 +26,7 @@ All four read tools advertise `{ readOnlyHint: true, destructiveHint: false, ide
 Reads the authenticated owner's preferred UI language, configured time zone, and point target settings. When `target.usesDefaultTarget` is `true`, assistants should suggest asking whether the owner wants to keep or adjust the target until an explicit value is saved; this is advisory and must not block activity logging.
 
 - **Input**: `{}` (strict empty object).
-- **Output**: `{ "language": string, "timeZone": string | null, "target": { "period": "day" | "week" | "month", "points": number, "usesDefaultTarget": boolean } }` (defaults to `{ "period": "day", "points": 20, "usesDefaultTarget": true }` when unset).
+- **Output**: `{ "language": string, "timeZone": string | null, "calendarFormat": { "date": "dmy" | "mdy" | "ymd", "time": "12h" | "24h", "weekStart": "monday" | "sunday" } | null, "target": { "period": "day" | "week" | "month", "points": number, "usesDefaultTarget": boolean } }` (defaults to `{ "period": "day", "points": 20, "usesDefaultTarget": true }` when unset).
 
 ### `list_events`
 

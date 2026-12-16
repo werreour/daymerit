@@ -18,7 +18,9 @@ export function sessionStatus(session: Session | null): string {
   if (
     session.status === 'pending' &&
     session.purpose === 'login' &&
-    session.auth_method === 'telegram' &&
+    (session.auth_method === 'telegram' ||
+      session.auth_method === 'whatsapp' ||
+      session.auth_method === 'discord') &&
     session.telegram_user_id &&
     session.approved_at !== null
   ) {

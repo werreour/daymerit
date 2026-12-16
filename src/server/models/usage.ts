@@ -115,7 +115,7 @@ function usageFilters(db: ReturnType<typeof database>, start: string, today: str
       db
         .select({ one: sql`1` })
         .from(linkedAccounts)
-        .where(and(eq(linkedAccounts.user_id, users.id), eq(linkedAccounts.provider, 'telegram'))),
+        .where(eq(linkedAccounts.user_id, users.id)),
     ),
   );
   const person = exists(

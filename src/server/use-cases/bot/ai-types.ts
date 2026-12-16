@@ -64,7 +64,13 @@ export interface OpenedTurn {
   threads: BotThread[];
   recent: { user_text: string; reply: string }[];
   rubric: Guide & { version: number };
-  profile?: { language: string; time_zone?: string | null | undefined } | undefined;
+  profile?:
+    | {
+        calendar_format?: import('../../../shared/calendar-format.js').CalendarFormat;
+        language: string;
+        time_zone?: string | null | undefined;
+      }
+    | undefined;
 }
 
 export interface RoutedTurn {

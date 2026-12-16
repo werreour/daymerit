@@ -585,3 +585,24 @@ test('one owner dispatch pins a repository branch before checks and isolates dep
   await assert.rejects(gate('owner', 'refs/heads/main', '../test', ''));
   await assert.rejects(gate('owner', 'refs/heads/main', 'absent', ''));
 });
+
+test('optional messenger credentials require a complete group and separate preview restrictions', () => {
+  const config = targetConfig('preview', installation);
+  const discord = {
+    DISCORD_PUBLIC_KEY: 'a'.repeat(64),
+    DISCORD_APPLICATION_ID: '111111111111111111',
+    DISCORD_BOT_TOKEN: 'test',
+  };
+  const env = { ...credentials(), ...discord };
+  assert.throws(() => runtimeValues(config, 'preview', env), /DISCORD_ADMIN_USER_ID/);
+  const enabled: Record<string, string> = runtimeValues(config, 'preview', {
+    ...env,
+    DISCORD_ADMIN_USER_ID: '211111111111111111',
+  });
+  assert.equal(enabled.DISCORD_PUBLIC_KEY, discord.DISCORD_PUBLIC_KEY);
+  assert.equal(enabled.WHATSAPP_ACCESS_TOKEN, 'disabled');
+  assert.throws(
+    () => runtimeValues(config, 'preview', { ...credentials(), WHATSAPP_ACCESS_TOKEN: 'test' }),
+    /WHATSAPP_PHONE_NUMBER_ID/,
+  );
+});

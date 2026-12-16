@@ -27,6 +27,11 @@ export const eventRow = css`
   padding: 10px 0;
   border-top: 1px solid var(--line);
 
+  @media (max-width: 760px) {
+    /* Fit two lines in the reserved row while allowing longer titles to grow. */
+    padding-block: 5px;
+  }
+
   &:any-link:hover .${eventTitle} {
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -44,6 +49,10 @@ export const eventListNoTopBorder = css`
 `;
 
 export const eventTime = css`
+  &[data-clock='12h'] {
+    min-width: 8.5ch;
+  }
+  white-space: nowrap;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -247,6 +256,60 @@ export const panelError = css`
 
 export const retryAction = css`
   margin-top: 12px;
+`;
+
+export const activityLoading = css`
+  > p {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    > div {
+      animation: activity-pulse 1.1s ease-in-out infinite alternate;
+    }
+  }
+
+  @keyframes activity-pulse {
+    to {
+      opacity: 0.55;
+    }
+  }
+`;
+
+export const skeletonDate = css`
+  width: 84px;
+  height: 10px;
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 6px;
+  background: var(--line);
+`;
+
+export const skeletonRow = css`
+  grid-template-columns: 34px minmax(0, 1fr) 22px;
+
+  span {
+    height: 10px;
+    border-radius: 6px;
+    background: var(--line);
+  }
+
+  span:nth-child(2) {
+    width: 72%;
+    height: 13px;
+  }
+
+  li:nth-child(2) & span:nth-child(2) {
+    width: 49%;
+  }
+
+  li:nth-child(3) & span:nth-child(2) {
+    width: 61%;
+  }
 `;
 
 export const panelReveal = css`

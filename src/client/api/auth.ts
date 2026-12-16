@@ -26,6 +26,8 @@ export const authStatusSchema = z.object({
 
 export const authOptionsSchema = z.object({
   telegram: z.boolean().optional(),
+  discord: z.boolean().optional(),
+  whatsapp: z.boolean().optional(),
   agreementId: z.string().optional(),
 });
 
@@ -155,15 +157,23 @@ export function submitTelegramAgreement(agreementId: string, accept: boolean, si
 }
 
 export function requestTelegramAuth(params: {
+  channel?: 'telegram' | 'whatsapp' | 'discord';
   payload: Record<string, unknown>;
   signal?: AbortSignal | undefined;
 }): Promise<TelegramAuthResponse> {
-  return requestJson('/api/auth/request', {
-    method: 'POST',
-    data: { ...params.payload, campaign },
-    schema: telegramAuthResponseSchema,
-    signal: params.signal,
-  });
+  return requestJson(
+    params.channel === 'discord'
+      ? '/api/auth/discord/request'
+      : params.channel === 'whatsapp'
+        ? '/api/auth/whatsapp/request'
+        : '/api/auth/request',
+    {
+      method: 'POST',
+      data: { ...params.payload, campaign },
+      schema: telegramAuthResponseSchema,
+      signal: params.signal,
+    },
+  );
 }
 
 export function pollTelegramAuthStatus(

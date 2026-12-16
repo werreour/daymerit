@@ -1,28 +1,40 @@
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Env } from '../core/types.js';
 import { database, prepareSql } from './orm/client.js';
-import { telegramIntroductions as introductions } from './orm/schema.js';
+import {
+  telegramIntroductions,
+  whatsappIntroductions,
+  discordIntroductions,
+} from './orm/schema.js';
 
-export type IntroDecision = NonNullable<typeof introductions.$inferSelect.decision>;
+export type IntroDecision = NonNullable<typeof telegramIntroductions.$inferSelect.decision>;
 
 export class TelegramIntroductionStore {
   private readonly db;
+  private readonly table;
   constructor(
     private readonly env: Pick<Env, 'DB'>,
     private readonly owner: string,
+    channel: 'telegram' | 'whatsapp' | 'discord' | 'shortcuts' = 'telegram',
   ) {
+    this.table = {
+      telegram: telegramIntroductions,
+      shortcuts: telegramIntroductions,
+      whatsapp: whatsappIntroductions,
+      discord: discordIntroductions,
+    }[channel];
     this.db = database(env);
   }
 
   async read() {
-    return this.db.select().from(introductions).where(eq(introductions.user_id, this.owner)).get();
+    return this.db.select().from(this.table).where(eq(this.table.user_id, this.owner)).get();
   }
 
   // A welcome without a task closes on its own turn, so the next message
   // goes directly to scoring even if delivery is retried.
   async claim(turnId: string, pending = true) {
     await this.db
-      .insert(introductions)
+      .insert(this.table)
       .values({
         user_id: this.owner,
         turn_id: turnId,
@@ -46,13 +58,13 @@ export class TelegramIntroductionStore {
     decision: Exclude<IntroDecision, 'confirm'> | { text: string; chatId: string },
   ) {
     const update = this.db
-      .update(introductions)
+      .update(this.table)
       .set({ answer_id: answerId, decision: typeof decision === 'string' ? decision : 'confirm' })
       .where(
         and(
-          eq(introductions.user_id, this.owner),
-          eq(introductions.turn_id, turnId),
-          isNull(introductions.answer_id),
+          eq(this.table.user_id, this.owner),
+          eq(this.table.turn_id, turnId),
+          isNull(this.table.answer_id),
         ),
       );
     if (typeof decision === 'string') {
@@ -77,12 +89,12 @@ export class TelegramIntroductionStore {
 
   async release(turnId: string) {
     await this.db
-      .delete(introductions)
+      .delete(this.table)
       .where(
         and(
-          eq(introductions.user_id, this.owner),
-          eq(introductions.turn_id, turnId),
-          or(isNull(introductions.answer_id), eq(introductions.answer_id, turnId)),
+          eq(this.table.user_id, this.owner),
+          eq(this.table.turn_id, turnId),
+          or(isNull(this.table.answer_id), eq(this.table.answer_id, turnId)),
         ),
       )
       .run();

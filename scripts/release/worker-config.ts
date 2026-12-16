@@ -10,6 +10,20 @@ const databaseId = z.string().regex(/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/
 const worker = z.strictObject({
   name,
   main: z.literal('src/server/worker.ts'),
+  durable_objects: z.strictObject({
+    bindings: z.tuple([
+      z.strictObject({
+        name: z.literal('DISCORD_GATEWAY'),
+        class_name: z.literal('DiscordGateway'),
+      }),
+    ]),
+  }),
+  migrations: z.tuple([
+    z.strictObject({
+      tag: z.literal('discord-v1'),
+      new_sqlite_classes: z.tuple([z.literal('DiscordGateway')]),
+    }),
+  ]),
   rules: z.tuple([
     z.strictObject({
       type: z.literal('Data'),
@@ -96,6 +110,8 @@ export function validateWorkerConfig(raw: unknown, origin: string, preview = fal
     '/mcp',
     '/shortcuts/message',
     '/webhook',
+    '/webhook/whatsapp',
+    '/webhook/discord',
   ];
   const actual = config.assets.run_worker_first;
   if (paths.length !== actual.length || paths.some((path) => !actual.includes(path))) {

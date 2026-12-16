@@ -91,7 +91,7 @@ const updateRubricTool = defineBotTool(
 
 const periodStatsTool = defineBotTool(
   'period_stats',
-  'Default for any overall period review, including a new date after an earlier review. Telegram attaches a chart. A date continuing a specific rule, activity or filtered search stays on that topic. Supported periods are a calendar day, Monday–Sunday week, month or the last N days. For the last N days set period to the integer N (1–31) and date to the inclusive end date (today in the account time zone unless specified). Never round a number of days to a calendar week or month. For calendar periods pass any date within that period. Returns all daily totals and goals, plus chronological previews for a day or selected activity examples for weeks and months, including the current period so far. Use as the last lookup only for a single period recap, never to locate events to edit.',
+  'Default for any overall period review, including a new date after an earlier review. Telegram attaches a chart. A date continuing a specific rule, activity or filtered search stays on that topic. Supported periods are a calendar day, week starting on the configured first weekday, month or the last N days. For the last N days set period to the integer N (1–31) and date to the inclusive end date (today in the account time zone unless specified). Never round a number of days to a calendar week or month. For calendar periods pass any date within that period. Returns all daily totals and goals, plus chronological previews for a day or selected activity examples for weeks and months, including the current period so far. Use as the last lookup only for a single period recap, never to locate events to edit.',
   recapSchema,
 );
 

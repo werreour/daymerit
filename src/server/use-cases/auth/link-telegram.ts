@@ -1,3 +1,4 @@
+import { messengerFor } from '../../core/messenger.js';
 import { fail } from '../../../shared/errors.js';
 import type { Env, Session } from '../../core/types.js';
 import {
@@ -9,7 +10,9 @@ import {
   isTelegramLinkApproved,
 } from '../../models/linking.js';
 
-// A Telegram approval proves ownership of both the signed-in email account and Telegram.
+export const calendarConflict =
+  'This Telegram account already has a calendar. Sign in with Telegram and add email in Settings; existing calendars are not merged.';
+// The signed-in browser and the messenger approval must both identify the link request.
 export async function approveTelegramLink(
   env: Env,
   link: Session,
@@ -30,7 +33,11 @@ export async function approveTelegramLink(
       return link.user_id;
     }
   }
-  const existingTelegramId = await findTelegramIdForUser(env, targetUserId);
+  const existingTelegramId = await findTelegramIdForUser(
+    env,
+    targetUserId,
+    messengerFor(telegramId),
+  );
   if (existingTelegramId && existingTelegramId !== telegramId) {
     fail('Disconnect your current Telegram account first.', 409);
   }
@@ -76,10 +83,7 @@ async function executeTelegramLinkApproval(
     if (alreadyApproved) {
       return telegramOwnerId;
     }
-    fail(
-      'This Telegram account already has a calendar. Sign in with Telegram and add email in Settings; existing calendars are not merged.',
-      409,
-    );
+    fail(calendarConflict, 409);
   }
   await approveEmptyAccountAdoption(env, requestHash, targetUserId, telegramOwnerId, telegramId);
   return telegramOwnerId;

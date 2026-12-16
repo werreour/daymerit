@@ -1,3 +1,4 @@
+import type { WeekStart } from '../../shared/calendar-format.js';
 import { matchAppPath } from '../../shared/app-routes.js';
 import type { Activity, ActivityPage, CalendarOverview } from '../api/calendar.js';
 import type { ConditionalResult } from '../api/transport.js';
@@ -64,6 +65,7 @@ async function reconcileDeepLinkEvent(
 }
 
 async function resolveOverviewForUrl(params: {
+  weekStart?: WeekStart | undefined;
   url: URL;
   targetMonth: string;
   profileId: string;
@@ -73,6 +75,7 @@ async function resolveOverviewForUrl(params: {
   signal: AbortSignal;
 }) {
   const first = await params.api.getCalendarOverview({
+    weekStart: params.weekStart,
     month: params.targetMonth,
     expectedAccount: params.profileId,
     etag: params.overviewTag,
@@ -86,6 +89,7 @@ async function resolveOverviewForUrl(params: {
     return { overviewMonth: params.targetMonth, overviewResult: first, redirectMonth: null };
   }
   const latest = await params.api.getCalendarOverview({
+    weekStart: params.weekStart,
     month: lastMonth,
     expectedAccount: params.profileId,
     signal: params.signal,
@@ -146,6 +150,7 @@ function parseInitialRoute(
 }
 
 export interface CalendarLoad {
+  weekStart?: WeekStart | undefined;
   url: URL;
   profileId: string;
   timeZone: string;
@@ -182,6 +187,7 @@ export async function prepareCalendar(
   const targetMonth = visibleMonthForRoute(route);
   const overviewTag = sameAccount && cache.overviewMonth === targetMonth ? cache.overviewTag : null;
   let overview = await resolveOverviewForUrl({
+    weekStart: load.weekStart,
     url,
     targetMonth,
     profileId,
@@ -202,6 +208,7 @@ export async function prepareCalendar(
     const actualMonth = visibleMonthForRoute(route);
     if (actualMonth !== targetMonth) {
       overview = await resolveOverviewForUrl({
+        weekStart: load.weekStart,
         url,
         targetMonth: actualMonth,
         profileId,
@@ -212,7 +219,9 @@ export async function prepareCalendar(
       });
     }
   }
-  const eventWindow = overview.redirectMonth ? null : eventWindowForRoute(route);
+  const eventWindow = overview.redirectMonth
+    ? null
+    : eventWindowForRoute(route, load.weekStart ?? 'monday');
   const eventWindowResult = await loadInitialWindowEvents({
     eventWindow,
     sameAccount,

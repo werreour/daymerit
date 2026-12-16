@@ -47,7 +47,7 @@ const telegramCallbackQuery = z.looseObject({
 });
 
 export const telegramUpdate = z.looseObject({
-  update_id: z.int(),
+  update_id: z.int().nonnegative(),
   message: telegramMessage.optional(),
   callback_query: telegramCallbackQuery.optional(),
 });

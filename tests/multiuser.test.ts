@@ -79,6 +79,29 @@ describe('multi-user isolation, MCP CRUD, and range scoring', () => {
     points: { min: 1, max: 10 },
   };
 
+  test('calendar preferences belong to one account and stale browser defaults cannot replace them', async () => {
+    const owner = 'region-owner';
+    const other = 'region-other';
+    sessions[owner] = await issueBrowserSession(env, owner);
+    sessions[other] = await issueBrowserSession(env, other);
+    const set = (data: unknown) => api(owner, '/api/profile', 'PATCH', data);
+    const calendarFormat = { date: 'mdy', time: '12h', weekStart: 'sunday' };
+    const timeZone = 'America/Chicago';
+    const saved = await set({ calendarFormat, timeZone });
+    assert.equal(saved.status, 200);
+    const raced = await set({
+      initializeCalendar: true,
+      calendarFormat: { date: 'dmy', time: '24h', weekStart: 'monday' },
+      timeZone: 'Europe/Lisbon',
+    });
+    assert.equal((await raced.json()).time_zone, timeZone);
+    const invalid = await set({ calendarFormat: { ...calendarFormat, weekStart: 'yesterday' } });
+    assert.equal(invalid.status, 400);
+    const profile = await (await api(owner, '/api/profile')).json();
+    assert.deepEqual(profile.calendar_format, calendarFormat);
+    assert.equal(profile.time_zone, timeZone);
+    assert.equal((await (await api(other, '/api/profile')).json()).calendar_format, null);
+  });
   test('persists theme on the authenticated profile and distinguishes system from unset', async () => {
     const owner = 'theme-owner';
     const other = 'theme-other';

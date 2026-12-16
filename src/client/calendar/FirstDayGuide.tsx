@@ -197,8 +197,8 @@ export const HIGHLIGHT_OPTIONS: readonly {
 
 function ConnectorStep({
   onOpenChannel,
-  telegramConnected,
-}: Pick<FirstDayGuideProps, 'onOpenChannel' | 'telegramConnected'>) {
+  connectedMessengers,
+}: Pick<FirstDayGuideProps, 'onOpenChannel' | 'connectedMessengers'>) {
   return (
     <div id="first-day-connectors" class={styles.section}>
       <p class={styles.sectionLabel}>{t('1. Connect a channel')}</p>
@@ -214,8 +214,8 @@ function ConnectorStep({
             <span class={styles.connectorButtonCopy}>
               <strong>{t(option.title)}</strong>
               <small>
-                {telegramConnected && option.id === 'messengers'
-                  ? `Telegram · ${t('Connected')}`
+                {connectedMessengers && option.id === 'messengers'
+                  ? `${connectedMessengers} · ${t('Connected')}`
                   : option.subtitle}
               </small>
             </span>
@@ -276,7 +276,7 @@ function FeatureTourStep({
 }
 
 export interface FirstDayGuideProps {
-  telegramConnected: boolean;
+  connectedMessengers: string;
   activeHighlight: OnboardingHighlight;
   onSelectHighlight: (highlight: OnboardingHighlight, example?: TourExample) => void;
   onOpenChannel: (channel: ConnectChannel) => void;
@@ -284,7 +284,7 @@ export interface FirstDayGuideProps {
 }
 
 export function FirstDayGuide({
-  telegramConnected,
+  connectedMessengers,
   activeHighlight,
   onSelectHighlight,
   onOpenChannel,
@@ -317,7 +317,7 @@ export function FirstDayGuide({
           'Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.',
         )}
       </p>
-      <ConnectorStep onOpenChannel={onOpenChannel} telegramConnected={telegramConnected} />
+      <ConnectorStep onOpenChannel={onOpenChannel} connectedMessengers={connectedMessengers} />
       <FeatureTourStep activeHighlight={activeHighlight} onSelectHighlight={onSelectHighlight} />
     </aside>
   );

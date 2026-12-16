@@ -13,6 +13,7 @@ import {
   isUnauthorizedError,
   type ConditionalResult,
 } from '../api/transport.js';
+import { browserTimeZone, browserCalendarFormat, calendarFormat } from '../calendar/preferences.js';
 import { iso, setCalendarTimeZone, today } from '../calendar/model.js';
 import { getLanguage, setLanguage } from '../i18n/register.js';
 import type { CalendarStore } from './calendar-store.js';
@@ -31,6 +32,8 @@ export interface AuthBootstrap {
   requiresPassword: boolean;
   inspectError: string | null;
   telegramAvailable: boolean;
+  discordAvailable?: boolean;
+  whatsappAvailable?: boolean;
   agreementId?: string;
   language?: string | undefined;
 }
@@ -61,7 +64,7 @@ class AccountChanged extends Error {}
 type ReadProfile = (
   expected: string | null,
   signal: AbortSignal,
-) => ReturnType<typeof persistDefaultTimeZone>;
+) => ReturnType<typeof persistCalendarDefaults>;
 
 interface AuthenticatedSnapshot {
   kind: 'authenticated';
@@ -146,9 +149,13 @@ async function loadSignedOutBootstrap(
 
   let agreementId: string | undefined;
   let telegramAvailable = false;
+  let discordAvailable = false;
+  let whatsappAvailable = false;
   try {
     const options = await api.getAuthOptions({ signal });
     telegramAvailable = Boolean(options.telegram);
+    discordAvailable = Boolean(options.discord);
+    whatsappAvailable = Boolean(options.whatsapp);
     agreementId = mode !== 'complete' ? options.agreementId : undefined;
   } catch (error) {
     if (signal.aborted) {
@@ -166,23 +173,35 @@ async function loadSignedOutBootstrap(
     requiresPassword,
     inspectError,
     telegramAvailable,
+    ...(discordAvailable ? { discordAvailable } : {}),
+    ...(whatsappAvailable ? { whatsappAvailable } : {}),
     ...(agreementId ? { agreementId } : {}),
     language,
   };
 }
 
-async function persistDefaultTimeZone(
+async function persistCalendarDefaults(
   profile: Profile,
   api: SessionApiDeps,
   signal: AbortSignal,
 ): Promise<{ profile: Profile; timeZone: string }> {
-  const timeZone = profile.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (profile.time_zone) {
+  // UTC can render the grid on a browser without zone information. Never persist that guess.
+  const detectedZone = profile.time_zone ?? browserTimeZone();
+  const timeZone = detectedZone || 'UTC';
+  // An absent field indicates a server predating calendar preferences.
+  const initializeFormat = profile.calendar_format === null;
+  if ((profile.time_zone || !detectedZone) && !initializeFormat) {
     return { profile, timeZone };
   }
   try {
-    const updated = await api.updateProfile({ timeZone, expectedAccount: profile.id, signal });
-    return { profile: updated, timeZone };
+    const updated = await api.updateProfile({
+      ...(!profile.time_zone && detectedZone ? { timeZone } : {}),
+      ...(initializeFormat ? { calendarFormat: browserCalendarFormat() } : {}),
+      initializeCalendar: true,
+      expectedAccount: profile.id,
+      signal,
+    });
+    return { profile: updated, timeZone: updated.time_zone ?? timeZone };
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -213,6 +232,7 @@ async function loadAuthenticatedSnapshot(params: {
     params.calendar.prepareSessionLoad({
       url,
       profileId: profile.id,
+      weekStart: profile.calendar_format?.weekStart,
       timeZone,
       nowMs: params.env.now(),
       isInitialBoot: params.isInitialBoot,
@@ -389,8 +409,12 @@ export class SessionStore {
       this.setProfile((current) => ({
         ...current,
         ...(params.target ? { target: updated.target } : {}),
+        ...(params.voiceLanguage !== undefined
+          ? { voice_language: updated.voice_language ?? null }
+          : {}),
         ...(params.language ? { language: updated.language } : {}),
         ...(params.theme ? { theme: updated.theme } : {}),
+        ...(params.calendarFormat ? { calendar_format: updated.calendar_format } : {}),
         ...(params.timeZone ? { time_zone: updated.time_zone } : {}),
       }));
       if (params.language && getLanguage() !== updated.language) {
@@ -412,7 +436,7 @@ export class SessionStore {
         this.resetProfileQueue();
         throw new AccountChanged();
       }
-      const result = await persistDefaultTimeZone(fetched, this.api, signal);
+      const result = await persistCalendarDefaults(fetched, this.api, signal);
       signal.throwIfAborted();
       if (expected !== null) {
         this.setProfile(result.profile);
@@ -437,6 +461,8 @@ export class SessionStore {
   private clearPrivateState() {
     this.calendar.reset();
     this.profile.value = null;
+    calendarFormat.value = null;
+    setCalendarTimeZone(browserTimeZone() || 'UTC');
     this.scoringGuide.value = { notes: '', rules: [] };
     this.oauthRequest.value = null;
     this.authBootstrap.value = null;
@@ -464,10 +490,16 @@ export class SessionStore {
       currentBootstrap.token === bootstrap.token;
     if (stayingSignedOut && !bootstrap.inspectError) {
       this.connectionError.value = '';
-      if (currentBootstrap.telegramAvailable !== bootstrap.telegramAvailable) {
+      if (
+        currentBootstrap.telegramAvailable !== bootstrap.telegramAvailable ||
+        currentBootstrap.discordAvailable !== bootstrap.discordAvailable ||
+        currentBootstrap.whatsappAvailable !== bootstrap.whatsappAvailable
+      ) {
         this.authBootstrap.value = {
           ...currentBootstrap,
           telegramAvailable: bootstrap.telegramAvailable,
+          discordAvailable: Boolean(bootstrap.discordAvailable),
+          whatsappAvailable: Boolean(bootstrap.whatsappAvailable),
         };
       }
       this.bootSettled.value = true;
@@ -519,7 +551,7 @@ export class SessionStore {
     const profile =
       this.userId === result.profile.id && currentProfile ? currentProfile : result.profile;
     const language = result.previewLanguage ?? profile.language;
-    setCalendarTimeZone(result.timeZone);
+    setCalendarTimeZone(profile.time_zone ?? result.timeZone);
     if (language !== getLanguage()) {
       setLanguage(language, { persist: !result.previewLanguage });
     }
@@ -556,6 +588,7 @@ export class SessionStore {
     }
 
     batch(() => {
+      calendarFormat.value = profile.calendar_format ?? null;
       result.calendar.apply();
       this.phase.value = 'authenticated';
       this.syncError.value = null;
@@ -720,6 +753,11 @@ export class SessionStore {
     const nextOAuth = syncOAuthProfile(this.oauthRequest.peek(), next);
     batch(() => {
       this.profile.value = next;
+      if (next.time_zone && next.time_zone !== current.time_zone) {
+        setCalendarTimeZone(next.time_zone);
+        this.currentDay.value = iso(today(new Date(this.env.now())));
+      }
+      calendarFormat.value = next.calendar_format ?? null;
       if (nextOAuth !== this.oauthRequest.peek()) {
         this.oauthRequest.value = nextOAuth;
       }

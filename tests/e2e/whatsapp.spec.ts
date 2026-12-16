@@ -1,0 +1,132 @@
+import { test, expect } from '@playwright/test';
+import { makeProfile, mockBaseRoutes } from './support/api.js';
+
+const challenge = 'a'.repeat(43);
+const botUrl = `https://wa.me/15550102030?text=${encodeURIComponent(`Hi! I’m here from Daymerit. My verification code is\ndm_auth_${challenge}`)}`;
+function pending() {
+  return { status: 'pending', challenge, expiresAt: Date.now() + 60000, botUrl };
+}
+
+test('WhatsApp sign-in works without Telegram and keeps the deep link available if a popup is blocked', async ({
+  page,
+}) => {
+  await page.route('**/api/profile', (route) =>
+    route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
+  );
+  await page.route('**/api/auth/options', (route) =>
+    route.fulfill({ json: { telegram: false, whatsapp: true } }),
+  );
+  await page.route('**/api/auth/whatsapp/request', (route) => route.fulfill({ json: pending() }));
+  await page.route('**/api/auth/status', (route) => route.fulfill({ json: { status: 'denied' } }));
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.goto('/');
+  await expect(page.locator('#telegram-start')).toBeHidden();
+  await page.locator('#whatsapp-start').click();
+  await expect(page.getByRole('link', { name: 'Open WhatsApp' })).toHaveAttribute('href', botUrl);
+  await expect(page.locator('#connection-message')).toHaveText(
+    'Send the prefilled message in WhatsApp to sign in.',
+  );
+  await expect(page.locator('#connection-message')).toHaveText(
+    'Sign-in was declined in WhatsApp.',
+    { timeout: 6000 },
+  );
+  await expect(page.locator('#whatsapp-start')).toBeVisible();
+});
+
+test('connect WhatsApp alongside Telegram and set a separate voice language', async ({ page }) => {
+  const profile = makeProfile({
+    id: 'messenger-user',
+    language: 'en',
+    telegram: { id: '123' },
+    whatsapp: { implemented: true, linked: false },
+  });
+  await mockBaseRoutes(page, () => profile);
+  await page.route('**/api/profile', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const data: unknown = route.request().postDataJSON();
+      expect(data).toEqual({ voiceLanguage: 'ru' });
+      profile.voice_language = 'ru';
+    }
+    return route.fulfill({ json: profile });
+  });
+  await page.route('**/api/account/whatsapp', (route) => route.fulfill({ json: pending() }));
+  await page.route('**/api/account/whatsapp/status**', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('challenge')).toBe(challenge);
+    profile.whatsapp.linked = true;
+    return route.fulfill({ json: { status: 'approved' } });
+  });
+  await page.goto('/connections/messengers');
+  await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
+  await expect(page.locator('#voice-language')).toContainText('Detect automatically');
+  await page.locator('#voice-language').click();
+  const picker = page.getByRole('dialog', { name: 'Voice message language' });
+  await expect(picker.locator('button[aria-pressed=true]')).toHaveText('Detect automatically');
+  await picker.getByRole('button', { name: 'Русский' }).click();
+  await expect.poll(() => profile.voice_language).toBe('ru');
+  await page.locator('#link-whatsapp').click();
+  await expect(page.locator('#whatsapp-link-open')).toHaveAttribute('href', botUrl);
+  await expect(page.locator('#whatsapp-account-state')).toHaveText('Connected', { timeout: 8000 });
+  await expect(page.locator('#voice-language')).toContainText('Русский');
+  await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const voiceRow = page.locator('#voice-language');
+  expect(await voiceRow.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+});
+
+test('WhatsApp Connect stays available before a sender is configured', async ({ page }) => {
+  const profile = makeProfile({
+    id: 'messenger-user',
+    language: 'en',
+    whatsapp: { implemented: false, linked: false },
+  });
+  await mockBaseRoutes(page, () => profile);
+  await page.route('**/api/account/whatsapp', (route) =>
+    route.fulfill({ status: 503, json: { error: 'WhatsApp is not configured.' } }),
+  );
+  await page.goto('/connections/messengers');
+  await expect(page.locator('#whatsapp-account-state')).toHaveText('Not connected');
+  await page.locator('#link-whatsapp').click();
+  await expect(page.getByText('WhatsApp is not configured.', { exact: true })).toBeVisible();
+  await expect(page.locator('#link-whatsapp')).toBeEnabled();
+});
+
+test('voice picker follows touch, keyboard and reduced motion preferences', async ({
+  page,
+  isMobile,
+}) => {
+  const profile = makeProfile({ id: 'prefs', language: 'en' });
+  await mockBaseRoutes(page, () => profile);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'vibrate', {
+      value: () => {
+        const root = document.documentElement;
+        root.dataset.pulses = String(Number(root.dataset.pulses ?? 0) + 1);
+        return true;
+      },
+    });
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/connections/messengers');
+  const button = page.locator('#voice-language');
+  if (isMobile) {
+    await button.tap();
+    await expect(page.locator('html')).toHaveAttribute('data-pulses', '1');
+  } else {
+    await expect(button).toBeVisible();
+    await button.focus();
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  const picker = page.getByRole('dialog', { name: 'Voice message language' });
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveCSS('transition-duration', '0s');
+  const first = picker.getByRole('button', { name: 'Detect automatically' });
+  await first.press('ArrowDown');
+  await expect(picker.getByRole('button', { name: 'English' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(button).toBeFocused();
+  await expect(button).toContainText('Detect automatically');
+});

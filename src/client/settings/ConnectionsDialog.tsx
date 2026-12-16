@@ -55,6 +55,8 @@ function ConnectionsDialogContent({
       <ConnectionsHeading onClose={onClose} />
       <ConnectionList
         telegramConnected={telegramConnected}
+        discordConnected={Boolean(profile?.discord?.linked)}
+        whatsappConnected={Boolean(profile?.whatsapp.linked)}
         shortcutConfigured={shortcutConfigured}
         onOpenChannel={openChannel}
       />

@@ -113,7 +113,7 @@ function registerReadTools(
       name,
       {
         description:
-          'Read the authenticated owner preferred language, time zone and point target. Use preferred language when creating a new scoring guide or first events (if no existing guide/events establish a language), unless the owner explicitly instructs another language or a multilingual format. When target.usesDefaultTarget is true, suggest asking if they want to keep or adjust it until they explicitly save a value. This does not block logging.',
+          'Read the authenticated owner preferred language, time zone, calendar format (including week start) and point target. Use preferred language when creating a new scoring guide or first events (if no existing guide/events establish a language), unless the owner explicitly instructs another language or a multilingual format. When target.usesDefaultTarget is true, suggest asking if they want to keep or adjust it until they explicitly save a value. This does not block logging.',
         inputSchema: z.strictObject({}),
         annotations: readOnly,
       },

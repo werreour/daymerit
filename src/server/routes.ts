@@ -1,3 +1,5 @@
+import { whatsappConfig, discordConfig } from './core/messenger.js';
+import { discordCallback, completeDiscord } from './http/auth/discord.js';
 import { arrivalPage } from './http/arrivals.js';
 import { periodSchema } from '../shared/stats.js';
 import { readCloudflare } from './use-cases/cloudflare.js';
@@ -77,6 +79,8 @@ import {
   postShortcutMessage,
   rotateShortcutToken,
 } from './http/shortcuts.js';
+import { discordInteraction } from './http/discord.js';
+import { whatsappWebhook } from './http/whatsapp.js';
 import { telegramWebhook } from './http/telegram/webhook.js';
 import { formatOAuthError } from './http/oauth-errors.js';
 
@@ -131,6 +135,10 @@ app.post(
 app.all('/shortcuts/message', rateLimitPolicy('shortcutPreAuth'), shortcutBearer, () =>
   privateResponse(new Response(null, { status: 405, headers: { Allow: 'POST' } })),
 );
+app.post('/webhook/discord', async (c) =>
+  privateResponse(await discordInteraction(c.req.raw, c.env, optionalWaitUntil(c))),
+);
+app.all('/webhook/whatsapp', async (c) => privateResponse(await whatsappWebhook(c.req.raw, c.env)));
 app.all('/webhook', (c) => telegramWebhook(c.req.raw, c.env));
 
 const resourceMetadataPaths = [
@@ -188,6 +196,14 @@ app.get('/api/auth/options', rateLimitPolicy('authStatusPoll'), (c) =>
   readAuthOptions(c.req.raw, c.env),
 );
 postOnly('/api/auth/telegram/agreement', submitTelegramAgreement, rateLimitPolicy('telegramLogin'));
+app.post('/api/auth/whatsapp/request', rateLimitPolicy('telegramLogin'), (c) =>
+  createLoginRequest(c.req.raw, c.env, 'whatsapp'),
+);
+app.get('/api/auth/discord/callback', () => discordCallback());
+postOnly('/api/auth/discord/complete', completeDiscord, rateLimitPolicy('telegramLogin'));
+app.post('/api/auth/discord/request', rateLimitPolicy('telegramLogin'), (c) =>
+  createLoginRequest(c.req.raw, c.env, 'discord'),
+);
 app.post('/api/auth/request', rateLimitPolicy('telegramLogin'), (c) =>
   createLoginRequest(c.req.raw, c.env),
 );
@@ -281,6 +297,52 @@ app.delete(
   rateLimitPolicy('browserWrite'),
   recentAccountSession(),
   (c) => disconnectTelegram(c.req.raw, c.env, c.get('user'), c.get('session')),
+);
+app.post(
+  '/api/account/whatsapp',
+  ...accountCookie,
+  rateLimitPolicy('telegramLink'),
+  async (c, next) => {
+    if (!whatsappConfig(c.env)) {
+      fail('WhatsApp is not configured.', 503);
+    }
+    await next();
+  },
+  recentAccountSession(),
+  (c) => startTelegramLink(c.req.raw, c.env, c.get('user'), 'whatsapp'),
+);
+app.get('/api/account/whatsapp/status', ...accountCookie, (c) =>
+  readTelegramLinkStatus(c.req.raw, c.env, c.get('user').id, 'whatsapp'),
+);
+app.delete(
+  '/api/account/whatsapp',
+  ...accountCookie,
+  rateLimitPolicy('browserWrite'),
+  recentAccountSession(),
+  (c) => disconnectTelegram(c.req.raw, c.env, c.get('user'), c.get('session'), 'whatsapp'),
+);
+app.post(
+  '/api/account/discord',
+  ...accountCookie,
+  rateLimitPolicy('telegramLink'),
+  async (c, next) => {
+    if (!discordConfig(c.env)) {
+      fail('Discord is not configured.', 503);
+    }
+    await next();
+  },
+  recentAccountSession(),
+  (c) => startTelegramLink(c.req.raw, c.env, c.get('user'), 'discord'),
+);
+app.get('/api/account/discord/status', ...accountCookie, (c) =>
+  readTelegramLinkStatus(c.req.raw, c.env, c.get('user').id, 'discord'),
+);
+app.delete(
+  '/api/account/discord',
+  ...accountCookie,
+  rateLimitPolicy('browserWrite'),
+  recentAccountSession(),
+  (c) => disconnectTelegram(c.req.raw, c.env, c.get('user'), c.get('session'), 'discord'),
 );
 app.post(
   '/api/account/shortcut',

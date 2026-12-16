@@ -1,3 +1,4 @@
+import { calendarFormat } from './preferences.js';
 import { cx } from '@linaria/core';
 import { memo } from 'preact/compat';
 import { useMemo } from 'preact/hooks';
@@ -28,23 +29,24 @@ export function dayAriaLabel(date: Date, total: number | undefined): string {
     : t('{date}, {summary}', { date: dateLabel, summary: pointSummary(total) });
 }
 
-function weekNumber(monday: Date): number {
-  const thursday = shift(monday, 3);
-  const firstDay = calendarDate(thursday.getUTCFullYear(), 0, 1);
-  return Math.floor((+thursday - +firstDay) / (7 * oneDay)) + 1;
+function weekNumber(firstDate: Date): number {
+  // US week 1 contains January 1. ISO week 1 contains the first Thursday.
+  const referenceDay = shift(firstDate, firstDate.getUTCDay() === 0 ? 6 : 3);
+  const firstDay = calendarDate(referenceDay.getUTCFullYear(), 0, 1);
+  return Math.floor((+referenceDay - +firstDay) / (7 * oneDay)) + 1;
 }
 
-export function weekAnchor(monday: Date, monthStart: Date, routeAnchor: Date): Date {
-  if (monday <= routeAnchor && routeAnchor <= shift(monday, 6)) {
+export function weekAnchor(firstDate: Date, monthStart: Date, routeAnchor: Date): Date {
+  if (firstDate <= routeAnchor && routeAnchor <= shift(firstDate, 6)) {
     return routeAnchor;
   }
-  return monday < monthStart ? monthStart : monday;
+  return firstDate < monthStart ? monthStart : firstDate;
 }
 
 export function monthWeeks(start: Date, end: Date): Date[] {
   const weeks: Date[] = [];
-  for (let monday = weekStart(start); monday <= end; monday = shift(monday, 7)) {
-    weeks.push(monday);
+  for (let firstDate = weekStart(start); firstDate <= end; firstDate = shift(firstDate, 7)) {
+    weeks.push(firstDate);
   }
   return weeks;
 }
@@ -56,8 +58,8 @@ interface DaySlot {
 }
 
 interface WeekRowModel {
-  monday: Date;
-  mondayIso: string;
+  firstDate: Date;
+  firstIso: string;
   weekNum: number;
   label: string;
   days: (DaySlot | null)[];
@@ -126,7 +128,7 @@ const DateCell = memo(function DateCell({
 });
 
 const WeekBookmark = memo(function WeekBookmark({
-  mondayIso,
+  firstIso,
   weekNum,
   label,
   anchorIso,
@@ -134,7 +136,7 @@ const WeekBookmark = memo(function WeekBookmark({
   active,
   spotlight,
 }: {
-  mondayIso: string;
+  firstIso: string;
   weekNum: number;
   label: string;
   anchorIso: string;
@@ -156,7 +158,7 @@ const WeekBookmark = memo(function WeekBookmark({
       route={weekRoute}
       href={href}
       className={cx(styles.weekBookmark, 'week-bookmark', spotlight && spotlightTarget)}
-      dataWeek={mondayIso}
+      dataWeek={firstIso}
       ariaLabel={label}
       title={label}
       ariaCurrent={active ? 'true' : undefined}
@@ -173,11 +175,11 @@ function buildMonthModel(
   const monthStart = new Date(`${monthStartIso}T00:00:00Z`);
   const monthEnd = new Date(`${monthEndIso}T00:00:00Z`);
   const weekdays = weekdayNames();
-  const weeks = monthWeeks(monthStart, monthEnd).map((monday) => {
-    const mondayIso = iso(monday);
-    const label = t('Week {range}', { range: rangeTitle('week', monday, shift(monday, 6)) });
+  const weeks = monthWeeks(monthStart, monthEnd).map((firstDate) => {
+    const firstIso = iso(firstDate);
+    const label = t('Week {range}', { range: rangeTitle('week', firstDate, shift(firstDate, 6)) });
     const days: (DaySlot | null)[] = Array.from({ length: 7 }, (_, offset) => {
-      const date = shift(monday, offset);
+      const date = shift(firstDate, offset);
       if (date < monthStart || date > monthEnd) {
         return null;
       }
@@ -187,7 +189,7 @@ function buildMonthModel(
         dateLabel: shortDate(date),
       };
     });
-    return { monday, mondayIso, weekNum: weekNumber(monday), label, days };
+    return { firstDate, firstIso, weekNum: weekNumber(firstDate), label, days };
   });
   return { weekdays, weeks };
 }
@@ -201,12 +203,14 @@ export function MonthGrid({
   spotlightWeekIso = null,
 }: MonthGridProps) {
   const language = getLanguage();
+  const preferences = calendarFormat.value;
   const monthStartIso = iso(monthStart);
   const monthEndIso = iso(monthEnd);
   const { weekdays, weeks } = useMemo(() => {
     void language;
+    void preferences;
     return buildMonthModel(monthStartIso, monthEndIso);
-  }, [monthStartIso, monthEndIso, language]);
+  }, [monthStartIso, monthEndIso, language, preferences]);
   const selectedIso = iso(route.anchor);
   const monthAnchorIso = route.monthAnchor ? iso(route.monthAnchor) : undefined;
   const activeWeek = route.view === 'week' ? +weekStart(route.anchor) : null;
@@ -221,17 +225,17 @@ export function MonthGrid({
         ))}
       </div>
       {weeks.map((week) => {
-        const anchorIso = iso(weekAnchor(week.monday, monthStart, route.anchor));
+        const anchorIso = iso(weekAnchor(week.firstDate, monthStart, route.anchor));
         return (
-          <div key={week.mondayIso} class={styles.weekRow}>
+          <div key={week.firstIso} class={styles.weekRow}>
             <WeekBookmark
-              mondayIso={week.mondayIso}
+              firstIso={week.firstIso}
               weekNum={week.weekNum}
               label={week.label}
               anchorIso={anchorIso}
               monthStartIso={monthStartIso}
-              active={activeWeek === +week.monday}
-              spotlight={spotlightWeekIso === week.mondayIso}
+              active={activeWeek === +week.firstDate}
+              spotlight={spotlightWeekIso === week.firstIso}
             />
             <div class={styles.dateGrid}>
               {week.days.map((day, offset) => {

@@ -21,6 +21,55 @@ describe('additive SQLite migrations and backup/restore', () => {
     }
   });
 
+  test('0032 through 0034 preserve usage and settings for all messenger channels', () => {
+    const db = new DatabaseSync(':memory:');
+    handles.push(db);
+    db.exec('PRAGMA foreign_keys=ON');
+    for (const name of readdirSync('migrations')
+      .filter((name) => name.endsWith('.sql') && name < '0032')
+      .sort()) {
+      db.exec(readFileSync(`migrations/${name}`, 'utf8'));
+    }
+    db.exec(
+      "INSERT INTO users(id,language) VALUES('sample','en'); INSERT INTO daily_usage(user_id,channel,did_read,additions,usd_ticks) VALUES('sample','telegram',1,5,7)",
+    );
+    db.exec(readFileSync('migrations/0032_whatsapp.sql', 'utf8'));
+    db.exec("INSERT INTO daily_usage(user_id,channel,additions) VALUES('sample','whatsapp',2)");
+    assert.equal(
+      db.prepare("SELECT voice_language FROM users WHERE id='sample'").get()?.voice_language,
+      null,
+    );
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT channel,additions,usd_ticks FROM daily_usage WHERE user_id='sample' ORDER BY channel",
+        )
+        .all()
+        .map((row) => [row.channel, row.additions, row.usd_ticks]),
+      [
+        ['telegram', 5, 7],
+        ['whatsapp', 2, 0],
+      ],
+    );
+    db.exec(readFileSync('migrations/0033_calendar_format.sql', 'utf8'));
+    db.exec(readFileSync('migrations/0034_discord.sql', 'utf8'));
+    db.exec("INSERT INTO daily_usage(user_id,channel,additions) VALUES('sample','discord',4)");
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT channel,additions,usd_ticks FROM daily_usage WHERE user_id='sample' ORDER BY channel",
+        )
+        .all()
+        .map((row) => [row.channel, row.additions, row.usd_ticks]),
+      [
+        ['discord', 4, 0],
+        ['telegram', 5, 7],
+        ['whatsapp', 2, 0],
+      ],
+    );
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  });
+
   test('preserves legacy records across migrations 0001..latest, enforces composite PK & triggers, and survives SQLite backup/restore', async () => {
     const original = new DatabaseSync(':memory:');
     handles.push(original);

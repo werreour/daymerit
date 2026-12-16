@@ -1,3 +1,4 @@
+import { calendarFormatSchema } from '../../shared/calendar-format.js';
 import { listQuery } from './list-query.js';
 import { fail } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
@@ -77,14 +78,21 @@ async function conditionalNotModified(
 export async function readCalendarOverview(request: Request, calendar: Calendar) {
   const url = new URL(request.url);
   const month = calendarMonth(url.searchParams.get('month'));
+  // Old and background tabs can still render Monday weeks after a preference change.
+  const weekStart = parse(
+    calendarFormatSchema.shape.weekStart,
+    url.searchParams.get('weekStart') ?? 'monday',
+  );
   const cached = await conditionalNotModified(request, calendar, (revision) =>
-    calendar.overviewCacheTag(month, revision),
+    calendar.overviewCacheTag(month, revision, weekStart),
   );
   if (cached) {
     return cached;
   }
-  const overview = await calendar.readOverview(month);
-  return json(overview, 200, { ETag: calendar.overviewCacheTag(month, overview.snapshot) });
+  const overview = await calendar.readOverview(month, weekStart);
+  return json(overview, 200, {
+    ETag: calendar.overviewCacheTag(month, overview.snapshot, weekStart),
+  });
 }
 
 export async function listActivities(request: Request, calendar: Calendar) {

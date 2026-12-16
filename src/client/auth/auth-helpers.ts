@@ -1,3 +1,5 @@
+import { validDiscordUrl } from '../../shared/discord-auth.js';
+import { validWhatsAppUrl } from '../../shared/whatsapp-auth.js';
 import { deriveClientHash } from '../../shared/password-kdf.js';
 import { initEmailPassword, type EmailAuthEndpoint } from '../api/auth.js';
 import { getLanguage } from '../i18n/register.js';
@@ -155,7 +157,22 @@ export function browserContextPayload() {
   };
 }
 
-export function parseTelegramUrl(rawUrl: string | undefined): URL {
+export function parseTelegramUrl(
+  rawUrl: string | undefined,
+  channel: 'telegram' | 'whatsapp' | 'discord' = 'telegram',
+): URL {
+  if (channel === 'discord') {
+    if (!rawUrl || !validDiscordUrl(rawUrl)) {
+      throw Error('Invalid Discord sign-in link');
+    }
+    return new URL(rawUrl);
+  }
+  if (channel === 'whatsapp') {
+    if (!rawUrl || !validWhatsAppUrl(rawUrl)) {
+      throw Error('Invalid WhatsApp sign-in link');
+    }
+    return new URL(rawUrl);
+  }
   const botUrl = new URL(rawUrl || '');
   if (botUrl.protocol !== 'https:' || botUrl.hostname !== 't.me') {
     throw new Error('Invalid Telegram sign-in link');

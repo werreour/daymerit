@@ -3,6 +3,7 @@ import { encodeEventCursor, type CalendarDaySummary } from '../../src/shared/cal
 import {
   accountHeader,
   calendarProfile as makeProfile,
+  deferred,
   makeEvent,
   heldRequest,
 } from './support/api.js';
@@ -74,6 +75,73 @@ test('boot loads only visible month overview without fetching event history, and
   await page.locator('#month-trigger').click();
   await expect(page.locator('#month-options [role="option"]')).toHaveCount(2);
 });
+
+for (const [view, trigger] of [
+  ['day', '[data-date="2026-12-05"]'],
+  ['week', '#dates [data-week]'],
+  ['month', '#month-link'],
+] as const) {
+  test(`mobile ${view} sheet keeps its position when activities arrive`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (!isMobile) {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+    }
+    await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+    const activities = deferred();
+    await page.route('**/api/events**', async (route) => {
+      await activities.promise;
+      await route.continue();
+    });
+    await page.goto('/?month=2026-12');
+    const link = page.locator(trigger).first();
+    if (isMobile) {
+      await link.tap();
+    } else {
+      await link.click();
+    }
+    const sheet = page.locator('#side-panel');
+    const bounds = () =>
+      sheet.evaluate((node) => {
+        const { top, bottom } = node.getBoundingClientRect();
+        return [Math.round(top), Math.round(bottom)];
+      });
+    const scrollPosition = () =>
+      sheet.evaluate((node) => ({
+        page: window.scrollY,
+        offset: node.scrollTop,
+        height: node.scrollHeight,
+        rows: Array.from(node.querySelectorAll('li'), (row) => row.offsetTop),
+      }));
+    let before: Awaited<ReturnType<typeof scrollPosition>>;
+    const height = await page.evaluate(() => window.innerHeight);
+    const position = [Math.round(height * 0.3), height];
+    try {
+      const loading = sheet.getByRole('status');
+      await expect(loading).toHaveText('Loading your calendar…');
+      await expect(loading.locator('[aria-hidden="true"]')).toBeVisible();
+      await expect(loading.locator('li')).toHaveCount(view === 'day' ? 1 : 3);
+      await expect.poll(bounds).toEqual(position);
+      await sheet.evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+      });
+      before = await scrollPosition();
+      if (view === 'week') {
+        expect(before.offset).toBeGreaterThan(0);
+      }
+    } finally {
+      activities.resolve();
+    }
+    await expect(sheet.locator('.event-row').first()).toBeVisible();
+    await expect(sheet.getByRole('status')).toHaveCount(0);
+    expect(await bounds()).toEqual(position);
+    expect(await scrollPosition()).toEqual(before);
+    await sheet.locator('.event-row').last().scrollIntoViewIfNeeded();
+    await expect(sheet.locator('#panel-close')).toBeInViewport();
+  });
+}
 
 test('period totals use overview summaries while event list lazily pages with opaque cursors and retry', async ({
   page,

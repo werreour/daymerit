@@ -1,11 +1,13 @@
 import {
   civilIso as iso,
   addDays as shift,
-  monday as weekStart,
+  startOfWeek,
   monthBounds,
 } from '../../shared/civil-date.js';
 export { civilDate as calendarDate, DAY_MS as oneDay } from '../../shared/civil-date.js';
-export { iso, shift, weekStart };
+export { iso, shift };
+import { browserTimeZone, calendarFormat } from './preferences.js';
+import { clockTime, type WeekStart } from '../../shared/calendar-format.js';
 import { isValidTimeZone } from '../../shared/time-zone.js';
 import {
   cachedDateFormatter,
@@ -18,13 +20,24 @@ import {
 import { getLanguage, getLocale, t } from '../i18n/register.js';
 import type { Activity } from '../api/calendar.js';
 
-export const weekdayNames = () => cachedWeekdayNames(getLanguage(), getLocale());
+export const weekStart = (
+  date: Date,
+  first: WeekStart = calendarFormat.value?.weekStart ?? 'monday',
+) => startOfWeek(date, first);
+export const eventTime = (time: string) => clockTime(time, calendarFormat.value?.time ?? '24h');
+
+export function weekdayNames() {
+  const names = cachedWeekdayNames(getLanguage(), getLocale());
+  return calendarFormat.value?.weekStart === 'sunday'
+    ? [...names.slice(-1), ...names.slice(0, 6)]
+    : names;
+}
 export const scoreLabels = {
   day: 'Points for the day',
   week: 'Points for the week',
   month: 'Points for the month',
 };
-let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let timeZone = browserTimeZone() || 'UTC';
 let dayFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' });
 
 export function setCalendarTimeZone(value: string) {
@@ -82,13 +95,39 @@ export function monthYearParts(date: Date): MonthYearPart[] {
 }
 export const signed = (points: number) =>
   points > 0 ? `+${points}` : String(points).replace('-', '−');
-export const shortDate = (date: Date) => shortDayFormatter(getLocale()).format(date);
-export function bounds({ view, anchor }: Pick<Route, 'view' | 'anchor'>): [Date, Date] {
+export function calendarDayFormatter(order = calendarFormat.value?.date) {
+  const locale = getLocale();
+  if (!order) {
+    return shortDayFormatter(locale);
+  }
+  if (order === 'ymd') {
+    return cachedDateFormatter(['zh', 'ja'].includes(getLanguage()) ? locale : 'sv-SE', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+  }
+  if (getLanguage() === 'en') {
+    return shortDayFormatter(order === 'mdy' ? 'en-US' : 'en-GB');
+  }
+  if (order === 'mdy' || ['zh', 'ja'].includes(getLanguage())) {
+    return cachedDateFormatter(order === 'mdy' ? 'en-US' : 'en-GB', {
+      month: '2-digit',
+      day: '2-digit',
+    });
+  }
+  return shortDayFormatter(locale);
+}
+export const shortDate = (date: Date) => calendarDayFormatter().format(date);
+export function bounds(
+  { view, anchor }: Pick<Route, 'view' | 'anchor'>,
+  first?: WeekStart,
+): [Date, Date] {
   if (view === 'day') {
     return [anchor, anchor];
   }
   if (view === 'week') {
-    const start = weekStart(anchor);
+    const start = weekStart(anchor, first);
     return [start, shift(start, 6)];
   }
   return monthBounds(anchor);
@@ -101,7 +140,10 @@ export function rangeTitle(view: View, start: Date, end: Date) {
   if (view === 'day') {
     return shortDate(start);
   }
-  return shortDayFormatter(getLocale()).formatRange(start, end);
+  if (calendarFormat.value?.date === 'ymd') {
+    return `${shortDate(start)} – ${shortDate(end)}`;
+  }
+  return calendarDayFormatter().formatRange(start, end);
 }
 
 export function panelKind(route: Route | undefined) {
@@ -121,14 +163,14 @@ export function visibleMonthForRoute(route: Route): string {
   return iso(route.monthAnchor ?? route.anchor).slice(0, 7);
 }
 
-export function eventWindowForRoute(route: Route): EventWindow | null {
+export function eventWindowForRoute(route: Route, first?: WeekStart): EventWindow | null {
   const kind = panelKind(route);
   if (kind === 'journal') {
     const day = iso(route.anchor);
     return { key: `${day}..${day}`, from: day, to: day };
   }
   if (kind === 'period') {
-    const [start, end] = bounds(route);
+    const [start, end] = bounds(route, first);
     const from = iso(start);
     const to = iso(end);
     return { key: `${from}..${to}`, from, to };

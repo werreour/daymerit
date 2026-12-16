@@ -1,3 +1,9 @@
+import type { WeekStart } from './calendar-format.js';
+
+export function startOfWeek(date: Date, first: WeekStart) {
+  return first === 'sunday' ? addDays(date, -date.getUTCDay()) : monday(date);
+}
+
 export const DAY_MS = 86_400_000;
 
 export function civilDate(year: number, month: number, day: number): Date {

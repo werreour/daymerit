@@ -1,0 +1,12 @@
+{
+  "en": ["Hi! I’m here from Daymerit", "My verification code is"],
+  "zh": ["你好！我从 Daymerit 来", "我的验证码是"],
+  "es": ["¡Hola! Vengo de Daymerit", "Mi código de verificación es"],
+  "fr": ["Bonjour ! Je viens de Daymerit", "Voici mon code de vérification"],
+  "pt": ["Olá! Venho do Daymerit", "Meu código de verificação é"],
+  "ru": ["Привет! Я из Daymerit", "Вот мой код подтверждения"],
+  "de": ["Hallo! Ich komme von Daymerit", "Hier ist mein Bestätigungscode"],
+  "ja": ["こんにちは！Daymerit から来ました", "認証コードはこちらです"],
+  "it": ["Ciao! Vengo da Daymerit", "Ecco il mio codice di verifica"],
+  "uk": ["Привіт! Я з Daymerit", "Ось мій код підтвердження"]
+}

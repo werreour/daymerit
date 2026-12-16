@@ -16,11 +16,28 @@ import {
 
 const statusSchema = z.object({ status: z.enum(['pending', 'approved', 'denied', 'expired']) });
 
+const approvalCopy = {
+  telegram: {
+    confirm: 'Confirm in Telegram',
+    open: 'Open Telegram',
+    declined: 'Approval was declined in Telegram.',
+  },
+  whatsapp: {
+    confirm: 'Confirm in WhatsApp',
+    open: 'Open WhatsApp',
+    declined: 'Approval was declined in WhatsApp.',
+  },
+  discord: {
+    confirm: 'Confirm in Discord',
+    open: 'Open Discord',
+    declined: 'Couldn’t complete Discord authorization. Please try again.',
+  },
+};
 function TelegramApproval({ prompt }: { prompt: Approval }) {
   const [error, setError] = useState('');
   const { challenge, signal, cancel, complete } = prompt;
   useEffect(() => {
-    if (challenge.channel !== 'telegram') {
+    if (!('botUrl' in challenge)) {
       return;
     }
     let timer: number;
@@ -45,7 +62,7 @@ function TelegramApproval({ prompt }: { prompt: Approval }) {
         }
         setError(
           result.status === 'denied'
-            ? 'Approval was declined in Telegram.'
+            ? approvalCopy[challenge.channel].declined
             : 'This approval request has expired.',
         );
       } catch (reason) {
@@ -69,12 +86,12 @@ function TelegramApproval({ prompt }: { prompt: Approval }) {
     timer = window.setTimeout(poll, 1000);
     return () => clearTimeout(timer);
   }, [challenge, complete, signal]);
-  if (challenge.channel !== 'telegram') {
+  if (!('botUrl' in challenge)) {
     return null;
   }
   return (
     <div class={telegramPrompt}>
-      <p class={settingsNote}>{t('Confirm in Telegram')}</p>
+      <p class={settingsNote}>{t(approvalCopy[challenge.channel].confirm)}</p>
       {error && (
         <p role="alert" class={settingsError}>
           {t(error)}
@@ -86,7 +103,7 @@ function TelegramApproval({ prompt }: { prompt: Approval }) {
         </button>
         {!error && (
           <a class={actionButton} href={challenge.botUrl} target="_blank" rel="noopener noreferrer">
-            {t('Open Telegram')}
+            {t(approvalCopy[challenge.channel].open)}
           </a>
         )}
       </div>
@@ -224,7 +241,9 @@ export function ApprovalDialog() {
         {t('Confirm your identity')}
       </h2>
       {prompt &&
-        (prompt.challenge.channel === 'telegram' ? (
+        (prompt.challenge.channel === 'telegram' ||
+        prompt.challenge.channel === 'whatsapp' ||
+        prompt.challenge.channel === 'discord' ? (
           <TelegramApproval prompt={prompt} />
         ) : (
           <ProofForm key={prompt.challenge.channel} prompt={prompt} />

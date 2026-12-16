@@ -1,6 +1,7 @@
+import type { WeekStart } from '../../../shared/calendar-format.js';
 import { sliceSafe } from '../../../shared/text.js';
 import {
-  monday,
+  startOfWeek,
   addDays,
   clippedCivilIso,
   DAY_MS,
@@ -15,7 +16,11 @@ type Data = Awaited<ReturnType<BotStore['periodData']>>;
 export type RecapPeriod = PointTarget['period'] | number;
 type Entries = Data['priorActivities'];
 
-export function calendarBounds(period: RecapPeriod, day: Date): [Date, Date] {
+export function calendarBounds(
+  period: RecapPeriod,
+  day: Date,
+  weekStart: WeekStart = 'monday',
+): [Date, Date] {
   if (typeof period === 'number') {
     return [addDays(day, 1 - period), day];
   }
@@ -23,18 +28,18 @@ export function calendarBounds(period: RecapPeriod, day: Date): [Date, Date] {
     return monthBounds(day);
   }
   if (period === 'week') {
-    const first = monday(day);
+    const first = startOfWeek(day, weekStart);
     return [first, addDays(first, 6)];
   }
   return [day, day];
 }
 
-function previousPeriods(period: RecapPeriod, start: Date) {
+function previousPeriods(period: RecapPeriod, start: Date, weekStart: WeekStart) {
   const count = typeof period === 'number' ? 1 : { day: 7, week: 4, month: 3 }[period];
   const ranges = [];
   let cursor = start;
   for (let i = 0; i < count; i++) {
-    const [first, last] = calendarBounds(period, addDays(cursor, -1));
+    const [first, last] = calendarBounds(period, addDays(cursor, -1), weekStart);
     if (first.getUTCFullYear() < 1) {
       break;
     }
@@ -46,18 +51,23 @@ function previousPeriods(period: RecapPeriod, start: Date) {
 
 type Range = { first: Date; last: Date };
 
-export function reflectionRanges(period: RecapPeriod, range: Range, target: PointTarget) {
+export function reflectionRanges(
+  period: RecapPeriod,
+  range: Range,
+  target: PointTarget,
+  weekStart: WeekStart = 'monday',
+) {
   const { first, last } = range;
-  const history = previousPeriods(period, first);
-  const [cycleStart] = calendarBounds(target.period, first);
-  const cycles = previousPeriods(target.period, cycleStart);
+  const history = previousPeriods(period, first, weekStart);
+  const [cycleStart] = calendarBounds(target.period, first, weekStart);
+  const cycles = previousPeriods(target.period, cycleStart, weekStart);
   const earliest = Math.min(+(history.at(-1)?.first ?? first), +(cycles.at(-1)?.first ?? first));
   // A week crossing into another month can exceed the summary query bound.
   const historyFrom = clippedCivilIso(
     new Date(Math.max(earliest, +addDays(last, 1 - BOT_PERIOD_SUMMARY_LIMIT))),
   );
   const previousFrom = clippedCivilIso(history[0]?.first ?? first);
-  return { period, range, history, target, historyFrom, previousFrom };
+  return { period, range, history, target, historyFrom, previousFrom, weekStart };
 }
 
 function summarize({ first, last }: Range, summaries: Data['summaries'], target: PointTarget) {
@@ -192,7 +202,7 @@ export function reflectionEvidence(
   ranges: ReturnType<typeof reflectionRanges>,
   now: Date,
 ) {
-  const { period, range, history, target, historyFrom } = ranges;
+  const { period, range, history, target, historyFrom, weekStart } = ranges;
   const { first, last } = range;
   const today = isValidTimeZone(data.timeZone)
     ? parseCivilDate(formatDateTimeInZone(now, data.timeZone).slice(0, 10))
@@ -203,8 +213,8 @@ export function reflectionEvidence(
   const previous = history[0];
   // Judge a weekly target by finished weeks even in a monthly recap.
   const next = today && through < today ? addDays(through, 1) : through;
-  const [cycleStart] = calendarBounds(target.period, next);
-  const cycles = previousPeriods(target.period, cycleStart).filter(
+  const [cycleStart] = calendarBounds(target.period, next, weekStart);
+  const cycles = previousPeriods(target.period, cycleStart, weekStart).filter(
     (span) => clippedCivilIso(span.first) >= historyFrom,
   );
   return {

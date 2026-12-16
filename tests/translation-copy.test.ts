@@ -294,9 +294,9 @@ describe('translation copy, plurals, and Telegram auth localization', () => {
     assert.equal(catalogs.pt['Reset your password'], 'Redefina sua senha');
     assert.equal(emailCopy('pt', true).subject, 'Redefina sua senha');
     assert.ok(
-      catalogs.pt[
-        'Download your activity log and scoring guide as Markdown files in a ZIP archive.'
-      ]?.includes('arquivo ZIP'),
+      catalogs.pt['Activities and scoring guide as Markdown files in a ZIP.']?.includes(
+        'arquivo ZIP',
+      ),
     );
     assert.ok(
       catalogs.pt[

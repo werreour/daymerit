@@ -1,6 +1,12 @@
+import { messengerRequest } from './discord.js';
 import { finishTelegramLogin } from '../../use-cases/auth/telegram-approval.js';
 import { visitDigest } from '../../models/campaign.js';
-import { telegramAuthUrl } from '../../../shared/config.js';
+import {
+  messengerUrl,
+  whatsappConfig,
+  discordConfig,
+  type Messenger,
+} from '../../core/messenger.js';
 import { fail, HttpError } from '../../../shared/errors.js';
 import { sliceSafe } from '../../../shared/text.js';
 import { timestamp } from '../../core/clock.js';
@@ -22,7 +28,7 @@ import { json, readBody } from '../responses.js';
 
 async function loadApprovedProfile(env: Env, session: Session | null): Promise<Profile | null> {
   const userId = sessionUserId(session);
-  const user = userId ? await findUser(env, userId, session?.auth_method === 'telegram') : null;
+  const user = userId ? await findUser(env, userId, session?.auth_method !== 'email') : null;
   return user ? profileForUser(env, user) : null;
 }
 
@@ -79,12 +85,23 @@ export async function readAuthOptions(request: Request, env: Env): Promise<Respo
     agreementId: await agreementId(session),
     email: true,
     telegram: Boolean(env.TELEGRAM_BOT_USERNAME && env.TELEGRAM_BOT_TOKEN),
-    whatsapp: false,
+    ...(discordConfig(env) ? { discord: true } : {}),
+    whatsapp: Boolean(whatsappConfig(env)),
   });
 }
 
-export async function createLoginRequest(request: Request, env: Env): Promise<Response> {
-  if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
+export async function createLoginRequest(
+  request: Request,
+  env: Env,
+  channel: Messenger = 'telegram',
+): Promise<Response> {
+  if (channel === 'discord' && !discordConfig(env)) {
+    fail('Discord is not configured.', 503);
+  }
+  if (channel === 'whatsapp' && !whatsappConfig(env)) {
+    fail('WhatsApp is not configured.', 503);
+  }
+  if (channel === 'telegram' && (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN)) {
     fail('Telegram sign-in is not configured.', 503);
   }
   const client = await readBody(request);
@@ -96,21 +113,32 @@ export async function createLoginRequest(request: Request, env: Env): Promise<Re
     }
   }
   // Reuse an unclaimed pending browser request without rotating the browser cookie.
-  if (existing && sessionStatus(existing) === 'pending' && !existing.telegram_user_id) {
+  if (
+    channel !== 'discord' &&
+    existing &&
+    existing.auth_method === channel &&
+    sessionStatus(existing) === 'pending' &&
+    !existing.telegram_user_id
+  ) {
     const challenge = (await hash(`login-request:${cookieValue(request)}`)).slice(0, 43);
     return json({
       status: 'pending',
       expiresAt: existing.pending_until * 1000,
-      botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
+      botUrl: messengerUrl(env, channel, challenge, client.language),
     });
   }
   const cookie = randomSecret();
-  const challenge = (await hash(`login-request:${cookie}`)).slice(0, 43);
+  const discord =
+    channel === 'discord'
+      ? await messengerRequest(request, env, channel, client.language, cookie)
+      : null;
+  const challenge = discord?.challenge ?? (await hash(`login-request:${cookie}`)).slice(0, 43);
   const now = timestamp();
   const visit = await visitDigest(env, client.campaign);
   await createPendingLoginSession(
     env,
     {
+      channel,
       cookieHash: await hash(cookie),
       requestHash: await hash(challenge),
       now,
@@ -125,7 +153,10 @@ export async function createLoginRequest(request: Request, env: Env): Promise<Re
     {
       status: 'pending',
       expiresAt: (now + PENDING_SECONDS) * 1000,
-      botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
+      botUrl:
+        channel === 'discord'
+          ? discord?.botUrl
+          : messengerUrl(env, channel, challenge, client.language),
     },
     201,
     { 'Set-Cookie': sessionCookie(request, cookie, SESSION_SECONDS) },

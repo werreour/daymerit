@@ -68,6 +68,15 @@ export const globals = css`
       opacity: 0.7;
     }
 
+    :where(input:not([type='hidden']):not([type='radio']):not([type='range']), textarea) {
+      transition:
+        border-color 150ms ease,
+        box-shadow 150ms ease,
+        background-color 150ms ease;
+      &:focus {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 16%, transparent);
+      }
+    }
     :focus-visible {
       outline: 2px solid var(--focus);
       outline-offset: 3px;

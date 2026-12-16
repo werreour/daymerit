@@ -1,3 +1,4 @@
+import { calendarFormat } from './preferences.js';
 import { displayLocale } from '../../shared/i18n/languages.js';
 import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
@@ -21,6 +22,7 @@ import {
   shortDate,
   signed,
   weekdayNames,
+  eventTime,
   type Route,
 } from './model.js';
 import { dayAriaLabel } from './MonthGrid.js';
@@ -31,7 +33,7 @@ const LOADING_INDICATOR_DELAY_MS = 200;
 
 export interface EventPagination {
   windowKey: string | null;
-  knownEmpty: boolean;
+  rowCounts: readonly number[] | null;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -158,7 +160,9 @@ function EventRows({ route, list, example }: { route: Route; list: Activity[]; e
                   className={cx(styles.eventRow, 'event-row')}
                   dataEvent={event.id}
                 >
-                  <time class={styles.eventTime}>{event.time}</time>
+                  <time class={styles.eventTime} data-clock={calendarFormat.value?.time}>
+                    {eventTime(event.time)}
+                  </time>
                   <span class={styles.eventTitle}>{event.title}</span>
                   <span
                     class={cx(styles.eventPoints, event.points < 0 && styles.eventPointsNegative)}
@@ -175,6 +179,55 @@ function EventRows({ route, list, example }: { route: Route; list: Activity[]; e
   );
 }
 
+function ActivityLoading({
+  journal,
+  rowCounts,
+  visible,
+}: {
+  journal: boolean;
+  rowCounts: readonly number[];
+  visible: boolean;
+}) {
+  if (!sessionStore.compact.value) {
+    return visible ? (
+      <p class={cx(panelNote, styles.panelReveal)} role="status">
+        {t('Loading your calendar…')}
+      </p>
+    ) : null;
+  }
+  return (
+    <div
+      role="status"
+      class={cx(styles.activityLoading, visible && styles.panelReveal)}
+      style={visible ? undefined : { visibility: 'hidden' }}
+    >
+      <p>{t('Loading your calendar…')}</p>
+      <div aria-hidden="true">
+        {rowCounts.map((count, group) => (
+          <div key={group} style={{ display: 'contents' }}>
+            {!journal && (
+              <h4 class={styles.eventDate}>
+                <span class={styles.skeletonDate} />
+              </h4>
+            )}
+            <ul class={cx(styles.eventList, journal && styles.eventListNoTopBorder)}>
+              {Array.from({ length: count }, (_, row) => (
+                <li key={row}>
+                  <div class={cx(styles.eventRow, styles.skeletonRow)}>
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function EventGroups({
   route,
   list,
@@ -184,22 +237,22 @@ function EventGroups({
   list: Activity[];
   pagination: EventPagination;
 }) {
-  const showLoading = useDelayedLoading(
-    pagination.loading && !pagination.knownEmpty,
-    pagination.windowKey,
-  );
+  const knownEmpty = pagination.rowCounts?.length === 0;
+  const showLoading = useDelayedLoading(pagination.loading && !knownEmpty, pagination.windowKey);
   const revealAsync = useAsyncReveal(pagination.windowKey, pagination.loading);
 
   if (!list.length) {
     if (pagination.loading) {
-      if (pagination.knownEmpty) {
+      if (knownEmpty) {
         return <p class={panelNote}>{t('No entries yet.')}</p>;
       }
-      return showLoading ? (
-        <p class={cx(panelNote, styles.panelReveal)} role="status">
-          {t('Loading your calendar…')}
-        </p>
-      ) : null;
+      return (
+        <ActivityLoading
+          journal={panelKind(route) === 'journal'}
+          rowCounts={pagination.rowCounts ?? [3]}
+          visible={showLoading}
+        />
+      );
     }
     if (pagination.error) {
       return (
@@ -216,7 +269,7 @@ function EventGroups({
       );
     }
     return (
-      <p class={cx(panelNote, revealAsync && !pagination.knownEmpty && styles.panelReveal)}>
+      <p class={cx(panelNote, revealAsync && !knownEmpty && styles.panelReveal)}>
         {t('No entries yet.')}
       </p>
     );
@@ -304,11 +357,11 @@ export function EventDetailPanel({
     <>
       {!hideHeading ? (
         <>
-          <p class={panelEyebrow}>{`${shortDate(route.anchor)} · ${event.time}`}</p>
+          <p class={panelEyebrow}>{`${shortDate(route.anchor)} · ${eventTime(event.time)}`}</p>
           <h2 class={panelTitle}>{event.title}</h2>
         </>
       ) : (
-        <p class={styles.detailMeta}>{`${shortDate(route.anchor)} · ${event.time}`}</p>
+        <p class={styles.detailMeta}>{`${shortDate(route.anchor)} · ${eventTime(event.time)}`}</p>
       )}
       <span
         class={cx(

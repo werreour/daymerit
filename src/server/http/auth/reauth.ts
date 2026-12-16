@@ -1,3 +1,4 @@
+import { messengerRequest } from './discord.js';
 import {
   insertTelegramProof,
   readTelegramProof,
@@ -7,8 +8,8 @@ import {
 } from '../../models/identity-approvals.js';
 import { z } from 'zod';
 import { parse } from '../../../shared/schemas.js';
-import { telegramAuthUrl } from '../../../shared/config.js';
-import { failCode } from '../../../shared/errors.js';
+import { whatsappConfig, discordConfig, type Messenger } from '../../core/messenger.js';
+import { fail, failCode } from '../../../shared/errors.js';
 import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
 import { clientProof, mailSecret, randomSecret, wrapClientHash } from '../../core/passwords.js';
@@ -28,19 +29,30 @@ export async function beginTelegramProof(
   user: User,
   session: Session,
   purpose: 'reauth' | 'unlink',
+  channel: Messenger = 'telegram',
 ) {
-  const identity = await findTelegramIdForUser(env, user.id);
+  const identity = await findTelegramIdForUser(env, user.id, channel);
   if (
     !identity ||
-    !allowPreviewTelegram(env, identity) ||
-    !env.TELEGRAM_BOT_USERNAME ||
-    !env.TELEGRAM_BOT_TOKEN
+    (channel === 'discord'
+      ? !discordConfig(env)
+      : channel === 'whatsapp'
+        ? !whatsappConfig(env)
+        : !allowPreviewTelegram(env, identity) ||
+          !env.TELEGRAM_BOT_USERNAME ||
+          !env.TELEGRAM_BOT_TOKEN)
   ) {
+    if (channel === 'whatsapp') {
+      fail('WhatsApp is not configured.', 409);
+    }
+    if (channel === 'discord') {
+      fail('Discord is not configured.', 409);
+    }
     failCode('TELEGRAM_UNAVAILABLE', 409);
   }
   const now = timestamp();
   const expires = now + PENDING_SECONDS;
-  const challenge = randomSecret();
+  const { challenge, botUrl } = await messengerRequest(request, env, channel, user.language);
   await insertTelegramProof(env, {
     cookie_hash: await hash(randomSecret()),
     request_hash: await hash(challenge),
@@ -54,14 +66,15 @@ export async function beginTelegramProof(
     purpose,
     target_user_id: user.id,
     telegram_user_id: identity,
+    auth_method: channel,
   });
   return json(
     {
       status: 'approval_required',
-      channel: 'telegram',
+      channel,
       challenge,
       account: user.id,
-      botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
+      botUrl,
       expiresAt: expires * 1000,
     },
     202,
@@ -77,6 +90,29 @@ export async function readProofStatus(request: Request, env: Env, user: User, se
   return json({ status: row?.status ?? 'expired' });
 }
 
+export async function linkedMessenger(env: Env, user: User, session: Session) {
+  const preferred = session.auth_method;
+  const order: Messenger[] = ['telegram', 'whatsapp', 'discord'];
+  if (preferred === 'discord' || preferred === 'whatsapp') {
+    order.unshift(preferred);
+  }
+  for (const channel of new Set(order)) {
+    const configured =
+      channel === 'discord'
+        ? discordConfig(env)
+        : channel === 'whatsapp'
+          ? whatsappConfig(env)
+          : env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_USERNAME;
+    if (!configured) {
+      continue;
+    }
+    const identity = await findTelegramIdForUser(env, user.id, channel);
+    if (identity && (channel !== 'telegram' || allowPreviewTelegram(env, identity))) {
+      return channel;
+    }
+  }
+  return null;
+}
 const renewal = z.strictObject({
   method: z.enum(['default', 'telegram']).optional(),
   clientHash: z.string().optional(),
@@ -90,7 +126,12 @@ export async function renewSession(request: Request, env: Env, user: User, sessi
     credentials?.password_scheme !== 'pbkdf2-hmac-v1' ||
     !credentials.verified_at
   ) {
-    return beginTelegramProof(request, env, user, session, 'reauth');
+    const channel =
+      input.method === 'telegram' ? 'telegram' : await linkedMessenger(env, user, session);
+    if (!channel) {
+      fail('Sign in again before changing linked accounts.', 409);
+    }
+    return beginTelegramProof(request, env, user, session, 'reauth', channel);
   }
   if (!allowPreviewEmail(env, credentials.email)) {
     failCode('ACCOUNT_UNAVAILABLE', 403);

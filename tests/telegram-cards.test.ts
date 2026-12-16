@@ -5,6 +5,7 @@ import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
 import { beforeAll, test, vi } from 'vitest';
 import { createTestBotService, createTestTelegramServices, fixture } from './support.js';
 import { processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
+import { DiscordClient } from '../src/server/use-cases/bot/discord-client.js';
 import { periodStats } from '../src/server/use-cases/bot/period-stats.js';
 import { createTelegramRuntime } from '../src/server/use-cases/bot/runtime.js';
 import { statisticsSvg } from '../src/server/use-cases/bot/statistics-card.js';
@@ -30,6 +31,27 @@ beforeAll(async () => {
     default: new Uint8Array(readFileSync('src/server/fonts/calendar-cjk.ttf')).buffer,
   }));
   await import('../src/server/worker.js');
+});
+
+test('Sunday weeks align chart totals and prior periods without shifting rolling windows', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { store, profile } = await createTestBotService(env, '5644');
+  sqlite
+    .prepare('UPDATE users SET calendar_format=? WHERE id=?')
+    .run(JSON.stringify({ date: 'mdy', time: '12h', weekStart: 'sunday' }), profile.id);
+  sqlite
+    .prepare('INSERT INTO events(id,date,time,title,points,user_id) VALUES(?,?,?,?,?,?)')
+    .run('run', '2026-12-13', '18:30', 'Run', 4, profile.id);
+  const week = await periodStats(store, 'week', '2026-12-14');
+  assert.deepEqual([week.from, week.to, week.totalPoints], ['2026-12-13', '2026-12-19', 4]);
+  assert.equal(week.reflectionEvidence.previousPeriods[0]?.from, '2026-12-06');
+  const rolling = await periodStats(store, 7, '2026-12-14');
+  assert.equal(rolling.from, '2026-12-08');
+  const day = await periodStats(store, 'day', '2026-12-13');
+  assert.match(statisticsSvg(day, 'English'), /6:30 PM/);
 });
 
 test('period charts isolate accounts and distinguish zero, missing and negative days across month boundaries', async ({
@@ -966,4 +988,55 @@ test('long localized prose keeps the chart and malformed captions fall back to v
   assert.equal(direct.output[0]?.telegramReflection, undefined);
   const fallback = unpackRecap(modelReply({ caption: 'malformed' }), stats, 'en');
   assert.equal(outputText(fallback), 'December 2026 · **3 points**');
+});
+
+test('Discord delivers a PNG with a caption and separate reflection without pinging mentions', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { store } = await createTestBotService(env, '5645');
+  const data = await periodStats(store, 'week', '2026-12-14');
+  const delivered: string[] = [];
+  const provider: typeof fetch = async (_url, init) => {
+    if (init?.body instanceof FormData) {
+      const file = init.body.get('files[0]');
+      assert.ok(file instanceof Blob);
+      assert.deepEqual(
+        [...new Uint8Array(await file.slice(0, 4).arrayBuffer())],
+        [137, 80, 78, 71],
+      );
+      const payload = init.body.get('payload_json');
+      assert.ok(typeof payload === 'string');
+      delivered.push(payload);
+    } else {
+      assert.ok(typeof init?.body === 'string');
+      delivered.push(init.body);
+    }
+    return Response.json({});
+  };
+  const client = new DiscordClient(
+    { token: 'test', appId: '111111111111111111' },
+    '123456789012345678',
+    provider,
+    async () => {},
+  );
+  const checkpoints: number[] = [];
+  const chart = {
+    data,
+    reflection: 'Reflection',
+    sentParts: 0,
+    checkpoint: async (n: number) => {
+      checkpoints.push(n);
+    },
+  };
+  await client.reply('**Weekly** @everyone', [], 'en', chart);
+  assert.equal(delivered.length, 2);
+  assert.match(delivered[0] ?? '', /\*\*Weekly\*\*/);
+  assert.ok(delivered[0]?.includes('"allowed_mentions":{"parse":[]}'));
+  assert.ok(delivered[1]?.includes('Reflection'));
+  assert.deepEqual(checkpoints, [1]);
+  await client.reply('Summary', [], 'en', { ...chart, sentParts: 1 });
+  assert.equal(delivered.length, 3);
+  assert.equal(delivered[2], delivered[1]);
 });

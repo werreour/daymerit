@@ -1,9 +1,10 @@
+import { messengerRequest, discordCalendarConflict } from './discord.js';
 import {
   deleteAccountRequestSchema,
   emailChangeRequestSchema,
   isValidAccountDeleteConfirmation,
 } from '../../../shared/account-api.js';
-import { telegramAuthUrl } from '../../../shared/config.js';
+import type { Messenger } from '../../core/messenger.js';
 import { failCode, fail, HttpError } from '../../../shared/errors.js';
 import { parse } from '../../../shared/schemas.js';
 import { timestamp } from '../../core/clock.js';
@@ -28,7 +29,7 @@ import { deleteAccount, languageCode, profileForUser } from '../../models/users.
 import { emailValue, findAccountEmailByUserId } from '../../use-cases/auth/email-challenges.js';
 import { enforceEmailAttachLimits } from '../middlewares/rate-limit.js';
 import { sessionCookie } from '../middlewares/session.js';
-import { beginTelegramProof, requireEmailApproval } from './reauth.js';
+import { beginTelegramProof, requireEmailApproval, linkedMessenger } from './reauth.js';
 import { requestMetadata } from './telegram.js';
 import {
   queueMail,
@@ -58,12 +59,17 @@ export async function startEmailAttachment(
   return json({ status: 'check_email' }, 202);
 }
 
-export async function startTelegramLink(request: Request, env: Env, user: User): Promise<Response> {
-  if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
+export async function startTelegramLink(
+  request: Request,
+  env: Env,
+  user: User,
+  channel: Messenger = 'telegram',
+): Promise<Response> {
+  if (channel === 'telegram' && (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN)) {
     failCode('TELEGRAM_UNAVAILABLE', 503);
   }
   const profile = await profileForUser(env, user);
-  const challenge = randomSecret();
+  const { challenge, botUrl } = await messengerRequest(request, env, channel, profile.language);
   const now = timestamp();
 
   await pruneExpiredSessions(env, now);
@@ -76,10 +82,11 @@ export async function startTelegramLink(request: Request, env: Env, user: User):
       targetEmail: profile.email || '',
     }),
     targetUserId: user.id,
+    channel,
   });
   return json({
     challenge,
-    botUrl: telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge),
+    botUrl,
     expiresAt: (now + PENDING_SECONDS) * 1000,
   });
 }
@@ -88,12 +95,16 @@ export async function readTelegramLinkStatus(
   request: Request,
   env: Env,
   userId: string,
+  channel: Messenger = 'telegram',
 ): Promise<Response> {
   const challenge = new URL(request.url).searchParams.get('challenge') || '';
   const requestHash = await hash(challenge);
-  const link = await findLinkSessionStatus(env, requestHash, userId);
+  const link = await findLinkSessionStatus(env, requestHash, userId, channel);
   const expired = !link || (link.status === 'pending' && link.pending_until <= timestamp());
   const status = expired ? 'expired' : link.status;
+  if (channel === 'discord' && status === 'denied' && link?.calendarConflict === 1) {
+    fail(discordCalendarConflict, 409);
+  }
   return json({ status });
 }
 
@@ -102,6 +113,7 @@ export async function disconnectTelegram(
   env: Env,
   user: User,
   session: Session,
+  channel: Messenger = 'telegram',
 ): Promise<Response> {
   const verified = await hasVerifiedEmail(env, user.id);
   if (!verified) {
@@ -109,13 +121,14 @@ export async function disconnectTelegram(
   }
   const challenge = request.headers.get('Daymerit-Approval');
   if (!challenge) {
-    return beginTelegramProof(request, env, user, session, 'unlink');
+    return beginTelegramProof(request, env, user, session, 'unlink', channel);
   }
   const unlinked = await deleteTelegramLink(
     env,
     user.id,
     session.cookie_hash,
     await hash(challenge),
+    channel,
   );
   if (!unlinked) {
     const stillVerified = await hasVerifiedEmail(env, user.id);
@@ -133,8 +146,8 @@ export async function removeEmail(
   user: User,
   session: Session,
 ): Promise<Response> {
-  const telegramId = await findTelegramIdForUser(env, user.id);
-  if (!telegramId) {
+  const channel = await linkedMessenger(env, user, session);
+  if (!channel) {
     failCode('TELEGRAM_MISSING', 409);
   }
   const current = await findAccountEmailByUserId(env, user.id);
@@ -146,13 +159,19 @@ export async function removeEmail(
     return approval;
   }
   const noticeId = crypto.randomUUID();
-  const removed = await deleteAccountEmail(env, user.id, session.cookie_hash, {
-    email: current.email,
-    noticeId,
-    challenge: approval.challenge,
-  });
+  const removed = await deleteAccountEmail(
+    env,
+    user.id,
+    session.cookie_hash,
+    {
+      email: current.email,
+      noticeId,
+      challenge: approval.challenge,
+    },
+    channel,
+  );
   if (!removed) {
-    const linked = await findTelegramIdForUser(env, user.id);
+    const linked = await findTelegramIdForUser(env, user.id, channel);
     if (!linked) {
       failCode('TELEGRAM_MISSING', 409);
     }

@@ -45,7 +45,7 @@ function formatBrowserDetails(result: TelegramAuthInspectResult, language: strin
   return fields.map(([label, value]) => `${label} · ${value || unavailable}`).join('\n');
 }
 
-function formatAuthPrompt(result: TelegramAuthInspectResult, language: string): string {
+export function formatAuthPrompt(result: TelegramAuthInspectResult, language: string): string {
   const info = result.metadata;
   const linking = result.purpose === 'link';
   const copy = telegramAuthCopy(language, result.purpose);

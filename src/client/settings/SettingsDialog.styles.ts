@@ -123,24 +123,96 @@ export const settingsClose = css`
   }
 `;
 
-export const settingsSection = css`
-  display: grid;
-  gap: 12px;
-  margin-top: 28px;
+export const groupLabel = css`
+  margin: 24px 2px 8px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.4;
+`;
 
-  > h3 {
-    margin: 0;
+export const group = css`
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+  > * + * {
+    box-shadow: inset 0 1px var(--line);
   }
-
-  > h3:not(:first-child) {
+  fieldset + & {
     margin-top: 16px;
   }
 `;
 
+export const linkRow = css`
+  && {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 12px 14px;
+    text-align: left;
+    background: var(--surface);
+    font-size: 15px;
+    font-weight: 550;
+    line-height: 1.35;
+    border-radius: 13px;
+    ${tapTransition}
+  }
+  .${icon} {
+    flex: none;
+    color: var(--muted);
+    width: 19px;
+  }
+  .${icon}:last-child {
+    width: 15px;
+  }
+  .${group} > && {
+    border-radius: 0 0 14px 14px;
+  }
+  h3 + && {
+    border: 1px solid var(--line);
+  }
+  @media (hover: hover) {
+    &&:hover {
+      background: var(--paper);
+    }
+  }
+`;
+
+export const rowCopy = css`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 12px;
+  overflow-wrap: anywhere;
+  span + span {
+    font-size: 14px;
+    font-weight: 450;
+    color: var(--muted);
+  }
+`;
+
+export const settingsSection = css`
+  padding: 4px 14px 14px;
+`;
 export const settingsNote = css`
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 0 31px;
+`;
+export const notice = css`
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
 `;
 
 export const connectionsLinkCard = css`
@@ -269,8 +341,27 @@ export const settingsLanguageValue = css`
 `;
 
 export const dataExportButton = css`
-  width: 100%;
-  min-height: 48px;
+  && {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    font-size: 15px;
+    font-weight: 550;
+    padding: 0;
+    background: transparent;
+  }
+  svg {
+    width: 19px;
+    color: var(--muted);
+    flex: none;
+  }
+  @media (hover: hover) {
+    &&:hover {
+      color: var(--positive);
+    }
+  }
 `;
 
 export const exportStatus = css`
@@ -280,9 +371,8 @@ export const exportStatus = css`
 `;
 
 export const settingsLegal = css`
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 4px;
 
   a {
     text-decoration: underline;
@@ -315,9 +405,8 @@ export const settingsError = css`
 `;
 
 export const dangerSection = css`
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding: 0;
 `;
 
 export const dangerDisclosure = css`
@@ -329,9 +418,8 @@ export const dangerDisclosure = css`
     width: 100%;
     min-height: 48px;
     padding: 0 16px;
-    border: 1px solid var(--danger-line);
     border-radius: 10px;
-    background: var(--dark-danger-soft, #fbf3f1);
+    background: transparent;
     color: var(--negative);
     font-size: 14px;
     font-weight: 550;

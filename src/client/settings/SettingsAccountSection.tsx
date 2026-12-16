@@ -11,7 +11,6 @@ import { getLanguage, t } from '../i18n/register.js';
 import { icon } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './SettingsAccountSection.styles.js';
-import { settingsSection } from './SettingsDialog.styles.js';
 
 export interface SettingsAccountSectionProps {
   profile: Profile | null;
@@ -58,7 +57,12 @@ function useEmailChangeAndRemove(
   const [removingEmail, setRemovingEmail] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const wasOpenRef = useRef(false);
-  const canRemoveEmail = Boolean(profile?.email && profile.telegram);
+  const canRemoveEmail = Boolean(
+    profile?.email &&
+    (profile.telegram ||
+      (profile.discord?.implemented && profile.discord.linked) ||
+      (profile.whatsapp.implemented && profile.whatsapp.linked)),
+  );
 
   useLayoutEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -277,12 +281,16 @@ function ChangeEmailDisclosure({
 }
 
 function RemoveEmailConfirmBox({
+  discord,
+  whatsapp,
   busy,
   confirmButtonRef,
   cancelButtonRef,
   onCancel,
   onConfirm,
 }: {
+  discord: boolean;
+  whatsapp: boolean;
   busy: boolean;
   confirmButtonRef: { current: HTMLButtonElement | null };
   cancelButtonRef: { current: HTMLButtonElement | null };
@@ -291,7 +299,15 @@ function RemoveEmailConfirmBox({
 }) {
   return (
     <div id="remove-email-confirm-box" class={styles.removeEmailConfirm}>
-      <p class={styles.removeConfirmText}>{t('You can still sign in with Telegram.')}</p>
+      <p class={styles.removeConfirmText}>
+        {t(
+          discord
+            ? 'You can still sign in with Discord.'
+            : whatsapp
+              ? 'You can still sign in with WhatsApp.'
+              : 'You can still sign in with Telegram.',
+        )}
+      </p>
       <div class={styles.removeEmailActions}>
         <button
           ref={confirmButtonRef}
@@ -341,7 +357,11 @@ function AddEmailDisclosure({
       hidden={hidden}
     >
       <summary>
-        <span>{t('Add email (optional)')}</span>
+        <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="3" />
+          <path d="m4 7 8 6 8-6" />
+        </svg>
+        <span>{t('Add email')}</span>
         <svg class={icon} aria-hidden="true">
           <use href="#icon-down" />
         </svg>
@@ -526,7 +546,7 @@ function EmailAccountHeader({
   isVerified: boolean;
 }) {
   return (
-    <div class={styles.accountRowHeader}>
+    <div class={styles.accountRowHeader} hidden={!hasEmail}>
       <span id="account-email-label" class={styles.accountFieldLabel}>
         {t('Email')}
       </span>
@@ -534,7 +554,6 @@ function EmailAccountHeader({
         {email ?? ''}
         {isVerified ? <span class={styles.verifiedMark}>{' ✓'}</span> : null}
       </p>
-      {!hasEmail && <p class={styles.accountEmptyValue}>{t('No email linked')}</p>}
     </div>
   );
 }
@@ -585,7 +604,11 @@ function EmailAccountBlock({
   });
 
   return (
-    <div class={styles.accountRow} role="group" aria-labelledby="account-email-label">
+    <div
+      class={hasEmail ? styles.accountRow : styles.emptyEmail}
+      role="group"
+      aria-label={t('Email')}
+    >
       <EmailAccountHeader email={profile?.email} hasEmail={hasEmail} isVerified={isVerified} />
       <p
         id="account-email-status"
@@ -612,6 +635,10 @@ function EmailAccountBlock({
       )}
       {hasEmail && email.confirmingRemove && email.canRemoveEmail && (
         <RemoveEmailConfirmBox
+          discord={Boolean(
+            !profile?.telegram && profile?.discord?.implemented && profile.discord.linked,
+          )}
+          whatsapp={!profile?.telegram}
           busy={email.removingEmail}
           confirmButtonRef={removeControls.confirmRemoveButtonRef}
           cancelButtonRef={removeControls.cancelRemoveButtonRef}
@@ -632,17 +659,14 @@ export function SettingsAccountSection({
   const openLifetime = useAbortLifetime(open);
 
   return (
-    <section id="account-settings" class={settingsSection} hidden={!profile}>
-      <h3>{t('Your account')}</h3>
-      <div class={styles.accountCard}>
-        <EmailAccountBlock
-          profile={profile}
-          open={open}
-          openLifetime={openLifetime}
-          onProfileChange={onProfileChange}
-          onError={onError}
-        />
-      </div>
+    <section id="account-settings" hidden={!profile}>
+      <EmailAccountBlock
+        profile={profile}
+        open={open}
+        openLifetime={openLifetime}
+        onProfileChange={onProfileChange}
+        onError={onError}
+      />
     </section>
   );
 }

@@ -565,7 +565,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     assert.equal(bootstrapCopy.pt.updating, 'Atualizando…');
     assert.ok(bootstrapCopy.pt.updateFailed.includes('Verifique sua conexão'));
 
-    assert.equal(catalogs.zh['Your data'], '您的数据');
+    assert.equal(catalogs.zh['Account and data'], '账户与数据');
     assert.ok(
       catalogs.zh[
         "Before closing Daymerit or deleting an account for inactivity, we will give at least one month's notice so you can download your data."
@@ -591,9 +591,9 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     assert.ok(catalogs.fr['Verify your email']?.includes('e\u2011mail'));
     assert.equal(catalogs.pt['Paste the connection URL'], 'Cole a URL de conexão');
     assert.ok(
-      catalogs.pt[
-        'Download your activity log and scoring guide as Markdown files in a ZIP archive.'
-      ]?.includes('o guia de pontos'),
+      catalogs.pt['Activities and scoring guide as Markdown files in a ZIP.']?.includes(
+        'o guia de pontos',
+      ),
     );
     assert.ok(
       catalogs.ru[

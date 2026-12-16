@@ -146,7 +146,7 @@ npm run docs:build           # Static output and internal-link validation
 
 Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, Git LFS hook/fork-PR caveats (including why `HUSKY=0` or `--no-verify` skips LFS uploads), and documentation publishing.
 
-Scoring guides and new activities follow the account's preferred language when starting fresh or continue in their existing language, unless you explicitly instruct another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The app interface supports ten languages, and signed-in users can change or remove their email (when Telegram is linked) or permanently delete their account from Settings. WhatsApp, calendar merging, and offline record editing are not implemented. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
+Scoring guides and new activities follow the account's preferred language when starting fresh or continue in their existing language, unless you explicitly instruct another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The app interface supports ten languages, and signed-in users can change or remove their email (when an available messenger is linked) or permanently delete their account from Settings. Telegram, WhatsApp and Discord are optional and require separate provider setup. Calendar merging and offline record editing are unavailable. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
 
 ## Updating a fork
 

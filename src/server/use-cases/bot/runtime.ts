@@ -42,6 +42,7 @@ export interface TelegramBotServices {
     language: string,
   ) => Promise<
     BotService & {
+      voiceLanguageSet?: boolean;
       transcribe?: (audio: TelegramAudio) => Promise<string | null>;
       prepareTelegram?: (request: TelegramRequest) => Promise<string | null>;
     }
@@ -219,7 +220,10 @@ async function handleMessage(
       ai,
       ...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
       send: delivery.send,
-      telegram: delivery.telegram,
+      telegram: {
+        ...delivery.telegram,
+        preferAccountLanguage: Boolean(audio && accountService.voiceLanguageSet),
+      },
     });
   } finally {
     delivery.stop();

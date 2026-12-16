@@ -1,3 +1,4 @@
+import type { WeekStart } from '../../shared/calendar-format.js';
 import { z } from 'zod';
 import {
   CALENDAR_PAGE_DEFAULT_LIMIT,
@@ -36,8 +37,8 @@ export interface EventsQuery {
   limit?: number | undefined;
 }
 
-export function calendarOverviewPath(month: string): string {
-  return `/api/calendar?month=${encodeURIComponent(month)}`;
+export function calendarOverviewPath(month: string, weekStart: WeekStart = 'monday'): string {
+  return `/api/calendar?month=${encodeURIComponent(month)}&weekStart=${weekStart}`;
 }
 
 export function eventsPagePath({ from, to, cursor, snapshot, limit }: EventsQuery = {}): string {
@@ -63,11 +64,12 @@ export function eventsPagePath({ from, to, cursor, snapshot, limit }: EventsQuer
 
 export function getCalendarOverview(params: {
   month: string;
+  weekStart?: WeekStart | undefined;
   expectedAccount: string;
   etag?: string | null | undefined;
   signal?: AbortSignal | undefined;
 }): Promise<ConditionalResult<CalendarOverview>> {
-  return requestConditionalJson(calendarOverviewPath(params.month), {
+  return requestConditionalJson(calendarOverviewPath(params.month, params.weekStart), {
     schema: calendarOverviewSchema,
     expectedAccount: params.expectedAccount,
     etag: params.etag,

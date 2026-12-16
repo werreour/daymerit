@@ -104,6 +104,37 @@ Built-in safety checks in `scripts/dev/telegram.ts`:
 - Forwards updates to `${AUTH_API_URL || 'http://127.0.0.1:8766'}/webhook` with `X-Telegram-Bot-Api-Secret-Token` and a 120-second timeout.
 - Stops immediately on Telegram HTTP `409` if another poller is running against the same bot.
 
+## Local Discord bot
+
+1. Create a dedicated test application in the [Discord Developer Portal](https://discord.com/developers/applications). Enable User Install with `applications.commands` and Guild Install with `bot` and `applications.commands`. Leave privileged Gateway intents off. Open the **Install Link** from the Installation page and choose **Add to My Apps**. A personal install supports commands and ordinary DMs without a shared server. To open the conversation, visit `https://discord.com/users/<application_id>` and choose **Message**.
+2. In the ignored `.env` file, set `DISCORD_APPLICATION_ID` and `DISCORD_PUBLIC_KEY` from General Information and `DISCORD_BOT_TOKEN` from Bot. Set `XAI_API_KEY` for conversation and voice. Keep the bot token private.
+3. Run `npm run dev` to build the app, apply local migrations and start Wrangler on port 8766. Install `cloudflared` and run `npm run discord:dev` in another terminal. Use the temporary HTTPS URL followed by `/webhook/discord` as the **Interactions Endpoint URL** in General Information. Save it again after restarting the tunnel.
+4. Under **OAuth2 → Redirects**, add `http://127.0.0.1:8766/api/auth/discord/callback`. Use the same host when opening Daymerit. Daymerit uses S256 PKCE without a client secret. If Discord rejects the exchange, check the exact redirect URI and the Public Client setting. Run `npm run discord:commands` once for the test application to register the private `/start` command.
+5. For an existing calendar, sign in first and select **Connections → Messengers → Discord → Connect**. For a new calendar, choose **Continue with Discord** at sign-in. Authorize the app in Discord. Daymerit requests identity and personal command installation using OAuth2 with PKCE. The original window updates automatically. Complete any registration terms there.
+6. Send `/start` in the DM and wait for confirmation before sending text or voice. After 15 minutes without a new message, use **Resume conversation** or `/start` before sending more. Messages sent during the pause are ignored. Starting from the bot and accepting the terms before linking will create a separate account.
+
+## Local WhatsApp test number
+
+Use a dedicated Meta test app and test recipient. The WhatsApp adapter stays disabled until all six WhatsApp fields and `XAI_API_KEY` are set in the ignored `.env` file. Keep the token and app secret private.
+
+1. Fill in `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_BUSINESS_ACCOUNT_ID` and `WHATSAPP_PHONE_NUMBER_ID` from Meta. Put the test sender's international number, digits only, in `WHATSAPP_PHONE_NUMBER`. The ID and the phone number are separate values. Add your own account as an allowed test recipient in Meta.
+2. Generate a random verification token of at least 32 characters and save it as `WHATSAPP_VERIFY_TOKEN`. Use the same value in Meta's webhook setup.
+3. Start `npm run dev`. Install `cloudflared` and run `npm run whatsapp:dev` in another terminal. It opens a temporary HTTPS tunnel to the dedicated loopback listener on port 8768. Keep port 8766 private because it serves local email previews.
+4. Configure the test app's WhatsApp callback using the tunnel URL followed by `/webhook/whatsapp`. Subscribe to `messages` and connect the app to the test WhatsApp Business Account. After each tunnel restart, update the callback URL in Meta, verify it again with the same verification token and check the `messages` subscription. A change of URL alone does not require a new access token.
+5. To reuse an existing local calendar, sign in first, then open **Connections → Messengers → WhatsApp → Connect**. Open WhatsApp, send the prefilled message and approve the request. Accepting registration in a new chat creates a separate calendar.
+
+The signed webhook reaches local Wrangler. Replies and voice processing use live Meta and xAI services. Calendar links use the local public URL, which only works on the development machine. Stop the tunnel with Ctrl+C and remove the temporary callback in Meta after testing.
+
+For repeated tests, use a dedicated Employee system user with access limited to the test app and its WhatsApp assets. Request `whatsapp_business_messaging` and `whatsapp_business_management`. Check the token expiration when issuing it. Replace expired or revoked tokens in `.env` and restart the Worker.
+
+Send `/help` from the allowed recipient and check for a reply in WhatsApp. For an unlinked number, the registration prompt confirms delivery. Leave it unanswered if you plan to link an existing calendar.
+
+- Run `npm run whatsapp:health` for a read-only check. A test account can report `BLOCKED` for business-initiated sends while replies to incoming messages still work.
+- For `WhatsApp delivery failed` with code `10`, check the system user's permissions on **both** the test WhatsApp account and the linked test messaging account. Template access alone does not allow sending. Meta may bundle sending with user management and payment information access on the linked account. Review that scope before granting it.
+- For `WhatsApp delivery rejected`, Meta accepted the API call and reported failure later in a status webhook.
+
+See the [account reference](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account) for the health check and error codes.
+
 ## Useful Local Commands
 
 | Command                                   | Purpose                                                                                                                                                                               |

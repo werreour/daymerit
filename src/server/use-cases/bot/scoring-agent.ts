@@ -68,6 +68,8 @@ type SendReply = (
   chart?: ChartDelivery,
 ) => Promise<void>;
 interface TelegramDelivery {
+  channel?: 'whatsapp' | 'telegram' | 'discord';
+  preferAccountLanguage?: boolean;
   start: () => void;
   progress: SendReply;
 }
@@ -114,12 +116,17 @@ async function resolveRouting(context: TurnContext, opened: OpenedTurn): Promise
   if (opened.turn.routing?.inScope !== undefined) {
     return routeSchema.parse(opened.turn.routing);
   }
-  return context.ai.route({
+  const route = await context.ai.route({
     threads: opened.threads,
     recent: opened.recent,
     message: context.message,
     preferredLanguage: opened.profile?.language || 'en',
   });
+  // A transcript reflects the speaker's language. With an explicit voice
+  // preference, keep the reply and chart in the account language by default.
+  return context.telegram?.preferAccountLanguage && opened.profile?.language
+    ? { ...route, language: opened.profile.language }
+    : route;
 }
 
 async function refuseOutOfScope(context: TurnContext, language: string): Promise<string> {
@@ -436,8 +443,11 @@ async function executeTurn(
     undefined,
     {
       language: opened.profile?.language ?? 'en',
+      calendarFormat: opened.profile?.calendar_format,
       target: opened.target,
       telegram: Boolean(context.telegram),
+      whatsapp: context.telegram?.channel === 'whatsapp',
+      discord: context.telegram?.channel === 'discord',
       continuingThread: routed.history.length > 0,
       productHelp: context.productHelp === true,
     },

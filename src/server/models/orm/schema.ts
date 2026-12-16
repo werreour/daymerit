@@ -1,3 +1,4 @@
+import type { CalendarFormat } from '../../../shared/calendar-format.js';
 import { channels } from '../../../shared/stats.js';
 import { sql } from 'drizzle-orm';
 import { integer, primaryKey, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
@@ -11,6 +12,8 @@ export const users = sqliteTable('users', {
   id: text().primaryKey().notNull(),
   language: text().notNull().default('en'),
   time_zone: text(),
+  calendar_format: text({ mode: 'json' }).$type<CalendarFormat>(),
+  voice_language: text(),
   created_at: createdAt(),
   theme: text({ enum: THEMES }),
   terms_accepted: integer({ mode: 'boolean' }).notNull().default(false),
@@ -303,4 +306,29 @@ export const telegramIntroductions = sqliteTable('telegram_introductions', {
   turn_id: text().notNull(),
   answer_id: text(),
   decision: text({ enum: ['confirm', 'cancel', 'replace', 'expired'] }),
+});
+
+export const discordIntroductions = sqliteTable('discord_introductions', {
+  user_id: text()
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  turn_id: text().notNull(),
+  answer_id: text(),
+  decision: text({ enum: ['confirm', 'cancel', 'replace', 'expired'] }),
+});
+
+export const whatsappIntroductions = sqliteTable('whatsapp_introductions', {
+  user_id: text()
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  turn_id: text().notNull(),
+  answer_id: text(),
+  decision: text({ enum: ['confirm', 'cancel', 'replace', 'expired'] }),
+});
+
+export const whatsappMessages = sqliteTable('whatsapp_messages', {
+  sequence: integer().primaryKey({ autoIncrement: true }),
+  digest: text().notNull().unique(),
 });

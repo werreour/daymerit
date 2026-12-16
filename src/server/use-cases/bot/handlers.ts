@@ -20,7 +20,7 @@ function formatTurn(turn: TurnRow): OpenedTurn['turn'] {
 
 export async function openBotTurn(
   store: BotStore,
-  { language, time_zone }: User,
+  { language, time_zone, calendar_format }: User,
   payload: BotTurnPayload,
 ): Promise<OpenedTurn> {
   const turn = await store.createOrReadTurn(payload.id, payload.chatId, payload.text);
@@ -32,7 +32,7 @@ export async function openBotTurn(
   return {
     turn: formatTurn(turn),
     threads,
-    profile: { language, time_zone },
+    profile: { language, time_zone, ...(calendar_format ? { calendar_format } : {}) },
     recent,
     rubric,
     target,

@@ -1,3 +1,4 @@
+import { calendarFormat } from '../calendar/preferences.js';
 import { CalendarChanged, prepareCalendar, type CalendarLoad } from './calendar-snapshot.js';
 import { batch, computed, signal } from '@preact/signals';
 import {
@@ -432,6 +433,7 @@ export class CalendarStore {
 
     try {
       const result = await this.api.getCalendarOverview({
+        weekStart: calendarFormat.peek()?.weekStart,
         month,
         expectedAccount: accountId,
         signal: run.signal,
@@ -467,6 +469,7 @@ export class CalendarStore {
     }
     const targetMonth = this.activeRoute ? visibleMonthForRoute(this.activeRoute) : visibleMonth;
     const fresh = await this.api.getCalendarOverview({
+      weekStart: calendarFormat.peek()?.weekStart,
       month: targetMonth,
       expectedAccount: accountId,
       signal,

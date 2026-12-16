@@ -1,5 +1,4 @@
 import { displayLocale } from '../../shared/i18n/languages.js';
-import { cx } from '@linaria/core';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   DEFAULT_TARGET,
@@ -14,11 +13,11 @@ import { getLanguage, t } from '../i18n/register.js';
 import { navigationStore, sessionStore } from '../stores/index.js';
 import { icon } from '../ui/controls.styles.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
-import { settingsSection } from './SettingsDialog.styles.js';
 import * as styles from './TargetSettings.styles.js';
 
 const periods = ['day', 'week', 'month'] as const;
 const periodLabels = { day: 'Day', week: 'Week', month: 'Month' };
+const rates = { day: '{points} per day', week: '{points} per week', month: '{points} per month' };
 const number = (value: number) => decimalFormatter(displayLocale(getLanguage())).format(value);
 
 interface TargetProps {
@@ -177,19 +176,22 @@ export function TargetSettings(props: TargetProps) {
   }, [props.open]);
 
   return (
-    <section
-      class={cx(settingsSection, styles.targetSection)}
-      id="target-settings"
-      aria-labelledby="target-heading"
-    >
+    <section id="target-settings" aria-labelledby="target-heading">
       <details ref={detailsRef} id="target-details" class={styles.targetDisclosure}>
         <summary id="target-toggle">
-          <h3 id="target-heading" class={styles.targetTitle}>
-            {t('Point target')}
-          </h3>
-          <span id="target-summary" class={styles.targetSummary}>
-            {`${number(saved.points)} / ${t(periodLabels[saved.period])}`}
-          </span>
+          <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="5" />
+            <circle cx="12" cy="12" r="1" />
+          </svg>
+          <div class={styles.summaryCopy}>
+            <h3 id="target-heading" class={styles.targetTitle}>
+              {t('Point target')}
+            </h3>
+            <span id="target-summary" class={styles.targetSummary}>
+              {t(rates[saved.period], { points: number(saved.points) })}
+            </span>
+          </div>
           <svg class={icon} aria-hidden="true">
             <use href="#icon-down" />
           </svg>

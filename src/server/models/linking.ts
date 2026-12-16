@@ -1,3 +1,4 @@
+import { messengerFor, type Messenger } from '../core/messenger.js';
 import { notificationStatement } from './mail.js';
 import {
   and,
@@ -39,6 +40,7 @@ function approvedLinkWhere(requestHash: string, telegramId: string, userId: stri
     eq(browserSessions.request_hash, requestHash),
     eq(browserSessions.purpose, 'link'),
     eq(browserSessions.telegram_user_id, telegramId),
+    eq(browserSessions.auth_method, messengerFor(telegramId)),
     eq(browserSessions.status, 'approved'),
     eq(browserSessions.user_id, userId),
   );
@@ -75,7 +77,7 @@ function noConflictingTelegramLink(
       .from(linkedAccounts)
       .where(
         and(
-          eq(linkedAccounts.provider, 'telegram'),
+          eq(linkedAccounts.provider, messengerFor(telegramId)),
           or(
             and(eq(linkedAccounts.provider_id, telegramId), ne(linkedAccounts.user_id, userId)),
             and(eq(linkedAccounts.user_id, userId), ne(linkedAccounts.provider_id, telegramId)),
@@ -97,7 +99,7 @@ function insertTelegramLinkQuery(
     .select((qb) =>
       qb
         .select({
-          provider: sql<string>`'telegram'`.as('provider'),
+          provider: sql<string>`${messengerFor(telegramId)}`.as('provider'),
           provider_id: sql<string>`${telegramId}`.as('provider_id'),
           user_id: sql<string>`${userId}`.as('user_id'),
         })
@@ -139,11 +141,12 @@ export async function deleteTelegramLink(
   userId: string,
   session: string,
   challenge: string,
+  channel: Messenger = 'telegram',
 ): Promise<boolean> {
   const db = database(env);
   const now = timestamp();
   const proof = sql`EXISTS(SELECT 1 FROM browser_sessions p
-    JOIN linked_accounts l ON l.provider='telegram' AND l.provider_id=p.telegram_user_id AND l.user_id=p.user_id
+    JOIN linked_accounts l ON l.provider=${channel} AND p.auth_method=l.provider AND l.provider_id=p.telegram_user_id AND l.user_id=p.user_id
     JOIN account_emails a ON a.user_id=p.user_id
     JOIN browser_sessions b ON b.cookie_hash=${session} AND b.user_id=p.user_id
     WHERE p.request_hash=${challenge} AND p.purpose='unlink' AND p.status='approved'
@@ -152,16 +155,14 @@ export async function deleteTelegramLink(
   const [unlinked] = await db.batch([
     db
       .delete(linkedAccounts)
-      .where(
-        and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId), proof),
-      )
+      .where(and(eq(linkedAccounts.provider, channel), eq(linkedAccounts.user_id, userId), proof))
       .returning({ id: linkedAccounts.provider_id }),
     db
       .delete(browserSessions)
       .where(
         and(
           eq(browserSessions.user_id, userId),
-          eq(browserSessions.auth_method, 'telegram'),
+          eq(browserSessions.auth_method, channel),
           sql`changes() = 1`,
         ),
       ),
@@ -171,7 +172,7 @@ export async function deleteTelegramLink(
         and(
           eq(browserSessions.target_user_id, userId),
           sql`purpose IN ('reauth','unlink')`,
-          sql`NOT EXISTS(SELECT 1 FROM linked_accounts WHERE user_id=${userId} AND provider='telegram')`,
+          sql`NOT EXISTS(SELECT 1 FROM linked_accounts WHERE user_id=${userId} AND provider=${channel})`,
         ),
       ),
   ]);
@@ -183,6 +184,7 @@ export async function deleteAccountEmail(
   userId: string,
   currentSessionCookieHash: string,
   { email, noticeId, challenge }: { email: string; noticeId: string; challenge: string },
+  channel: Messenger = 'telegram',
 ): Promise<boolean> {
   const db = database(env);
   // Deleting the address consumes the approval through the removal trigger.
@@ -190,7 +192,7 @@ export async function deleteAccountEmail(
   const guard = sql`EXISTS (SELECT 1 FROM account_emails e
     JOIN identity_approvals p ON p.user_id=e.user_id AND p.email=e.email AND p.target IS NULL
       AND p.id=${challenge} AND p.cookie_hash=${currentSessionCookieHash} AND p.expires_at>${now}
-    JOIN linked_accounts l ON l.user_id=e.user_id AND l.provider='telegram'
+    JOIN linked_accounts l ON l.user_id=e.user_id AND l.provider=${channel}
     JOIN browser_sessions b ON b.user_id=e.user_id AND b.cookie_hash=${currentSessionCookieHash}
     WHERE e.user_id=${userId} AND e.email=${email} AND b.status='approved' AND b.expires_at>${now})`;
   const results = await env.DB.batch([
@@ -220,7 +222,7 @@ export async function deleteAccountEmail(
       env,
       db
         .update(browserSessions)
-        .set({ auth_method: 'telegram' })
+        .set({ auth_method: channel })
         .where(
           and(
             guard,
@@ -240,11 +242,15 @@ export async function deleteAccountEmail(
   return Boolean(results.at(-1)?.results.length);
 }
 
-export async function findTelegramIdForUser(env: Env, userId: string): Promise<string | null> {
+export async function findTelegramIdForUser(
+  env: Env,
+  userId: string,
+  channel: Messenger = 'telegram',
+): Promise<string | null> {
   const row = await database(env)
     .select({ provider_id: linkedAccounts.provider_id })
     .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)))
+    .where(and(eq(linkedAccounts.provider, channel), eq(linkedAccounts.user_id, userId)))
     .get();
   return row?.provider_id ?? null;
 }
@@ -253,7 +259,12 @@ export async function findUserIdForTelegram(env: Env, telegramId: string): Promi
   const row = await database(env)
     .select({ user_id: linkedAccounts.user_id })
     .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, telegramId)))
+    .where(
+      and(
+        eq(linkedAccounts.provider, messengerFor(telegramId)),
+        eq(linkedAccounts.provider_id, telegramId),
+      ),
+    )
     .get();
   return row?.user_id ?? null;
 }
@@ -333,6 +344,7 @@ export async function approveDirectTelegramLink(
           eq(browserSessions.purpose, 'link'),
           eq(browserSessions.target_user_id, targetUserId),
           eq(browserSessions.telegram_user_id, telegramId),
+          eq(browserSessions.auth_method, messengerFor(telegramId)),
           eq(browserSessions.status, 'pending'),
           gt(browserSessions.pending_until, now),
           noConflict,
@@ -349,12 +361,7 @@ function emptyTargetAccountGuards(db: ReturnType<typeof database>, telegramOwner
       db
         .select({ one: sql`1` })
         .from(linkedAccounts)
-        .where(
-          and(
-            eq(linkedAccounts.provider, 'telegram'),
-            eq(linkedAccounts.user_id, browserSessions.target_user_id),
-          ),
-        ),
+        .where(and(eq(linkedAccounts.user_id, browserSessions.target_user_id))),
     ),
     notExists(
       db
@@ -577,6 +584,7 @@ export async function approveEmptyAccountAdoption(
           eq(browserSessions.purpose, 'link'),
           eq(browserSessions.target_user_id, emptyTargetUserId),
           eq(browserSessions.telegram_user_id, telegramId),
+          eq(browserSessions.auth_method, messengerFor(telegramId)),
           eq(browserSessions.status, 'pending'),
           gt(browserSessions.pending_until, now),
           emptyTargetAccountGuards(db, telegramOwnerId),
@@ -608,7 +616,7 @@ export async function isTelegramLinkApproved(
     .innerJoin(
       linkedAccounts,
       and(
-        eq(linkedAccounts.provider, 'telegram'),
+        eq(linkedAccounts.provider, messengerFor(telegramId)),
         eq(linkedAccounts.provider_id, telegramId),
         eq(linkedAccounts.user_id, browserSessions.user_id),
       ),
@@ -618,6 +626,7 @@ export async function isTelegramLinkApproved(
         eq(browserSessions.request_hash, requestHash),
         eq(browserSessions.purpose, 'link'),
         eq(browserSessions.telegram_user_id, telegramId),
+        eq(browserSessions.auth_method, messengerFor(telegramId)),
         eq(browserSessions.status, 'approved'),
         eq(browserSessions.user_id, canonicalUserId),
       ),

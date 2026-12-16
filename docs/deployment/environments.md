@@ -14,6 +14,8 @@ If you still need credentials, follow [Get tokens and keys](../self-hosting/cred
 3. Keep the two sets of credentials separate. Protect changes to `main` and review any selected branch as code that will run with access to the target's data and services.
 4. Keep application credentials out of repository-wide secrets, the `github-pages` environment, build output and workflow inputs.
 
+See [Messenger apps](preview.md#messenger-apps) for the Discord and WhatsApp secrets, callback URLs and preview restrictions for each target.
+
 ## Repository variables
 
 In **Settings → Secrets and variables → Actions → Variables**, add repository variables. Keep the names in this table at repository scope only. The build runs outside both deployment environments and must see the same settings as the trusted publisher. These values can appear in the browser or release artifact. Put credentials only in the environment secrets below.
@@ -49,17 +51,19 @@ In **Settings → Environments → preview → Environment variables**, set `TEL
 
 Under **Environment secrets** in each target, use the names below exactly. For example, a private vault entry named `PREVIEW_PASSWORD_PEPPER` goes into **preview → `PASSWORD_PEPPER`**. The environment selects which value GitHub supplies. See the [preview name mapping](preview.md#local-names-and-release-names) for the other local aliases and the settings that keep their prefixes.
 
-| Name in GitHub                     | What to supply                                                                                                                                     |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`            | The target account's 32-character hexadecimal ID. The D1 UUID and DNS zone ID are different identifiers.                                           |
-| `CLOUDFLARE_API_TOKEN`             | Dedicated deployment token for the selected account and zone. See [Cloudflare permissions](#cloudflare-permissions).                               |
-| `TELEGRAM_BOT_TOKEN`               | Token for the bot named by this environment's variable. The helper checks the bot identity and refuses to replace a different webhook URL.         |
-| `TELEGRAM_WEBHOOK_SECRET`          | Separate random value of 32–256 base64url characters (letters, digits, `_` and `-`).                                                               |
-| `PASSWORD_PEPPER`                  | Stable random value of at least 32 characters. Preserve the existing value on upgrades. Losing it breaks verification of existing password proofs. |
-| `XAI_API_KEY`                      | A dedicated key for the target. Manual scoring requests use live services and can incur charges.                                                   |
-| `XAI_MODEL` and `XAI_ROUTER_MODEL` | Optional model overrides. Omit to use the [configured defaults](../self-hosting/configuration.md#environment-variables-and-secrets).               |
-| `EMAIL_FROM`                       | Verified sender, for example `Daymerit Preview <preview@notify.example.org>`. Required in both environments.                                       |
-| `RESEND_API_KEY`                   | Sending key for that domain. Required in both environments. Use separate Resend keys.                                                              |
+| Name in GitHub                                                                                                                                               | What to supply                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`                                                                                                                                      | The target account's 32-character hexadecimal ID. The D1 UUID and DNS zone ID are different identifiers.                                           |
+| `CLOUDFLARE_API_TOKEN`                                                                                                                                       | Dedicated deployment token for the selected account and zone. See [Cloudflare permissions](#cloudflare-permissions).                               |
+| `DISCORD_APPLICATION_ID`, `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY`                                                                                          | Optional group. Preview also requires `DISCORD_ADMIN_USER_ID`.                                                                                     |
+| `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_PHONE_NUMBER`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Optional group. Preview also requires `WHATSAPP_ADMIN_PHONE`.                                                                                      |
+| `TELEGRAM_BOT_TOKEN`                                                                                                                                         | Token for the bot named by this environment's variable. The helper checks the bot identity and refuses to replace a different webhook URL.         |
+| `TELEGRAM_WEBHOOK_SECRET`                                                                                                                                    | Separate random value of 32–256 base64url characters (letters, digits, `_` and `-`).                                                               |
+| `PASSWORD_PEPPER`                                                                                                                                            | Stable random value of at least 32 characters. Preserve the existing value on upgrades. Losing it breaks verification of existing password proofs. |
+| `XAI_API_KEY`                                                                                                                                                | A dedicated key for the target. Manual scoring requests use live services and can incur charges.                                                   |
+| `XAI_MODEL` and `XAI_ROUTER_MODEL`                                                                                                                           | Optional model overrides. Omit to use the [configured defaults](../self-hosting/configuration.md#environment-variables-and-secrets).               |
+| `EMAIL_FROM`                                                                                                                                                 | Verified sender, for example `Daymerit Preview <preview@notify.example.org>`. Required in both environments.                                       |
+| `RESEND_API_KEY`                                                                                                                                             | Sending key for that domain. Required in both environments. Use separate Resend keys.                                                              |
 
 ### Optional production statistics
 

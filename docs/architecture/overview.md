@@ -24,7 +24,7 @@ Browser / Assistant / Apple Shortcuts / Telegram
        └─ /webhook           -> Telegram secret + D1 -> inline controls or scoring queue -> xAI + Telegram
 ```
 
-Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/", "/landing", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`). If a request falls through in `routes.ts`, recognized SPA paths (`isAppShellRoute()` in [src/shared/app-routes.ts](https://github.com/werreour/daymerit/blob/main/src/shared/app-routes.ts)) on `GET`/`HEAD` rewrite to `/` through `c.env.ASSETS.fetch(...)` so deep links serve the single public app shell; all other paths delegate the original request to `c.env.ASSETS.fetch(c.req.raw)` (returning normal static assets or `404`). Eligible calendar deep links contribute to the same referral counts as the app root and landing page.
+Static assets are served directly by Cloudflare Workers Assets unless the path matches `assets.run_worker_first` (`["/api/*", "/", "/landing", "/webhook", "/webhook/whatsapp", "/webhook/discord", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`). If a request falls through in `routes.ts`, recognized SPA paths (`isAppShellRoute()` in [src/shared/app-routes.ts](https://github.com/werreour/daymerit/blob/main/src/shared/app-routes.ts)) on `GET`/`HEAD` rewrite to `/` through `c.env.ASSETS.fetch(...)` so deep links serve the single public app shell; all other paths delegate the original request to `c.env.ASSETS.fetch(c.req.raw)` (returning normal static assets or `404`). Eligible calendar deep links contribute to the same referral counts as the app root and landing page.
 
 ## Repository Layers and Static Enforcement
 

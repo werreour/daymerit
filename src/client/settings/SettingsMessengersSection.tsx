@@ -1,3 +1,4 @@
+import { PreferencePicker } from './PreferencePicker.js';
 import { sessionStore } from '../stores/index.js';
 import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -7,8 +8,12 @@ import {
   startTelegramLink,
   type Profile,
 } from '../api/account.js';
-import { parseTelegramUrl } from '../auth/auth-helpers.js';
-import { t } from '../i18n/register.js';
+import {
+  parseTelegramUrl,
+  reserveTelegramWindow,
+  handoffTelegramWindow,
+} from '../auth/auth-helpers.js';
+import { t, languages } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './SettingsAccountSection.styles.js';
 
@@ -22,7 +27,16 @@ export interface SettingsMessengersSectionProps {
   onClearError?: (() => void) | undefined;
 }
 
-interface TelegramPollerState {
+type Messenger = 'telegram' | 'whatsapp' | 'discord';
+function isLinked(profile: Profile, channel: Messenger) {
+  return channel === 'discord'
+    ? Boolean(profile.discord?.linked)
+    : channel === 'whatsapp'
+      ? profile.whatsapp.linked
+      : Boolean(profile.telegram);
+}
+interface MessengerPollerState {
+  channel: Messenger;
   timer: ReturnType<typeof setTimeout> | undefined;
   controller: AbortController | null;
   accountId: string | undefined;
@@ -32,8 +46,8 @@ interface TelegramPollerState {
   onError: (error: unknown) => void;
 }
 
-async function pollTelegramStatus(
-  state: TelegramPollerState,
+async function pollMessengerStatus(
+  state: MessengerPollerState,
   openLifetime: AbortLifetime,
   stop: () => void,
   scheduleNext: () => void,
@@ -63,6 +77,7 @@ async function pollTelegramStatus(
     state.accountId === accountId;
   try {
     const result = await getTelegramLinkStatus({
+      channel: state.channel,
       challenge: state.challenge,
       signal,
     });
@@ -79,7 +94,11 @@ async function pollTelegramStatus(
       state.onError(
         Error(
           result.status === 'denied'
-            ? 'Linking was declined in Telegram.'
+            ? state.channel === 'discord'
+              ? 'Couldn’t complete Discord authorization. Please try again.'
+              : state.channel === 'whatsapp'
+                ? 'Linking was declined in WhatsApp.'
+                : 'Linking was declined in Telegram.'
             : 'This link request has expired.',
         ),
       );
@@ -97,7 +116,8 @@ async function pollTelegramStatus(
   }
 }
 
-function useTelegramLinkPoller(
+function useMessengerLinkPoller(
+  channel: Messenger,
   accountId: string | undefined,
   open: boolean,
   openLifetime: AbortLifetime,
@@ -106,7 +126,8 @@ function useTelegramLinkPoller(
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
   const prevAccountIdRef = useRef(accountId);
-  const refs = useRef<TelegramPollerState>({
+  const refs = useRef<MessengerPollerState>({
+    channel,
     timer: undefined,
     controller: null,
     accountId,
@@ -140,7 +161,7 @@ function useTelegramLinkPoller(
         poll();
       }, LINK_POLL_DELAY);
     };
-    void pollTelegramStatus(refs.current, openLifetime, stop, scheduleNext);
+    void pollMessengerStatus(refs.current, openLifetime, stop, scheduleNext);
   }, [openLifetime, stop]);
 
   useLayoutEffect(() => {
@@ -192,7 +213,8 @@ function useTelegramLinkPoller(
   return { botUrl, start };
 }
 
-function useTelegramLinkAction({
+function useMessengerLinkAction({
+  channel,
   profile,
   open,
   openLifetime,
@@ -200,6 +222,7 @@ function useTelegramLinkAction({
   onProfileChange,
   onError,
 }: {
+  channel: Messenger;
   profile: Profile | null;
   open: boolean;
   openLifetime: AbortLifetime;
@@ -231,19 +254,27 @@ function useTelegramLinkAction({
     setBusy(true);
     const signal = AbortSignal.any([openLifetime.getSignal(), controller.signal]);
     try {
-      if (profile.telegram) {
+      if (isLinked(profile, channel)) {
         await sessionStore.runProfileOperation(profile.id, signal, async (signal) => {
-          const updated = await disconnectTelegram({ expectedAccount: profile.id, signal });
+          const updated = await disconnectTelegram({
+            channel,
+            expectedAccount: profile.id,
+            signal,
+          });
           if (!signal.aborted) {
             onProfileChange(updated);
           }
         });
         return;
       }
-      const result = await startTelegramLink({ expectedAccount: profile.id, signal });
+      const result = await startTelegramLink({ channel, expectedAccount: profile.id, signal });
       if (!signal.aborted) {
-        const validUrl = parseTelegramUrl(result.botUrl);
+        const validUrl = parseTelegramUrl(result.botUrl, channel);
         startPolling(validUrl.href, result.challenge, result.expiresAt);
+        // Reauthentication may need this tab. Open Discord only once the link is ready.
+        if (channel === 'discord') {
+          handoffTelegramWindow(reserveTelegramWindow(), validUrl);
+        }
       }
     } catch (error) {
       if (!signal.aborted && !isAbortError(error)) {
@@ -262,18 +293,15 @@ function useTelegramLinkAction({
   return { busy, trigger };
 }
 
-const UPCOMING_MESSENGERS = [
-  { id: 'whatsapp', name: 'WhatsApp' },
-  { id: 'discord', name: 'Discord' },
-] as const;
-
-function TelegramMessengerRow({
+function MessengerRow({
+  channel,
   connected,
   emailVerified,
   busy,
   botUrl,
   onToggle,
 }: {
+  channel: Messenger;
   connected: boolean;
   emailVerified: boolean;
   busy: boolean;
@@ -281,14 +309,14 @@ function TelegramMessengerRow({
   onToggle: () => void;
 }) {
   return (
-    <div class={styles.accountRow} role="group" aria-labelledby="messenger-telegram-name">
+    <div class={styles.accountRow} role="group" aria-labelledby={`messenger-${channel}-name`}>
       <div class={styles.linkedAccount}>
         <div class={styles.linkedAccountInfo}>
-          <span id="messenger-telegram-name" class={styles.linkedAccountName}>
-            Telegram
+          <span id={`messenger-${channel}-name`} class={styles.linkedAccountName}>
+            {channel === 'discord' ? 'Discord' : channel === 'telegram' ? 'Telegram' : 'WhatsApp'}
           </span>
           <small
-            id="telegram-account-state"
+            id={`${channel}-account-state`}
             class={cx(styles.linkedAccountState, connected && styles.linkedAccountConnected)}
           >
             {t(connected ? 'Connected' : 'Not connected')}
@@ -296,12 +324,18 @@ function TelegramMessengerRow({
         </div>
         <button
           type="button"
-          id="link-telegram"
+          id={`link-${channel}`}
           class={styles.linkedAccountButton}
           disabled={busy || (connected && !emailVerified)}
           title={
             connected && !emailVerified
-              ? t('Verify an email before disconnecting Telegram.')
+              ? t(
+                  channel === 'discord'
+                    ? 'Verify an email before disconnecting Discord.'
+                    : channel === 'whatsapp'
+                      ? 'Verify an email before disconnecting WhatsApp.'
+                      : 'Verify an email before disconnecting Telegram.',
+                )
               : undefined
           }
           onClick={onToggle}
@@ -310,14 +344,20 @@ function TelegramMessengerRow({
         </button>
       </div>
       <a
-        id="telegram-link-open"
+        id={`${channel}-link-open`}
         class={styles.telegramPendingLink}
         {...(botUrl ? { href: botUrl } : {})}
         target="_blank"
         rel="noopener noreferrer"
         hidden={!botUrl}
       >
-        {t('Open Telegram')}
+        {t(
+          channel === 'discord'
+            ? 'Open Discord'
+            : channel === 'whatsapp'
+              ? 'Open WhatsApp'
+              : 'Open Telegram',
+        )}
       </a>
     </div>
   );
@@ -341,39 +381,104 @@ function UpcomingMessengerRow({ id, name }: { id: string; name: string }) {
   );
 }
 
-export function SettingsMessengersSection({
+function MessengerConnection({
+  channel,
   profile,
   onProfileChange,
   onError,
   onClearError,
-}: SettingsMessengersSectionProps) {
+}: SettingsMessengersSectionProps & { channel: Messenger }) {
   const openLifetime = useAbortLifetime(true);
-  const telegramLink = useTelegramLinkPoller(profile?.id, true, openLifetime, onError);
-  const { busy: telegramBusy, trigger: handleTelegramLink } = useTelegramLinkAction({
+  const messengerLink = useMessengerLinkPoller(channel, profile?.id, true, openLifetime, onError);
+  const { busy: messengerBusy, trigger: handleMessengerLink } = useMessengerLinkAction({
+    channel,
     profile,
     open: true,
     openLifetime,
-    startPolling: telegramLink.start,
+    startPolling: messengerLink.start,
     onProfileChange,
     onError,
   });
 
   return (
+    <MessengerRow
+      channel={channel}
+      connected={Boolean(profile && isLinked(profile, channel))}
+      emailVerified={Boolean(profile?.emailVerified)}
+      busy={messengerBusy}
+      botUrl={messengerLink.botUrl}
+      onToggle={() => {
+        onClearError?.();
+        void handleMessengerLink();
+      }}
+    />
+  );
+}
+
+function VoiceLanguage({
+  profile,
+  onError,
+  onClearError,
+}: SettingsMessengersSectionProps & { profile: Profile }) {
+  const lifetime = useAbortLifetime(true);
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string) => {
+    const signal = lifetime.getSignal();
+    setBusy(true);
+    onClearError?.();
+    try {
+      await sessionStore.saveProfile({
+        expectedAccount: profile.id,
+        voiceLanguage: value || null,
+        signal,
+      });
+    } catch (error) {
+      if (!signal.aborted) {
+        onError(error);
+      }
+    } finally {
+      if (!signal.aborted) {
+        setBusy(false);
+      }
+    }
+  };
+  return (
+    <div class={styles.accountRow}>
+      <PreferencePicker
+        id="voice-language"
+        label={t('Voice message language')}
+        value={profile.voice_language ?? ''}
+        disabled={busy}
+        options={[
+          ['', t('Detect automatically')],
+          ...Object.entries(languages).map(([code, [name]]) => [code, name] as const),
+        ]}
+        onSelect={(value) => void save(value)}
+      />
+      {profile.voice_language && (
+        <small class={styles.accountEmptyValue}>
+          {t(
+            'Choose the language you speak in voice messages. Replies use your Daymerit language.',
+          )}
+        </small>
+      )}
+    </div>
+  );
+}
+
+export function SettingsMessengersSection(props: SettingsMessengersSectionProps) {
+  const { profile } = props;
+  return (
     <section id="messengers-settings" hidden={!profile}>
       <div class={styles.accountCard}>
-        <TelegramMessengerRow
-          connected={Boolean(profile?.telegram)}
-          emailVerified={Boolean(profile?.emailVerified)}
-          busy={telegramBusy}
-          botUrl={telegramLink.botUrl}
-          onToggle={() => {
-            onClearError?.();
-            void handleTelegramLink();
-          }}
-        />
-        {UPCOMING_MESSENGERS.map((messenger) => (
-          <UpcomingMessengerRow key={messenger.id} id={messenger.id} name={messenger.name} />
-        ))}
+        <MessengerConnection {...props} channel="telegram" />
+        <MessengerConnection {...props} channel="whatsapp" />
+        {profile?.discord?.implemented || profile?.discord?.linked ? (
+          <MessengerConnection {...props} channel="discord" />
+        ) : (
+          <UpcomingMessengerRow id="discord" name="Discord" />
+        )}
+        {profile && <VoiceLanguage {...props} profile={profile} />}
       </div>
     </section>
   );

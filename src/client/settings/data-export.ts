@@ -183,6 +183,8 @@ export async function markdownExport(
   const finalProfile = profileSchema.parse(await retryRead('/api/profile', profile.id, signal));
   if (
     finalProfile.id !== profile.id ||
+    finalProfile.time_zone !== profile.time_zone ||
+    JSON.stringify(finalProfile.calendar_format) !== JSON.stringify(profile.calendar_format) ||
     JSON.stringify(finalProfile.target ?? DEFAULT_TARGET) !==
       JSON.stringify(profile.target ?? DEFAULT_TARGET) ||
     finalEvents.snapshot !== snapshot ||
@@ -246,9 +248,13 @@ For other personal-data requests or deletion, contact ${SUPPORT_EMAIL}.
 - Point target: ${profile.target?.points ?? DEFAULT_TARGET.points} per ${profile.target?.period ?? DEFAULT_TARGET.period}
 - Uses default target: ${String(profile.target?.usesDefaultTarget ?? true)}
 - Time zone: ${inline(profile.time_zone || 'Not set')}
+- Calendar format: ${profile.calendar_format ? `${profile.calendar_format.date}, ${profile.calendar_format.time}, ${profile.calendar_format.weekStart}` : 'Not set'}
 - Email: ${inline(profile.email || 'Not linked')}
 - Email verified: ${String(profile.emailVerified)}
 - Telegram ID: ${inline(profile.telegram?.id || 'Not linked')}
+- Discord linked: ${String(Boolean(profile.discord?.linked))}
+- WhatsApp linked: ${String(profile.whatsapp.linked)}
+- Voice message language: ${inline(profile.voice_language || 'Automatic')}
 `,
     'scoring-guide.md': `${rubricMarkdown(guide)}\n`,
   };

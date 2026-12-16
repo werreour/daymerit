@@ -123,7 +123,7 @@ Deploy runs the publisher from the dispatch commit on `main`. Its package checks
 
 ## Routine Operator Procedures (Manual)
 
-- **User data export**: Users can self-serve Markdown ZIP downloads (`README.md`, `account.md` including point target settings, `scoring-guide.md`, `days/*.md`) from **Settings → Your data** ([src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)). Bot conversation history (`bot_threads`, `bot_turns`, `bot_operations`) and security/session records are intentionally excluded from the browser download.
+- **User data export**: Users can self-serve Markdown ZIP downloads (`README.md`, `account.md` including point target settings, `scoring-guide.md`, `days/*.md`) from **Settings → Account and data → Download my data** ([src/client/settings/data-export.ts](https://github.com/werreour/daymerit/blob/main/src/client/settings/data-export.ts)). Bot conversation history (`bot_threads`, `bot_turns`, `bot_operations`) and security/session records are intentionally excluded from the browser download.
 - **Account deletion** requires recent authentication and the localized confirmation phrase in Settings. One D1 batch removes account data and pending mail, including Shortcuts credentials and bot operations. Cascades and triggers clear related approvals and cancel queued scoring. A final deletion notice can survive without an account reference for up to 48 hours. See [account management](../architecture/auth-and-accounts.md).
 - **Advance shutdown or inactivity notices**: Notice delivery before a planned shutdown or inactivity cleanup is a manual operator workflow using the account's available email or Telegram contact; no automated scheduler sends inactivity warnings or deletes inactive accounts.
 
@@ -134,3 +134,9 @@ Prefer self-service deletion in Settings. If that is unavailable, verify ownersh
 - Remove `oauth_tokens` by grant ID before `oauth_grants`. Include `oauth_codes` and legacy `mcp_tokens`.
 - Remove `account_emails` and `linked_accounts` through the normal triggers. Verify matching `scoring_work` rows have no remaining payload, sender or owner. Remove `bot_operations` by the `userId` in their arguments, then `bot_turns` and `bot_threads`.
 - Delete the `users` row last and confirm the account’s `expired_shortcut_keys` were cleared. Verify isolation and cascades with synthetic accounts in tests.
+
+## Messenger and calendar migrations 0032–0034
+
+Migrations 0032 and 0034 rebuild the daily usage table to accept additional channels. Plan a write pause and drain pending jobs before the upgrade so usage counters and queued requests remain consistent. Migration 0033 adds nullable calendar preferences. Existing accounts initially use browser defaults, which can move the start of the week to Sunday and change the dates included in weekly totals.
+
+Rehearse on synthetic fixtures. For production, check the D1 identity, migration list and Time Travel bookmark, then use the Deploy workflow. Check counters for each channel in the rehearsal. Keep a Worker compatible with all new channel values, the Discord Durable Object export and its binding when rolling back code. Before rolling back, pause all three webhooks and active Discord conversations. Let the current Worker drain `scoring_work`. Older consumers cannot handle negative delivery IDs. Do not replay old table definitions over new data.

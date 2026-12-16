@@ -4,7 +4,7 @@ import * as styles from './FirstDaySpotlight.styles.js';
 import type { Activity } from '../api/calendar.js';
 import { ConnectionList } from '../settings/ConnectionList.js';
 import { icon } from '../ui/controls.styles.js';
-import { bounds, iso, shift, type Route } from './model.js';
+import { bounds, iso, shift, weekStart, type Route } from './model.js';
 import { JournalPanel, PeriodPanel } from './PeriodViews.js';
 import { RubricPanel } from './RubricPanel.js';
 import { panelTitle } from './SidePanel.styles.js';
@@ -89,7 +89,9 @@ const june = [
 
 export function exampleCalendar(example: TourExample) {
   const first = new Date('2026-06-01T00:00:00Z');
-  const anchor = example === 'day' ? shift(first, 9) : first;
+  // Use the first full week in the sample month, even on Sunday-first calendars.
+  const anchor =
+    example === 'day' ? shift(first, 9) : example === 'week' ? weekStart(shift(first, 6)) : first;
   const view = example === 'week' ? 'week' : 'month';
   const route: Route = { view, anchor, screen: example === 'day' ? 'journal' : 'period' };
   const [start, end] = bounds(route);

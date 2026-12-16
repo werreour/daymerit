@@ -54,14 +54,23 @@ export async function periodStats(
   if (!day) {
     fail('Invalid period date.');
   }
-  const [start, end] = calendarBounds(period, day);
+  const [calendarFormat, target] = await Promise.all([
+    store.readCalendarFormat(),
+    store.readTarget(),
+  ]);
+  const [start, end] = calendarBounds(period, day, calendarFormat?.weekStart);
   if (start.getUTCFullYear() < 1) {
     fail('Invalid period start.');
   }
   const layout: PointTarget['period'] =
     typeof period === 'number' ? (period === 1 ? 'day' : period <= 7 ? 'week' : 'month') : period;
-  const target = await store.readTarget();
-  const ranges = reflectionRanges(period, { first: start, last: end }, target);
+
+  const ranges = reflectionRanges(
+    period,
+    { first: start, last: end },
+    target,
+    calendarFormat?.weekStart,
+  );
   const from = clippedCivilIso(start);
   const to = clippedCivilIso(end);
   const data = await store.periodData(from, to, ranges.historyFrom, ranges.previousFrom);
@@ -87,6 +96,7 @@ export async function periodStats(
   ).map((item) => ({ ...item, title: sliceSafe(item.title, 100) }));
   return {
     period: layout,
+    ...(calendarFormat ? { calendarFormat } : {}),
     ...(typeof period === 'number' ? { rollingDays: period } : {}),
     from,
     to,

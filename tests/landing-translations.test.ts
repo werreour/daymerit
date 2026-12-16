@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { catalogs } from '../src/client/i18n/register.js';
 import { landingCatalogs } from '../src/client/landing/catalogs.js';
 import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
 
@@ -26,5 +27,12 @@ test('every landing locale covers the complete approved copy and preserves inter
     if (language !== 'en') {
       assert.notEqual(catalog['Hero title'], landingCatalogs.en['Hero title'], language);
     }
+  }
+});
+
+test('export instructions point to the current Settings section in every language', () => {
+  for (const language of SUPPORTED_LANGUAGES) {
+    const heading = catalogs[language]['Account and data'];
+    assert.ok(heading && landingCatalogs[language]['Export answer'].includes(heading), language);
   }
 });

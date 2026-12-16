@@ -1,3 +1,4 @@
+import type { WeekStart } from '../../shared/calendar-format.js';
 import { Usage } from '../models/usage.js';
 import { guideUpdate, eventInsert, eventUpdate, eventDelete } from '../models/calendar-writes.js';
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
@@ -65,7 +66,11 @@ export class Calendar {
   }
   async getPreferences() {
     const user = await this.db
-      .select({ language: users.language, timeZone: users.time_zone })
+      .select({
+        language: users.language,
+        timeZone: users.time_zone,
+        calendarFormat: users.calendar_format,
+      })
       .from(users)
       .where(eq(users.id, this.userId))
       .get();
@@ -138,9 +143,12 @@ export class Calendar {
     return { ok: true, date: existing.date };
   }
 
-  async readOverview(requestedMonth: string): Promise<CalendarOverview> {
+  async readOverview(
+    requestedMonth: string,
+    weekStart: WeekStart = 'monday',
+  ): Promise<CalendarOverview> {
     const month = calendarMonth(requestedMonth);
-    const range = calendarMonthRange(month);
+    const range = calendarMonthRange(month, weekStart);
     // Revision and summary rollups share one D1 batch for a consistent snapshot.
     const [revisions, days, monthRows] = await this.db.batch([
       this.db
@@ -227,8 +235,8 @@ export class Calendar {
     return JSON.stringify(`rubric-${this.userId}-${version}`);
   }
 
-  overviewCacheTag(month: string, revision: number): string {
-    return JSON.stringify(`calendar-${this.userId}-${month}-${revision}`);
+  overviewCacheTag(month: string, revision: number, weekStart: WeekStart = 'monday'): string {
+    return JSON.stringify(`calendar-${this.userId}-${month}-${weekStart}-${revision}`);
   }
 
   eventsCacheTag(params: {

@@ -250,8 +250,12 @@ function AuthActions({
   );
 }
 
-function AuthTelegramAndFeedback(props: {
+interface AuthMessengerProps {
   telegramAvailable: boolean;
+  discordAvailable: boolean;
+  onMessengerStart: (channel: 'whatsapp' | 'discord') => void;
+  whatsappAvailable: boolean;
+
   telegramStarting: boolean;
   waitingBotUrl: string | null;
   displayedFeedback: string;
@@ -261,11 +265,16 @@ function AuthTelegramAndFeedback(props: {
   telegramLinkRef: { current: HTMLAnchorElement | null };
   onTelegramStart: () => void;
   onRetry: () => void;
-}) {
+}
+function AuthTelegramAndFeedback(props: AuthMessengerProps) {
   const showFeedback = Boolean(props.displayedFeedback) || props.showRetryButton;
   return (
     <>
-      <div class={styles.authDivider} id="auth-divider" hidden={!props.telegramAvailable}>
+      <div
+        class={styles.authDivider}
+        id="auth-divider"
+        hidden={!props.telegramAvailable && !props.whatsappAvailable && !props.discordAvailable}
+      >
         <span>{t('or')}</span>
       </div>
       <button
@@ -280,6 +289,19 @@ function AuthTelegramAndFeedback(props: {
       >
         {t('Continue with Telegram')}
       </button>
+      {(['whatsapp', 'discord'] as const).map((channel) => (
+        <button
+          key={channel}
+          type="button"
+          id={`${channel}-start`}
+          class={styles.authSecondary}
+          hidden={!props[`${channel}Available`] || Boolean(props.waitingBotUrl)}
+          disabled={props.telegramStarting}
+          onClick={() => props.onMessengerStart(channel)}
+        >
+          {t(channel === 'discord' ? 'Continue with Discord' : 'Continue with WhatsApp')}
+        </button>
+      ))}
       <a
         ref={props.telegramLinkRef}
         id="telegram-login"
@@ -293,7 +315,15 @@ function AuthTelegramAndFeedback(props: {
         rel="noopener noreferrer"
         hidden={!props.waitingBotUrl}
       >
-        {t(props.waitingBotUrl ? 'Open Telegram' : 'Continue with Telegram')}
+        {t(
+          props.waitingBotUrl?.startsWith('https://discord.com/')
+            ? 'Open Discord'
+            : props.waitingBotUrl?.startsWith('https://wa.me/')
+              ? 'Open WhatsApp'
+              : props.waitingBotUrl
+                ? 'Open Telegram'
+                : 'Continue with Telegram',
+        )}
       </a>
       <div class={styles.authFeedback} hidden={!showFeedback}>
         <p
@@ -474,6 +504,11 @@ function AuthCardContent() {
       />
       <AuthTelegramAndFeedback
         telegramAvailable={telegramAllowed && Boolean(authBootstrap?.telegramAvailable)}
+        whatsappAvailable={telegramAllowed && Boolean(authBootstrap?.whatsappAvailable)}
+        discordAvailable={telegramAllowed && Boolean(authBootstrap?.discordAvailable)}
+        onMessengerStart={(channel) =>
+          void telegram.startSignIn(document.activeElement?.id === `${channel}-start`, channel)
+        }
         telegramStarting={telegram.starting}
         waitingBotUrl={telegramAllowed ? telegram.waitingBotUrl : null}
         displayedFeedback={displayedFeedback}

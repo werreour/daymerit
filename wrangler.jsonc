@@ -2,6 +2,10 @@
   // Local bindings only. Deploy resolves remote identities from repository variables.
   "name": "daymerit-local",
   "main": "src/server/worker.ts",
+  "durable_objects": {
+    "bindings": [{ "name": "DISCORD_GATEWAY", "class_name": "DiscordGateway" }],
+  },
+  "migrations": [{ "tag": "discord-v1", "new_sqlite_classes": ["DiscordGateway"] }],
   "rules": [{ "type": "Data", "globs": ["**/*.woff2", "**/*.ttf"], "fallthrough": true }],
   "compatibility_date": "2026-12-05",
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
@@ -38,6 +42,8 @@
       "/",
       "/landing",
       "/webhook",
+      "/webhook/whatsapp",
+      "/webhook/discord",
       "/mcp",
       "/shortcuts/message",
       "/oauth/*",

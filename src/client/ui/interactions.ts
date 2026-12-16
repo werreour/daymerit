@@ -116,9 +116,11 @@ export function setupAppInteractions() {
       }
       const control =
         event.target instanceof Element
-          ? event.target.closest<HTMLElement>('button,a,summary,[role=option],[role=radio]')
+          ? event.target.closest<HTMLElement>(
+              'button,a,summary,[role=option],[role=radio],input[type=radio],input[type=checkbox]',
+            )
           : null;
-      if (!control || control.matches(':disabled')) {
+      if (!control || control.matches(':disabled,[aria-disabled=true]')) {
         return;
       }
       triggerTouchHaptic();

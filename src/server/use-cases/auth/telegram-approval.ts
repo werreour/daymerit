@@ -1,3 +1,4 @@
+import { messengerFor, whatsappConfig, discordConfig } from '../../core/messenger.js';
 import { recordProofDecision } from '../../models/identity-approvals.js';
 import { allowPreviewTelegram } from '../../core/preview.js';
 import { z } from 'zod';
@@ -42,13 +43,24 @@ async function loadChallengeSession(
   if (!/^[\w-]{43}$/.test(challenge)) {
     fail('Route not found.', 404);
   }
-  if (!allowPreviewTelegram(env, userId) || !/^[1-9]\d{0,19}$/.test(userId)) {
+  const valid =
+    messengerFor(userId) === 'discord'
+      ? discordConfig(env) && /^dc:[a-f0-9]{64}$/.test(userId)
+      : messengerFor(userId) === 'whatsapp'
+        ? whatsappConfig(env) && /^wa:[a-f0-9]{64}$/.test(userId)
+        : allowPreviewTelegram(env, userId) && /^[1-9]\d{0,19}$/.test(userId);
+  if (!valid) {
     fail('Invalid Telegram identity.', 403);
   }
   const requestHash = await hash(challenge);
   const session = await findSessionByRequestHash(env, requestHash);
   const now = timestamp();
-  if (!session || session.expires_at <= now || session.pending_until <= now) {
+  if (
+    !session ||
+    session.auth_method !== messengerFor(userId) ||
+    session.expires_at <= now ||
+    session.pending_until <= now
+  ) {
     fail('This sign-in request has expired. Create a new request on the website.', 410);
   }
   return { requestHash, session };
@@ -148,7 +160,11 @@ export async function finishTelegramLogin(env: Env, session: Session | null) {
   if (
     !session?.telegram_user_id ||
     sessionStatus(session) !== 'agreement' ||
-    !allowPreviewTelegram(env, session.telegram_user_id)
+    (session.auth_method === 'discord'
+      ? !discordConfig(env)
+      : session.auth_method === 'whatsapp'
+        ? !whatsappConfig(env)
+        : !allowPreviewTelegram(env, session.telegram_user_id))
   ) {
     fail('This sign-in request has expired.', 409);
   }

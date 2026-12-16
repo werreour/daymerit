@@ -1,3 +1,5 @@
+import { consumeDiscord } from '../discord.js';
+import { consumeWhatsApp } from '../whatsapp.js';
 import { statsCommand, statsMessage } from '../../use-cases/stats.js';
 import { recordCharge } from '../../models/usage.js';
 import { isCurrentGeneration } from '../../models/preview.js';
@@ -25,7 +27,7 @@ import {
 import { acceptBotRegistration, telegramRegistration } from '../../models/users.js';
 import { decideTelegramAuth, inspectTelegramAuth } from '../../use-cases/auth/telegram-approval.js';
 import { botText } from '../../use-cases/bot/language.js';
-import { createTelegramRuntime } from '../../use-cases/bot/runtime.js';
+import { createTelegramRuntime, type TelegramBotServices } from '../../use-cases/bot/runtime.js';
 import {
   telegramUpdate,
   toActionableTelegramUpdate,
@@ -144,6 +146,19 @@ async function parseWebhookUpdate(
   return { update: parsed.data };
 }
 
+function createAuthService(env: Env, renew: () => Promise<void>): TelegramBotServices['auth'] {
+  return {
+    async inspect(challenge, userId) {
+      await renew();
+      return inspectTelegramAuth(env, challenge, userId);
+    },
+    async decide(challenge, userId, decision) {
+      await renew();
+      return decideTelegramAuth(env, challenge, userId, decision);
+    },
+  };
+}
+
 function createWebhookRuntime(
   config: WebhookConfig,
   env: Env,
@@ -184,16 +199,7 @@ function createWebhookRuntime(
         },
       },
       stats: (sender, command) => statsMessage(env, sender, command),
-      auth: {
-        async inspect(challenge, userId) {
-          await renew();
-          return inspectTelegramAuth(env, challenge, userId);
-        },
-        async decide(challenge, userId, decision) {
-          await renew();
-          return decideTelegramAuth(env, challenge, userId, decision);
-        },
-      },
+      auth: createAuthService(env, renew),
       async account(senderId) {
         await renew();
         const current = work
@@ -210,14 +216,22 @@ function createWebhookRuntime(
         store = bound;
         return {
           ...createDirectBotService(bound, profile, renew),
+          voiceLanguageSet: Boolean(profile.voice_language),
           transcribe: async (audio) => {
             await renew();
+            const review = {
+              voiceLanguage: profile.voice_language,
+              language: profile.language,
+              select: ai.selectTranscript,
+              renew,
+              onResponse,
+            };
             const result = await transcribeTelegramAudio(
               config.xaiApiKey,
               config.botToken,
               audio,
               fetcher,
-              { language: profile.language, select: ai.selectTranscript, renew, onResponse },
+              review,
             );
             await renew();
             return result;
@@ -468,7 +482,7 @@ function readQueuedUpdate(payload: string) {
   }
 }
 
-const envelope = z.object({ id: z.string().regex(/^\d+$/), generation: z.string() });
+const envelope = z.object({ id: z.string().regex(/^-?\d+$/), generation: z.string() });
 
 export async function consumeScoring(
   env: Env,
@@ -488,6 +502,20 @@ export async function consumeScoring(
   const job = await oldestScoring(env, Number(id));
   if (!job) {
     return true;
+  }
+  if (job.update_id < 0) {
+    const completed =
+      job.created_at <= timestamp() - SCORING_LIFETIME ||
+      (await (job.sender_id.startsWith('dc:') ? consumeDiscord : consumeWhatsApp)(
+        env,
+        job,
+        fetcher,
+      ));
+    if (!completed) {
+      return false;
+    }
+    const settled = await settleScoring(env, job);
+    return settled && job.update_id === Number(id);
   }
   const actionable = readQueuedUpdate(job.payload);
   const valid =

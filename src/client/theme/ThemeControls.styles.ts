@@ -58,8 +58,9 @@ export const settings = css`
   border: none;
 
   legend {
-    font-size: 17px;
-    font-weight: 650;
+    font-size: 14px;
+    color: var(--muted);
+    font-weight: 600;
     padding: 0;
     margin-bottom: 8px;
   }
@@ -89,17 +90,33 @@ export const settings = css`
   label > span {
     display: flex;
     align-items: center;
-    justify-content: flex-start;
-    flex-direction: column;
+    justify-content: center;
+    flex-wrap: wrap;
     text-align: center;
     border-radius: 9px;
-    min-height: 60px;
+    min-height: 44px;
     padding: 10px 3px;
     font-size: 13px;
     line-height: 1.25;
-    gap: 5px;
+    gap: 7px;
     color: var(--muted);
     overflow-wrap: anywhere;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease,
+      box-shadow 160ms ease,
+      transform 140ms ease;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    input:enabled:active + span {
+      transform: scale(0.97);
+    }
+  }
+  @media (max-width: 450px) {
+    label > span {
+      flex-direction: column;
+      gap: 4px;
+    }
   }
   label svg {
     width: 19px;

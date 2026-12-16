@@ -1,6 +1,13 @@
 import { hasOpenModalSheet } from '../ui/modal-stack.js';
+import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
+import { calendarFormat } from './preferences.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import {
+  CALENDAR_PAGE_DEFAULT_LIMIT,
+  calendarMonthRange,
+  type CalendarDaySummary,
+} from '../../shared/calendar-api.js';
 import { getLanguage, t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore, type RouteState } from '../stores/index.js';
 import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
@@ -17,6 +24,7 @@ import {
   rangeTitle,
   shortDate,
   weekStart,
+  type EventWindow,
   type Route,
   type Screen,
 } from './model.js';
@@ -61,24 +69,31 @@ function findEventLink(page: HTMLElement, eventId: string): HTMLElement | null {
   return null;
 }
 
-function isRangeKnownEmpty(
-  from: string,
-  to: string,
+function firstPageCounts(
+  window: EventWindow | null,
   overviewMonth: string | null,
-  totals: ReadonlyMap<string, number>,
-): boolean {
-  if (!overviewMonth || from.slice(0, 7) !== overviewMonth || to.slice(0, 7) !== overviewMonth) {
-    return false;
+  days: readonly CalendarDaySummary[],
+): number[] | null {
+  if (!window || !overviewMonth) {
+    return null;
   }
-  if (from === to) {
-    return !totals.has(from);
+  const range = calendarMonthRange(overviewMonth, calendarFormat.value?.weekStart);
+  if (window.from < range.from || window.to > range.to) {
+    return null;
   }
-  for (const date of totals.keys()) {
-    if (date >= from && date <= to) {
-      return false;
+  // Match the newest-first event page, including a partial day at the page boundary.
+  const selected = days.filter(({ date }) => date >= window.from && date <= window.to);
+  const counts: number[] = [];
+  let remaining = CALENDAR_PAGE_DEFAULT_LIMIT;
+  for (const { count } of selected.sort((a, b) => b.date.localeCompare(a.date))) {
+    const rows = Math.min(count, remaining);
+    counts.push(rows);
+    remaining -= rows;
+    if (remaining === 0) {
+      break;
     }
   }
-  return true;
+  return counts;
 }
 
 function routeDestinationKey(route: Route): string {
@@ -89,24 +104,22 @@ function usePanelPagination(route: Route, scrollRootRef: RefObject<HTMLElement |
   const eventWindow = calendarStore.eventWindow.value;
   const overviewMonth = calendarStore.overviewMonth.value;
   const totals = calendarStore.totals.value;
-  const targetWindow = eventWindowForRoute(route);
-  const windowKey = targetWindow?.key ?? null;
+  const overviewDays = calendarStore.overviewDays.value;
+  const weekStart = calendarFormat.value?.weekStart;
+  const targetWindow = useMemo(() => eventWindowForRoute(route, weekStart), [route, weekStart]);
   const windowMatches = targetWindow !== null && eventWindow.key === targetWindow.key;
   const events = windowMatches ? eventWindow.events : [];
   const eventsLoading = targetWindow !== null && (eventWindow.loading || !windowMatches);
   const eventsLoadingMore = windowMatches && eventWindow.loadingMore;
   const eventsHasMore = windowMatches && eventWindow.nextCursor !== null;
   const eventsError = windowMatches ? eventWindow.error : null;
-  const knownEmpty =
-    targetWindow !== null &&
-    isRangeKnownEmpty(targetWindow.from, targetWindow.to, overviewMonth, totals);
   const handleLoadMore = useCallback(() => {
     void calendarStore.loadMoreEvents();
   }, []);
   const pagination = useMemo<EventPagination>(
     () => ({
-      windowKey,
-      knownEmpty,
+      windowKey: targetWindow?.key ?? null,
+      rowCounts: firstPageCounts(targetWindow, overviewMonth, overviewDays),
       loading: eventsLoading,
       loadingMore: eventsLoadingMore,
       hasMore: eventsHasMore,
@@ -116,8 +129,9 @@ function usePanelPagination(route: Route, scrollRootRef: RefObject<HTMLElement |
       onRetry: calendarStore.retryEvents,
     }),
     [
-      windowKey,
-      knownEmpty,
+      targetWindow,
+      overviewMonth,
+      overviewDays,
       eventsLoading,
       eventsLoadingMore,
       eventsHasMore,
@@ -417,7 +431,7 @@ function MobileSidePanel({
       id="side-panel"
       open={open}
       immediate={!visible || !navState.animate}
-      className={styles.sidePanelDialog}
+      className={cx(styles.sidePanelDialog, rendered.kind !== 'rubric' && styles.activitySheet)}
       ariaLabel={t('Calendar details')}
       resetKey={accountKey}
       sheetRef={sheetRef}

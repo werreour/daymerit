@@ -1,0 +1,25 @@
+export function validDiscordUrl(raw: string) {
+  const url = URL.parse(raw);
+  if (
+    !url ||
+    url.origin !== 'https://discord.com' ||
+    url.pathname !== '/oauth2/authorize' ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    return false;
+  }
+  const params = url.searchParams;
+  return (
+    params.size === 9 &&
+    params.get('response_type') === 'code' &&
+    params.get('scope') === 'identify applications.commands' &&
+    params.get('integration_type') === '1' &&
+    params.get('prompt') === 'consent' &&
+    params.get('redirect_uri') === `${location.origin}/api/auth/discord/callback` &&
+    params.get('code_challenge_method') === 'S256' &&
+    /^[1-9]\d{15,19}$/.test(params.get('client_id') ?? '') &&
+    ['state', 'code_challenge'].every((key) => /^[\w-]{43}$/.test(params.get(key) ?? ''))
+  );
+}

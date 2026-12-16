@@ -313,6 +313,20 @@ async function testOverviewAndConditional304(): Promise<void> {
     assert.equal(emptyMonth.month, '2025-06');
     assert.deepEqual(emptyMonth.days, []);
     assert.deepEqual(emptyMonth.months, ['2026-11', '2026-12', '2027-01']);
+    sqlite
+      .prepare('UPDATE users SET calendar_format=? WHERE id=?')
+      .run(JSON.stringify({ date: 'mdy', time: '12h', weekStart: 'sunday' }), 'ov-1');
+    const oldTab = await getOverview('?month=2026-12', decEtag);
+    assert.equal(oldTab.status, 304);
+    const invalid = await getOverview('?month=2026-12&weekStart=other');
+    assert.equal(invalid.status, 400);
+    const changed = await getOverview('?month=2026-12&weekStart=sunday', decEtag);
+    assert.equal(changed.status, 200);
+    const sunday = calendarOverviewSchema.parse(await changed.json());
+    assert.deepEqual(
+      sunday.days.map((day) => day.date),
+      ['2026-11-29', '2026-11-30', '2026-12-10'],
+    );
   } finally {
     sqlite.close();
   }

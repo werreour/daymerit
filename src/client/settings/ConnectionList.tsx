@@ -13,23 +13,41 @@ interface ChannelEntry {
   active?: boolean | undefined;
 }
 
+export function messengerNames(
+  telegramConnected: boolean,
+  whatsappConnected: boolean,
+  discordConnected: boolean,
+) {
+  return [
+    telegramConnected ? 'Telegram' : '',
+    whatsappConnected ? 'WhatsApp' : '',
+    discordConnected ? 'Discord' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 export function ConnectionList({
   telegramConnected,
+  discordConnected = false,
+  whatsappConnected = false,
   shortcutConfigured,
   onOpenChannel,
 }: {
   telegramConnected: boolean;
+  discordConnected?: boolean;
+  whatsappConnected?: boolean;
   shortcutConfigured: boolean;
   onOpenChannel?: (channel: ConnectChannel) => void;
 }) {
+  const names = messengerNames(telegramConnected, whatsappConnected, discordConnected);
   const channels: readonly ChannelEntry[] = [
     {
       id: 'messengers',
       buttonId: 'connect-channel-messengers',
       title: t('Messengers'),
       subtitle: 'Telegram · WhatsApp · Discord',
-      status: telegramConnected ? t('{name}: Connected', { name: 'Telegram' }) : undefined,
-      active: telegramConnected,
+      status: names ? t('{name}: Connected', { name: names }) : undefined,
+      active: Boolean(names),
     },
     {
       id: 'siri',

@@ -223,7 +223,7 @@ test('Telegram users can use the calendar without email and opt into email linki
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toBeHidden();
   await expect(page.locator('#add-email-form')).toBeHidden();
-  await page.getByText('Add email (optional)', { exact: true }).click();
+  await page.getByText('Add email', { exact: true }).click();
   await expect(page.locator('#add-email-form')).toBeVisible();
   await page.route('**/api/account/email', (route) =>
     route.fulfill({ json: { status: 'check_email' }, status: 202 }),

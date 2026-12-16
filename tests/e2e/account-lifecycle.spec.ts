@@ -189,7 +189,7 @@ test('remove email is guarded without Telegram and succeeds when Telegram is lin
   await expect(page.locator('#remove-account-email')).toBeVisible();
   await expect(page.locator('#remove-account-email')).toBeDisabled();
   await expect(page.locator('#remove-email-guard-note')).toHaveText(
-    'Link Telegram before removing your email.',
+    'Connect a messenger first so you can still sign in without your email.',
   );
 
   // Part 2: With Telegram linked, Remove email confirms and updates account state cleanly (including unverified email).

@@ -1,3 +1,4 @@
+import { messengerNames } from '../settings/ConnectionList.js';
 import { cx } from '@linaria/core';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
@@ -296,7 +297,11 @@ function FirstDaySection({
     <>
       {eligible && !firstDay.dismissed && !firstDay.example && (
         <FirstDayGuide
-          telegramConnected={Boolean(sessionStore.profile.value?.telegram)}
+          connectedMessengers={messengerNames(
+            Boolean(sessionStore.profile.value?.telegram),
+            Boolean(sessionStore.profile.value?.whatsapp.linked),
+            Boolean(sessionStore.profile.value?.discord?.linked),
+          )}
           activeHighlight={
             firstDay.activeHighlight === 'finish' ? 'connections' : firstDay.activeHighlight
           }

@@ -175,7 +175,16 @@ export function OAuthConsentDialog() {
     sessionStore.closeOAuth,
   );
 
-  const accountLabel = oauthRequest ? oauthRequest.profile.email || t('Telegram account') : '';
+  const accountLabel = oauthRequest
+    ? oauthRequest.profile.email ||
+      t(
+        !oauthRequest.profile.telegram && oauthRequest.profile.discord?.linked
+          ? 'Discord account'
+          : !oauthRequest.profile.telegram && oauthRequest.profile.whatsapp.linked
+            ? 'WhatsApp account'
+            : 'Telegram account',
+      )
+    : '';
 
   const handleEscape = useCallback(() => {
     if (submitting) {

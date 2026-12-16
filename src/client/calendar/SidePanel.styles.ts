@@ -3,7 +3,6 @@ import { tapTransition } from '../styles/mixins/controls.js';
 import { icon } from '../ui/controls.styles.js';
 
 export const sidePanelDialog = css`
-  height: auto;
   max-height: 88dvh;
   padding: 0 22px max(24px, env(safe-area-inset-bottom));
   overflow: auto;
@@ -14,6 +13,11 @@ export const sidePanelDialog = css`
   @media (max-width: 420px) {
     padding: 0 20px max(24px, env(safe-area-inset-bottom));
   }
+`;
+
+// Keep the sheet anchored while the activity list loads and when drilling into an entry.
+export const activitySheet = css`
+  height: 70dvh;
 `;
 
 export const sidePanel = css`

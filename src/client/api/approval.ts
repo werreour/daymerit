@@ -1,5 +1,7 @@
 import { signal } from '@preact/signals';
 import { z } from 'zod';
+import { validDiscordUrl } from '../../shared/discord-auth.js';
+import { validWhatsAppUrl } from '../../shared/whatsapp-auth.js';
 
 export const promptSchema = z.discriminatedUnion('channel', [
   z.object({
@@ -18,6 +20,20 @@ export const promptSchema = z.discriminatedUnion('channel', [
     account: z.string(),
     challenge: z.string().regex(/^[\w-]{43}$/),
     botUrl: z.string().regex(/^https:\/\/t\.me\/[\w]+\?start=auth_[\w-]{43}$/),
+    expiresAt: z.number(),
+  }),
+  z.object({
+    channel: z.literal('discord'),
+    account: z.string(),
+    challenge: z.string().regex(/^[\w-]{43}$/),
+    botUrl: z.string().refine(validDiscordUrl),
+    expiresAt: z.number(),
+  }),
+  z.object({
+    channel: z.literal('whatsapp'),
+    account: z.string(),
+    challenge: z.string().regex(/^[\w-]{43}$/),
+    botUrl: z.string().refine(validWhatsAppUrl),
     expiresAt: z.number(),
   }),
 ]);

@@ -1,3 +1,4 @@
+import { messengerFor } from '../core/messenger.js';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { timestamp } from '../core/clock.js';
 import type { Env, Session } from '../core/types.js';
@@ -44,7 +45,7 @@ export async function recordProofDecision(
   const proof = env.DB.prepare(
     `UPDATE browser_sessions SET status=?,approved_at=?,user_id=?
     WHERE request_hash=? AND telegram_user_id=? AND status='pending' AND pending_until>?
-    AND EXISTS(SELECT 1 FROM linked_accounts WHERE provider='telegram' AND provider_id=? AND user_id=?)
+    AND EXISTS(SELECT 1 FROM linked_accounts WHERE provider=? AND provider_id=? AND user_id=?)
     AND EXISTS(SELECT 1 FROM browser_sessions WHERE cookie_hash=? AND status='approved' AND user_id=? AND expires_at>?)
     RETURNING status`,
   ).bind(
@@ -54,6 +55,7 @@ export async function recordProofDecision(
     session.request_hash,
     userId,
     now,
+    messengerFor(userId),
     userId,
     owner,
     cookieHash,
@@ -64,9 +66,9 @@ export async function recordProofDecision(
   if (session.purpose === 'reauth' && status === 'approved') {
     operations.push(
       env.DB.prepare(
-        `UPDATE browser_sessions SET approved_at=?,auth_method='telegram'
+        `UPDATE browser_sessions SET approved_at=?,auth_method=?,telegram_user_id=?
       WHERE cookie_hash=? AND user_id=? AND changes()=1`,
-      ).bind(now, cookieHash, owner),
+      ).bind(now, messengerFor(userId), userId, cookieHash, owner),
     );
   }
   const [decision] = await env.DB.batch(operations);

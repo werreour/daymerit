@@ -11,7 +11,7 @@ export const periodLabel = { '1': 'Today', '7': 'Last 7 days', '30': 'Last 30 da
 export function periodStart(today: string, period: Period) {
   return new Date(Date.parse(today) - (Number(period) - 1) * 86400000).toISOString().slice(0, 10);
 }
-export const channels = ['web', 'telegram', 'mcp', 'shortcuts'] as const;
+export const channels = ['web', 'telegram', 'whatsapp', 'discord', 'mcp', 'shortcuts'] as const;
 export type Channel = (typeof channels)[number];
 const count = z.int().nonnegative();
 const channelStats = z.object({
@@ -60,7 +60,14 @@ export function formatUsd(amount: number) {
 }
 
 export function channelName(channel: Channel) {
-  return { web: 'Web', mcp: 'MCP', telegram: 'Telegram', shortcuts: 'Siri / Shortcuts' }[channel];
+  return {
+    web: 'Web',
+    mcp: 'MCP',
+    telegram: 'Telegram',
+    whatsapp: 'WhatsApp',
+    discord: 'Discord',
+    shortcuts: 'Siri / Shortcuts',
+  }[channel];
 }
 export function statsRange(today: string) {
   const end = Date.parse(today);

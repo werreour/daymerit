@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { browserCalendarFormat } from '../src/client/calendar/preferences.js';
+import { clockTime } from '../src/shared/calendar-format.js';
 import { test } from 'vitest';
 import { matchAppPath } from '../src/shared/app-routes.js';
 import { calendarMonthRange, isoDateSchema } from '../src/shared/calendar-api.js';
@@ -62,4 +64,22 @@ test('month and week arithmetic uses UTC throughout leap days, year rollovers an
   }
   assert.equal(clippedCivilIso(calendarDate(1, 0, 0)), '0001-01-01');
   assert.equal(calendarMonthRange('9999-12').to, '9999-12-31');
+});
+
+test('regional defaults use browser region and handle midnight and noon', () => {
+  const eu = { date: 'dmy', time: '24h', weekStart: 'monday' };
+  assert.deepEqual(browserCalendarFormat('de-DE'), eu);
+  assert.deepEqual(browserCalendarFormat('en'), eu);
+  assert.deepEqual(browserCalendarFormat('??'), eu);
+  assert.deepEqual(browserCalendarFormat('en-US'), {
+    date: 'mdy',
+    time: '12h',
+    weekStart: 'sunday',
+  });
+  for (const locale of ['ja-JP', 'ja', 'zh', 'zh-Hans']) {
+    assert.equal(browserCalendarFormat(locale).date, 'ymd');
+  }
+  assert.equal(clockTime('00:05', '12h'), '12:05 AM');
+  assert.equal(clockTime('12:15', '12h'), '12:15 PM');
+  assert.equal(clockTime('19:05', '24h'), '19:05');
 });

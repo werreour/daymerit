@@ -217,10 +217,10 @@ export class BotStore {
   constructor(
     env: Env,
     private readonly userId: string,
-    channel: 'telegram' | 'shortcuts' = 'telegram',
+    channel: 'telegram' | 'whatsapp' | 'discord' | 'shortcuts' = 'telegram',
   ) {
     this.usage = new Usage(env, userId, channel);
-    this.introductions = new TelegramIntroductionStore(env, userId);
+    this.introductions = new TelegramIntroductionStore(env, userId, channel);
     this.env = env;
     this.orm = database(env);
   }
@@ -273,6 +273,15 @@ export class BotStore {
       zone,
     ]);
     return { summaries, activities, priorActivities, timeZone: profile[0]?.timeZone };
+  }
+
+  async readCalendarFormat() {
+    const profile = await this.orm
+      .select({ format: users.calendar_format })
+      .from(users)
+      .where(eq(users.id, this.userId))
+      .get();
+    return profile?.format;
   }
 
   readTarget() {

@@ -94,3 +94,12 @@ Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter
 - Check that both queue consumers belong to the preview Worker and have their own dead-letter queues. Expect recovery every five minutes and retention cleanup at 03:00 UTC.
 
 If the public page loads but the API reports `Preview is unavailable.`, follow [preview activation recovery](recovery.md#preview-did-not-activate). A public build ID alone does not confirm activation.
+
+## Messenger apps
+
+Use a separate Discord application and WhatsApp test sender for each environment. Set the following GitHub environment secrets independently. Leave an entire group unset to disable it.
+
+- Discord uses `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY` and `DISCORD_BOT_TOKEN`. Preview also requires `DISCORD_ADMIN_USER_ID`, the numeric Discord user ID allowed to sign in and chat. Enable User Install with `applications.commands` and Guild Install. Register `/start` using [the Discord setup instructions](../self-hosting/local-development.md#local-discord-bot) with the matching app credentials. Use OAuth2 with S256 PKCE and no client secret. Check the Public Client setting if Discord rejects that exchange. Set the OAuth2 redirect to the target origin plus `/api/auth/discord/callback`. After deployment set the interactions endpoint to that origin plus `/webhook/discord`.
+- WhatsApp uses `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_PHONE_NUMBER`. Use at least 32 random characters for `WHATSAPP_VERIFY_TOKEN`. Enter `WHATSAPP_PHONE_NUMBER` as 7–15 digits without a plus or spaces. Preview also requires `WHATSAPP_ADMIN_PHONE`, the allowed recipient's international number in digits only. Configure the target origin plus `/webhook/whatsapp` in Meta and subscribe to messages after deployment. Keep each app, test account and sender isolated.
+
+Preview ignores interactions and messages from other people. Releasing preview clears the calendar and account links. Reconnect in the new preview before testing.

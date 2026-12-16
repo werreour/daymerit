@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { signup } from './support/email-auth.js';
 import { catalogs } from '../../src/client/i18n/register.js';
 
+test.use({ locale: 'en-GB' });
+
 test('Settings saves a monthly target and day/week/month totals stay proportional', async ({
   page,
   request,
@@ -48,7 +50,6 @@ test('Settings saves a monthly target and day/week/month totals stay proportiona
 });
 
 test.describe('localized browser titles', () => {
-  test.use({ locale: 'en-GB' });
   test('an English user sees an English title and explicit changes stay synchronized', async ({
     page,
   }) => {
@@ -63,17 +64,31 @@ test.describe('localized browser titles', () => {
   });
 });
 
-test('target settings fit and translate in every language', async ({ page }, testInfo) => {
+test('calendar and target settings fit and translate in every language', async ({
+  page,
+}, testInfo) => {
+  test.slow();
   await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
   for (const language of SUPPORTED_LANGUAGES) {
     await page.goto(`/?month=2026-12&lang=${language}`);
     await expect(page).toHaveTitle(catalogs[language]['Daymerit — activity calendar']!);
     await page.locator('#settings-trigger').click();
+    const calendar = page.locator('#calendar-settings');
+    await calendar.locator('summary').click();
+    await expect(calendar.locator('#calendar-weekStart')).toBeVisible();
+    await expect(calendar.locator('h3')).toHaveText(catalogs[language]['Date and time']!);
+    expect(await calendar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await calendar.screenshot({
+      path: `output/playwright/calendar-${testInfo.project.name}-${language}.png`,
+    });
+    await calendar.locator('summary').click();
     const section = page.locator('#target-settings');
     await expect(section.getByRole('heading', { level: 3 })).toHaveText(
       catalogs[language]['Point target']!,
     );
-    await expect(page.locator('#target-summary')).toContainText(catalogs[language]['Day']!);
+    await expect(page.locator('#target-summary')).toHaveText(
+      catalogs[language]['{points} per day']!.replace('{points}', '20'),
+    );
     expect(
       await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);

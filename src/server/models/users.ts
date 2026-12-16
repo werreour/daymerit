@@ -1,3 +1,4 @@
+import { messengerFor, whatsappConfig, discordConfig } from '../core/messenger.js';
 import { userFields } from './orm/user-fields.js';
 import { signupStatements } from './campaign.js';
 import {
@@ -116,7 +117,10 @@ function newTelegramLinkGuard(
         .select({ one: sql`1` })
         .from(linkedAccounts)
         .where(
-          and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, telegramId)),
+          and(
+            eq(linkedAccounts.provider, messengerFor(telegramId)),
+            eq(linkedAccounts.provider_id, telegramId),
+          ),
         ),
     ),
     notExists(
@@ -129,9 +133,7 @@ function newTelegramLinkGuard(
       db
         .select({ one: sql`1` })
         .from(linkedAccounts)
-        .where(
-          and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, candidateId)),
-        ),
+        .where(eq(linkedAccounts.user_id, candidateId)),
     ),
   );
 }
@@ -141,7 +143,12 @@ export async function telegramRegistration(env: Env, sender: string) {
     .select({ id: linkedAccounts.user_id, accepted: users.terms_accepted })
     .from(linkedAccounts)
     .leftJoin(users, eq(users.id, linkedAccounts.user_id))
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, sender)))
+    .where(
+      and(
+        eq(linkedAccounts.provider, messengerFor(sender)),
+        eq(linkedAccounts.provider_id, sender),
+      ),
+    )
     .get();
   if (row?.accepted === null) {
     fail('Account is not available.', 403);
@@ -221,7 +228,7 @@ async function createTelegramLinkedAccount(
       env,
       sql`
         INSERT INTO linked_accounts(provider, provider_id, user_id)
-        SELECT 'telegram', ${telegramId}, ${candidateId}
+        SELECT ${messengerFor(telegramId)}, ${telegramId}, ${candidateId}
         WHERE ${guard}
         ON CONFLICT(provider, provider_id) DO NOTHING
       `,
@@ -270,7 +277,9 @@ export async function acceptTelegramRegistration(
       fail('This sign-in request has expired.', 409);
     }
     const reserved =
-      (await accountExists(env, sender)) || (await isNumericAccountReserved(env, sender));
+      messengerFor(sender) !== 'telegram' ||
+      (await accountExists(env, sender)) ||
+      (await isNumericAccountReserved(env, sender));
     await createTelegramLinkedAccount(
       env,
       sender,
@@ -298,7 +307,7 @@ export async function acceptTelegramRegistration(
             .from(linkedAccounts)
             .where(
               and(
-                eq(linkedAccounts.provider, 'telegram'),
+                eq(linkedAccounts.provider, messengerFor(sender)),
                 eq(linkedAccounts.provider_id, sender),
                 eq(linkedAccounts.user_id, linked.id),
               ),
@@ -347,17 +356,22 @@ export async function acceptBotRegistration(
 
 export async function profileForUser(env: Env, user: User): Promise<Profile> {
   const db = database(env);
-  const [emailRows, telegramRows, targetRows, shortcutRows, mcpGrantRows] = await db.batch([
+  const [emailRows, messengerRows, targetRows, shortcutRows, mcpGrantRows] = await db.batch([
     db
       .select({ email: accountEmails.email, verified_at: accountEmails.verified_at })
       .from(accountEmails)
       .where(eq(accountEmails.user_id, user.id))
       .limit(1),
     db
-      .select({ provider_id: linkedAccounts.provider_id })
+      .select({ provider: linkedAccounts.provider, provider_id: linkedAccounts.provider_id })
       .from(linkedAccounts)
-      .where(and(eq(linkedAccounts.user_id, user.id), eq(linkedAccounts.provider, 'telegram')))
-      .limit(1),
+      .where(
+        and(
+          eq(linkedAccounts.user_id, user.id),
+          inArray(linkedAccounts.provider, ['telegram', 'whatsapp', 'discord']),
+        ),
+      )
+      .limit(3),
     db
       .select({ period: userTargets.period, points: userTargets.points })
       .from(userTargets)
@@ -376,7 +390,7 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
   ]);
   const target = targetRows[0];
   const email = emailRows[0];
-  const telegram = telegramRows[0];
+  const telegram = messengerRows.find((row) => row.provider === 'telegram');
   const shortcut = shortcutRows[0];
   return {
     ...user,
@@ -390,7 +404,16 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
     email: email?.email || null,
     emailVerified: Boolean(email?.verified_at),
     telegram: telegram ? { id: telegram.provider_id } : null,
+    discord: {
+      implemented: Boolean(discordConfig(env)),
+      linked: messengerRows.some((row) => row.provider === 'discord'),
+    },
+    // The previously cached client validates both placeholder flags as literal false.
     whatsapp: { implemented: false, linked: false },
+    whatsappConnection: {
+      implemented: Boolean(whatsappConfig(env)),
+      linked: messengerRows.some((row) => row.provider === 'whatsapp'),
+    },
   };
 }
 
@@ -406,9 +429,32 @@ export async function accountVerifiedForConnections(env: Env, userId: string): P
 export async function updateUserPreferences(
   env: Env,
   userId: string,
-  changes: { language?: string; theme?: Theme; time_zone?: string },
-): Promise<void> {
-  await database(env).update(users).set(changes).where(eq(users.id, userId)).run();
+  changes: {
+    voice_language?: string | null;
+    language?: string;
+    theme?: Theme;
+    time_zone?: string;
+    calendar_format?: NonNullable<User['calendar_format']>;
+  },
+  initializeCalendar = false,
+) {
+  // A second browser or chat may have saved preferences since the initial GET.
+  return database(env)
+    .update(users)
+    .set({
+      ...changes,
+      ...(initializeCalendar && changes.time_zone
+        ? { time_zone: sql`coalesce(${users.time_zone}, ${changes.time_zone})` }
+        : {}),
+      ...(initializeCalendar && changes.calendar_format
+        ? {
+            calendar_format: sql`coalesce(${users.calendar_format}, ${JSON.stringify(changes.calendar_format)})`,
+          }
+        : {}),
+    })
+    .where(eq(users.id, userId))
+    .returning(userFields)
+    .get();
 }
 
 export async function setUserTimeZoneIfUnset(

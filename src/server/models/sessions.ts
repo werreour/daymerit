@@ -1,3 +1,4 @@
+import { messengerFor, type Messenger } from '../core/messenger.js';
 import { userFields } from './orm/user-fields.js';
 import { and, exists, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
@@ -73,7 +74,13 @@ export async function pruneExpiredPendingSessions(env: Env, now: number): Promis
 
 function buildPendingLoginInsert(
   db: ReturnType<typeof database>,
-  record: { cookieHash: string; requestHash: string; now: number; metadata: string },
+  record: {
+    cookieHash: string;
+    requestHash: string;
+    now: number;
+    metadata: string;
+    channel?: Messenger;
+  },
 ) {
   return db.insert(browserSessions).values({
     cookie_hash: record.cookieHash,
@@ -82,6 +89,7 @@ function buildPendingLoginInsert(
     expires_at: record.now + SESSION_SECONDS,
     created_at: record.now,
     metadata: record.metadata,
+    auth_method: record.channel ?? 'telegram',
   });
 }
 
@@ -118,7 +126,7 @@ export function userBrowserSessionsWhere(
   const linkedTelegramIds = db
     .select({ provider_id: linkedAccounts.provider_id })
     .from(linkedAccounts)
-    .where(and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.user_id, userId)));
+    .where(eq(linkedAccounts.user_id, userId));
   const branches: SQL[] = [
     eq(browserSessions.user_id, userId),
     eq(browserSessions.target_user_id, userId),
@@ -182,7 +190,13 @@ async function runSessionCreateBatch(
 
 export async function createPendingLoginSession(
   env: Env,
-  record: { cookieHash: string; requestHash: string; now: number; metadata: string },
+  record: {
+    cookieHash: string;
+    requestHash: string;
+    now: number;
+    metadata: string;
+    channel?: Messenger;
+  },
   options?: { replaceCookieHash?: string | undefined; cleanup?: boolean | undefined },
 ): Promise<void> {
   const db = database(env);
@@ -214,7 +228,13 @@ export async function createApprovedSession(
 
 export async function insertPendingLoginSession(
   env: Env,
-  record: { cookieHash: string; requestHash: string; now: number; metadata: string },
+  record: {
+    cookieHash: string;
+    requestHash: string;
+    now: number;
+    metadata: string;
+    channel?: Messenger;
+  },
 ): Promise<void> {
   await buildPendingLoginInsert(database(env), record).run();
 }
@@ -227,6 +247,7 @@ export async function insertPendingLinkSession(
     now: number;
     metadata: string;
     targetUserId: string;
+    channel?: Messenger;
   },
 ): Promise<void> {
   await database(env)
@@ -238,6 +259,7 @@ export async function insertPendingLinkSession(
       expires_at: record.now + PENDING_SECONDS,
       created_at: record.now,
       metadata: record.metadata,
+      auth_method: record.channel ?? 'telegram',
       purpose: 'link',
       target_user_id: record.targetUserId,
     })
@@ -292,10 +314,12 @@ export async function findLinkSessionStatus(
   env: Env,
   requestHash: string,
   userId: string,
-): Promise<{ status: string; pending_until: number } | null> {
+  channel: Messenger = 'telegram',
+): Promise<{ status: string; pending_until: number; calendarConflict: number | null } | null> {
   const session = await database(env)
     .select({
       status: browserSessions.status,
+      calendarConflict: sql<number | null>`json_extract(metadata,'$.calendarConflict')`,
       pending_until: browserSessions.pending_until,
     })
     .from(browserSessions)
@@ -303,6 +327,7 @@ export async function findLinkSessionStatus(
       and(
         eq(browserSessions.request_hash, requestHash),
         eq(browserSessions.purpose, 'link'),
+        eq(browserSessions.auth_method, channel),
         or(eq(browserSessions.target_user_id, userId), eq(browserSessions.user_id, userId)),
       ),
     )
@@ -321,6 +346,7 @@ export async function claimPendingSessionForTelegram(
     .where(
       and(
         eq(browserSessions.request_hash, requestHash),
+        eq(browserSessions.auth_method, messengerFor(telegramUserId)),
         eq(browserSessions.status, 'pending'),
         or(
           isNull(browserSessions.telegram_user_id),
@@ -344,7 +370,7 @@ export function hasTelegramRegistration(
       .innerJoin(users, eq(users.id, linkedAccounts.user_id))
       .where(
         and(
-          eq(linkedAccounts.provider, 'telegram'),
+          eq(linkedAccounts.provider, messengerFor(sender)),
           eq(linkedAccounts.provider_id, sender),
           eq(users.id, accountId),
           eq(users.terms_accepted, accepted),
@@ -357,7 +383,7 @@ export function pendingAgreement(cookieHash: string, sender: string) {
   return and(
     eq(browserSessions.cookie_hash, cookieHash),
     eq(browserSessions.purpose, 'login'),
-    eq(browserSessions.auth_method, 'telegram'),
+    eq(browserSessions.auth_method, messengerFor(sender)),
     eq(browserSessions.telegram_user_id, sender),
     eq(browserSessions.status, 'pending'),
     sql`${browserSessions.approved_at} IS NOT NULL`,
@@ -403,6 +429,7 @@ export async function recordLoginDecision(
     .where(
       and(
         eq(browserSessions.request_hash, record.requestHash),
+        eq(browserSessions.auth_method, messengerFor(record.telegramUserId)),
         eq(browserSessions.telegram_user_id, record.telegramUserId),
         eq(browserSessions.status, 'pending'),
         gt(browserSessions.pending_until, record.now),
@@ -452,7 +479,7 @@ export async function findApprovedAccountSessionByCookieHash(
         eq(browserSessions.cookie_hash, cookieHash),
         eq(browserSessions.status, 'approved'),
         or(
-          ne(browserSessions.auth_method, 'telegram'),
+          eq(browserSessions.auth_method, 'email'),
           isNull(users.id),
           eq(users.terms_accepted, true),
         ),
@@ -468,4 +495,23 @@ export async function findApprovedAccountSessionByCookieHash(
     user: row.user,
     emailVerified: row.emailVerifiedAt !== null,
   };
+}
+
+export async function denyDiscordRequest(env: Env, requestHash: string, conflict = false) {
+  await database(env)
+    .update(browserSessions)
+    // The callback closes before the initiating browser can read the failure.
+    .set({
+      status: 'denied',
+      ...(conflict ? { metadata: sql`json_set(metadata,'$.calendarConflict',1)` } : {}),
+    })
+    .where(
+      and(
+        eq(browserSessions.request_hash, requestHash),
+        eq(browserSessions.auth_method, 'discord'),
+        eq(browserSessions.status, 'pending'),
+        isNull(browserSessions.approved_at),
+      ),
+    )
+    .run();
 }

@@ -423,3 +423,36 @@ export const telegramPendingLink = css`
     }
   }
 `;
+
+export const emptyEmail = css`
+  padding: 0;
+  > p:not([hidden]) {
+    margin: 12px;
+  }
+  .${settingsEmailLink} {
+    flex: 1 1 100%;
+    summary {
+      width: 100%;
+      min-height: 52px;
+      border: none;
+      background: transparent;
+      padding: 12px 14px;
+      gap: 12px;
+      font-size: 15px;
+      font-weight: 550;
+      .${icon}:first-child {
+        width: 19px;
+        height: 21px;
+        transform: none;
+      }
+      .${icon}:last-child {
+        width: 15px;
+        margin-left: auto;
+      }
+    }
+    form {
+      margin: 0;
+      border: none;
+    }
+  }
+`;

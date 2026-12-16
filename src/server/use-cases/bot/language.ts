@@ -648,7 +648,7 @@ const KNOWN_AUTH_ERROR_KEYS: Readonly<Record<string, BotAuthErrorKey | 'authRequ
 
 const translate = await createFixedCatalogTranslator(catalogs);
 
-export const botText = (code: unknown, key: BotMessageKey): string =>
+export const botText = (code: unknown, key: BotMessageKey | BotAuthErrorKey): string =>
   translate(languageCode(code), key);
 
 export const telegramLinkTitle = (code: unknown): string =>

@@ -249,7 +249,7 @@
         <a href="/terms">Terms of use</a><a href="/privacy" aria-current="page">Privacy</a>
       </nav>
       <main>
-        <p class="eyebrow">English · Updated 15 December 2026</p>
+        <p class="eyebrow">English · Updated 16 December 2026</p>
         <h1>Privacy notice</h1>
         <p class="summary">What we keep, why we need it, and what you control.</p>
         <section>
@@ -265,17 +265,22 @@
           <ul>
             <li>
               <strong>Account information:</strong> your email address and verification state when
-              provided, your language and appearance preferences, and password-verification
-              material. A flag records whether your account has completed the agreement step. We
-              marked existing accounts as complete when we introduced this step. The flag does not
-              record an acceptance date.
+              provided, your language, voice language, time zone, calendar format and appearance
+              preferences, and password-verification material. A flag records whether your account
+              has completed the agreement step. We marked existing accounts as complete when we
+              introduced this step. The flag does not record an acceptance date.
             </li>
             <li>
               <strong>Messaging connections:</strong> when you link a messaging account, we store
               the identifiers needed to recognize you and route replies, along with available
-              profile information. For Telegram, these include your user and chat IDs. WhatsApp and
-              Discord connections are planned. We will update this notice with the identifiers each
-              connection uses before it becomes available.
+              profile information. For Telegram, these include your user and chat IDs. We store a
+              hash of your WhatsApp business-scoped ID or phone number and a hash of your Discord
+              user ID scoped to our app. While processing messages, we may temporarily store your
+              WhatsApp number or business-scoped ID, Discord user and channel IDs and attachment
+              links in the work queue. We clear the queued payload when processing ends. The Discord
+              chat service stores the channel, hashed sender ID, Daymerit account ID, language and
+              connection state to resume active conversations. Sessions expire after 15 minutes of
+              inactivity.
             </li>
             <li>
               <strong>Your records:</strong> activity dates, times, points, titles, context,
@@ -340,21 +345,22 @@
                 >
                 (Meta):</strong
               >
-              once this connection is available, WhatsApp will process your messaging identifiers
-              and deliver messages and replies if you use it to chat with Daymerit.
+              processes your messaging identifiers and delivers messages and replies when you use
+              WhatsApp with Daymerit.
             </li>
             <li>
               <strong
                 ><a href="https://discord.com/privacy" rel="noopener noreferrer">Discord</a
                 >:</strong
               >
-              once this connection is available, Discord will process your user and channel
-              identifiers and deliver messages and replies if you use it to chat with Daymerit.
+              processes your user and channel identifiers and delivers messages and replies. When
+              you authorize Daymerit, we use Discord’s access token to check your user ID and
+              discard the token after that check.
             </li>
             <li>
               <strong>xAI:</strong> processes relevant bot messages, conversation context and
               scoring-guide or activity information to interpret your request and produce a reply.
-              When you send the bot a Telegram voice message or audio file, Daymerit sends the audio
+              When you send a Daymerit bot a voice message or audio file, Daymerit sends the audio
               to xAI for transcription. Daymerit processes the audio in memory and keeps the
               transcript as a bot message. Viewing the calendar alone does not send this information
               to xAI. These requests use the API under the provider’s
@@ -440,7 +446,7 @@
             Activity records and scoring guides remain while your account is active unless you
             delete records or request account deletion. Completed bot conversations and associated
             write receipts become eligible for daily cleanup after 14 days. Incomplete requests and
-            summaries still needed for follow-ups may stay longer. To show the Telegram introduction
+            summaries still needed for follow-ups may stay longer. To show the bot introduction
             once, we keep the request and answer identifiers and your decision until account
             deletion. To prevent duplicate changes, we keep a digest of expired Shortcuts request
             keys until account deletion. We may retain delivery details temporarily to send a final
@@ -462,12 +468,13 @@
           <h2>Your choices and rights</h2>
           <p>
             Download your activity records, scoring guide and basic account details in Settings →
-            Your data. You can correct or delete activity records and change your email. You can
-            remove your email if Telegram remains linked.
+            Account and data → Download my data. You can correct or delete activity records and
+            change your email. You can remove your email if a supported messaging account remains
+            linked and available for sign-in.
           </p>
           <p>
             You can disconnect assistants and linked messaging accounts in Connections. To
-            disconnect Telegram, first verify an email address so you can still sign in.
+            disconnect a messaging account, first verify an email address so you can still sign in.
             Disconnecting a service does not delete messages already held by that provider.
           </p>
           <p>

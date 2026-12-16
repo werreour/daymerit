@@ -22,8 +22,10 @@ import {
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import { downloadMarkdownExport } from './data-export.js';
+import { messengerNames } from './ConnectionList.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
+import { CalendarSettings } from './CalendarSettings.js';
 import { ThemeSettings } from '../theme/ThemeControls.js';
 import { TargetSettings } from './TargetSettings.js';
 
@@ -87,19 +89,22 @@ function DataSection({
 }) {
   return (
     <section id="data-settings" class={styles.settingsSection} hidden={hidden}>
-      <h3>{t('Your data')}</h3>
-      <p class={styles.settingsNote}>
-        {t('Download your activity log and scoring guide as Markdown files in a ZIP archive.')}
-      </p>
       <button
         id="download-data"
         class={styles.dataExportButton}
         type="button"
         disabled={exporting}
         onClick={onExport}
+        aria-describedby="download-description"
       >
-        {t(exporting ? 'Preparing download…' : 'Download Markdown files')}
+        <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+        </svg>
+        {t(exporting ? 'Preparing download…' : 'Download my data')}
       </button>
+      <p id="download-description" class={styles.settingsNote}>
+        {t('Activities and scoring guide as Markdown files in a ZIP.')}
+      </p>
       <p
         id="export-status"
         class={cx(styles.settingsNote, styles.settingsError, styles.exportStatus)}
@@ -107,7 +112,7 @@ function DataSection({
       >
         {exportStatus}
       </p>
-      <p class={styles.settingsNote}>
+      <p class={styles.notice}>
         {t(
           "Before closing Daymerit or deleting an account for inactivity, we will give at least one month's notice so you can download your data.",
         )}
@@ -151,7 +156,7 @@ function DeleteAccountSection({
         <form id="delete-account-form" class={styles.deleteAccountForm} onSubmit={onSubmit}>
           <p class={styles.dangerWarning}>
             {t(
-              'Permanently delete your account, activities, scoring guide, and linked connections. Download Markdown files above first if you want a copy.',
+              'This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.',
             )}
           </p>
           <label htmlFor="delete-account-confirmation">
@@ -223,6 +228,19 @@ function SettingsFooter({
   );
 }
 
+function connectionSummary(profile: Profile) {
+  const names = messengerNames(
+    Boolean(profile.telegram),
+    profile.whatsapp.linked,
+    Boolean(profile.discord?.linked),
+  );
+  return (
+    [names, profile.shortcut?.configured && 'Siri', profile.hasMcpConnection && t('AI connections')]
+      .filter(Boolean)
+      .join(' · ') || t('Messengers, Siri, and AI assistants')
+  );
+}
+
 function SettingsLink({
   id,
   symbol,
@@ -233,17 +251,17 @@ function SettingsLink({
   id: string;
   symbol: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onClick: () => void;
 }) {
   return (
-    <button type="button" id={id} class={styles.connectionsLinkCard} onClick={onClick}>
+    <button type="button" id={id} class={styles.linkRow} onClick={onClick}>
       <svg class={icon} aria-hidden="true">
         <use href={symbol} />
       </svg>
-      <span class={styles.connectionsLinkCopy}>
-        <span class={styles.connectionsLinkTitle}>{title}</span>
-        <span class={styles.connectionsLinkSubtitle}>{subtitle}</span>
+      <span class={styles.rowCopy}>
+        <span>{title}</span>
+        {subtitle && <span>{subtitle}</span>}
       </span>
       <svg class={icon} aria-hidden="true">
         <use href="#icon-next" />
@@ -482,6 +500,24 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
   };
 }
 
+function SettingsHelp({ lifetime }: { lifetime: AbortLifetime }) {
+  return (
+    <>
+      <h3 class={styles.groupLabel}>{t('Help and about')}</h3>
+      <SettingsLink
+        id="settings-replay-first-day"
+        symbol="#icon-replay"
+        title={t('Replay tour')}
+        onClick={() => {
+          if (lifetime.isActive()) {
+            navigationStore.restartFirstDay();
+          }
+        }}
+      />
+    </>
+  );
+}
+
 function SettingsDialogContent(props: SettingsDialogContentProps) {
   const { profile, language, open, signingOut, setProfile, onClose, onOpenConnections } = props;
   const {
@@ -508,45 +544,40 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
         />
       )}
       <ThemeSettings />
-      {profile && <TargetSettings profile={profile} open={open} onError={showError} />}
       {profile && (
-        <section id="settings-connections-section" class={styles.settingsSection}>
+        <div class={styles.group} id="settings-connections-section">
+          {open && <CalendarSettings key={profile.id} profile={profile} onError={showError} />}
+          <TargetSettings profile={profile} open={open} onError={showError} />
           <SettingsLink
             id="settings-connections-link"
             symbol="#icon-connections"
             title={t('Connections')}
-            subtitle={t('Telegram, Apple Shortcuts & Siri, and AI assistants')}
+            subtitle={connectionSummary(profile)}
             onClick={() => {
               if (accountLifetime.isActive()) {
                 onOpenConnections();
               }
             }}
           />
-          <SettingsLink
-            id="settings-replay-first-day"
-            symbol="#icon-replay"
-            title={t('Replay tour')}
-            subtitle={t('Month and week reviews, scoring guide and connections')}
-            onClick={() => {
-              if (accountLifetime.isActive()) {
-                navigationStore.restartFirstDay();
-              }
-            }}
-          />
-        </section>
+        </div>
       )}
-      <SettingsAccountSection
-        profile={profile}
-        open={open}
-        onProfileChange={setProfile}
-        onError={showError}
-      />
-      <DataSection
-        hidden={!profile}
-        exporting={exportState.exporting}
-        exportStatus={exportState.exportStatus}
-        onExport={() => void exportState.handleDataExport()}
-      />
+      <h3 class={styles.groupLabel} hidden={!profile}>
+        {t('Account and data')}
+      </h3>
+      <div class={styles.group} hidden={!profile}>
+        <SettingsAccountSection
+          profile={profile}
+          open={open}
+          onProfileChange={setProfile}
+          onError={showError}
+        />
+        <DataSection
+          hidden={!profile}
+          exporting={exportState.exporting}
+          exportStatus={exportState.exportStatus}
+          onExport={() => void exportState.handleDataExport()}
+        />
+      </div>
       {profile && (
         <DeleteAccountSection
           language={language}
@@ -557,6 +588,7 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           onSubmit={(event) => void deleteState.handleDeleteAccount(event)}
         />
       )}
+      {profile && <SettingsHelp lifetime={accountLifetime} />}
       <nav class={cx(legalLinks, styles.settingsLegal, 'settings-legal')} aria-label="Daymerit">
         <a href="/landing">{t('About Daymerit')}</a>
         <a href="/terms">{t('Terms of use')}</a>

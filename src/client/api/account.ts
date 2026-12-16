@@ -1,3 +1,4 @@
+import { calendarFormatSchema, type CalendarFormat } from '../../shared/calendar-format.js';
 import { z } from 'zod';
 import {
   deleteAccountResponseSchema,
@@ -9,20 +10,29 @@ import { requestJson } from './transport.js';
 import { pointTargetSchema, type PointTarget } from '../../shared/targets.js';
 import { shortcutStatusSchema } from '../../shared/shortcut-api.js';
 
-export const profileSchema = z.object({
-  id: z.string(),
-  language: z.string(),
-  theme: z.enum(THEMES).nullish(),
-  target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
-  shortcut: shortcutStatusSchema.optional(),
-  hasMcpConnection: z.boolean().optional(),
-  time_zone: timeZoneSchema.nullable().optional(),
-  created_at: z.string(),
-  email: z.string().nullable(),
-  emailVerified: z.boolean(),
-  telegram: z.object({ id: z.string() }).nullable(),
-  whatsapp: z.object({ implemented: z.literal(false), linked: z.literal(false) }),
-});
+export const profileSchema = z
+  .object({
+    id: z.string(),
+    language: z.string(),
+    voice_language: z.string().nullish(),
+    theme: z.enum(THEMES).nullish(),
+    target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
+    shortcut: shortcutStatusSchema.optional(),
+    hasMcpConnection: z.boolean().optional(),
+    calendar_format: calendarFormatSchema.nullish(),
+    time_zone: timeZoneSchema.nullable().optional(),
+    created_at: z.string(),
+    email: z.string().nullable(),
+    emailVerified: z.boolean(),
+    telegram: z.object({ id: z.string() }).nullable(),
+    discord: z.object({ implemented: z.boolean(), linked: z.boolean() }).optional(),
+    whatsapp: z.object({ implemented: z.boolean(), linked: z.boolean() }),
+    whatsappConnection: z.object({ implemented: z.boolean(), linked: z.boolean() }).optional(),
+  })
+  .transform(({ whatsappConnection, ...profile }) => ({
+    ...profile,
+    whatsapp: whatsappConnection ?? profile.whatsapp,
+  }));
 
 export const telegramLinkStartSchema = z.object({
   botUrl: z.string(),
@@ -47,14 +57,20 @@ export function getProfile(options: { signal?: AbortSignal | undefined } = {}): 
 }
 
 export function updateProfile(params: {
+  voiceLanguage?: string | null;
   target?: PointTarget | undefined;
   language?: string | undefined;
   theme?: Theme | undefined;
   timeZone?: string | undefined;
+  calendarFormat?: CalendarFormat;
+  initializeCalendar?: boolean;
   expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<Profile> {
   const data = {
+    ...(params.calendarFormat ? { calendarFormat: params.calendarFormat } : {}),
+    ...(params.initializeCalendar ? { initializeCalendar: true } : {}),
+    ...(params.voiceLanguage !== undefined ? { voiceLanguage: params.voiceLanguage } : {}),
     ...(params.target !== undefined ? { target: params.target } : {}),
     ...(params.language !== undefined ? { language: params.language } : {}),
     ...(params.theme !== undefined ? { theme: params.theme } : {}),
@@ -129,10 +145,11 @@ export function deleteAccount(params: {
 }
 
 export function startTelegramLink(params: {
+  channel?: 'telegram' | 'whatsapp' | 'discord';
   expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<TelegramLinkStart> {
-  return requestJson('/api/account/telegram', {
+  return requestJson(`/api/account/${params.channel ?? 'telegram'}`, {
     method: 'POST',
     data: {},
     schema: telegramLinkStartSchema,
@@ -144,11 +161,12 @@ export function startTelegramLink(params: {
 // Empty-account adoption legitimately migrates the session to the adopted account;
 // the server binds this read to both the authenticated session and the challenge token.
 export function getTelegramLinkStatus(params: {
+  channel?: 'telegram' | 'whatsapp' | 'discord';
   challenge: string;
   signal?: AbortSignal | undefined;
 }): Promise<TelegramLinkStatus> {
   return requestJson(
-    `/api/account/telegram/status?challenge=${encodeURIComponent(params.challenge)}`,
+    `/api/account/${params.channel ?? 'telegram'}/status?challenge=${encodeURIComponent(params.challenge)}`,
     {
       schema: telegramLinkStatusSchema,
       signal: params.signal,
@@ -157,10 +175,11 @@ export function getTelegramLinkStatus(params: {
 }
 
 export function disconnectTelegram(params: {
+  channel?: 'telegram' | 'whatsapp' | 'discord';
   expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<Profile> {
-  return requestJson('/api/account/telegram', {
+  return requestJson(`/api/account/${params.channel ?? 'telegram'}`, {
     method: 'DELETE',
     schema: profileSchema,
     expectedAccount: params.expectedAccount,

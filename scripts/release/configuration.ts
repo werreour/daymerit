@@ -3,6 +3,59 @@ import { ReleaseError, required, targetOrigin } from './installation.js';
 import { mailSender } from '../../src/shared/mail-sender.js';
 import { type Target, type WorkerConfig } from './worker-config.js';
 
+// Clear every field when a channel is disabled. Wrangler retains omitted secrets.
+function messengerSecrets(target: Target, env: NodeJS.ProcessEnv) {
+  const values: Record<string, string> = {};
+  const channels = [
+    {
+      fields: ['DISCORD_APPLICATION_ID', 'DISCORD_BOT_TOKEN', 'DISCORD_PUBLIC_KEY'],
+      admin: 'DISCORD_ADMIN_USER_ID',
+      pattern: /^[1-9]\d{15,19}$/,
+    },
+    {
+      fields: [
+        'WHATSAPP_PHONE_NUMBER_ID',
+        'WHATSAPP_PHONE_NUMBER',
+        'WHATSAPP_BUSINESS_ACCOUNT_ID',
+        'WHATSAPP_ACCESS_TOKEN',
+        'WHATSAPP_APP_SECRET',
+        'WHATSAPP_VERIFY_TOKEN',
+      ],
+      admin: 'WHATSAPP_ADMIN_PHONE',
+      pattern: /^[1-9]\d{6,14}$/,
+    },
+  ];
+  for (const { fields, admin, pattern } of channels) {
+    const enabled = fields.some((key) => env[key]?.trim());
+    for (const key of fields) {
+      values[key] = enabled ? required(key, env) : 'disabled';
+    }
+    if (target === 'preview') {
+      values[admin] = enabled ? required(admin, env) : 'disabled';
+      if (enabled && !pattern.test(values[admin])) {
+        throw new ReleaseError(`Invalid preview restriction: ${admin}`);
+      }
+    }
+  }
+  if (
+    env.DISCORD_APPLICATION_ID?.trim() &&
+    (!/^[1-9]\d{15,19}$/.test(values.DISCORD_APPLICATION_ID ?? '') ||
+      !/^[a-f0-9]{64}$/i.test(values.DISCORD_PUBLIC_KEY ?? ''))
+  ) {
+    throw new ReleaseError('Invalid Discord application ID or public key.');
+  }
+  if (
+    env.WHATSAPP_PHONE_NUMBER_ID?.trim() &&
+    (!/^\d+$/.test(values.WHATSAPP_PHONE_NUMBER_ID ?? '') ||
+      !/^\d+$/.test(values.WHATSAPP_BUSINESS_ACCOUNT_ID ?? '') ||
+      !/^\d{7,15}$/.test(values.WHATSAPP_PHONE_NUMBER ?? '') ||
+      (values.WHATSAPP_VERIFY_TOKEN ?? '').length < 32)
+  ) {
+    throw new ReleaseError('Invalid WhatsApp number, account ID or verification token.');
+  }
+  return values;
+}
+
 export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.ProcessEnv) {
   const read = (name: string) => required(name, env);
   const origin = `https://${config.routes[0].pattern}`;
@@ -59,6 +112,7 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
   }
   return {
     ...preview,
+    ...messengerSecrets(target, env),
     ...analytics,
     // Explicitly replace any earlier owner when the environment secret is removed.
     STATS_ACCOUNT_ID: statsId || 'disabled',

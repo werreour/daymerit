@@ -313,7 +313,12 @@ export async function fetchRawJson(
     }
     await promptForApproval(challenge, options.signal);
     options.signal?.throwIfAborted();
-    if (!reauth && challenge.channel === 'telegram') {
+    if (
+      !reauth &&
+      (challenge.channel === 'telegram' ||
+        challenge.channel === 'whatsapp' ||
+        challenge.channel === 'discord')
+    ) {
       headers.set('Daymerit-Approval', challenge.challenge);
     }
     result = await sendJson(path, { ...options, headers, expectedAccount });

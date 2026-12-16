@@ -13,4 +13,5 @@ await warmStatisticsRenderer(
   [latin, extended, cyrillic, calendar].map((bytes) => new Uint8Array(bytes)),
 );
 
+export { DiscordGateway } from './discord-gateway.js';
 export { default } from './worker-handlers.js';

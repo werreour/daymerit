@@ -17,7 +17,7 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 ### Release validation failed or incorrect Worker routing
 
 - Check the last phase, issue code and field path. For `name` or `uuid` during D1 verification, [check the target database](../deployment/recovery.md#identify-the-failing-resource). The deploy command reports `Release validation failed` for schema errors. Standalone preflight may show a Zod error. Check `workers_dev`, `preview_urls` and `assets.run_worker_first` when troubleshooting routing.
-- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/", "/landing", "/webhook", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
+- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/", "/landing", "/webhook", "/webhook/whatsapp", "/webhook/discord", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
 
 ### `Missing release setting: TELEGRAM_BOT_TOKEN` (or `XAI_API_KEY` / `PASSWORD_PEPPER`)
 

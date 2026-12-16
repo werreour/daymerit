@@ -145,6 +145,33 @@ export const registrationAgreement = css`
     cursor: pointer;
   }
 
+  @media (forced-colors: none) {
+    input {
+      appearance: none;
+      display: grid;
+      place-content: center;
+      border-radius: 6px;
+      border-color: var(--muted);
+      color: var(--base);
+    }
+    input:checked {
+      border-color: var(--ink);
+      background: var(--ink);
+    }
+    input::before {
+      content: '';
+      width: 5px;
+      height: 10px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(-1px) rotate(45deg) scale(0);
+      transition: transform 140ms ease;
+    }
+    input:checked::before {
+      transform: translateY(-1px) rotate(45deg) scale(1);
+    }
+  }
+
   a {
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -278,6 +305,10 @@ export const authDivider = css`
 `;
 
 export const authSecondary = css`
+  &:not([hidden]) + &:not([hidden]) {
+    margin-top: 10px;
+  }
+
   background: var(--dark-paper, #f3f6f0);
   border: 1px solid var(--dark-border, var(--line));
   min-height: 48px;

@@ -210,7 +210,12 @@ function useMountedSheetEffects({
     previousFocusRef.current = null;
     unregisterModalSheet(id);
     setBackdropInstant(false);
-    restorePreviousFocus(prev, sheet);
+    // A parent sheet stays inert until it renders the updated modal stack.
+    if (prev?.closest('[inert]')) {
+      requestAnimationFrame(() => restorePreviousFocus(prev, sheet));
+    } else {
+      restorePreviousFocus(prev, sheet);
+    }
 
     const finalize = () => {
       clearSheetInlineStyle(sheet);

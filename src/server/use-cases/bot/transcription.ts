@@ -1,3 +1,5 @@
+import type { DiscordConfig, WhatsAppConfig } from '../../core/messenger.js';
+import { graph } from './whatsapp-client.js';
 import { z } from 'zod';
 import { isSupportedLanguage, supportedLanguageOrName } from '../../../shared/i18n/languages.js';
 import { readBoundedBytes } from '../../core/bytes.js';
@@ -27,6 +29,7 @@ export type SelectTranscript = (
 ) => Promise<'automatic' | 'hinted' | 'unclear'>;
 
 interface TranscriptionReview {
+  voiceLanguage?: string | null | undefined;
   language: string;
   select: SelectTranscript;
   renew: () => Promise<void>;
@@ -87,6 +90,10 @@ async function resolveTranscript(
   recognize: (language?: string) => Promise<z.infer<typeof transcript>>,
   review?: TranscriptionReview,
 ) {
+  // The explicit spoken language is independent of the UI and reply languages.
+  if (isSupportedLanguage(review?.voiceLanguage)) {
+    return (await recognize(review.voiceLanguage)).text;
+  }
   const first = await recognize();
   const detected = first.language?.trim();
   const duration = first.duration ?? audio.duration;
@@ -138,32 +145,7 @@ export async function transcribeTelegramAudio(
     const details = fileResponse.parse(await json(metadata));
     const path = details.result.file_path.split('/').map(encodeURIComponent).join('/');
     const file = await fetcher(`https://api.telegram.org/file/bot${token}/${path}`, options);
-    const bytes = await bounded(file, MAX_AUDIO_BYTES);
-    if (!bytes.length) {
-      return null;
-    }
-    const fileInfo = audioFile(details.result.file_path);
-    const blob = new Blob([new Uint8Array(bytes)], { type: fileInfo.type });
-    async function recognize(language?: string) {
-      const form = new FormData();
-      form.set('model', 'grok-voice-transcribe-2.0');
-      if (language) {
-        form.set('language', language);
-      }
-      // The audio file must be the last multipart field.
-      form.set('file', blob, fileInfo.name);
-      const response = await fetcher('https://api.x.ai/v1/stt', {
-        ...options,
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}` },
-        body: form,
-      });
-      const result = await json(response);
-      await review?.onResponse(result);
-      return transcript.parse(result);
-    }
-    const selected = await resolveTranscript(audio, recognize, review);
-    return selected;
+    return await transcribeFile(key, file, details.result.file_path, audio, fetcher, review);
   } catch (error) {
     if (error instanceof InvalidAudio || error instanceof z.ZodError) {
       return null;
@@ -172,5 +154,144 @@ export async function transcribeTelegramAudio(
     // lease retry network failures, including timeouts and interrupted reads.
     // eslint-disable-next-line preserve-caught-error -- the original cause may contain a Telegram credential.
     throw Error('Audio processing failed.');
+  }
+}
+
+async function transcribeFile(
+  key: string,
+  file: Response,
+  path: string,
+  audio: TelegramAudio,
+  fetcher: typeof fetch,
+  review?: TranscriptionReview,
+) {
+  const bytes = await bounded(file, MAX_AUDIO_BYTES);
+  if (!bytes.length) {
+    return null;
+  }
+  const fileInfo = audioFile(path);
+  const blob = new Blob([new Uint8Array(bytes)], { type: fileInfo.type });
+  async function recognize(language?: string) {
+    const form = new FormData();
+    form.set('model', 'grok-voice-transcribe-2.0');
+    if (language) {
+      form.set('language', language);
+    }
+    // The audio file must be the last multipart field.
+    form.set('file', blob, fileInfo.name);
+    const response = await fetcher('https://api.x.ai/v1/stt', {
+      // Workers reject redirect: 'error' by default. Reject 3xx via the response status.
+      redirect: 'manual',
+      signal: AbortSignal.timeout(30000),
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+    });
+    const result = await json(response);
+    await review?.onResponse(result);
+    const parsed = transcript.parse(result);
+    // Providers may report whole seconds while the transcription includes a fractional tail.
+    if (Math.floor(parsed.duration ?? 0) > MAX_AUDIO_SECONDS) {
+      throw new InvalidAudio();
+    }
+    return parsed;
+  }
+  const selected = await resolveTranscript(audio, recognize, review);
+  return selected;
+}
+
+const mediaResponse = z.object({
+  id: z.string(),
+  url: z.url(),
+  file_size: z.int().positive().max(MAX_AUDIO_BYTES),
+  mime_type: z.string(),
+});
+const extensions = new Map([
+  ['audio/ogg', 'ogg'],
+  ['audio/mpeg', 'mp3'],
+  ['audio/mp4', 'mp4'],
+  ['audio/aac', 'aac'],
+  ['audio/amr', 'amr'],
+]);
+
+export async function transcribeWhatsAppAudio(
+  config: WhatsAppConfig,
+  mediaId: string,
+  fetcher: typeof fetch,
+  review: TranscriptionReview,
+) {
+  try {
+    const options = {
+      signal: AbortSignal.timeout(20000),
+      headers: { Authorization: `Bearer ${config.token}` },
+      redirect: 'manual' as const,
+    };
+    const response = await fetcher(
+      `${graph}/${mediaId}?phone_number_id=${config.phoneId}`,
+      options,
+    );
+    const media = mediaResponse.parse(await json(response));
+    const url = new URL(media.url);
+    const ext = extensions.get(media.mime_type.split(';')[0] ?? '');
+    // Never forward the access token to an arbitrary host or redirect.
+    if (
+      !ext ||
+      media.id !== mediaId ||
+      url.origin !== 'https://lookaside.fbsbx.com' ||
+      url.username ||
+      url.password ||
+      !url.pathname.startsWith('/whatsapp_business/')
+    ) {
+      return null;
+    }
+    await review.renew();
+    const file = await fetcher(url, options);
+    return await transcribeFile(
+      config.key,
+      file,
+      `voice.${ext}`,
+      { file_id: mediaId, duration: MAX_AUDIO_SECONDS },
+      fetcher,
+      review,
+    );
+  } catch (error) {
+    if (error instanceof InvalidAudio || error instanceof z.ZodError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function transcribeMessengerAudio(
+  config: WhatsAppConfig | DiscordConfig,
+  id: string,
+  fetcher: typeof fetch,
+  review: TranscriptionReview,
+) {
+  if (!('appId' in config)) {
+    return transcribeWhatsAppAudio(config, id, fetcher, review);
+  }
+  // Discord attachment URLs are signed by the CDN. Never send bot credentials there.
+  const url = new URL(id);
+  const match = url.pathname.match(/^\/attachments\/\d+\/\d+\/[^/]+\.(ogg|mp3|m4a|mp4|wav|webm)$/i);
+  if (url.origin !== 'https://cdn.discordapp.com' || url.username || url.password || !match?.[1]) {
+    return null;
+  }
+  await review.renew();
+  try {
+    const file = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+    return await transcribeFile(
+      config.key,
+      file,
+      `voice.${match[1]}`,
+      { file_id: 'discord', duration: MAX_AUDIO_SECONDS },
+      fetcher,
+      review,
+    );
+  } catch (error) {
+    if (error instanceof InvalidAudio || error instanceof z.ZodError) {
+      return null;
+    }
+    throw error;
   }
 }

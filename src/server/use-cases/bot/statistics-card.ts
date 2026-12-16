@@ -1,3 +1,4 @@
+import { calendarFormatSchema, clockTime } from '../../../shared/calendar-format.js';
 import { z } from 'zod';
 import { localeForLanguage, normalizeLanguageOrName } from '../../../shared/i18n/languages.js';
 import { eventFields } from '../../../shared/schemas.js';
@@ -12,6 +13,7 @@ const day = z.object({
   goal: z.number().positive(),
 });
 const stats = z.object({
+  calendarFormat: calendarFormatSchema.optional(),
   period: pointTargetSchema.shape.period,
   rollingDays: z.int().min(1).max(31).optional(),
   from: z.iso.date(),
@@ -61,10 +63,21 @@ export function periodLabel(data: Statistics, locale: string) {
   const month = data.period === 'month' && !data.rollingDays;
   const start = new Date(data.from);
   const end = new Date(data.to);
-  const format = new Intl.DateTimeFormat(locale, {
+  const order = data.calendarFormat?.date;
+  if (!month && order === 'ymd') {
+    return data.from === data.to ? data.from : `${data.from} – ${data.to}`;
+  }
+  const numeric =
+    !month &&
+    order &&
+    !locale.startsWith('en') &&
+    (order === 'mdy' || locale.startsWith('ja') || locale.startsWith('zh'));
+  const dateLocale =
+    order && (numeric || locale.startsWith('en')) ? (order === 'mdy' ? 'en-US' : 'en-GB') : locale;
+  const format = new Intl.DateTimeFormat(dateLocale, {
     timeZone: 'UTC',
     year: 'numeric',
-    month: data.period === 'day' || month ? 'long' : 'short',
+    month: numeric ? '2-digit' : data.period === 'day' || month ? 'long' : 'short',
     ...(month ? {} : { day: 'numeric' }),
   });
   return format.formatRange(start, end);
@@ -122,8 +135,14 @@ function columns(data: Statistics, locale: string) {
       times.set(item.time.slice(0, 5), points);
     }
     return [...times].map(([time, sum], index) => {
-      const show = times.size <= 7 || index % Math.ceil(times.size / 6) === 0;
-      return { points: sum, count: 1, goal: data.target, caption: show ? time : '' };
+      const limit = data.calendarFormat?.time === '12h' ? 4 : 7;
+      const show = times.size <= limit || index % Math.ceil(times.size / limit) === 0;
+      return {
+        points: sum,
+        count: 1,
+        goal: data.target,
+        caption: show ? clockTime(time, data.calendarFormat?.time ?? '24h') : '',
+      };
     });
   }
   return data.days.map((row) => {

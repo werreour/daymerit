@@ -11,7 +11,7 @@ test('Settings downloads activity Markdown and states both notice commitments', 
   await expect(page.locator('#data-settings')).toContainText('at least one month');
   await expect(page.locator('#data-settings')).toContainText('inactivity');
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download Markdown files', exact: true }).click();
+  await page.getByRole('button', { name: 'Download my data', exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^daymerit-\d{4}-\d{2}-\d{2}\.zip$/);
   const path = await download.path();
@@ -22,7 +22,5 @@ test('Settings downloads activity Markdown and states both notice commitments', 
   expect(Object.keys(files)).toContain('scoring-guide.md');
   expect(strFromU8(files['days/2026-12-05.md']!)).toContain('Walk without a phone');
   expect(strFromU8(files['scoring-guide.md']!)).toContain('General instruction');
-  await expect(
-    page.getByRole('button', { name: 'Download Markdown files', exact: true }),
-  ).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Download my data', exact: true })).toBeEnabled();
 });

@@ -1,4 +1,5 @@
-import { addDays, monday, clippedCivilIso, isCivilMonth, monthBounds } from './civil-date.js';
+import { addDays, startOfWeek, clippedCivilIso, isCivilMonth, monthBounds } from './civil-date.js';
+import type { WeekStart } from './calendar-format.js';
 import { z } from 'zod';
 import { encodeCursor, decodeCursor, MAX_CURSOR_LENGTH } from './cursor.js';
 import { eventFields, eventInput } from './schemas.js';
@@ -65,12 +66,15 @@ export const eventsPageSchema = z.object({
   snapshot: z.int().positive(),
 });
 
-export function calendarMonthRange(month: string): { from: string; to: string } {
+export function calendarMonthRange(
+  month: string,
+  firstDay: WeekStart = 'monday',
+): { from: string; to: string } {
   const valid = calendarMonthSchema.parse(month);
   const [first, last] = monthBounds(new Date(`${valid}-01T00:00:00Z`));
   return {
-    from: clippedCivilIso(monday(first)),
-    to: clippedCivilIso(addDays(monday(last), 6)),
+    from: clippedCivilIso(startOfWeek(first, firstDay)),
+    to: clippedCivilIso(addDays(startOfWeek(last, firstDay), 6)),
   };
 }
 

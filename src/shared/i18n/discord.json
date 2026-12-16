@@ -1,0 +1,62 @@
+{
+  "en": {
+    "ready": "I’m listening 👋 Send a message or voice note. After 15 minutes of quiet, tap Resume conversation to come back.",
+    "paused": "I’ve paused this chat. Tap below before sending your next message.",
+    "resume": "Resume conversation",
+    "privateChat": "Open a private chat with Daymerit to use this command."
+  },
+  "ru": {
+    "ready": "Я на связи 👋 Пиши или присылай голосовые. Через 15 минут тишины я поставлю чат на паузу.",
+    "paused": "Чат на паузе. Нажми кнопку, прежде чем отправить следующее сообщение.",
+    "resume": "Продолжить разговор",
+    "privateChat": "Открой личный чат с Daymerit, чтобы использовать эту команду."
+  },
+  "zh": {
+    "ready": "我在听 👋 可以发文字或语音。15 分钟没有新消息后，对话会暂停。",
+    "paused": "对话已暂停。发下一条消息前，请先点下方按钮。",
+    "resume": "继续对话",
+    "privateChat": "请在与Daymerit的私聊中使用此命令。"
+  },
+  "es": {
+    "ready": "Te escucho 👋 Escríbeme o mándame un audio. Tras 15 minutos sin mensajes, la conversación se pausará.",
+    "paused": "He pausado el chat. Pulsa el botón antes de enviar otro mensaje.",
+    "resume": "Retomar la conversación",
+    "privateChat": "Abre un chat privado con Daymerit para usar este comando."
+  },
+  "fr": {
+    "ready": "Je t’écoute 👋 Tu peux écrire ou envoyer un message vocal. Après 15 minutes de silence, la discussion se met en pause.",
+    "paused": "Discussion en pause. Appuie ci-dessous avant ton prochain message.",
+    "resume": "Reprendre la discussion",
+    "privateChat": "Ouvre une conversation privée avec Daymerit pour utiliser cette commande."
+  },
+  "pt": {
+    "ready": "Pode falar 👋 Mande uma mensagem de texto ou de voz. Depois de 15 minutos sem mensagens, a conversa entra em pausa.",
+    "paused": "Conversa em pausa. Toque abaixo antes de mandar outra mensagem.",
+    "resume": "Retomar conversa",
+    "privateChat": "Abra uma conversa privada com o Daymerit para usar este comando."
+  },
+  "de": {
+    "ready": "Ich bin da 👋 Schreib mir oder schick mir eine Sprachnachricht. Nach 15 Minuten ohne Nachricht pausiert der Chat.",
+    "paused": "Der Chat pausiert. Tippe vor deiner nächsten Nachricht auf den Button.",
+    "resume": "Chat fortsetzen",
+    "privateChat": "Öffne einen privaten Chat mit Daymerit, um diesen Befehl zu nutzen."
+  },
+  "ja": {
+    "ready": "メッセージや音声を送ってね 👋 15分間メッセージがないと、チャットは一時停止します。",
+    "paused": "チャットを一時停止しました。次のメッセージを送る前に下のボタンを押してください。",
+    "resume": "会話を再開",
+    "privateChat": "このコマンドはDaymeritとの個別チャットで使ってください。"
+  },
+  "it": {
+    "ready": "Ti ascolto 👋 Scrivimi o mandami un vocale. Dopo 15 minuti di silenzio la chat va in pausa.",
+    "paused": "Chat in pausa. Tocca qui sotto prima di inviare un altro messaggio.",
+    "resume": "Riprendi la conversazione",
+    "privateChat": "Apri una chat privata con Daymerit per usare questo comando."
+  },
+  "uk": {
+    "ready": "Я на зв’язку 👋 Пиши або надсилай голосові. Через 15 хвилин тиші я призупиню розмову.",
+    "paused": "Розмову призупинено. Натисни кнопку, перш ніж надіслати наступне повідомлення.",
+    "resume": "Продовжити розмову",
+    "privateChat": "Відкрий особистий чат із Daymerit, щоб скористатися цією командою."
+  }
+}

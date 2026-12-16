@@ -21,6 +21,7 @@ export interface UseTelegramLoginArgs {
 }
 
 interface PollerState {
+  channel: 'telegram' | 'whatsapp' | 'discord';
   timer: ReturnType<typeof setTimeout> | undefined;
   controller: AbortController | null;
   enabled: boolean;
@@ -59,7 +60,14 @@ function handleTerminalStatus(status: string, state: PollerState, stop: () => vo
   }
   if (status === 'denied') {
     stop();
-    state.onFeedback('Sign-in was declined in Telegram.', 'error');
+    state.onFeedback(
+      state.channel === 'discord'
+        ? 'Couldn’t complete Discord authorization. Please try again.'
+        : state.channel === 'whatsapp'
+          ? 'Sign-in was declined in WhatsApp.'
+          : 'Sign-in was declined in Telegram.',
+      'error',
+    );
     return true;
   }
   if (status === 'expired') {
@@ -119,6 +127,7 @@ async function runPollIteration(state: PollerState, stop: () => void, scheduleNe
 
 async function performTelegramStart(
   state: PollerState,
+  channel: 'telegram' | 'whatsapp' | 'discord',
   hadFocus: boolean,
   poll: () => void,
   setStarting: (value: boolean) => void,
@@ -134,10 +143,19 @@ async function performTelegramStart(
   state.controller = controller;
   state.starting = true;
   setStarting(true);
-  state.onFeedback('Approve sign-in in Telegram', 'neutral');
+  state.channel = channel;
+  state.onFeedback(
+    channel === 'discord'
+      ? 'Confirm in Discord'
+      : channel === 'whatsapp'
+        ? 'Send the prefilled message in WhatsApp to sign in.'
+        : 'Approve sign-in in Telegram',
+    'neutral',
+  );
 
   try {
     const result = await requestTelegramAuth({
+      channel,
       payload: browserContextPayload(),
       signal: controller.signal,
     });
@@ -154,12 +172,16 @@ async function performTelegramStart(
       }, 0);
       return;
     }
-    const botUrl = parseTelegramUrl(result.botUrl);
+    const botUrl = parseTelegramUrl(result.botUrl, channel);
     const expiresAt = resolveExpiresAt(result.expiresAt);
     setRestoreFocus(hadFocus);
     setWaitingBotUrl(botUrl.href);
     state.onFeedback(
-      'Open the bot and approve this browser. Your calendar will open here automatically.',
+      channel === 'discord'
+        ? 'Confirm in Discord'
+        : channel === 'whatsapp'
+          ? 'Send the prefilled message in WhatsApp to sign in.'
+          : 'Open the bot and approve this browser. Your calendar will open here automatically.',
       'neutral',
     );
     state.expiresAt = expiresAt;
@@ -195,6 +217,7 @@ export function useTelegramLogin({
   const [restoreFocus, setRestoreFocus] = useState(false);
 
   const refs = useRef<PollerState>({
+    channel: 'telegram',
     timer: undefined,
     controller: null,
     enabled: active,
@@ -258,9 +281,10 @@ export function useTelegramLogin({
   }, [poll, stop]);
 
   const startSignIn = useCallback(
-    (hadFocus: boolean) =>
+    (hadFocus: boolean, channel: 'telegram' | 'whatsapp' | 'discord' = 'telegram') =>
       performTelegramStart(
         refs.current,
+        channel,
         hadFocus,
         poll,
         setStarting,
