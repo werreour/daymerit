@@ -119,6 +119,14 @@ export const stickyHeaderDialog = css`
       var(--dark-menu-shadow, rgb(20 49 29 / 16%)),
       transparent 24px
     );
+    /* Feather the ends where classic scrollbars reserve a gutter. */
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 24px,
+      black calc(100% - 24px),
+      transparent
+    );
     z-index: 1;
     opacity: 0;
     @supports (animation-timeline: scroll()) {
