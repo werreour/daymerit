@@ -429,32 +429,47 @@ export const emptyEmail = css`
   > p:not([hidden]) {
     margin: 12px;
   }
-  .${settingsEmailLink} {
-    flex: 1 1 100%;
-    summary {
-      width: 100%;
-      min-height: 52px;
-      border: none;
-      background: transparent;
-      padding: 12px 14px;
-      gap: 12px;
-      font-size: 16px;
-      font-weight: 520;
-      .${icon}:first-child {
-        color: var(--positive);
-        width: 20px;
-        height: 21px;
-        transform: none;
-      }
-      .${icon}:last-child {
-        width: 15px;
-        height: 15px;
-        margin-left: auto;
+`;
+
+export const emailDisclosure = css`
+  flex: 1 1 100%;
+  min-width: 0;
+  > summary {
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    padding: 8px 14px;
+    border-radius: 14px 14px 0 0;
+    gap: 12px;
+    font-size: 16px;
+    font-weight: 520;
+    ${cleanSummary}
+    ${tapTransition}
+    .${icon}:first-child {
+      flex: none;
+      color: var(--positive);
+      width: 20px;
+      height: 21px;
+    }
+    .${icon}:last-child {
+      flex: none;
+      width: 15px;
+      height: 15px;
+      margin-left: auto;
+      color: var(--muted);
+      transition: transform 160ms ease;
+    }
+    @media (hover: hover) {
+      &:hover {
+        background: var(--soft);
       }
     }
-    form {
-      margin: 0;
-      border: none;
-    }
+  }
+  &[open] > summary .${icon}:last-child {
+    transform: rotate(180deg);
+  }
+  > form {
+    margin: 0;
+    border: none;
   }
 `;

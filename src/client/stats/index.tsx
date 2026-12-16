@@ -1,3 +1,4 @@
+import '../styles/theme/scrollbars.css';
 import './stats.styles.js';
 import { Meter, share, Sources } from './Share.js';
 import { Trend } from './Trend.js';

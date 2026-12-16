@@ -1,3 +1,4 @@
+import '../styles/theme/scrollbars.css';
 import { landingVisit } from '../campaign.js';
 import './landing.css';
 import { hydrate } from 'preact';

@@ -1949,7 +1949,6 @@ footer .icon {
   max-height: 22em;
   overflow: auto;
   overscroll-behavior: auto;
-  scrollbar-width: thin;
   position: relative;
   counter-reset: rules;
   border-block: 1px solid var(--line);

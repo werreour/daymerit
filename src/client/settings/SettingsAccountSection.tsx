@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { sessionStore } from '../stores/index.js';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -334,6 +335,15 @@ function RemoveEmailConfirmBox({
   );
 }
 
+function MailIcon() {
+  return (
+    <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="m4 7 8 6 8-6" />
+    </svg>
+  );
+}
+
 function AddEmailDisclosure({
   detailsRef,
   hidden,
@@ -353,14 +363,11 @@ function AddEmailDisclosure({
     <details
       ref={detailsRef}
       id="email-link-settings"
-      class={styles.settingsEmailLink}
+      class={styles.emailDisclosure}
       hidden={hidden}
     >
       <summary>
-        <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="14" rx="3" />
-          <path d="m4 7 8 6 8-6" />
-        </svg>
+        <MailIcon />
         <span>{t('Add email')}</span>
         <svg class={icon} aria-hidden="true">
           <use href="#icon-down" />
@@ -536,24 +543,43 @@ function EmailActionsRow({
   );
 }
 
-function EmailAccountHeader({
-  email,
-  hasEmail,
-  isVerified,
+function EmailAccountLayout({
+  profile,
+  children,
 }: {
-  email: string | null | undefined;
-  hasEmail: boolean;
-  isVerified: boolean;
+  profile: Profile | null;
+  children: ComponentChildren;
 }) {
-  return (
-    <div class={styles.accountRowHeader} hidden={!hasEmail}>
+  const email = profile?.email;
+  const header = (
+    <span class={styles.accountRowHeader} hidden={!email}>
       <span id="account-email-label" class={styles.accountFieldLabel}>
         {t('Email')}
       </span>
-      <p id="account-email-value" class={styles.accountEmailValue} hidden={!hasEmail}>
+      <span id="account-email-value" class={styles.accountEmailValue}>
         {email ?? ''}
-        {isVerified ? <span class={styles.verifiedMark}>{' ✓'}</span> : null}
-      </p>
+        {profile?.emailVerified && <span class={styles.verifiedMark}>{' ✓'}</span>}
+      </span>
+    </span>
+  );
+  if (email && profile.emailVerified) {
+    return (
+      <details class={styles.emailDisclosure}>
+        <summary id="linked-email-toggle">
+          <MailIcon />
+          {header}
+          <svg class={icon} aria-hidden="true">
+            <use href="#icon-down" />
+          </svg>
+        </summary>
+        <div class={styles.accountRow}>{children}</div>
+      </details>
+    );
+  }
+  return (
+    <div class={email ? styles.accountRow : styles.emptyEmail} role="group" aria-label={t('Email')}>
+      {header}
+      {children}
     </div>
   );
 }
@@ -604,12 +630,7 @@ function EmailAccountBlock({
   });
 
   return (
-    <div
-      class={hasEmail ? styles.accountRow : styles.emptyEmail}
-      role="group"
-      aria-label={t('Email')}
-    >
-      <EmailAccountHeader email={profile?.email} hasEmail={hasEmail} isVerified={isVerified} />
+    <EmailAccountLayout profile={profile}>
       <p
         id="account-email-status"
         class={styles.accountStatusBanner}
@@ -646,7 +667,7 @@ function EmailAccountBlock({
           onConfirm={() => void email.confirmRemoveEmail()}
         />
       )}
-    </div>
+    </EmailAccountLayout>
   );
 }
 

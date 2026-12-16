@@ -173,8 +173,6 @@ export const exampleBody = css`
   border-radius: 14px;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dark-border, #c3cdc2) transparent;
 
   @media (max-width: 760px) {
     width: min(460px, calc(100% - 32px));

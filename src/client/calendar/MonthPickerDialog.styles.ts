@@ -140,7 +140,6 @@ export const selectOptions = css`
   box-shadow:
     0 6px 12px #20332110,
     0 18px 36px #20332112;
-  scrollbar-width: thin;
 
   [role='option'] {
     padding: 8px 10px;

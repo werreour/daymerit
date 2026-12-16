@@ -827,15 +827,31 @@ test('settings sticky header stays pinned with zero top-padding shift while scro
   expect(metrics.horizontalOverflowAfter).toBeLessThanOrEqual(1);
 });
 
-test('Connections distinguishes returning to Settings from dismissing both sheets', async ({
+test('Connections opens in the same Settings sheet and distinguishes Back from Close', async ({
   page,
 }) => {
   const profile = makeProfile({ id: 'navigation' });
   await mockBaseRoutes(page, () => profile);
   await page.goto('/?month=2026-12');
   await page.locator('#settings-trigger').click();
+  const sheet = page.locator('#settings-dialog');
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('#sign-out')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#delete-account-toggle')).toBeInViewport({ ratio: 1 });
+  const bottomShadow = () => sheet.evaluate((el) => getComputedStyle(el, '::after').opacity);
+  await expect.poll(bottomShadow).toBe('1');
+  await sheet.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(bottomShadow).toBe('0');
+  await sheet.evaluate((el) => {
+    el.scrollTop = 0;
+  });
   await page.locator('#settings-connections-link').click();
   await expect(page).toHaveURL(/\/connections/);
+  await expect(sheet.locator('#connections-back')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect.poll(bottomShadow).toBe('0');
   await page.locator('#connect-channel-mcp').click();
   await page.locator('#assistant-screen header > button').click();
   await page.locator('#connections-back').click();

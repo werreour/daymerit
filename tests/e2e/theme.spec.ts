@@ -116,6 +116,7 @@ test('Settings saves only the current account’s theme and restores it in anoth
   });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/settings');
+  await expect(page.locator('[data-shown="true"] > #settings-dialog')).toBeVisible();
   await expect(option(page, 'system')).toBeChecked();
   const saved = page.waitForResponse(
     (response) =>

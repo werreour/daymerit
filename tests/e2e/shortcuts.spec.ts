@@ -10,13 +10,14 @@ test('Apple Shortcuts & Siri page creates, regenerates, and revokes a token', as
   await signup(page, request);
   await page.goto('/?month=2026-12');
 
-  // Settings links directly to the dedicated Connections hub, which opens the Siri page.
+  // Connections opens inside Settings. The Siri page then replaces the sheet.
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.locator('#settings-dialog')).toBeVisible();
   await page.locator('#settings-connections-link').click();
-  await expect(page.locator('#settings-dialog')).toBeHidden();
-  await expect(page.locator('#connections-dialog')).toBeVisible();
+  await expect(page.locator('#settings-dialog #connections-dialog')).toBeVisible();
+  await expect(page.locator('#settings-connections-link')).toBeHidden();
   await page.locator('#connect-channel-siri').click();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
   await expect(page.locator('#assistant-screen')).toBeVisible();
   await expect(page).toHaveURL(/\/connections\/siri\/ios/);
 

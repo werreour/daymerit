@@ -1,3 +1,4 @@
+import { ConnectionChoices } from './ConnectionsDialog.js';
 import { SettingsHeading } from './SettingsHeading.js';
 import { SUPPORT_EMAIL } from '../site.js';
 import { cx } from '@linaria/core';
@@ -139,6 +140,9 @@ function DeleteAccountSection({
     >
       <details ref={detailsRef} id="delete-account-details" class={styles.dangerDisclosure}>
         <summary id="delete-account-toggle">
+          <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h18M9 6V3h6v3m-10 0 1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7" />
+          </svg>
           <h3 id="delete-account-heading" class={styles.dangerTitle}>
             {t('Delete account')}
           </h3>
@@ -182,15 +186,27 @@ function DeleteAccountSection({
   );
 }
 
-function SettingsFooter({
-  hidden,
-  signingOut,
-  onSignOut,
-}: {
-  hidden: boolean;
-  signingOut: boolean;
-  onSignOut: () => void;
-}) {
+function AccountHeading({ signingOut, onSignOut }: { signingOut: boolean; onSignOut: () => void }) {
+  return (
+    <div class={styles.accountHeading}>
+      <h3 class={styles.groupLabel}>{t('Account and data')}</h3>
+      <button
+        type="button"
+        id="sign-out"
+        class={styles.signOutButton}
+        disabled={signingOut}
+        onClick={onSignOut}
+      >
+        <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5m5-5H9" />
+        </svg>
+        {t('Sign out')}
+      </button>
+    </div>
+  );
+}
+
+function SettingsFooter({ hidden }: { hidden: boolean }) {
   return (
     <footer id="settings-footer" class={styles.settingsFooter} hidden={hidden}>
       <a
@@ -208,15 +224,6 @@ function SettingsFooter({
       <a class={inlineLink} href={`mailto:${SUPPORT_EMAIL}`}>
         {SUPPORT_EMAIL}
       </a>
-      <button
-        type="button"
-        id="sign-out"
-        class={styles.signOutButton}
-        disabled={signingOut}
-        onClick={onSignOut}
-      >
-        {t('Sign out')}
-      </button>
     </footer>
   );
 }
@@ -388,8 +395,9 @@ function useSettingsContentReset(
   ]);
 }
 
-type SettingsPage = 'calendar' | 'target' | 'index';
+type SettingsPage = 'calendar' | 'target' | 'index' | 'connections';
 const pageTitles = {
+  connections: 'Connections',
   calendar: 'Date and time formats',
   target: 'Point target',
   index: 'Settings',
@@ -405,7 +413,6 @@ interface SettingsDialogContentProps {
   setProfile: ProfileSetter;
   signOut: () => Promise<void>;
   onClose: () => void;
-  onOpenConnections: () => void;
 }
 
 function useSettingsDialogState(props: SettingsDialogContentProps) {
@@ -479,8 +486,7 @@ function SettingsHelp({ lifetime }: { lifetime: AbortLifetime }) {
 function Preferences({
   profile,
   navigate,
-  onOpenConnections,
-}: Pick<SettingsDialogContentProps, 'navigate' | 'onOpenConnections'> & { profile: Profile }) {
+}: Pick<SettingsDialogContentProps, 'navigate'> & { profile: Profile }) {
   return (
     <div class={styles.group} id="settings-connections-section">
       <SettingsLink
@@ -503,7 +509,7 @@ function Preferences({
         symbol="#icon-connections"
         title={t('Connections')}
         subtitle={t('Messengers, Siri, and AI assistants')}
-        onClick={onOpenConnections}
+        onClick={() => navigate('connections')}
       />
     </div>
   );
@@ -516,12 +522,17 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
   return (
     <>
       <SettingsHeading
-        id="settings"
+        id={page === 'connections' ? 'connections' : 'settings'}
         title={t(pageTitles[page])}
         onBack={page === 'index' ? undefined : () => navigate('index')}
         errorText={state.errorKey}
         onClose={props.onClose}
       />
+      {profile && page === 'connections' && (
+        <div id="connections-dialog">
+          <ConnectionChoices profile={profile} />
+        </div>
+      )}
       {profile && page === 'calendar' && (
         <CalendarSettings
           open={open}
@@ -543,16 +554,13 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           />
         )}
         <ThemeSettings />
+        {profile && <Preferences profile={profile} navigate={navigate} />}
         {profile && (
-          <Preferences
-            profile={profile}
-            navigate={navigate}
-            onOpenConnections={props.onOpenConnections}
+          <AccountHeading
+            signingOut={props.signingOut}
+            onSignOut={() => void state.handleSignOut()}
           />
         )}
-        <h3 class={styles.groupLabel} hidden={!profile}>
-          {t('Account and data')}
-        </h3>
         <section id="data-settings" hidden={!profile}>
           <div class={styles.group}>
             <SettingsAccountSection
@@ -567,6 +575,16 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
               exportStatus={state.exportState.exportStatus}
               onExport={() => void state.exportState.handleDataExport()}
             />
+            {profile && (
+              <DeleteAccountSection
+                language={language}
+                detailsRef={state.deleteDetailsRef}
+                confirmation={state.deleteState.confirmation}
+                deleting={state.deleteState.deleting}
+                onInput={state.deleteState.setConfirmation}
+                onSubmit={(event) => void state.deleteState.handleDeleteAccount(event)}
+              />
+            )}
           </div>
           <p class={styles.notice}>
             {t(
@@ -580,36 +598,30 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           <a href="/terms">{t('Terms of use')}</a>
           <a href="/privacy">{t('Privacy')}</a>
         </nav>
-        <SettingsFooter
-          hidden={!profile}
-          signingOut={props.signingOut}
-          onSignOut={() => void state.handleSignOut()}
-        />
-        {profile && (
-          <DeleteAccountSection
-            language={language}
-            detailsRef={state.deleteDetailsRef}
-            confirmation={state.deleteState.confirmation}
-            deleting={state.deleteState.deleting}
-            onInput={state.deleteState.setConfirmation}
-            onSubmit={(event) => void state.deleteState.handleDeleteAccount(event)}
-          />
-        )}
+        <SettingsFooter hidden={!profile} />
       </div>
     </>
   );
 }
 
-function useSettingsPages(open: boolean, account: string) {
+function useSettingsPages(open: boolean, account: string, connections: boolean) {
   const sheetRef = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState<SettingsPage>('index');
+  const [localPage, setPage] = useState<SettingsPage>('index');
   const previous = useRef<SettingsPage>('index');
   const scroll = useRef(0);
+  // Connections keeps its shareable URL and browser history inside the same sheet.
+  const page = open ? (connections ? 'connections' : localPage) : previous.current;
   function navigate(next: SettingsPage) {
     if (next !== 'index') {
       scroll.current = sheetRef.current?.scrollTop ?? 0;
     }
-    setPage(next);
+    if (next === 'connections') {
+      navigationStore.openModal('connections');
+    } else if (connections) {
+      navigationStore.closeModal('connections');
+    } else {
+      setPage(next);
+    }
   }
 
   // Keep the current page rendered through the sheet's exit animation.
@@ -630,7 +642,7 @@ function useSettingsPages(open: boolean, account: string) {
     sheet.scrollTop = back ? scroll.current : 0;
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const body = sheet.querySelector(
-        back ? `.${styles.index}` : '#calendar-settings, #target-settings',
+        back ? `.${styles.index}` : '#calendar-settings, #target-settings, #connections-dialog',
       );
       body?.animate(
         [
@@ -640,30 +652,32 @@ function useSettingsPages(open: boolean, account: string) {
         { duration: 190, easing: 'cubic-bezier(.22,1,.36,1)' },
       );
     }
-    sheet
-      .querySelector<HTMLElement>(back ? `#${from}-toggle` : '#settings-back')
-      ?.focus({ preventScroll: true });
+    const trigger = from === 'connections' ? '#settings-connections-link' : `#${from}-toggle`;
+    const backButton = page === 'connections' ? '#connections-back' : '#settings-back';
+    sheet.querySelector<HTMLElement>(back ? trigger : backButton)?.focus({ preventScroll: true });
   }, [open, page]);
-  return { sheetRef, page, navigate };
+  return { sheetRef, page, navigate, reset: () => setPage('index') };
 }
 
 export function SettingsDialog() {
   const profile = sessionStore.profile.value;
   const language = sessionStore.language.value;
   const oauthRequest = sessionStore.oauthRequest.value;
-  const urlOpen = navigationStore.activeModal.value === 'settings';
+  const modal = navigationStore.activeModal.value;
+  const connections = modal === 'connections' && navigationStore.connectionsFromSettings.value;
+  const urlOpen = modal === 'settings' || connections;
   const settingsOpen = (urlOpen || sessionStore.settingsOpen.value) && !oauthRequest;
   const signingOut = sessionStore.signingOut.value;
   const accountKey = profile?.id ?? 'signed-out';
 
-  const { sheetRef, page, navigate } = useSettingsPages(settingsOpen, accountKey);
-  const handleClose = useCallback(() => {
-    navigationStore.closeModal('settings');
-  }, []);
-
-  const handleOpenConnections = useCallback(() => {
-    navigationStore.openModal('connections');
-  }, []);
+  const { sheetRef, page, navigate, reset } = useSettingsPages(
+    settingsOpen,
+    accountKey,
+    connections,
+  );
+  const handleClose = () => {
+    navigationStore.closeModal(connections ? 'connections' : 'settings', { dismissAll: true });
+  };
 
   return (
     <ModalSheet
@@ -671,13 +685,13 @@ export function SettingsDialog() {
       sheetRef={sheetRef}
       onEscape={page === 'index' ? handleClose : () => navigate('index')}
       open={settingsOpen}
-      immediate={Boolean(oauthRequest)}
+      immediate={Boolean(oauthRequest) || navigationStore.isGuide.value}
       useCloseWatcher={!urlOpen}
       className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
-      ariaLabelledBy="settings-title"
+      ariaLabelledBy={page === 'connections' ? 'connections-title' : 'settings-title'}
       resetKey={accountKey}
       onDismiss={handleClose}
-      onAfterClose={() => navigate('index')}
+      onAfterClose={reset}
     >
       <SettingsDialogContent
         key={accountKey}
@@ -690,7 +704,6 @@ export function SettingsDialog() {
         setProfile={sessionStore.setProfile}
         signOut={sessionStore.signOut}
         onClose={handleClose}
-        onOpenConnections={handleOpenConnections}
       />
     </ModalSheet>
   );

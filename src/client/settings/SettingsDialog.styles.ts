@@ -16,15 +16,13 @@ export const settingsDialog = css`
     --settings-bg: var(--base);
   }
   background: var(--settings-bg);
-  height: min(810px, calc(100dvh - 40px));
   max-height: calc(100dvh - 40px);
-  padding: 28px;
+  --settings-padding: 28px;
+  padding: var(--settings-padding);
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
   box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dark-muted, #c3cdc2) transparent;
   scrollbar-gutter: stable;
   scroll-padding-bottom: 24px;
 
@@ -32,7 +30,8 @@ export const settingsDialog = css`
     width: 100%;
     max-width: 100%;
     max-height: 88dvh;
-    padding: 22px 22px max(24px, env(safe-area-inset-bottom));
+    --settings-padding: 22px;
+    padding: var(--settings-padding) var(--settings-padding) max(24px, env(safe-area-inset-bottom));
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -90,32 +89,67 @@ export const settingsDialog = css`
   }
 
   @media (max-width: 420px) {
-    padding: 20px 20px max(24px, env(safe-area-inset-bottom));
+    --settings-padding: 20px;
+  }
+  @media (max-width: 360px) {
+    --settings-padding: 14px;
   }
 `;
 
 export const stickyHeaderDialog = css`
   && {
+    height: min(810px, calc(100dvh - 40px));
     padding-top: 0;
+    padding-bottom: 0;
+    @media (max-width: 760px) and (max-height: 740px) {
+      height: 95dvh;
+      max-height: 95dvh;
+    }
+  }
+  &::after {
+    content: '';
+    display: block;
+    position: sticky;
+    bottom: 0;
+    height: max(24px, var(--settings-padding), env(safe-area-inset-bottom));
+    margin-inline: calc(-1 * var(--settings-padding));
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      var(--dark-menu-shadow, rgb(20 49 29 / 16%)),
+      transparent 24px
+    );
+    z-index: 1;
+    opacity: 0;
+    @supports (animation-timeline: scroll()) {
+      animation: settings-shadow linear both;
+      animation-timeline: scroll();
+      animation-range: calc(100% - 24px) 100%;
+    }
+  }
+  @keyframes settings-shadow {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
   }
 `;
 
 export const settingsHeading = css`
   position: sticky;
   top: 0;
-  margin: 0 -28px;
-  padding: 20px 28px 14px;
+  margin: 0 calc(-1 * var(--settings-padding));
+  padding: 20px var(--settings-padding) 14px;
   background: var(--settings-bg);
   z-index: 2;
 
   @media (max-width: 760px) {
-    margin: 0 -22px;
-    padding: 12px 22px 12px;
+    padding-block: 12px;
   }
-
-  @media (max-width: 420px) {
-    margin: 0 -20px;
-    padding: 12px 20px 12px;
+  @media (max-width: 360px), (max-width: 760px) and (max-height: 740px) {
+    padding-block: 8px;
   }
 `;
 
@@ -203,6 +237,9 @@ export const group = css`
   }
   fieldset + & {
     margin-top: 16px;
+    @media (max-width: 360px), (max-height: 740px) {
+      margin-top: 10px;
+    }
   }
 `;
 
@@ -214,6 +251,9 @@ export const linkRow = css`
     gap: 12px;
     min-height: 52px;
     padding: 12px 14px;
+    @media (max-width: 360px), (max-height: 740px) {
+      padding-block: 6px;
+    }
     text-align: left;
     background: var(--surface);
     font-size: 16px;
@@ -435,6 +475,9 @@ export const dataExportButton = css`
     font-size: 16px;
     font-weight: 520;
     padding: 12px 14px;
+    @media (max-width: 360px), (max-height: 740px) {
+      padding-block: 6px;
+    }
     ${tapTransition}
     background: transparent;
   }
@@ -482,9 +525,49 @@ export const settingsFooter = css`
   }
 `;
 
+export const accountHeading = css`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
+  @media (max-width: 360px), (max-height: 740px) {
+    margin-top: 8px;
+  }
+  h3 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+`;
+
 export const signOutButton = css`
-  width: 100%;
-  margin-top: 12px;
+  && {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 8px 13px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 14px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+    box-shadow: var(--card-shadow);
+    ${tapTransition}
+  }
+  svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+  }
+  @media (hover: hover) {
+    &&:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+  }
 `;
 
 export const settingsError = css`
@@ -492,7 +575,6 @@ export const settingsError = css`
 `;
 
 export const dangerSection = css`
-  margin-top: 16px;
   padding: 0;
   background: var(--surface);
   border-radius: 12px;
@@ -505,13 +587,13 @@ export const dangerDisclosure = css`
     justify-content: space-between;
     gap: 12px;
     width: 100%;
-    min-height: 48px;
-    padding: 0 16px;
+    min-height: 52px;
+    padding: 10px 14px;
     border-radius: 10px;
     background: transparent;
     color: var(--negative);
-    font-size: 14px;
-    font-weight: 550;
+    font-size: 16px;
+    font-weight: 520;
     line-height: 1.2;
     ${cleanSummary}
     ${tapTransition}
@@ -523,7 +605,11 @@ export const dangerDisclosure = css`
       }
     }
 
-    .${icon} {
+    .${icon}:first-child {
+      width: 20px;
+      flex: none;
+    }
+    .${icon}:last-child {
       width: 15px;
       height: 15px;
       flex-shrink: 0;
@@ -535,13 +621,14 @@ export const dangerDisclosure = css`
     background: var(--danger-hover);
     border-color: var(--dark-negative, #e0bbb1);
 
-    .${icon} {
+    .${icon}:last-child {
       transform: rotate(180deg);
     }
   }
 `;
 
 export const dangerTitle = css`
+  flex: 1;
   margin: 0;
   font-size: inherit;
   font-weight: inherit;

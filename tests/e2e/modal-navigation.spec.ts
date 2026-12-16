@@ -115,6 +115,7 @@ test('a nested approval consumes Escape without closing Settings or clearing the
   );
   await page.goto('/settings');
   const dialog = page.locator('#settings-dialog');
+  await page.locator('#linked-email-toggle').click();
   await page.locator('#change-email-settings summary').click();
   const email = page.locator('#change-account-email');
   await email.fill('test2@example.test');
@@ -167,6 +168,7 @@ test('a transient Telegram status error retries polling without resending the op
     await route.fulfill({ json: { status: 'denied' } });
   });
   await page.goto('/settings');
+  await page.locator('#linked-email-toggle').click();
   await page.locator('#change-email-settings summary').click();
   const email = page.locator('#change-account-email');
   await email.fill('test2@example.test');

@@ -107,6 +107,7 @@ test('signed-in user can change email with old address approval without password
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#account-email-value')).toHaveText(`${originalEmail} ✓`);
 
+  await page.locator('#linked-email-toggle').click();
   await page.locator('#change-email-settings summary').click();
   await page.locator('#change-account-email').fill(nextEmail);
   await Promise.all([
@@ -186,6 +187,7 @@ test('remove email is guarded without Telegram and succeeds when Telegram is lin
   // Part 1: Without Telegram linked, Remove email stays disabled with explanatory copy.
   await signup(page, request);
   await page.locator('#settings-trigger').click();
+  await page.locator('#linked-email-toggle').click();
   await expect(page.locator('#remove-account-email')).toBeVisible();
   await expect(page.locator('#remove-account-email')).toBeDisabled();
   await expect(page.locator('#remove-email-guard-note')).toHaveText(
@@ -323,6 +325,7 @@ test('email change and remove confirmation stay mutually exclusive and preserve 
   await page.locator('#settings-trigger').click();
 
   // Opening Remove email collapses Change email and focuses Cancel.
+  await page.locator('#linked-email-toggle').click();
   await page.locator('#change-email-settings summary').click();
   await expect(page.locator('#change-email-form')).toBeVisible();
   await page.locator('#remove-account-email').click();
