@@ -1,88 +1,13 @@
 import { css } from '@linaria/core';
-import { cleanSummary, tapTransition } from '../styles/mixins/controls.js';
-import { icon } from '../ui/controls.styles.js';
-
-export const targetDisclosure = css`
-  summary {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 52px;
-    padding: 12px 14px;
-    border-radius: 13px;
-    background: transparent;
-    color: var(--ink);
-    font-size: 15px;
-    font-weight: 550;
-    line-height: 1.25;
-    ${cleanSummary}
-    ${tapTransition}
-
-    @media (hover: hover) {
-      &:hover {
-        background: var(--dark-soft, #eef3ea);
-        border-color: var(--dark-border, #d2ddd0);
-      }
-    }
-
-    .${icon}:first-child {
-      width: 19px;
-      flex: none;
-      color: var(--muted);
-    }
-    .${icon}:last-child {
-      width: 15px;
-      height: 15px;
-      flex-shrink: 0;
-      color: var(--muted);
-      transition: transform 160ms ease;
-    }
-  }
-
-  &[open] summary {
-    background: var(--dark-soft, #eef3ea);
-    border-color: var(--dark-border, #ccd9c8);
-
-    .${icon}:last-child {
-      transform: rotate(180deg);
-    }
-  }
-`;
-
-export const summaryCopy = css`
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  min-width: 0;
-  gap: 3px 12px;
-`;
-
-export const targetTitle = css`
-  margin: 0;
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-  min-width: 0;
-  overflow-wrap: anywhere;
-`;
-
-export const targetSummary = css`
-  min-width: 0;
-  text-align: left;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 450;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-`;
+import { slidingSelection } from '../styles/mixins/controls.js';
 
 export const targetPanel = css`
   display: grid;
   gap: 12px;
-  padding: 14px;
+  background: var(--surface);
+  margin-top: 20px;
+  border-radius: 16px;
+  padding: 18px;
   min-width: 0;
 `;
 
@@ -104,6 +29,9 @@ export const targetForm = css`
 `;
 
 export const periods = css`
+  @supports selector(:has(input:checked)) {
+    ${slidingSelection}
+  }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
@@ -124,9 +52,14 @@ export const periods = css`
   }
 
   && button[aria-pressed='true'] {
-    background: var(--dark-lime, white);
-    color: var(--dark-on-lime, var(--ink));
-    box-shadow: 0 1px 4px #20332116;
+    color: var(--on-lime);
+    font-weight: 600;
+    @supports not selector(:has(input:checked)) {
+      background: var(--lime);
+    }
+    @media (forced-colors: active) {
+      outline: 2px solid Highlight;
+    }
   }
 `;
 

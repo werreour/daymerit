@@ -22,7 +22,7 @@ export interface RouteState {
 
 export interface NavigationRouter {
   go: (route: Route, options?: { replace?: boolean }) => void;
-  back: (fallback: Route) => void;
+  back: (fallback: Route, skipParent?: ModalScreen) => void;
   currentUrl?: () => URL;
   reset?: () => void;
   destroy: () => void;
@@ -192,11 +192,11 @@ class DeferredHistorySync {
     return true;
   }
 
-  enqueueBack() {
+  enqueueBack(steps: number) {
     if (this.pendingOps.length > 0 && this.awaitingPopstates === 0 && this.pendingBacks === 0) {
       applyDeferredOps(this.pendingOps.splice(0));
     }
-    this.pendingBacks += 1;
+    this.pendingBacks += steps;
     this.schedule(BACK_SYNC_DELAY_MS);
   }
 
@@ -262,7 +262,12 @@ class BrowserHistoryRouter implements NavigationRouter {
         if (actualHref === this.renderedHref) {
           return;
         }
-        this.urlStack.splice(0, this.urlStack.length, actualHref);
+        // Preserve the known parent when returning from a channel guide.
+        if (this.urlStack.at(-2) === actualHref && this.urlStack.at(-1) === this.renderedHref) {
+          this.urlStack.pop();
+        } else if (this.urlStack.at(-1) !== actualHref) {
+          this.urlStack.splice(0, this.urlStack.length, actualHref);
+        }
         this.emitRoute(actual);
       },
     );
@@ -312,7 +317,17 @@ class BrowserHistoryRouter implements NavigationRouter {
     this.sync.enqueuePush(url, nextHref, replace);
   }
 
-  back(fallback: Route) {
+  back(fallback: Route, skipParent?: ModalScreen) {
+    // Close may dismiss both Connections and its Settings parent. Count only
+    // history entries we pushed, including mobile pushes still waiting to run.
+    const parent = this.urlStack.at(-2);
+    let steps = 1;
+    if (skipParent && parent && this.parse(new URL(parent)).modal === skipParent) {
+      this.urlStack.pop();
+      if (!this.sync.tryCancelLastPush()) {
+        steps += 1;
+      }
+    }
     const hasPrevious = this.urlStack.length > 1;
     if (hasPrevious) {
       this.urlStack.pop();
@@ -326,7 +341,7 @@ class BrowserHistoryRouter implements NavigationRouter {
         new URL(this.format(fallback), location.href).href,
       );
     }
-    if (this.sync.tryCancelLastPush()) {
+    if (steps === 1 && this.sync.tryCancelLastPush()) {
       this.emitRoute(target);
       return;
     }
@@ -334,7 +349,7 @@ class BrowserHistoryRouter implements NavigationRouter {
     if (!isMobileSheetTransition(target)) {
       this.sync.flushImmediate();
       if (hasRitmState) {
-        history.back();
+        history.go(-steps);
       } else {
         this.go(fallback, { replace: true });
       }
@@ -342,7 +357,7 @@ class BrowserHistoryRouter implements NavigationRouter {
     }
     this.emitRoute(target);
     if (hasRitmState) {
-      this.sync.enqueueBack();
+      this.sync.enqueueBack(steps);
     } else {
       const url = this.format(target);
       this.sync.enqueuePush(url, new URL(url, location.href).href, true);
@@ -434,6 +449,7 @@ export class NavigationStore {
   private guideReturnRoute: Route | undefined;
   private guideReturnConnections = false;
   readonly firstDayReplay = signal(false);
+  readonly connectionsFromSettings = signal(false);
   readonly guideReturnMode = signal<'connections' | 'calendar'>('connections');
   private syncedVersion = 0;
   private authAccountId: string | null = null;
@@ -470,7 +486,7 @@ export class NavigationStore {
     }
   }
 
-  private triggerBack(fallback: Route) {
+  private triggerBack(fallback: Route, skipParent?: ModalScreen) {
     if (!this.router || this.backPending) {
       return;
     }
@@ -479,7 +495,7 @@ export class NavigationStore {
       this.backPending = false;
       this.backTimer = null;
     }, BACK_PENDING_MS);
-    this.router.back(fallback);
+    this.router.back(fallback, skipParent);
   }
 
   private syncAuthScope() {
@@ -497,6 +513,7 @@ export class NavigationStore {
       };
     }
     this.authAccountId = accountId;
+    this.connectionsFromSettings.value = false;
     this.firstDayReplay.value = false;
     this.guideReturnRoute = undefined;
     this.guideReturnConnections = false;
@@ -530,6 +547,11 @@ export class NavigationStore {
 
     const applyUpdate = () => {
       const prev = this.navState.peek();
+      if (nextRoute.modal === 'connections' && !fromGuide && prev.route.modal !== 'connections') {
+        this.connectionsFromSettings.value = prev.route.modal === 'settings';
+      } else if (toGuide && !fromGuide && prev.route.modal !== 'connections') {
+        this.connectionsFromSettings.value = false;
+      }
       const { event, ...context } = prev.route;
       this.navState.value = {
         route: nextRoute,
@@ -605,15 +627,25 @@ export class NavigationStore {
     this.router?.go({ ...calendarBaseRoute(current), modal }, options);
   };
 
-  closeModal = (modal: ModalScreen) => {
+  closeModal = (modal: ModalScreen, { dismissAll = false } = {}) => {
     if (modal === 'settings') {
       this.session.setSettingsOpen(false);
     } else {
       this.session.setConnectionsOpen(false);
     }
     const current = this.navState.peek().route;
-    if (current.modal === modal) {
-      this.triggerBack(calendarBaseRoute(current));
+    if (current.modal !== modal) {
+      return;
+    }
+    const base = calendarBaseRoute(current);
+    if (modal === 'connections' && this.connectionsFromSettings.peek()) {
+      if (dismissAll) {
+        this.triggerBack(base, 'settings');
+      } else {
+        this.triggerBack({ ...base, modal: 'settings' });
+      }
+    } else {
+      this.triggerBack(base);
     }
   };
 

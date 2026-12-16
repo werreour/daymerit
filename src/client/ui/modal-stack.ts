@@ -91,7 +91,9 @@ function sortStack() {
 }
 
 export function registerModalSheet(entry: ModalStackEntry): { inheritedBackdrop: boolean } {
-  const hadPeer = entries.some((item) => item.id !== entry.id && item.ownsBackdrop !== false);
+  const hadPeer = entries.some(
+    (item) => item.layer === entry.layer && item.id !== entry.id && item.ownsBackdrop !== false,
+  );
   const existingIndex = entries.findIndex((item) => item.id === entry.id);
   if (existingIndex >= 0) {
     entries[existingIndex] = entry;
@@ -129,6 +131,9 @@ export function hasOpenModalSheet(): boolean {
   return entries.some((entry) => entry.ownsBackdrop !== false);
 }
 
-export function hasOtherOpenModalSheet(id: string): boolean {
-  return entries.some((entry) => entry.id !== id && entry.ownsBackdrop !== false);
+// Keep the parent dimmed while a picker fades out. Only peers in the same
+// layer hand off their backdrop when one sheet replaces another.
+export function ownsSheetBackdrop(id: string, layer: ModalStackEntry['layer'], open: boolean) {
+  const owner = entries.findLast((entry) => entry.layer === layer && entry.ownsBackdrop !== false);
+  return owner ? owner.id === id : !open;
 }

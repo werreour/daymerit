@@ -194,3 +194,48 @@ test('a failed save preserves a theme preview and returns focus on dismissal', a
   await page.reload();
   await expectTheme(page, 'dark', 'dark');
 });
+
+test('Settings opens on the saved theme and switches the entire palette in one paint', async ({
+  page,
+}) => {
+  const profile = makeProfile({ id: 'appearance', theme: 'light' });
+  await mockBaseRoutes(page, () => profile, {
+    onPatchProfile: async (route) => {
+      await route.fulfill({ json: { ...profile, theme: 'dark' } });
+    },
+  });
+  await page.goto('/');
+  await expectTheme(page, 'light', 'light');
+  const transitions = await page.evaluate(async () => {
+    const started: string[] = [];
+    document.addEventListener('transitionrun', (event) => {
+      if (event.target instanceof Element && event.target.closest('#settings-theme')) {
+        started.push(event.propertyName);
+      }
+    });
+    document.querySelector<HTMLElement>('#settings-trigger')?.click();
+    for (let i = 0; i < 5; i += 1) {
+      await new Promise(requestAnimationFrame);
+    }
+    return started;
+  });
+  await expect(option(page, 'light')).toBeChecked();
+  expect(transitions).not.toContain('transform');
+  const colors = await option(page, 'dark').evaluate(async (el) => {
+    if (!(el instanceof HTMLInputElement)) {
+      throw new Error('Missing theme input');
+    }
+    el.click();
+    await new Promise(requestAnimationFrame);
+    const row = document.querySelector('#settings-connections-link');
+    if (!row?.parentElement) {
+      throw new Error('Missing Settings group');
+    }
+    return [
+      getComputedStyle(row).backgroundColor,
+      getComputedStyle(row.parentElement).backgroundColor,
+    ];
+  });
+  await expectTheme(page, 'dark', 'dark');
+  expect(colors[0]).toBe(colors[1]);
+});

@@ -1,3 +1,4 @@
+import { SettingsHeading } from './SettingsHeading.js';
 import { SUPPORT_EMAIL } from '../site.js';
 import { cx } from '@linaria/core';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -11,23 +12,15 @@ import { errorMessage } from '../api/transport.js';
 import { languages, LocalizedText, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
 import { navigationStore, sessionStore, type ProfileSetter } from '../stores/index.js';
-import {
-  icon,
-  iconButton,
-  inlineLink,
-  legalLinks,
-  sheetHandle,
-  sourceLink,
-} from '../ui/controls.styles.js';
+import { icon, inlineLink, legalLinks, sourceLink } from '../ui/controls.styles.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import { downloadMarkdownExport } from './data-export.js';
-import { messengerNames } from './ConnectionList.js';
 import { SettingsAccountSection } from './SettingsAccountSection.js';
 import * as styles from './SettingsDialog.styles.js';
 import { CalendarSettings } from './CalendarSettings.js';
 import { ThemeSettings } from '../theme/ThemeControls.js';
-import { TargetSettings } from './TargetSettings.js';
+import { TargetSettings, targetSummary } from './TargetSettings.js';
 
 function LanguageSection({
   language,
@@ -88,34 +81,34 @@ function DataSection({
   onExport: () => void;
 }) {
   return (
-    <section id="data-settings" class={styles.settingsSection} hidden={hidden}>
+    <section hidden={hidden}>
       <button
         id="download-data"
         class={styles.dataExportButton}
         type="button"
         disabled={exporting}
         onClick={onExport}
+        aria-labelledby="download-title"
         aria-describedby="download-description"
       >
         <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
         </svg>
-        {t(exporting ? 'Preparing download…' : 'Download my data')}
+        <span class={styles.rowCopy}>
+          <span id="download-title">
+            {t(exporting ? 'Preparing download…' : 'Download my data')}
+          </span>
+          <span id="download-description">
+            {t('Activities and scoring guide as Markdown files in a ZIP.')}
+          </span>
+        </span>
       </button>
-      <p id="download-description" class={styles.settingsNote}>
-        {t('Activities and scoring guide as Markdown files in a ZIP.')}
-      </p>
       <p
         id="export-status"
         class={cx(styles.settingsNote, styles.settingsError, styles.exportStatus)}
         role="alert"
       >
         {exportStatus}
-      </p>
-      <p class={styles.notice}>
-        {t(
-          "Before closing Daymerit or deleting an account for inactivity, we will give at least one month's notice so you can download your data.",
-        )}
       </p>
     </section>
   );
@@ -228,30 +221,19 @@ function SettingsFooter({
   );
 }
 
-function connectionSummary(profile: Profile) {
-  const names = messengerNames(
-    Boolean(profile.telegram),
-    profile.whatsapp.linked,
-    Boolean(profile.discord?.linked),
-  );
-  return (
-    [names, profile.shortcut?.configured && 'Siri', profile.hasMcpConnection && t('AI connections')]
-      .filter(Boolean)
-      .join(' · ') || t('Messengers, Siri, and AI assistants')
-  );
-}
-
 function SettingsLink({
   id,
   symbol,
   title,
   subtitle,
+  subtitleId,
   onClick,
 }: {
   id: string;
   symbol: string;
   title: string;
   subtitle?: string;
+  subtitleId?: string;
   onClick: () => void;
 }) {
   return (
@@ -261,7 +243,7 @@ function SettingsLink({
       </svg>
       <span class={styles.rowCopy}>
         <span>{title}</span>
-        {subtitle && <span>{subtitle}</span>}
+        {subtitle && <span id={subtitleId}>{subtitle}</span>}
       </span>
       <svg class={icon} aria-hidden="true">
         <use href="#icon-next" />
@@ -406,7 +388,16 @@ function useSettingsContentReset(
   ]);
 }
 
+type SettingsPage = 'calendar' | 'target' | 'index';
+const pageTitles = {
+  calendar: 'Date and time formats',
+  target: 'Point target',
+  index: 'Settings',
+} as const;
+
 interface SettingsDialogContentProps {
+  page: SettingsPage;
+  navigate: (page: SettingsPage) => void;
   profile: Profile | null;
   language: string;
   open: boolean;
@@ -415,40 +406,6 @@ interface SettingsDialogContentProps {
   signOut: () => Promise<void>;
   onClose: () => void;
   onOpenConnections: () => void;
-}
-
-function SettingsHeading({
-  errorText,
-  onClose,
-}: {
-  errorText: string | null;
-  onClose: () => void;
-}) {
-  return (
-    <div class={styles.settingsHeading} data-sheet-handle="">
-      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
-      <div class={styles.settingsHeadingRow}>
-        <h2 id="settings-title">{t('Settings')}</h2>
-        <button
-          class={cx(iconButton, styles.settingsClose)}
-          id="settings-close"
-          type="button"
-          aria-label={t('Close')}
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
-      <p
-        id="settings-error"
-        class={cx(styles.settingsError, styles.settingsErrorBanner)}
-        role="alert"
-        hidden={!errorText}
-      >
-        {errorText ? t(errorText) : ''}
-      </p>
-    </div>
-  );
 }
 
 function useSettingsDialogState(props: SettingsDialogContentProps) {
@@ -469,6 +426,7 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
     [accountLifetime],
   );
   const clearError = useCallback(() => setErrorKey(null), []);
+  useLayoutEffect(clearError, [props.page, clearError]);
   const languageState = useLanguagePersistence({
     accountId: profile?.id ?? null,
     onError: showError,
@@ -518,89 +476,175 @@ function SettingsHelp({ lifetime }: { lifetime: AbortLifetime }) {
   );
 }
 
+function Preferences({
+  profile,
+  navigate,
+  onOpenConnections,
+}: Pick<SettingsDialogContentProps, 'navigate' | 'onOpenConnections'> & { profile: Profile }) {
+  return (
+    <div class={styles.group} id="settings-connections-section">
+      <SettingsLink
+        id="calendar-toggle"
+        symbol="#icon-settings-calendar"
+        title={t('Date and time formats')}
+        subtitle={t('Time zone and first day of the week')}
+        onClick={() => navigate('calendar')}
+      />
+      <SettingsLink
+        id="target-toggle"
+        symbol="#icon-settings-target"
+        title={t('Point target')}
+        subtitleId="target-summary"
+        subtitle={targetSummary(profile)}
+        onClick={() => navigate('target')}
+      />
+      <SettingsLink
+        id="settings-connections-link"
+        symbol="#icon-connections"
+        title={t('Connections')}
+        subtitle={t('Messengers, Siri, and AI assistants')}
+        onClick={onOpenConnections}
+      />
+    </div>
+  );
+}
+
 function SettingsDialogContent(props: SettingsDialogContentProps) {
-  const { profile, language, open, signingOut, setProfile, onClose, onOpenConnections } = props;
-  const {
-    languageDetailsRef,
-    deleteDetailsRef,
-    errorKey,
-    accountLifetime,
-    showError,
-    languageState,
-    exportState,
-    deleteState,
-    handleSignOut,
-  } = useSettingsDialogState(props);
+  const { profile, language, open, page, navigate } = props;
+  const state = useSettingsDialogState(props);
 
   return (
     <>
-      <SettingsHeading errorText={errorKey} onClose={onClose} />
-      {!profile && (
-        <LanguageSection
-          language={language}
-          saving={languageState.languageSaving}
-          detailsRef={languageDetailsRef}
-          onSelect={(code) => void languageState.selectLanguage(code)}
-        />
-      )}
-      <ThemeSettings />
-      {profile && (
-        <div class={styles.group} id="settings-connections-section">
-          {open && <CalendarSettings key={profile.id} profile={profile} onError={showError} />}
-          <TargetSettings profile={profile} open={open} onError={showError} />
-          <SettingsLink
-            id="settings-connections-link"
-            symbol="#icon-connections"
-            title={t('Connections')}
-            subtitle={connectionSummary(profile)}
-            onClick={() => {
-              if (accountLifetime.isActive()) {
-                onOpenConnections();
-              }
-            }}
-          />
-        </div>
-      )}
-      <h3 class={styles.groupLabel} hidden={!profile}>
-        {t('Account and data')}
-      </h3>
-      <div class={styles.group} hidden={!profile}>
-        <SettingsAccountSection
-          profile={profile}
-          open={open}
-          onProfileChange={setProfile}
-          onError={showError}
-        />
-        <DataSection
-          hidden={!profile}
-          exporting={exportState.exporting}
-          exportStatus={exportState.exportStatus}
-          onExport={() => void exportState.handleDataExport()}
-        />
-      </div>
-      {profile && (
-        <DeleteAccountSection
-          language={language}
-          detailsRef={deleteDetailsRef}
-          confirmation={deleteState.confirmation}
-          deleting={deleteState.deleting}
-          onInput={deleteState.setConfirmation}
-          onSubmit={(event) => void deleteState.handleDeleteAccount(event)}
-        />
-      )}
-      {profile && <SettingsHelp lifetime={accountLifetime} />}
-      <nav class={cx(legalLinks, styles.settingsLegal, 'settings-legal')} aria-label="Daymerit">
-        <a href="/landing">{t('About Daymerit')}</a>
-        <a href="/terms">{t('Terms of use')}</a>
-        <a href="/privacy">{t('Privacy')}</a>
-      </nav>
-      <SettingsFooter
-        hidden={!profile}
-        signingOut={signingOut}
-        onSignOut={() => void handleSignOut()}
+      <SettingsHeading
+        id="settings"
+        title={t(pageTitles[page])}
+        onBack={page === 'index' ? undefined : () => navigate('index')}
+        errorText={state.errorKey}
+        onClose={props.onClose}
       />
+      {profile && page === 'calendar' && (
+        <CalendarSettings
+          open={open}
+          profile={profile}
+          onError={state.showError}
+          close={() => navigate('index')}
+        />
+      )}
+      {profile && page === 'target' && (
+        <TargetSettings profile={profile} open={open} onError={state.showError} />
+      )}
+      <div hidden={page !== 'index'} class={styles.index}>
+        {!profile && (
+          <LanguageSection
+            language={language}
+            saving={state.languageState.languageSaving}
+            detailsRef={state.languageDetailsRef}
+            onSelect={(code) => void state.languageState.selectLanguage(code)}
+          />
+        )}
+        <ThemeSettings />
+        {profile && (
+          <Preferences
+            profile={profile}
+            navigate={navigate}
+            onOpenConnections={props.onOpenConnections}
+          />
+        )}
+        <h3 class={styles.groupLabel} hidden={!profile}>
+          {t('Account and data')}
+        </h3>
+        <section id="data-settings" hidden={!profile}>
+          <div class={styles.group}>
+            <SettingsAccountSection
+              profile={profile}
+              open={open}
+              onProfileChange={props.setProfile}
+              onError={state.showError}
+            />
+            <DataSection
+              hidden={!profile}
+              exporting={state.exportState.exporting}
+              exportStatus={state.exportState.exportStatus}
+              onExport={() => void state.exportState.handleDataExport()}
+            />
+          </div>
+          <p class={styles.notice}>
+            {t(
+              "Before closing Daymerit or deleting an account for inactivity, we will give at least one month's notice so you can download your data.",
+            )}
+          </p>
+        </section>
+        {profile && <SettingsHelp lifetime={state.accountLifetime} />}
+        <nav class={cx(legalLinks, styles.settingsLegal, 'settings-legal')} aria-label="Daymerit">
+          <a href="/landing">{t('About Daymerit')}</a>
+          <a href="/terms">{t('Terms of use')}</a>
+          <a href="/privacy">{t('Privacy')}</a>
+        </nav>
+        <SettingsFooter
+          hidden={!profile}
+          signingOut={props.signingOut}
+          onSignOut={() => void state.handleSignOut()}
+        />
+        {profile && (
+          <DeleteAccountSection
+            language={language}
+            detailsRef={state.deleteDetailsRef}
+            confirmation={state.deleteState.confirmation}
+            deleting={state.deleteState.deleting}
+            onInput={state.deleteState.setConfirmation}
+            onSubmit={(event) => void state.deleteState.handleDeleteAccount(event)}
+          />
+        )}
+      </div>
     </>
   );
+}
+
+function useSettingsPages(open: boolean, account: string) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState<SettingsPage>('index');
+  const previous = useRef<SettingsPage>('index');
+  const scroll = useRef(0);
+  function navigate(next: SettingsPage) {
+    if (next !== 'index') {
+      scroll.current = sheetRef.current?.scrollTop ?? 0;
+    }
+    setPage(next);
+  }
+
+  // Keep the current page rendered through the sheet's exit animation.
+  useLayoutEffect(() => {
+    if (open) {
+      previous.current = 'index';
+      setPage('index');
+    }
+  }, [account, open]);
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    const from = previous.current;
+    previous.current = page;
+    if (!sheet || !open || from === page) {
+      return;
+    }
+    const back = page === 'index';
+    sheet.scrollTop = back ? scroll.current : 0;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const body = sheet.querySelector(
+        back ? `.${styles.index}` : '#calendar-settings, #target-settings',
+      );
+      body?.animate(
+        [
+          { opacity: 0, transform: `translateX(${back ? -18 : 22}px)` },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 190, easing: 'cubic-bezier(.22,1,.36,1)' },
+      );
+    }
+    sheet
+      .querySelector<HTMLElement>(back ? `#${from}-toggle` : '#settings-back')
+      ?.focus({ preventScroll: true });
+  }, [open, page]);
+  return { sheetRef, page, navigate };
 }
 
 export function SettingsDialog() {
@@ -612,6 +656,7 @@ export function SettingsDialog() {
   const signingOut = sessionStore.signingOut.value;
   const accountKey = profile?.id ?? 'signed-out';
 
+  const { sheetRef, page, navigate } = useSettingsPages(settingsOpen, accountKey);
   const handleClose = useCallback(() => {
     navigationStore.closeModal('settings');
   }, []);
@@ -623,6 +668,8 @@ export function SettingsDialog() {
   return (
     <ModalSheet
       id="settings-dialog"
+      sheetRef={sheetRef}
+      onEscape={page === 'index' ? handleClose : () => navigate('index')}
       open={settingsOpen}
       immediate={Boolean(oauthRequest)}
       useCloseWatcher={!urlOpen}
@@ -630,9 +677,12 @@ export function SettingsDialog() {
       ariaLabelledBy="settings-title"
       resetKey={accountKey}
       onDismiss={handleClose}
+      onAfterClose={() => navigate('index')}
     >
       <SettingsDialogContent
         key={accountKey}
+        page={page}
+        navigate={navigate}
         profile={profile}
         language={language}
         open={settingsOpen}

@@ -826,3 +826,26 @@ test('settings sticky header stays pinned with zero top-padding shift while scro
   expect(metrics.horizontalOverflowBefore).toBeLessThanOrEqual(1);
   expect(metrics.horizontalOverflowAfter).toBeLessThanOrEqual(1);
 });
+
+test('Connections distinguishes returning to Settings from dismissing both sheets', async ({
+  page,
+}) => {
+  const profile = makeProfile({ id: 'navigation' });
+  await mockBaseRoutes(page, () => profile);
+  await page.goto('/?month=2026-12');
+  await page.locator('#settings-trigger').click();
+  await page.locator('#settings-connections-link').click();
+  await expect(page).toHaveURL(/\/connections/);
+  await page.locator('#connect-channel-mcp').click();
+  await page.locator('#assistant-screen header > button').click();
+  await page.locator('#connections-back').click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.locator('#settings-connections-link').click();
+  await expect(page).toHaveURL(/\/connections/);
+  await page.locator('#connections-close').click();
+  await expect(page).not.toHaveURL(/\/(connections|settings)/);
+  await expect(page.locator('#settings-dialog')).toBeHidden();
+  await page.locator('#connections-trigger').click();
+  await expect(page.locator('#connections-dialog')).toBeVisible();
+  await expect(page.locator('#connections-back')).toHaveCount(0);
+});

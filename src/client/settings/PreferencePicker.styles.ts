@@ -1,5 +1,73 @@
 import { css } from '@linaria/core';
 
+import { tapTransition } from '../styles/mixins/controls.js';
+
+export const row = css`
+  && {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+    min-height: 56px;
+    padding: 10px 16px;
+    border-radius: 0;
+    text-align: left;
+    background: transparent;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 450;
+    ${tapTransition}
+    &:first-child {
+      border-radius: 15px 15px 0 0;
+    }
+    &:last-child {
+      border-radius: 0 0 15px 15px;
+    }
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+  }
+  > span {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    flex: 1;
+    gap: 3px 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  strong {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  svg {
+    width: 15px;
+    flex: none;
+    color: var(--muted);
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--soft);
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+  &:enabled:active::after {
+    opacity: 1;
+  }
+  @media (hover: hover) {
+    &:enabled:hover::after {
+      opacity: 1;
+    }
+  }
+`;
+
 export const trigger = css`
   && {
     width: 100%;
@@ -28,13 +96,6 @@ export const trigger = css`
     font-size: 16px;
     color: var(--ink);
     margin-top: 3px;
-  }
-  small {
-    display: inline-block;
-    font-size: 12px;
-    margin-left: 8px;
-    font-weight: 450;
-    color: var(--muted);
   }
   svg {
     flex: none;

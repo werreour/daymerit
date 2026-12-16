@@ -404,5 +404,6 @@
   "{points} per day": "{points} на день",
   "{points} per week": "{points} на тиждень",
   "{points} per month": "{points} на місяць",
-  "Date and time": "Дата й час"
+  "Date and time formats": "Формат дати й часу",
+  "Time zone and first day of the week": "Часовий пояс і початок тижня"
 }

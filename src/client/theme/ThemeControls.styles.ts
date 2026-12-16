@@ -1,4 +1,5 @@
 import { css } from '@linaria/core';
+import { slidingSelection } from '../styles/mixins/controls.js';
 
 export const toggleButton = css`
   &[aria-disabled='true'] {
@@ -65,6 +66,9 @@ export const settings = css`
     margin-bottom: 8px;
   }
   > div {
+    @supports selector(:has(input:checked)) {
+      ${slidingSelection}
+    }
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     border: 1px solid var(--line);
@@ -101,11 +105,7 @@ export const settings = css`
     gap: 7px;
     color: var(--muted);
     overflow-wrap: anywhere;
-    transition:
-      background-color 160ms ease,
-      color 160ms ease,
-      box-shadow 160ms ease,
-      transform 140ms ease;
+    transition: transform 140ms ease;
   }
   @media (prefers-reduced-motion: no-preference) {
     input:enabled:active + span {
@@ -123,10 +123,12 @@ export const settings = css`
     height: 19px;
   }
   input:checked + span {
-    background: var(--lime);
     color: var(--on-lime);
     font-weight: 650;
-    box-shadow: var(--card-shadow);
+    @supports not selector(:has(input:checked)) {
+      background: var(--lime);
+      box-shadow: var(--card-shadow);
+    }
   }
   input:focus-visible + span {
     outline: 2px solid var(--focus);
@@ -134,9 +136,6 @@ export const settings = css`
   }
   input:disabled {
     cursor: progress;
-  }
-  input:disabled + span {
-    opacity: 0.6;
   }
   @media (hover: hover) {
     input:enabled:not(:checked):hover + span {

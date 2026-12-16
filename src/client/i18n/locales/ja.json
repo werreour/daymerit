@@ -404,5 +404,6 @@
   "{points} per day": "1日あたり{points}点",
   "{points} per week": "1週間あたり{points}点",
   "{points} per month": "1か月あたり{points}点",
-  "Date and time": "日付と時刻"
+  "Date and time formats": "日付と時刻の表示形式",
+  "Time zone and first day of the week": "タイムゾーンと週の始まり"
 }

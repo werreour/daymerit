@@ -1,55 +1,100 @@
 import { css } from '@linaria/core';
+import { tapTransition } from '../styles/mixins/controls.js';
 
-export const zone = css`
-  details[open] & {
-    display: none;
-  }
-  color: var(--muted);
+export const form = css`
+  margin-top: 12px;
+`;
+
+export const preview = css`
+  display: grid;
+  padding: 22px 18px;
+  text-align: center;
+  background: var(--accent-soft);
+  color: var(--positive);
+  font-weight: 500;
   font-size: 14px;
-  font-weight: 450;
+  border-radius: 16px;
+  gap: 5px;
   overflow-wrap: anywhere;
-  text-align: left;
+  strong {
+    color: var(--ink);
+    font-size: clamp(20px, 5.5vw, 25px);
+    line-height: 1.3;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
 `;
 
 export const fields = css`
-  display: grid;
   min-width: 0;
-  gap: 12px;
   padding: 0;
-  margin: 0;
+  margin: 16px 0 0;
+  background: var(--surface);
+  border-radius: 15px;
   border: none;
-  > div {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    justify-content: space-between;
+
+  > label {
+    padding: 0 16px;
   }
-  && button[type='submit'] {
-    margin-left: auto;
-    background: var(--ink);
-    color: var(--base);
+  > * + *::before {
+    content: '';
+    position: absolute;
+    inset: 0 16px auto;
+    height: 1px;
+    background: var(--line);
   }
-  button:disabled {
-    opacity: 0.5;
+  &:focus-visible {
+    outline-offset: -2px;
   }
 `;
-export const choice = css`
-  display: grid;
-  min-width: 0;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  > div {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  button {
+
+export const preset = css`
+  && {
+    width: 100%;
+    padding: 12px 2px;
+    border-radius: 0;
+    text-align: left;
+    background: transparent;
+    color: var(--positive);
     font-size: 14px;
+    font-weight: 550;
+    ${tapTransition}
+  }
+  &:disabled {
+    visibility: hidden;
+  }
+  small {
+    display: block;
+    margin-top: 3px;
+    font-size: 13px;
+    font-weight: 450;
+    line-height: 1.4;
+    color: var(--muted);
     overflow-wrap: anywhere;
-    transition:
-      background-color 160ms ease,
-      color 160ms ease,
-      box-shadow 160ms ease,
-      transform 140ms ease;
+  }
+`;
+
+export const actions = css`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 14px 0 2px;
+  transition: opacity 150ms ease;
+  &[data-visible='false'] {
+    visibility: hidden;
+    opacity: 0;
+  }
+  gap: 8px;
+  && button {
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    font-weight: 550;
+    ${tapTransition}
+  }
+  && button:first-child {
+    background: var(--surface);
+  }
+  && button[type='submit'] {
+    background: var(--lime);
+    color: var(--on-lime);
   }
 `;

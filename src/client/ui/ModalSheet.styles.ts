@@ -47,6 +47,12 @@ export const modalBackdrop = css`
     transition: none;
   }
 
+  @media (min-width: 761px) {
+    .${modalRoot}[data-sheet-closing='true'] & {
+      transition: opacity 150ms ease-in;
+    }
+  }
+
   @media (max-width: 760px) {
     transition: opacity 260ms ease;
   }

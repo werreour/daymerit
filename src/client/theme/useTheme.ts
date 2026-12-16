@@ -24,18 +24,19 @@ export const ThemeContext = createContext<ThemeActions>({
   choose: selectLocalTheme,
 });
 
+function themeState() {
+  return { preference: activeTheme(), dark: document.documentElement.classList.contains('dark') };
+}
+
 export function useTheme(source: ThemeControl) {
   const actions = useContext(ThemeContext);
-  const [state, setState] = useState<{ preference: Theme; dark: boolean }>({
-    preference: 'system',
-    dark: false,
-  });
+  // The landing page hydrates static markup. Match its first render so Preact
+  // updates aria-pressed on sync. Settings mounts directly with the saved choice.
+  const [state, setState] = useState(() =>
+    source === 'landing' ? { preference: 'system' as const, dark: false } : themeState(),
+  );
   useLayoutEffect(() => {
-    const sync = () =>
-      setState({
-        preference: activeTheme(),
-        dark: document.documentElement.classList.contains('dark'),
-      });
+    const sync = () => setState(themeState());
     sync();
     document.addEventListener('daymerit:theme', sync);
     return () => document.removeEventListener('daymerit:theme', sync);

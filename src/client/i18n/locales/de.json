@@ -404,5 +404,6 @@
   "{points} per day": "{points} pro Tag",
   "{points} per week": "{points} pro Woche",
   "{points} per month": "{points} pro Monat",
-  "Date and time": "Datum und Uhrzeit"
+  "Date and time formats": "Datums- und Zeitformat",
+  "Time zone and first day of the week": "Zeitzone und Wochenbeginn"
 }

@@ -438,15 +438,17 @@ export const emptyEmail = css`
       background: transparent;
       padding: 12px 14px;
       gap: 12px;
-      font-size: 15px;
-      font-weight: 550;
+      font-size: 16px;
+      font-weight: 520;
       .${icon}:first-child {
-        width: 19px;
+        color: var(--positive);
+        width: 20px;
         height: 21px;
         transform: none;
       }
       .${icon}:last-child {
         width: 15px;
+        height: 15px;
         margin-left: auto;
       }
     }

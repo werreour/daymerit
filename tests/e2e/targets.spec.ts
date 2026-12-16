@@ -74,23 +74,28 @@ test('calendar and target settings fit and translate in every language', async (
     await expect(page).toHaveTitle(catalogs[language]['Daymerit — activity calendar']!);
     await page.locator('#settings-trigger').click();
     const calendar = page.locator('#calendar-settings');
-    await calendar.locator('summary').click();
+    await expect(page.locator('#calendar-toggle')).toContainText(
+      catalogs[language]['Time zone and first day of the week']!,
+    );
+    await expect(page.locator('#calendar-toggle')).toContainText(
+      catalogs[language]['Date and time formats']!,
+    );
+    await page.locator('#calendar-toggle').click();
     await expect(calendar.locator('#calendar-weekStart')).toBeVisible();
-    await expect(calendar.locator('h3')).toHaveText(catalogs[language]['Date and time']!);
     expect(await calendar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await calendar.screenshot({
       path: `output/playwright/calendar-${testInfo.project.name}-${language}.png`,
     });
-    await calendar.locator('summary').click();
+    await page.locator('#settings-back').click();
     const section = page.locator('#target-settings');
-    await expect(section.getByRole('heading', { level: 3 })).toHaveText(
-      catalogs[language]['Point target']!,
-    );
+    await expect(page.locator('#target-toggle')).toContainText(catalogs[language]['Point target']!);
     await expect(page.locator('#target-summary')).toHaveText(
       catalogs[language]['{points} per day']!.replace('{points}', '20'),
     );
     expect(
-      await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+      await page
+        .locator('#target-toggle')
+        .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);
     await page.locator('#target-toggle').click();
     await expect(section.locator('button[aria-pressed]')).toHaveCount(3);
@@ -149,7 +154,7 @@ test('extreme target drafts stay editable and closing Settings does not lose a c
   release();
   expect((await completed).status()).toBe(200);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.locator('#target-details')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#target-settings')).toBeHidden();
   await expect(page.locator('#target-summary')).toContainText('30');
   await page.locator('#target-toggle').click();
   await expect(input).toHaveValue('30');

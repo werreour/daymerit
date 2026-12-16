@@ -4,38 +4,20 @@ import type { Profile } from '../api/account.js';
 import type { ConnectChannel } from '../calendar/model.js';
 import { t } from '../i18n/register.js';
 import { navigationStore, sessionStore } from '../stores/index.js';
-import { iconButton, sheetHandle } from '../ui/controls.styles.js';
+import { SettingsHeading } from './SettingsHeading.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { ConnectionList } from './ConnectionList.js';
 import * as styles from './SettingsDialog.styles.js';
 
-function ConnectionsHeading({ onClose }: { onClose: () => void }) {
-  return (
-    <div class={styles.settingsHeading} data-sheet-handle="">
-      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
-      <div class={styles.settingsHeadingRow}>
-        <h2 id="connections-title">{t('Connections')}</h2>
-        <button
-          type="button"
-          class={cx(iconButton, styles.settingsClose)}
-          id="connections-close"
-          aria-label={t('Close')}
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function ConnectionsDialogContent({
   profile,
+  onBack,
   onClose,
   onOpenChannel,
 }: {
   profile: Profile | null;
+  onBack: (() => void) | undefined;
   onClose: () => void;
   onOpenChannel: (channel: ConnectChannel) => void;
 }) {
@@ -52,7 +34,12 @@ function ConnectionsDialogContent({
 
   return (
     <>
-      <ConnectionsHeading onClose={onClose} />
+      <SettingsHeading
+        id="connections"
+        title={t('Connections')}
+        onBack={onBack}
+        onClose={onClose}
+      />
       <ConnectionList
         telegramConnected={telegramConnected}
         discordConnected={Boolean(profile?.discord?.linked)}
@@ -73,7 +60,12 @@ export function ConnectionsDialog() {
     (urlOpen || sessionStore.connectionsOpen.value) && Boolean(profile) && !oauthRequest;
   const accountKey = profile?.id ?? 'signed-out';
 
+  const fromSettings =
+    !sessionStore.connectionsOpen.value && navigationStore.connectionsFromSettings.value;
   const handleClose = useCallback(() => {
+    navigationStore.closeModal('connections', { dismissAll: true });
+  }, []);
+  const handleBack = useCallback(() => {
     navigationStore.closeModal('connections');
   }, []);
 
@@ -90,11 +82,13 @@ export function ConnectionsDialog() {
       className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
       ariaLabelledBy="connections-title"
       resetKey={accountKey}
+      onEscape={handleBack}
       onDismiss={handleClose}
     >
       <ConnectionsDialogContent
         key={accountKey}
         profile={profile}
+        onBack={fromSettings ? handleBack : undefined}
         onClose={handleClose}
         onOpenChannel={handleOpenChannel}
       />

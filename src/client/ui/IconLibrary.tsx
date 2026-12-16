@@ -9,6 +9,15 @@ export function IconLibrary() {
       <symbol id="icon-next" viewBox="0 0 24 24">
         <path d="m9 6 6 6-6 6" />
       </symbol>
+      <symbol id="icon-settings-calendar" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="16" rx="3" />
+        <path d="M7 3v4m10-4v4M3 10h18" />
+      </symbol>
+      <symbol id="icon-settings-target" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="1" />
+      </symbol>
       <symbol id="icon-replay" viewBox="0 0 24 24">
         <path d="M3.5 8a9 9 0 1 1 0 8M3.5 3v5h5" />
         <path d="M10 8.5 16 12l-6 3.5z" fill="currentColor" stroke="none" />

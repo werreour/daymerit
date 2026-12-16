@@ -1,25 +1,23 @@
 import { PreferencePicker } from './PreferencePicker.js';
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { calendarFormatSchema, type CalendarFormat } from '../../shared/calendar-format.js';
-import { isValidTimeZone } from '../../shared/time-zone.js';
+import {
+  clockTime,
+  calendarFormatSchema,
+  type CalendarFormat,
+} from '../../shared/calendar-format.js';
+import { formatDateTimeInZone, isValidTimeZone } from '../../shared/time-zone.js';
 import type { Profile } from '../api/account.js';
-import { calendarDayFormatter } from '../calendar/model.js';
+import { calendarDayFormatter, todayInTimeZone } from '../calendar/model.js';
 import { browserCalendarFormat, browserTimeZone } from '../calendar/preferences.js';
 import { getLocale, t } from '../i18n/register.js';
 import { sessionStore } from '../stores/index.js';
-import { icon } from '../ui/controls.styles.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './CalendarSettings.styles.js';
-import {
-  periods,
-  summaryCopy,
-  targetDisclosure,
-  targetPanel,
-  targetTitle,
-} from './TargetSettings.styles.js';
 
 interface Props {
+  open: boolean;
   profile: Profile;
+  close: () => void;
   onError: (error: unknown) => void;
 }
 
@@ -62,17 +60,13 @@ function ZoneSelect({ value, change }: { value: string; change: (zone: string) =
         : [],
     [value],
   );
-  const local = isValidTimeZone(value)
-    ? new Intl.DateTimeFormat(getLocale(), { timeZone: value, timeZoneName: 'shortOffset' })
-        .formatToParts(new Date())
-        .find((part) => part.type === 'timeZoneName')?.value
-    : undefined;
   if (zones.length) {
     return (
       <PreferencePicker
         id="calendar-zone"
         label={t('Time zone')}
-        detail={local}
+        row
+        displayValue={zoneName(value).split('/').at(-1) ?? value}
         searchable
         value={value}
         options={zones}
@@ -93,14 +87,8 @@ function ZoneSelect({ value, change }: { value: string; change: (zone: string) =
   );
 }
 
-function FormatFields({
-  format,
-  change,
-}: {
-  format: CalendarFormat;
-  change: (format: CalendarFormat) => void;
-}) {
-  const options = {
+function formatOptions() {
+  return {
     date: {
       dmy: calendarDayFormatter('dmy').format(example),
       mdy: calendarDayFormatter('mdy').format(example),
@@ -109,58 +97,65 @@ function FormatFields({
     time: times,
     weekStart: { monday: t('Monday'), sunday: t('Sunday') },
   };
+}
+
+const formatFields = ['date', 'time', 'weekStart'] as const;
+
+function FormatFields({
+  format,
+  change,
+}: {
+  format: CalendarFormat;
+  change: (format: CalendarFormat) => void;
+}) {
+  const options = formatOptions();
   const labels = { date: t('Date format'), time: t('Time format'), weekStart: t('Week starts on') };
   return (
     <>
-      <PreferencePicker
-        id="calendar-date"
-        label={labels.date}
-        value={format.date}
-        options={Object.entries(options.date)}
-        onSelect={(date) => change(calendarFormatSchema.parse({ ...format, date }))}
-      />
-      {(['time', 'weekStart'] as const).map((field) => (
-        <section key={field} class={styles.choice}>
-          <span id={`calendar-${field}-label`}>{labels[field]}</span>
-          <div
-            id={`calendar-${field}`}
-            class={periods}
-            role="group"
-            aria-labelledby={`calendar-${field}-label`}
-          >
-            {Object.entries(options[field]).map(([key, title]) => (
-              <button
-                type="button"
-                key={key}
-                value={key}
-                aria-pressed={format[field] === key}
-                onClick={() => change(calendarFormatSchema.parse({ ...format, [field]: key }))}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-        </section>
+      {formatFields.map((field) => (
+        <PreferencePicker
+          key={field}
+          row
+          id={`calendar-${field}`}
+          label={labels[field]}
+          value={format[field]}
+          options={Object.entries(options[field])}
+          onSelect={(value) => change(calendarFormatSchema.parse({ ...format, [field]: value }))}
+        />
       ))}
     </>
   );
 }
 
-function CalendarForm({ profile, onError, close }: Props & { close: () => void }) {
+function browserPreview(zone: string, format: CalendarFormat) {
+  const local = browserCalendarFormat();
+  const localZone = browserTimeZone() || zone;
+  const options = formatOptions();
+  const different =
+    zoneName(localZone) !== zoneName(zone) ||
+    formatFields.some((field) => local[field] !== format[field]);
+  const description = [
+    zoneName(localZone).split('/').at(-1),
+    options.date[local.date],
+    times[local.time],
+    `${t('Week starts on')} ${options.weekStart[local.weekStart]}`,
+  ].join(' · ');
+  return { zone: localZone, format: local, description, different };
+}
+
+function useCalendarDraft({ profile, open, close, onError }: Props) {
   const saved = profile.calendar_format ?? browserCalendarFormat();
-  const [format, setFormat] = useState(saved);
-  const [zone, setZone] = useState(profile.time_zone ?? browserTimeZone());
+  const [draft, setDraft] = useState<{ zone: string; format: CalendarFormat } | null>(null);
+  const { zone, format } = draft ?? { zone: profile.time_zone ?? browserTimeZone(), format: saved };
   const [saving, setSaving] = useState(false);
-  const lifetime = useAbortLifetime();
+  const lifetime = useAbortLifetime(open);
   const formatChanged =
-    !profile.calendar_format ||
-    saved.date !== format.date ||
-    saved.time !== format.time ||
-    saved.weekStart !== format.weekStart;
+    !profile.calendar_format || formatFields.some((key) => saved[key] !== format[key]);
   const zoneChanged = zone !== profile.time_zone;
+  const dirty = zoneChanged || formatChanged;
   const save = async () => {
     const signal = lifetime.getSignal();
-    if (saving || signal.aborted || !isValidTimeZone(zone)) {
+    if (!dirty || saving || signal.aborted || !isValidTimeZone(zone)) {
       return;
     }
     setSaving(true);
@@ -184,72 +179,84 @@ function CalendarForm({ profile, onError, close }: Props & { close: () => void }
       }
     }
   };
+  return { zone, format, dirty, saving, save, setDraft };
+}
+
+function CalendarPreview({ zone, format }: { zone: string; format: CalendarFormat }) {
+  if (!isValidTimeZone(zone)) {
+    return null;
+  }
+  const now = new Date();
+  const offset = new Intl.DateTimeFormat(getLocale(), {
+    timeZone: zone,
+    timeZoneName: 'shortOffset',
+  })
+    .formatToParts(now)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const day = calendarDayFormatter(format.date).format(todayInTimeZone(zone, now));
+  const time = clockTime(formatDateTimeInZone(now, zone).slice(-5), format.time);
+  return (
+    <div class={styles.preview} aria-live="polite">
+      <span>
+        {zoneName(zone).split('/').at(-1)} {offset}
+      </span>
+      <strong>
+        {day} · {time}
+      </strong>
+    </div>
+  );
+}
+
+export function CalendarSettings(props: Props) {
+  const { zone, format, dirty, saving, save, setDraft } = useCalendarDraft(props);
+  const fields = useRef<HTMLFieldSetElement>(null);
+  const browser = browserPreview(zone, format);
+  function reset() {
+    setDraft(null);
+    fields.current?.focus({ preventScroll: true });
+  }
   return (
     <form
-      class={targetPanel}
+      id="calendar-settings"
+      class={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <fieldset class={styles.fields} disabled={saving}>
-        <ZoneSelect value={zone} change={setZone} />
-        <FormatFields format={format} change={setFormat} />
-        <div>
-          <button
-            type="button"
-            onClick={() => {
-              setZone(browserTimeZone() || zone);
-              setFormat(browserCalendarFormat());
-            }}
-          >
-            {t('Use browser settings')}
-          </button>
-          <button
-            type="submit"
-            disabled={(!zoneChanged && !formatChanged) || !isValidTimeZone(zone)}
-          >
-            {t(saving ? 'Saving…' : 'Save')}
-          </button>
-        </div>
+      <CalendarPreview zone={zone} format={format} />
+      <fieldset
+        ref={fields}
+        tabIndex={-1}
+        aria-label={t('Date and time formats')}
+        class={styles.fields}
+        disabled={saving}
+      >
+        <ZoneSelect value={zone} change={(next) => setDraft({ zone: next, format })} />
+        <FormatFields format={format} change={(next) => setDraft({ zone, format: next })} />
       </fieldset>
-    </form>
-  );
-}
 
-export function CalendarSettings(props: Props) {
-  const summary = useRef<HTMLElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const zone = props.profile.time_zone ?? browserTimeZone();
-  return (
-    <details
-      id="calendar-settings"
-      class={targetDisclosure}
-      open={expanded}
-      onToggle={(e) => setExpanded(e.currentTarget.open)}
-    >
-      <summary ref={summary}>
-        <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="16" rx="3" />
-          <path d="M7 3v4m10-4v4M3 10h18" />
-        </svg>
-        <div class={summaryCopy}>
-          <h3 class={targetTitle}>{t('Date and time')}</h3>
-          <span class={styles.zone}>{zoneName(zone).split('/').at(-1)}</span>
-        </div>
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-down" />
-        </svg>
-      </summary>
-      {expanded && (
-        <CalendarForm
-          {...props}
-          close={() => {
-            setExpanded(false);
-            summary.current?.focus({ preventScroll: true });
-          }}
-        />
-      )}
-    </details>
+      <div class={styles.actions} data-visible={dirty ? 'true' : 'false'}>
+        <button type="button" disabled={saving || !dirty} onClick={reset}>
+          {t('Cancel')}
+        </button>
+        <button type="submit" disabled={saving || !dirty || !isValidTimeZone(zone)}>
+          {t(saving ? 'Saving…' : 'Save')}
+        </button>
+      </div>
+
+      <button
+        class={styles.preset}
+        disabled={!browser.different || saving}
+        type="button"
+        onClick={() => {
+          setDraft({ zone: browser.zone, format: browser.format });
+          fields.current?.focus({ preventScroll: true });
+        }}
+      >
+        {t('Use browser settings')}
+        <small>{browser.description}</small>
+      </button>
+    </form>
   );
 }

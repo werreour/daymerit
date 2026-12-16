@@ -13,7 +13,8 @@ interface Props {
   onSelect: (value: string) => void;
   disabled?: boolean;
   searchable?: boolean;
-  detail?: string | undefined;
+  row?: boolean;
+  displayValue?: string;
 }
 
 function searchKey(value: string) {
@@ -94,10 +95,10 @@ function Choices({ value, options, label, searchable, onSelect }: Props) {
 }
 
 export function PreferencePicker(props: Props) {
-  const { id, label, options, value, disabled, detail } = props;
+  const { id, label, options, value, disabled } = props;
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
-  const selected = options.find(([key]) => key === value)?.[1];
+  const selected = props.displayValue ?? options.find(([key]) => key === value)?.[1];
   function choose(key: string) {
     close();
     if (key !== value) {
@@ -109,7 +110,7 @@ export function PreferencePicker(props: Props) {
   return (
     <>
       <button
-        class={styles.trigger}
+        class={props.row ? styles.row : styles.trigger}
         id={id}
         type="button"
         aria-disabled={disabled}
@@ -123,14 +124,13 @@ export function PreferencePicker(props: Props) {
         }}
       >
         <span>
-          {label}
+          <span>{label}</span>
           <strong>
             {selected?.split('/').flatMap((part, i) => (i ? ['/', <wbr />, part] : [part])) ?? '—'}
-            {detail && <small>{detail}</small>}
           </strong>
         </span>
         <svg class={icon} aria-hidden="true">
-          <use href="#icon-down" />
+          <use href={props.row ? '#icon-next' : '#icon-down'} />
         </svg>
       </button>
       {createPortal(

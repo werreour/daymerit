@@ -7,9 +7,20 @@ export const settingsDialog = css`
   &:lang(ja) {
     word-break: auto-phrase;
   }
+  /* Let the palette switch in one paint while taps and the theme slider still move. */
+  &&& :is(button, input, summary) {
+    transition-property: transform;
+  }
+  --settings-bg: #f3f5f0;
+  :root.dark & {
+    --settings-bg: var(--base);
+  }
+  background: var(--settings-bg);
+  height: min(810px, calc(100dvh - 40px));
   max-height: calc(100dvh - 40px);
   padding: 28px;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   box-sizing: border-box;
   scrollbar-width: thin;
@@ -22,6 +33,25 @@ export const settingsDialog = css`
     max-width: 100%;
     max-height: 88dvh;
     padding: 22px 22px max(24px, env(safe-area-inset-bottom));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+      details::details-content {
+        interpolate-size: allow-keywords;
+        height: 0;
+        opacity: 0;
+        overflow: clip;
+        transition:
+          height 210ms cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 160ms ease,
+          content-visibility 210ms allow-discrete;
+      }
+      details[open]::details-content {
+        height: auto;
+        opacity: 1;
+      }
+    }
   }
 
   :where(h3) {
@@ -75,9 +105,8 @@ export const settingsHeading = css`
   top: 0;
   margin: 0 -28px;
   padding: 20px 28px 14px;
-  background: var(--surface);
+  background: var(--settings-bg);
   z-index: 2;
-  border-bottom: 1px solid var(--dark-line, #eef1eb);
 
   @media (max-width: 760px) {
     margin: 0 -22px;
@@ -97,8 +126,35 @@ export const settingsHeadingRow = css`
   gap: 12px;
 
   h2 {
+    flex: 1;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
     margin: 0;
     font-size: 26px;
+  }
+`;
+
+export const back = css`
+  && {
+    width: 44px;
+    height: 44px;
+    margin-left: -12px;
+    flex: none;
+    color: var(--positive);
+    background: transparent;
+  }
+  svg {
+    width: 24px;
+    height: 24px;
+  }
+  + h2 {
+    font-size: 21px;
+  }
+`;
+
+export const index = css`
+  fieldset:first-child {
+    margin-top: 6px;
   }
 `;
 
@@ -124,7 +180,7 @@ export const settingsClose = css`
 `;
 
 export const groupLabel = css`
-  margin: 24px 2px 8px;
+  margin: 24px 0 8px;
   color: var(--muted);
   font-weight: 600;
   font-size: 14px;
@@ -133,11 +189,17 @@ export const groupLabel = css`
 
 export const group = css`
   min-width: 0;
-  border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--surface);
   > * + * {
-    box-shadow: inset 0 1px var(--line);
+    position: relative;
+    &::before {
+      position: absolute;
+      content: '';
+      height: 1px;
+      background: var(--line);
+      inset: 0 15px auto 46px;
+    }
   }
   fieldset + & {
     margin-top: 16px;
@@ -154,25 +216,35 @@ export const linkRow = css`
     padding: 12px 14px;
     text-align: left;
     background: var(--surface);
-    font-size: 15px;
-    font-weight: 550;
+    font-size: 16px;
+    font-weight: 520;
     line-height: 1.35;
     border-radius: 13px;
     ${tapTransition}
   }
   .${icon} {
     flex: none;
-    color: var(--muted);
-    width: 19px;
+    width: 20px;
+    color: var(--positive);
   }
   .${icon}:last-child {
+    color: var(--muted);
     width: 15px;
   }
   .${group} > && {
-    border-radius: 0 0 14px 14px;
+    border-radius: 0;
+    &:first-child {
+      border-radius: 14px 14px 0 0;
+    }
+    &:last-child {
+      border-radius: 0 0 14px 14px;
+    }
+    &:focus-visible {
+      outline-offset: -3px;
+    }
   }
   h3 + && {
-    border: 1px solid var(--line);
+    background: var(--surface);
   }
   @media (hover: hover) {
     &&:hover {
@@ -184,14 +256,12 @@ export const linkRow = css`
 export const rowCopy = css`
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 3px 12px;
+  display: grid;
+  gap: 3px;
   overflow-wrap: anywhere;
   span + span {
-    font-size: 14px;
+    font-size: 13px;
+    line-height: 1.4;
     font-weight: 450;
     color: var(--muted);
   }
@@ -207,11 +277,9 @@ export const settingsNote = css`
   margin: 0 0 0 31px;
 `;
 export const notice = css`
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  margin: 14px 0 0;
+  margin: 10px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
 `;
 
@@ -279,8 +347,25 @@ export const connectionsLinkActive = css`
 
 export const connectionsHubList = css`
   display: grid;
-  gap: 10px;
-  margin-top: 20px;
+  margin-top: 12px;
+  background: var(--surface);
+  border-radius: 15px;
+  > button.${connectionsLinkCard} {
+    border: none;
+    border-radius: 15px;
+    position: relative;
+    overflow-wrap: anywhere;
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+    + button::before {
+      position: absolute;
+      content: '';
+      height: 1px;
+      background: var(--line);
+      inset: 0 14px auto;
+    }
+  }
 `;
 
 export const languageOptions = css`
@@ -347,14 +432,15 @@ export const dataExportButton = css`
     align-items: center;
     gap: 12px;
     text-align: left;
-    font-size: 15px;
-    font-weight: 550;
-    padding: 0;
+    font-size: 16px;
+    font-weight: 520;
+    padding: 12px 14px;
+    ${tapTransition}
     background: transparent;
   }
   svg {
-    width: 19px;
-    color: var(--muted);
+    width: 20px;
+    color: var(--positive);
     flex: none;
   }
   @media (hover: hover) {
@@ -365,6 +451,7 @@ export const dataExportButton = css`
 `;
 
 export const exportStatus = css`
+  margin: 0 14px 12px 45px;
   &:empty {
     display: none;
   }
@@ -405,8 +492,10 @@ export const settingsError = css`
 `;
 
 export const dangerSection = css`
-  margin-top: 6px;
+  margin-top: 16px;
   padding: 0;
+  background: var(--surface);
+  border-radius: 12px;
 `;
 
 export const dangerDisclosure = css`

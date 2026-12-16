@@ -1,5 +1,5 @@
 import { displayLocale } from '../../shared/i18n/languages.js';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import {
   DEFAULT_TARGET,
   periodTarget,
@@ -11,7 +11,6 @@ import { bounds } from '../calendar/model.js';
 import { decimalFormatter } from '../i18n/formatters.js';
 import { getLanguage, t } from '../i18n/register.js';
 import { navigationStore, sessionStore } from '../stores/index.js';
-import { icon } from '../ui/controls.styles.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './TargetSettings.styles.js';
 
@@ -162,42 +161,16 @@ function TargetForm({
   );
 }
 
+export function targetSummary(profile: Profile) {
+  const saved = profile.target ?? DEFAULT_TARGET;
+  return t(rates[saved.period], { points: number(saved.points) });
+}
+
 export function TargetSettings(props: TargetProps) {
-  const { saved, ...draft } = useTargetDraft(props);
-  const detailsRef = useRef<HTMLDetailsElement>(null);
-  const wasOpenRef = useRef(false);
-
-  useLayoutEffect(() => {
-    const wasOpen = wasOpenRef.current;
-    wasOpenRef.current = props.open;
-    if (props.open && !wasOpen && detailsRef.current) {
-      detailsRef.current.open = false;
-    }
-  }, [props.open]);
-
+  const draft = useTargetDraft(props);
   return (
-    <section id="target-settings" aria-labelledby="target-heading">
-      <details ref={detailsRef} id="target-details" class={styles.targetDisclosure}>
-        <summary id="target-toggle">
-          <svg class={icon} viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <circle cx="12" cy="12" r="5" />
-            <circle cx="12" cy="12" r="1" />
-          </svg>
-          <div class={styles.summaryCopy}>
-            <h3 id="target-heading" class={styles.targetTitle}>
-              {t('Point target')}
-            </h3>
-            <span id="target-summary" class={styles.targetSummary}>
-              {t(rates[saved.period], { points: number(saved.points) })}
-            </span>
-          </div>
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-down" />
-          </svg>
-        </summary>
-        <TargetForm open={props.open} {...draft} />
-      </details>
+    <section id="target-settings">
+      <TargetForm open={props.open} {...draft} />
     </section>
   );
 }

@@ -3,7 +3,7 @@ import type { ComponentChildren, RefObject } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { blurTouchControl, isTouchInputMode } from './interactions.js';
 import {
-  hasOtherOpenModalSheet,
+  ownsSheetBackdrop,
   isTopModalSheet,
   modalStackVersion,
   registerModalSheet,
@@ -316,7 +316,7 @@ function MountedModalSheet({
   usePlatformCloseWatcher(open && dismissible && useCloseWatcher, onEscapeRef);
 
   const isTop = isTopModalSheet(id);
-  const backdropOwner = open ? isTop : !hasOtherOpenModalSheet(id);
+  const backdropOwner = ownsSheetBackdrop(id, layer, open);
   useMountedSheetFocus(open, isTop, resolvedRef);
 
   return (
