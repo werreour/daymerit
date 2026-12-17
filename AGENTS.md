@@ -26,6 +26,7 @@ These instructions apply throughout this repository. Read the relevant [architec
 
 ## Verification
 
+- Complete [daymerit-review](.agents/skills/daymerit-review/SKILL.md) before every merge and release, including preview. Verify that the reviewed candidate matches what will be merged or deployed.
 - Git hooks: `npm ci` installs Husky. Pre-commit runs formatting, lint, type and configuration checks via `check:commit`. Pre-push runs only the publication scan via `check:push` before Git LFS uploads. Both Quality and Deploy run unit and browser tests in CI.
 - Root: `npm ci`, `npx playwright install chromium`, then `npm run quality` and `npm run scan:publication`.
 - Docs: `npm ci --prefix docs-site`, then `npm run docs:check` and `npm run docs:build`. Use Node 24.20+ for the docs toolchain.

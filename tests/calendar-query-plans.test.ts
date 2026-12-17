@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'vitest';
 import { and, desc, eq } from 'drizzle-orm';
+import {
+  botLinkState,
+  finishBotAction,
+  advanceRemoval,
+  pendingMerge,
+  cancelAction,
+} from '../src/server/models/bot-links.js';
 import { BotStore, BOT_TEXT_SEARCH_CANDIDATE_LIMIT } from '../src/server/models/bot.js';
 import {
   approveEmptyAccountAdoption,
@@ -1037,13 +1044,41 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     }
 
     const adoptionSql = await captureCompiledSql(env, () =>
-      approveEmptyAccountAdoption(env, 'adopt-req', 'plan-empty', 'plan-u1', '777'),
+      approveEmptyAccountAdoption(
+        env,
+        'adopt-req',
+        'plan-empty',
+        'plan-u1',
+        '777',
+        'invalid-proof',
+      ),
     );
     assert.equal(adoptionSql.length, 10);
     for (const [idx, sqlText] of adoptionSql.entries()) {
       assertNoFullTableScan(sqlite, `approveEmptyAccountAdoption[${idx}]`, sqlText);
     }
 
+    const linkSql = await captureCompiledSql(env, async () => {
+      await botLinkState(env, 'plan-u1', '777', 'plan-empty');
+      await advanceRemoval(env, 'plan-u1', '777', 'p');
+      await pendingMerge(env, 'plan-u1', '777');
+      await cancelAction(env, 'plan-u1', '777', 'p');
+      await cancelAction(env, 'plan-u1', '777', 'p', true);
+      for (const choice of [
+        'erase',
+        'detach',
+        { web: 'plan-empty', linkHash: 'request' },
+      ] as const) {
+        await finishBotAction(env, 'plan-u1', '777', 'p', choice);
+      }
+    });
+    for (const [idx, query] of linkSql.entries()) {
+      const plan = assertNoFullTableScan(sqlite, `bot actions[${idx}]`, query);
+      assert.doesNotMatch(plan.join(' '), /browser_sessions_pending\b/);
+      if (query.includes('ORDER BY') || query.includes('order by')) {
+        assert.match(plan.join(' '), /browser_sessions_telegram_pending/);
+      }
+    }
     const logoutAllSql = await captureCompiledSql(env, () =>
       deleteAllSessionsForUser(env, 'plan-u1', 'plan-cookie-hash'),
     );

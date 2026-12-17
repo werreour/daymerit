@@ -4,6 +4,8 @@ import {
   isSupportedLanguage,
   type LanguageCode,
 } from '../../../shared/i18n/languages.js';
+import { accountButton, accountCommand, accountReply, sendCommand } from './account-commands.js';
+import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import { approval } from './direct.js';
 import { z } from 'zod';
 import {
@@ -85,7 +87,9 @@ export function isControl(
   return (
     message.type === 'interactive' ||
     (message.type === 'text' &&
-      (/^(?:\/start|\/help)$/i.test(message.text.body) || looksLikeWhatsAppAuth(message.text.body)))
+      (accountCommand.test(message.text.body) ||
+        /^(?:\/start|\/help)$/i.test(message.text.body) ||
+        looksLikeWhatsAppAuth(message.text.body)))
   );
 }
 function adapt(copy: string) {
@@ -147,12 +151,16 @@ export async function handleControl(turn: WhatsAppTurn, language?: string) {
     message.type === 'interactive' && message.interactive.type === 'button_reply'
       ? message.interactive.button_reply.id
       : '';
+  const command = message.type === 'text' ? message.text.body : button;
+  if ((message.type === 'text' && accountCommand.test(command)) || accountButton.test(button)) {
+    return sendCommand(client, await accountReply(turn.env, turn.senderId, command, language));
+  }
   const decision = button.match(/^(approve|deny):([\w-]{43})$/);
   if (decision?.[2]) {
     return approval(turn, decision[2], decision[1], language);
   }
   const locale = language ?? (await registration(turn, button));
   if (locale) {
-    await client.text(adapt(botText(locale, 'activityHelp')));
+    await client.text(`${adapt(botText(locale, 'activityHelp'))}\n\n${linkCopy(locale).hint}`);
   }
 }

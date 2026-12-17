@@ -390,6 +390,7 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
   ]);
   const target = targetRows[0];
   const email = emailRows[0];
+  const discord = discordConfig(env);
   const telegram = messengerRows.find((row) => row.provider === 'telegram');
   const shortcut = shortcutRows[0];
   return {
@@ -405,7 +406,8 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
     emailVerified: Boolean(email?.verified_at),
     telegram: telegram ? { id: telegram.provider_id } : null,
     discord: {
-      implemented: Boolean(discordConfig(env)),
+      implemented: Boolean(discord),
+      ...(discord && { botId: discord.appId }),
       linked: messengerRows.some((row) => row.provider === 'discord'),
     },
     // The previously cached client validates both placeholder flags as literal false.

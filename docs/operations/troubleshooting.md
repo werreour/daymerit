@@ -57,8 +57,9 @@ Returning users skip the agreement. For a new account, approve the browser in Te
 
 ### Messenger account already has a calendar (`409`)
 
-- **Cause**: To adopt an existing messenger calendar, the signed-in email account must have no linked messenger, events, bot history, active OAuth grants, Shortcuts credential, edited scoring guide or saved custom target. The messenger account must have no attached email. Daymerit does not merge two populated calendars.
-- **Fix**: Sign in directly with the messenger and attach an unused email in Settings, or keep the two accounts separate.
+The chat may already belong to a separate account. Start linking from **Connections → Messengers** and complete the messenger handoff. If prompted, send `/merge` in the private chat to check which empty account you can remove and which calendar you keep. Review the browser details before confirming. Other sign-ins, settings or access grants can prevent a merge. See [account linking and removal](../architecture/auth-and-accounts.md).
+
+If both calendars have entries, they stay separate. To keep only one, download the data you need, delete the unwanted account in Settings, then reconnect. If the browser returns a conflict, sign in with the linked messenger to check the account first.
 
 ## Telegram bot issues
 
@@ -78,7 +79,9 @@ Check the scoring producer and consumer bindings, oldest queued message age, the
 
 ### A linked messenger cannot be disconnected
 
-Disconnecting requires a verified email, a recent session and approval in the messenger being removed. If that provider is disabled, restore its configuration and webhook for the same app and sender before trying again. A verified email alone cannot approve removal. Keep an alternative sign-in method and disconnect a phone-based account before giving up its number.
+In **Connections → Messengers**, disconnecting requires a verified email, a recent session and approval in the messenger being removed. If that provider is disabled, restore its configuration and webhook for the same app and sender before trying again. A verified email alone cannot approve removal. Keep an alternative sign-in method and disconnect a phone-based account before giving up its number.
+
+In a private chat, `/unlink` requires confirmation and leaves the calendar available through another sign-in method. If this is the only sign-in and the calendar has entries, add a verified email first. For an eligible empty calendar, the bot can offer permanent account deletion after an additional confirmation.
 
 ## Apple Shortcuts & Siri issues
 

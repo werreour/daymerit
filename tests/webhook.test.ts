@@ -105,6 +105,40 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
     sqlite.close();
   });
 
+  test('private Telegram account commands and confirmation buttons bypass scoring', async () => {
+    await returningTelegramUser(env, '123');
+    const sent: string[] = [];
+    const send = (data: unknown) =>
+      telegramWebhook(request(data), env, {
+        fetcher: async (url, init) => {
+          const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+          assert.ok(href.startsWith('https://api.telegram.org/'));
+          assert.ok(typeof init?.body === 'string');
+          sent.push(init.body);
+          return Response.json({ ok: true, result: { message_id: 1 } });
+        },
+      });
+    const tap = (id: number, data: string) =>
+      send({
+        update_id: id,
+        callback_query: {
+          id: String(id),
+          from: update.message.from,
+          message: update.message,
+          data,
+        },
+      });
+    await send({ ...update, message: { ...update.message, text: '/unlink' } });
+    const first = sent.join('').match(/dm:remove:[\w-]{43}/)?.[0];
+    assert.ok(first, sent.join(''));
+    await tap(101, first);
+    const second = sent.join('').match(/dm:erase:[\w-]{43}/)?.[0];
+    assert.ok(second);
+    assert.ok(sqlite.prepare("SELECT id FROM users WHERE id='123'").get());
+    await tap(102, second);
+    assert.equal(sqlite.prepare("SELECT id FROM users WHERE id='123'").get(), undefined);
+    assert.equal(sqlite.prepare('SELECT * FROM scoring_work').get(), undefined);
+  });
   test('validates webhook secret, ignores invalid senders/groups, deduplicates deliveries, and bounds retry attempts', async () => {
     assert.equal((await handle(request(update, ''))).status, 403);
     assert.equal((await handle(request(update, 'wrong'))).status, 403);

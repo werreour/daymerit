@@ -4,6 +4,7 @@ import { signup } from './support/email-auth.js';
 
 test('assistant tabs preserve the open step, keyboard navigation, and walkthrough player', async ({
   page,
+  isMobile,
 }) => {
   await page.goto('/connect');
   const chatgpt = page.getByRole('tab', { name: 'ChatGPT', exact: true });
@@ -73,7 +74,11 @@ test('assistant tabs preserve the open step, keyboard navigation, and walkthroug
 
   // Theater view opens a modal dialog and closes on Escape, restoring focus to the trigger button.
   const theaterButton = player.getByRole('button', { name: 'Theater view' });
-  await theaterButton.click();
+  if (isMobile) {
+    await theaterButton.tap();
+  } else {
+    await theaterButton.click();
+  }
   await expect(page.getByRole('dialog', { name: 'ChatGPT setup walkthrough' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'ChatGPT setup walkthrough' })).toHaveCount(0);

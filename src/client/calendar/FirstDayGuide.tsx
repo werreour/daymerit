@@ -1,5 +1,5 @@
 import { cx } from '@linaria/core';
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Profile } from '../api/account.js';
 import { t } from '../i18n/register.js';
 import { icon } from '../ui/controls.styles.js';
@@ -66,7 +66,23 @@ export function qualifiesForFirstDay(profile: Profile | null, monthCount: number
   );
 }
 
+interface TourOrigin {
+  top: number;
+  highlight: OnboardingHighlight;
+  preview: TourExample | undefined;
+}
+
+function restoreTourOrigin({ top, highlight, preview }: TourOrigin) {
+  // The guide is remounted after an example, so the original node may be gone.
+  const target =
+    (preview && document.getElementById(`first-day-preview-${preview}`)) ??
+    document.getElementById(`first-day-highlight-${highlight}`);
+  window.scrollTo({ top: target ? top : 0, behavior: 'instant' });
+  target?.focus({ preventScroll: true });
+}
+
 export function useFirstDayState(accountId: string | undefined, eligible: boolean, ready: boolean) {
+  const origin = useRef<TourOrigin | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [seen, setSeen] = useState(false);
   const [activeHighlight, setHighlight] = useState<OnboardingHighlight>('review');
@@ -74,6 +90,7 @@ export function useFirstDayState(accountId: string | undefined, eligible: boolea
   const [tour, setTour] = useState<'automatic' | 'manual' | null>(null);
 
   useLayoutEffect(() => {
+    origin.current = null;
     setDismissed(isFirstDayDismissed(accountId));
     setSeen(isFirstDayTourSeen(accountId));
     setHighlight('review');
@@ -82,6 +99,10 @@ export function useFirstDayState(accountId: string | undefined, eligible: boolea
   }, [accountId]);
 
   useLayoutEffect(() => {
+    // Navigating away during the exit fade cancels the pending scroll restoration.
+    if (!ready && !tour) {
+      origin.current = null;
+    }
     if (!eligible && tour === 'automatic') {
       setTour(null);
     }
@@ -98,6 +119,8 @@ export function useFirstDayState(accountId: string | undefined, eligible: boolea
   };
 
   const openSpotlight = (highlight: OnboardingHighlight, preview?: TourExample) => {
+    // A replay during the exit fade still belongs to the original scroll position.
+    origin.current ??= { top: window.scrollY, highlight, preview };
     selectHighlight(highlight, preview);
     setTour('manual');
   };
@@ -107,7 +130,20 @@ export function useFirstDayState(accountId: string | undefined, eligible: boolea
       setStoredAccount(DISMISSED_STORAGE_KEY, accountId, false);
       setDismissed(false);
     }
-    openSpotlight('review');
+    selectHighlight('review');
+    setTour('manual');
+  };
+
+  const restorePosition = (interrupted: boolean) => {
+    // A sheet may temporarily hide a tour that will resume when it closes.
+    if (tour) {
+      return;
+    }
+    const saved = origin.current;
+    origin.current = null;
+    if (saved && !interrupted) {
+      restoreTourOrigin(saved);
+    }
   };
 
   const completeTour = () => {
@@ -136,6 +172,7 @@ export function useFirstDayState(accountId: string | undefined, eligible: boolea
     setExample,
     openSpotlight,
     completeTour,
+    restorePosition,
     restart,
     dismiss,
   };

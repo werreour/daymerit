@@ -1,3 +1,4 @@
+import { registerDiscordCommands } from '../discord-commands.js';
 import { z } from 'zod';
 import { appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -41,6 +42,16 @@ async function main() {
     return;
   }
   await publish(metadata, env, liveAdapter);
+  if (remote && target === 'preview' && process.env.DISCORD_APPLICATION_ID?.trim()) {
+    console.log('Registering private Discord commands for the deployed preview');
+    try {
+      await registerDiscordCommands(env);
+    } catch {
+      throw new ReleaseError(
+        'Preview deployed but Discord command registration failed. Register the commands separately before testing.',
+      );
+    }
+  }
 }
 
 main().catch((error: unknown) => {

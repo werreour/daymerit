@@ -1112,7 +1112,6 @@ describe('client API transport and Preact signal stores', () => {
     routeListener!({ view: 'month', anchor: calendarDate(2026, 11, 1), screen: 'calendar' });
     session.setConnectionsOpen(false);
     nav.openConnectGuide();
-    finishTransition();
     await Promise.resolve();
     assert.equal(nav.isGuide.value, true);
 
@@ -1289,7 +1288,6 @@ describe('client API transport and Preact signal stores', () => {
     const nav = createNavigationStore(session, calendar, navEnv);
     const unmountNav = nav.mount();
     nav.openConnectGuide();
-    finishNavTransition();
     await Promise.resolve();
 
     // Start exiting connect guide (transition pending), then sign out before transition finishes.
@@ -1961,6 +1959,17 @@ describe('client API transport and Preact signal stores', () => {
       await Promise.resolve();
       assert.equal(emitted.at(-1)?.modal, 'connections');
       assert.equal(fakeLocation.pathname, '/connections');
+
+      // Opening a full-screen guide during the sheet exit must not revive the sheet on Back.
+      router.back(calendarFallback);
+      router.go({ ...calendarFallback, screen: 'connect', channel: 'siri' });
+      assert.equal(fakeLocation.pathname, '/connections/siri/ios');
+      router.back(calendarFallback);
+      await Promise.resolve();
+      assert.equal(fakeLocation.pathname, '/');
+      assert.equal(emitted.at(-1)?.modal, undefined);
+      router.go({ ...calendarFallback, modal: 'connections' });
+      vi.advanceTimersByTime(400);
 
       // 3. pagehide while deferred back is pending syncs URL and clears pendingBacks cleanly.
       router.back(calendarFallback);

@@ -1,5 +1,7 @@
+import { cx } from '@linaria/core';
 import { useEffect, useRef } from 'preact/hooks';
 import { languages } from '../../shared/i18n/languages.js';
+import { languageDisclosure, languageListMotion } from './LanguagePickerMenu.styles.js';
 
 function LanguageGlobe({ size }: { size: number }) {
   return (
@@ -86,7 +88,7 @@ export function LanguagePickerMenu({
   return (
     <details
       ref={menu}
-      class={className}
+      class={cx(className, languageDisclosure)}
       data-connect-language-picker={connect ? 'true' : undefined}
       onFocusOut={(event) => {
         if (
@@ -102,7 +104,7 @@ export function LanguagePickerMenu({
         <span lang={current}>{languages[current]?.[0]}</span>
         <LanguageChevron />
       </summary>
-      <div role="radiogroup" aria-label={label}>
+      <div class={languageListMotion} role="radiogroup" aria-label={label}>
         {Object.entries(languages).map(([code, [name]]) => (
           <button
             type="button"

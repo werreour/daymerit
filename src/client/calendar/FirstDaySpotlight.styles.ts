@@ -63,7 +63,13 @@ export const spotlightCard = css`
   }
 `;
 
+export const stepCopy = css`
+  display: block;
+  animation: tour-enter 200ms ease-out;
+`;
+
 export const spotlightTitleGroup = css`
+  animation: tour-enter 180ms ease-out;
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -102,6 +108,7 @@ export const spotlightBody = css`
 `;
 
 export const exampleRail = css`
+  animation: tour-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-direction: column;
   grid-area: rail;
@@ -165,6 +172,7 @@ export const exampleHeading = css`
 `;
 
 export const exampleBody = css`
+  animation: tour-enter 210ms 35ms ease-out backwards;
   min-height: 0;
   position: relative;
   z-index: 4;

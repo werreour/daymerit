@@ -80,6 +80,21 @@ test('Apple Shortcuts & Siri page creates, regenerates, and revokes a token', as
   await expect(section.locator('#shortcut-status-label')).toHaveText('No shortcut token yet.');
 });
 
+test('switching platforms in a directly opened guide keeps the tabs in place', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+  await page.goto('/connections/siri/ios');
+  const mac = page.locator('#siri-tab-mac');
+  await expect(mac).toBeVisible();
+  // Let Playwright finish its actionability checks before setting the scroll
+  // position. During guide entry it can scroll the tab before pointerdown.
+  await mac.click({ trial: true });
+  await page.evaluate(() => window.scrollTo({ top: 156, behavior: 'instant' }));
+  await mac.click();
+  await expect(mac).toHaveAttribute('aria-selected', 'true');
+  expect(await page.evaluate(() => window.scrollY)).toBe(156);
+});
+
 test('iPhone walkthrough chapters open the matching setup steps and stay off the Mac tab', async ({
   page,
 }) => {

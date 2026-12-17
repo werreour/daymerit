@@ -1,3 +1,4 @@
+import { confirmBotMerge } from './auth-harness.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
@@ -291,7 +292,7 @@ async function testRepeatedEmptyAccountAdoptionApprovalIsIdempotent(): Promise<v
     const { challenge } = await testJson(started);
 
     assert.equal((await inspectTelegramAuth(env, challenge, '401')).status, 'pending');
-    assert.equal((await decideTelegramAuth(env, challenge, '401', 'approve')).status, 'approved');
+    assert.match(await confirmBotMerge(env, '401'), /Connected/);
     assert.equal((await decideTelegramAuth(env, challenge, '401', 'approve')).status, 'approved');
     await assert.rejects(decideTelegramAuth(env, challenge, '402', 'approve'), { status: 409 });
     await assert.rejects(decideTelegramAuth(env, challenge, '401', 'deny'), { status: 409 });
@@ -587,10 +588,7 @@ async function testEmptyAccountAdoptionCleansPreAdoptionStateAndOrphans(): Promi
 
     assert.equal((await inspectTelegramAuth(env, primaryChallenge, '403')).status, 'pending');
     assert.equal((await inspectTelegramAuth(env, siblingChallenge, '404')).status, 'pending');
-    assert.equal(
-      (await decideTelegramAuth(env, primaryChallenge, '403', 'approve')).status,
-      'approved',
-    );
+    assert.match(await confirmBotMerge(env, '403'), /Connected/);
     // Idempotent retry of primary approval keeps working.
     assert.equal(
       (await decideTelegramAuth(env, primaryChallenge, '403', 'approve')).status,
@@ -711,7 +709,7 @@ async function testEmptyAccountAdoptionPreservesUserForHistoricalRevokedGrant():
     assert.equal(started.status, 200);
     const { challenge } = await testJson(started);
     assert.equal((await inspectTelegramAuth(env, challenge, '405')).status, 'pending');
-    assert.equal((await decideTelegramAuth(env, challenge, '405', 'approve')).status, 'approved');
+    assert.match(await confirmBotMerge(env, '405'), /Connected/);
 
     // Adoption succeeds and burns unused codes, while keeping the historical user row for FK integrity.
     const profile = await testJson(await request('/api/profile', { cookie: sessionCookie }));
@@ -766,7 +764,7 @@ async function testEmptyAccountAdoptionToctouProtectsPopulatedAccount(): Promise
     }
     env.DB.batch = raceBatch;
     try {
-      await assert.rejects(decideTelegramAuth(env, challenge, '406', 'approve'), { status: 409 });
+      assert.match(await confirmBotMerge(env, '406'), /expired/);
     } finally {
       env.DB.batch = originalBatch;
     }
@@ -899,7 +897,7 @@ async function testEmptyAccountAdoptionToctouProtectsCustomizedRubric(): Promise
     }
     env.DB.batch = raceRubricBatch;
     try {
-      await assert.rejects(decideTelegramAuth(env, challenge, '407', 'approve'), { status: 409 });
+      assert.match(await confirmBotMerge(env, '407'), /expired/);
     } finally {
       env.DB.batch = originalBatch;
     }
@@ -987,9 +985,7 @@ async function testEmptyAccountAdoptionProtectsCustomPointTarget(): Promise<void
     }
     env.DB.batch = raceTargetBatch;
     try {
-      await assert.rejects(decideTelegramAuth(env, racedChallenge, '409', 'approve'), {
-        status: 409,
-      });
+      assert.match(await confirmBotMerge(env, '409'), /expired/);
     } finally {
       env.DB.batch = originalBatch;
     }

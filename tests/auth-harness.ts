@@ -1,3 +1,4 @@
+import { accountReply } from '../src/server/use-cases/bot/account-commands.js';
 import assert from 'node:assert/strict';
 import type { Env } from '../src/server/core/types.js';
 import {
@@ -175,4 +176,11 @@ export function interceptNextBatch(env: Env, onBeforeBatch: () => void): () => b
     env.DB.batch = originalBatch;
     return intercepted;
   };
+}
+
+export async function confirmBotMerge(env: Env, sender: string) {
+  const preview = await accountReply(env, sender, '/merge');
+  const button = preview.buttons?.[0]?.id;
+  assert.ok(button?.startsWith('dm:merge:') && button, preview.text);
+  return (await accountReply(env, sender, button)).text;
 }

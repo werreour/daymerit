@@ -1,3 +1,4 @@
+import { botLinkState, recordLinkChoice, type LinkChoice } from '../../models/bot-links.js';
 import { messengerFor } from '../../core/messenger.js';
 import { fail } from '../../../shared/errors.js';
 import type { Env, Session } from '../../core/types.js';
@@ -17,6 +18,7 @@ export async function approveTelegramLink(
   env: Env,
   link: Session,
   telegramId: string,
+  mergeProof?: string,
 ): Promise<string> {
   const targetUserId = link.target_user_id;
   if (link.purpose !== 'link' || !targetUserId) {
@@ -48,6 +50,7 @@ export async function approveTelegramLink(
     targetUserId,
     telegramOwnerId,
     telegramId,
+    mergeProof,
   );
   const approved = await isTelegramLinkApproved(
     env,
@@ -67,13 +70,17 @@ async function executeTelegramLinkApproval(
   targetUserId: string,
   telegramOwnerId: string | null,
   telegramId: string,
+  mergeProof?: string,
 ): Promise<string> {
   if (!telegramOwnerId || telegramOwnerId === targetUserId) {
+    if (mergeProof) {
+      fail(calendarConflict, 409);
+    }
     await approveDirectTelegramLink(env, requestHash, targetUserId, telegramId);
     return targetUserId;
   }
   const adoptable = await canAdoptEmptyAccount(env, targetUserId, telegramOwnerId);
-  if (!adoptable) {
+  if (!adoptable || !mergeProof) {
     const alreadyApproved = await isTelegramLinkApproved(
       env,
       telegramId,
@@ -85,6 +92,40 @@ async function executeTelegramLinkApproval(
     }
     fail(calendarConflict, 409);
   }
-  await approveEmptyAccountAdoption(env, requestHash, targetUserId, telegramOwnerId, telegramId);
+  await approveEmptyAccountAdoption(
+    env,
+    requestHash,
+    targetUserId,
+    telegramOwnerId,
+    telegramId,
+    mergeProof,
+  );
   return telegramOwnerId;
+}
+
+export async function inspectLinkChoice(
+  env: Env,
+  link: Session,
+  sender: string,
+): Promise<LinkChoice | undefined> {
+  const web = link.target_user_id;
+  const owner = await findUserIdForTelegram(env, sender);
+  if (!web || !owner || web === owner) {
+    return;
+  }
+  const state = await botLinkState(env, owner, sender, web);
+  const targetLink = await findTelegramIdForUser(env, web, messengerFor(sender));
+  let choice: LinkChoice = 'separate';
+  if (state && !state.empty && !state.webEmpty) {
+    choice = 'bothFull';
+  } else if (state && !targetLink) {
+    const adoptable = state.webEmpty && (await canAdoptEmptyAccount(env, web, owner));
+    if (adoptable) {
+      choice = 'keepBot';
+    } else if (state.removable) {
+      choice = 'keepWeb';
+    }
+  }
+  await recordLinkChoice(env, link, owner, sender, choice);
+  return choice;
 }

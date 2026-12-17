@@ -5,6 +5,7 @@ import { languages, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
 import { sessionStore } from '../stores/index.js';
 import { icon, iconButton } from '../ui/controls.styles.js';
+import { languageListMotion } from '../ui/LanguagePickerMenu.styles.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
 import * as styles from './LanguageMenu.styles.js';
 
@@ -259,7 +260,11 @@ export function LanguageMenu() {
       />
       <div class={styles.menuAnchor} hidden={!open && !errorKey}>
         <LanguageErrorBanner errorKey={errorKey} onDismiss={clearError} />
-        <div id="calendar-language-menu" class={styles.menuPopover} hidden={!open}>
+        <div
+          id="calendar-language-menu"
+          class={cx(styles.menuPopover, languageListMotion)}
+          hidden={!open}
+        >
           <LanguageOptionsList
             optionsRef={optionsRef}
             language={language}

@@ -315,7 +315,13 @@ test('registration consent is bound to the sender, registration and queued deliv
 test('WhatsApp links to an existing Telegram account, isolates challenges, preserves follow-ups and cancels work on unlink', async () => {
   const q = setup();
   const user = await returningTelegramUser(q.env, '12345');
-  const result = await startTelegramLink(new Request(endpoint), q.env, user, 'whatsapp');
+  const result = await startTelegramLink(
+    new Request(endpoint),
+    q.env,
+    user,
+    'test-session',
+    'whatsapp',
+  );
   const { challenge } = z.object({ challenge: z.string() }).parse(await result.json());
   await assert.rejects(inspectTelegramAuth(q.env, challenge, '12345'));
   await q.submit('link', text(`Daymerit ${challenge}`));
@@ -348,7 +354,13 @@ test('WhatsApp links to an existing Telegram account, isolates challenges, prese
 test('Russian voice on an English account uses English for replies and a private WhatsApp business identity', async () => {
   const q = setup();
   const user = await returningTelegramUser(q.env, '425');
-  const linked = await startTelegramLink(new Request(endpoint), q.env, user, 'whatsapp');
+  const linked = await startTelegramLink(
+    new Request(endpoint),
+    q.env,
+    user,
+    'test-session',
+    'whatsapp',
+  );
   const { challenge } = await testJson(linked);
   const identity = { from: undefined, from_user_id: 'US.123456789' };
   await q.submit('link', { ...text(`Daymerit ${challenge}`), from_user_id: identity.from_user_id });
@@ -628,4 +640,34 @@ test('WhatsApp language choice localizes consent without registering until a sig
   assert.equal(q.sqlite.prepare('SELECT 1 FROM users').get(), undefined);
   await q.submit('accept-language', press(consent));
   assert.equal(q.sqlite.prepare("SELECT 1 FROM users WHERE language='uk'").all().length, 1);
+});
+
+test('WhatsApp handles a conflicting link, /merge and /unlink without scoring', async () => {
+  const q = setup();
+  await q.submit('hello', text('Hello'));
+  await q.submit('register', press(q.action()));
+  const { sessionCookie, user } = await q.registerEmailAccount(
+    'whatsapp-web@example.test',
+    'secure-test-password-345',
+  );
+  q.sqlite
+    .prepare(
+      "INSERT INTO events(user_id,id,date,time,title,points) VALUES(?,'web','2026-12-01','13:00','Walk',3)",
+    )
+    .run(user.id);
+  const link = await testJson(
+    await q.request('/api/account/whatsapp', { method: 'POST', data: {}, cookie: sessionCookie }),
+  );
+  await q.submit('link', text(`dm_auth_${link.challenge}`));
+  assert.match(q.sent.at(-1) ?? '', /\/merge/);
+  await q.submit('review', text('/merge'));
+  assert.match(q.action(), /^dm:merge:/);
+  await q.submit('merge', press(q.action()));
+  assert.equal((await profileForUser(q.env, user)).whatsappConnection.linked, true);
+  await q.submit('disconnect', text('/unlink'));
+  assert.match(q.action(), /^dm:detach:/);
+  await q.submit('yes', press(q.action()));
+  assert.equal((await profileForUser(q.env, user)).whatsappConnection.linked, false);
+  assert.equal(q.queue.length, 0);
+  assert.equal(q.ai.length, 0);
 });

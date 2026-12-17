@@ -218,6 +218,7 @@ export interface FirstDaySpotlightProps {
   spotlightWeekIso: string | null;
   onSelectHighlight: (highlight: OnboardingHighlight) => void;
   onDone: () => void;
+  onClosed: (interrupted: boolean) => void;
 }
 
 function useSpotlightModalFocus(
@@ -229,7 +230,8 @@ function useSpotlightModalFocus(
   const previousExample = useRef<TourExample | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
+  // Restore focus before the next key event can move it elsewhere during exit.
+  useLayoutEffect(() => {
     if (!open) {
       return undefined;
     }
@@ -270,7 +272,7 @@ function useSpotlightKeyboard(
   nextStep: (typeof HIGHLIGHT_OPTIONS)[number] | undefined,
   onSelectHighlight: (highlight: OnboardingHighlight) => void,
 ) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) {
       return undefined;
     }
@@ -287,7 +289,7 @@ function useSpotlightKeyboard(
     return () => unregisterModalSheet(SPOTLIGHT_MODAL_ID);
   }, [open, cardRef]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) {
       return undefined;
     }
@@ -511,6 +513,46 @@ function tourSteps(hasReplay: boolean): typeof HIGHLIGHT_OPTIONS {
   ];
 }
 
+function useSpotlightClose(
+  open: boolean,
+  rendered: boolean,
+  onClosed: (interrupted: boolean) => void,
+) {
+  // Keep the spotlight aligned with its target throughout the exit fade.
+  useLayoutEffect(() => {
+    if (open) {
+      return;
+    }
+    if (!rendered) {
+      onClosed(false);
+      return;
+    }
+    // A new interaction during the fade owns focus and scroll, unless it's Replay.
+    const controller = new AbortController();
+    const interrupt = (event: Event) => {
+      const activate =
+        event.type === 'pointerdown' ||
+        (event instanceof KeyboardEvent && (event.key === 'Enter' || event.key === ' '));
+      if (
+        activate &&
+        event.target instanceof Element &&
+        event.target.closest('#first-day-replay')
+      ) {
+        return;
+      }
+      onClosed(true);
+    };
+    for (const type of ['pointerdown', 'keydown', 'wheel']) {
+      document.addEventListener(type, interrupt, {
+        capture: true,
+        passive: true,
+        signal: controller.signal,
+      });
+    }
+    return () => controller.abort();
+  }, [open, rendered, onClosed]);
+}
+
 export function FirstDaySpotlight({
   open,
   hasReplayButton,
@@ -520,10 +562,12 @@ export function FirstDaySpotlight({
   spotlightWeekIso,
   onSelectHighlight,
   onDone,
+  onClosed,
 }: FirstDaySpotlightProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const rendered = useSpotlightVisibility(open && !example, overlayRef, cardRef);
+  useSpotlightClose(open, rendered, onClosed);
   const rects = useSpotlightTracking(
     !example && (open || rendered),
     activeHighlight,
@@ -568,7 +612,7 @@ export function FirstDaySpotlight({
         tabIndex={-1}
         style={{ left: `${pos.left}px`, '--card-top': `${pos.top}px` }}
       >
-        <div class={styles.spotlightTitleGroup}>
+        <div key={current.id} class={styles.spotlightTitleGroup}>
           <span class={styles.spotlightStepBadge}>
             {stepIndex + 1} / {steps.length}
           </span>
@@ -580,7 +624,9 @@ export function FirstDaySpotlight({
           aria-live="polite"
           aria-atomic="true"
         >
-          {t(current.body)}
+          <span key={current.id} class={styles.stepCopy}>
+            {t(current.body)}
+          </span>
         </p>
         <div class={styles.spotlightFooter}>
           <div class={styles.spotlightPreviewGroup}>

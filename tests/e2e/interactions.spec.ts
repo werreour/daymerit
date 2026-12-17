@@ -1,5 +1,47 @@
 import { test, expect } from '@playwright/test';
 
+test('language lists share the calendar motion and respect reduced motion', async ({ page }) => {
+  await page.addInitScript(() => {
+    document.addEventListener('animationstart', ({ target }) => {
+      if (target instanceof HTMLElement) {
+        target.dataset.starts = String(Number(target.dataset.starts ?? 0) + 1);
+      }
+    });
+  });
+  for (const [path, trigger, list] of [
+    ['/landing', 'header summary', 'header [role=radiogroup]'],
+    [
+      '/connect',
+      '[data-connect-language-picker] summary',
+      '[data-connect-language-picker] [role=radiogroup]',
+    ],
+    ['/', '#login-language', '#language-options'],
+    ['/?month=2026-12', '#calendar-language', '#calendar-language-menu'],
+  ] as const) {
+    if (trigger === '#calendar-language') {
+      await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(path);
+    await page.locator(trigger).click();
+    const options = page.locator(list);
+    await expect(options).toBeVisible();
+    await expect(options).toHaveCSS('animation-duration', '0.14s');
+    await expect(options).toHaveAttribute('data-starts', '1');
+    await options.evaluate((element) => element.removeAttribute('data-starts'));
+    const toggle = page.locator(
+      trigger === '#login-language' ? '#settings-language summary' : trigger,
+    );
+    await toggle.click();
+    await expect(options).toBeHidden();
+    await toggle.click();
+    await expect(options).toBeVisible();
+    await expect(options).toHaveAttribute('data-starts', '1');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(options).toHaveCSS('animation-name', 'none');
+  }
+});
+
 test('month picker keyboard selection, calendar SVG shape, and passive refresh focus preservation', async ({
   page,
 }) => {

@@ -66,7 +66,7 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
     id: 'messenger-user',
     language: 'en',
     telegram: { id: '123' },
-    discord: { implemented: true, linked: false },
+    discord: { implemented: true, linked: false, botId: '123456789012345678' },
   });
   await mockBaseRoutes(page, () => profile);
   await page.route('**/api/profile', (route) => {
@@ -88,13 +88,17 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
   await page.goto('/connections/messengers');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   await expect(page.locator('#voice-language')).toContainText('Detect automatically');
-  await page.locator('#voice-language').click();
+  // WebKit does not focus buttons on pointer clicks. Test keyboard focus restoration.
+  await page.locator('html:not([data-booting])').waitFor();
+  await page.locator('#voice-language').press('Enter');
   const picker = page.getByRole('dialog', { name: 'Voice message language' });
   await expect(picker.locator('button[aria-pressed=true]')).toHaveText('Detect automatically');
-  await picker.getByRole('button', { name: 'Русский' }).click();
+  await picker.getByRole('button', { name: 'Русский' }).press('Enter');
   await expect.poll(() => profile.voice_language).toBe('ru');
   await expect(page.locator('#voice-language')).toBeFocused();
   const consent = page.waitForEvent('popup');
+  const chat = page.getByRole('link', { name: 'Open Daymerit in Discord' });
+  await expect(chat).toHaveCount(0);
   await page.locator('#link-discord').click();
   const popup = await consent;
   await expect(popup).toHaveURL(botUrl);
@@ -105,6 +109,14 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
   await expect(page.locator('#voice-language')).toContainText('Русский');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(chat).toHaveAttribute('href', 'https://discord.com/users/123456789012345678');
+  await expect(page.locator('#messengers-settings')).toContainText('/start');
+  await page.reload();
+  const openChat = page.waitForEvent('popup');
+  await chat.click();
+  const bot = await openChat;
+  await expect(bot).toHaveURL('https://discord.com/users/123456789012345678');
+  await bot.close();
   const voiceRow = page.locator('#voice-language');
   expect(await voiceRow.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
 });
@@ -128,4 +140,102 @@ test('Discord callback runs under its CSP with a warm app shell and clears the c
   expect(request.postDataJSON()).toEqual({ state: challenge, code: 'example' });
   expect(request.headers().referer).toMatch(/\/api\/auth\/discord\/callback$/);
   await expect(page).toHaveURL(`https://discord.com/users/${bot}`);
+});
+
+test('Discord approval preserves the First day return destination', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const discord = { implemented: true, linked: false, botId: '123456789012345678' };
+  const profile = makeProfile({ id: 'first-day-discord', discord });
+  await mockBaseRoutes(page, () => profile);
+  await page.route('**/api/account/discord', (route) =>
+    route.fulfill({ json: pending(consentUrl(baseURL)) }),
+  );
+  await page.route('**/api/account/discord/status**', (route) => {
+    discord.linked = true;
+    return route.fulfill({ json: { status: 'approved' } });
+  });
+  await page.goto('/');
+  const opener = page.locator('#first-day-connect-messengers');
+  await opener.evaluate((button) => {
+    button.scrollIntoView({ block: 'center' });
+    button.addEventListener(
+      'click',
+      () => {
+        document.documentElement.dataset.openerTop = String(window.scrollY);
+      },
+      { capture: true, once: true },
+    );
+  });
+  await opener.click();
+  const top = Number(await page.locator('html').getAttribute('data-opener-top'));
+  expect(top).toBeGreaterThan(0);
+  const consent = page.waitForEvent('popup');
+  await page.locator('#link-discord').click();
+  const popup = await consent;
+  await popup.close();
+  await expect(page.locator('#discord-account-state')).toHaveText('Connected', { timeout: 8000 });
+  await page.getByRole('button', { name: 'Back to calendar' }).click();
+  await expect(opener).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+});
+
+test('Discord approval shows a profile refresh failure in the open guide', async ({
+  page,
+  baseURL,
+}) => {
+  const account = makeProfile({
+    id: 'discord-refresh',
+    discord: { implemented: true, linked: false, botId: '123456789012345678' },
+  });
+  await mockBaseRoutes(page, () => account);
+  await page.route('**/api/account/discord', (route) =>
+    route.fulfill({ json: pending(consentUrl(baseURL)) }),
+  );
+  await page.route('**/api/account/discord/status**', async (route) => {
+    await page.route('**/api/profile', (request) => request.fulfill({ status: 503, json: {} }));
+    await route.fulfill({ json: { status: 'approved' } });
+  });
+  await page.goto('/connections/messengers');
+  const consent = page.waitForEvent('popup');
+  await page.locator('#link-discord').click();
+  const popup = await consent;
+  await popup.close();
+  await expect(page.locator('#connect-page-error')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole('link', { name: 'Open Daymerit in Discord' })).toHaveCount(0);
+});
+
+test('Discord link review points to the bot and keeps polling after consent', async ({
+  page,
+  baseURL,
+}) => {
+  const profile = makeProfile({
+    id: 'discord-review',
+    discord: { implemented: true, linked: false, botId: '123456789012345678' },
+  });
+  await mockBaseRoutes(page, () => profile);
+  await page.route('**/api/account/discord', (route) =>
+    route.fulfill({ json: pending(consentUrl(baseURL)) }),
+  );
+  let merged = false;
+  await page.route('**/api/account/discord/status**', (route) =>
+    route.fulfill({
+      json: merged ? { status: 'approved' } : { status: 'pending', reviewInChat: true },
+    }),
+  );
+  await page.goto('/connections/messengers');
+  const consent = page.waitForEvent('popup');
+  await page.locator('#link-discord').click();
+  await (await consent).close();
+  const section = page.locator('#messengers-settings');
+  await expect(section).toContainText('/merge');
+  await expect(section).toContainText('/unlink');
+  await expect(page.locator('#discord-link-open')).toHaveAttribute(
+    'href',
+    'https://discord.com/users/123456789012345678',
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  profile.discord!.linked = true;
+  merged = true;
+  await expect(page.locator('#discord-account-state')).toHaveText('Connected', { timeout: 8000 });
+  await expect(section).not.toContainText('/merge');
 });

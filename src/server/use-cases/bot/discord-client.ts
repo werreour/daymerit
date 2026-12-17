@@ -127,7 +127,7 @@ export class DiscordClient {
           type: 1,
           components: buttons.map(({ title, id }) => ({
             type: 2,
-            style: id.startsWith('deny:') ? 2 : 1,
+            style: /^(?:deny:|dm:(?:cancel|dismiss):)/.test(id) ? 2 : 1,
             label: title,
             custom_id: id,
           })),

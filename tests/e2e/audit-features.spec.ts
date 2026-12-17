@@ -17,6 +17,7 @@ async function triggerPassiveRefresh(page: Page, offsetMs = 2500) {
 test('A9: Telegram login handles missing expiresAt and preserves an in-flight poll on focus', async ({
   page,
   context,
+  isMobile,
 }) => {
   await page.addInitScript(() => {
     window.open = () => null;
@@ -77,8 +78,13 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
   await page.goto('/');
   const startButton = page.locator('#telegram-start');
   await expect(startButton).toBeVisible();
-  await startButton.click();
+  if (isMobile) {
+    await startButton.tap();
+  } else {
+    await startButton.click();
+  }
   await expect(page.locator('#telegram-login')).toBeVisible();
+  await expect(page.locator('#telegram-login')).toBeFocused();
 
   // Advance clock so the first poll starts and hangs on firstPollGate.
   await page.clock.runFor(1600);

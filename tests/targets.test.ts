@@ -313,6 +313,9 @@ describe('proportional targets and default advisory', () => {
     await ensureUser(env, 'tg-owner');
     assert.equal(await canAdoptEmptyAccount(env, 'target-only', 'tg-owner'), true);
 
+    sqlite.prepare("UPDATE users SET service=1 WHERE id='target-only'").run();
+    assert.equal(await canAdoptEmptyAccount(env, 'target-only', 'tg-owner'), false);
+    sqlite.prepare("UPDATE users SET service=0 WHERE id='target-only'").run();
     await new TargetStore(env, 'target-only').save({ period: 'day', points: 20 });
     assert.equal(await canAdoptEmptyAccount(env, 'target-only', 'tg-owner'), false);
 
@@ -344,6 +347,7 @@ describe('proportional targets and default advisory', () => {
           'target-only',
           'tg-owner',
           '555123',
+          'expired-proof',
         );
         assert.ok(sqlite.prepare('SELECT id FROM users WHERE id = ?').get('target-only'));
         assert.ok(

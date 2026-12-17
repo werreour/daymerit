@@ -4,6 +4,7 @@ import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   disconnectTelegram,
+  getProfile,
   getTelegramLinkStatus,
   startTelegramLink,
   type Profile,
@@ -13,7 +14,8 @@ import {
   reserveTelegramWindow,
   handoffTelegramWindow,
 } from '../auth/auth-helpers.js';
-import { t, languages } from '../i18n/register.js';
+import { linkCopy } from '../../shared/i18n/bot-links.js';
+import { t, languages, getLanguage } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import * as styles from './SettingsAccountSection.styles.js';
 
@@ -43,6 +45,7 @@ interface MessengerPollerState {
   challenge: string;
   expiresAt: number;
   active: boolean;
+  setReviewInChat: (review: boolean) => void;
   onError: (error: unknown) => void;
 }
 
@@ -84,9 +87,28 @@ async function pollMessengerStatus(
     if (!isCurrent()) {
       return;
     }
+    if (result.reviewInChat) {
+      state.setReviewInChat(true);
+    }
     if (result.status === 'approved') {
-      stop();
-      location.reload();
+      await sessionStore.runProfileOperation(accountId, signal, async (active) => {
+        const updated = await getProfile({ signal: active });
+        if (active.aborted || !isCurrent()) {
+          return;
+        }
+        // Empty-account adoption moves the session to a different calendar.
+        // Only a same-account link can keep the current guide and return route.
+        if (updated.id !== accountId) {
+          stop();
+          location.reload();
+          return;
+        }
+        if (!isLinked(updated, state.channel)) {
+          throw Error('Could not process the request.');
+        }
+        stop();
+        sessionStore.setProfile(updated);
+      });
       return;
     }
     if (result.status !== 'pending') {
@@ -123,8 +145,8 @@ function useMessengerLinkPoller(
   openLifetime: AbortLifetime,
   onError: (error: unknown) => void,
 ) {
+  const [reviewInChat, setReviewInChat] = useState(false);
   const [botUrl, setBotUrl] = useState<string | null>(null);
-  const wasOpenRef = useRef(false);
   const prevAccountIdRef = useRef(accountId);
   const refs = useRef<MessengerPollerState>({
     channel,
@@ -134,6 +156,7 @@ function useMessengerLinkPoller(
     challenge: '',
     expiresAt: 0,
     active: false,
+    setReviewInChat,
     onError,
   });
   refs.current.accountId = accountId;
@@ -142,6 +165,7 @@ function useMessengerLinkPoller(
   const clearActivePoll = useCallback(() => {
     const state = refs.current;
     state.active = false;
+    setReviewInChat(false);
     state.challenge = '';
     state.expiresAt = 0;
     clearTimeout(state.timer);
@@ -165,14 +189,10 @@ function useMessengerLinkPoller(
   }, [openLifetime, stop]);
 
   useLayoutEffect(() => {
-    const wasOpen = wasOpenRef.current;
     const accountChanged = prevAccountIdRef.current !== accountId;
-    wasOpenRef.current = open;
     prevAccountIdRef.current = accountId;
     if (!open || accountChanged) {
       stop();
-    } else if (!wasOpen) {
-      setBotUrl(null);
     }
   }, [open, accountId, stop]);
 
@@ -210,7 +230,7 @@ function useMessengerLinkPoller(
     [clearActivePoll, openLifetime, poll],
   );
 
-  return { botUrl, start };
+  return { botUrl, start, hint: reviewInChat ? linkCopy(getLanguage()).review : '' };
 }
 
 function useMessengerLinkAction({
@@ -293,12 +313,33 @@ function useMessengerLinkAction({
   return { busy, trigger };
 }
 
+function LinkedDiscord({ discordBotId }: { discordBotId: string }) {
+  return (
+    <>
+      <a
+        id="discord-open-bot"
+        class={styles.openBot}
+        href={`https://discord.com/users/${discordBotId}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {t('Open Daymerit in Discord')}
+      </a>
+      <p class={styles.accountEmptyValue}>
+        {t('Choose Message and send /start. After 15 minutes of inactivity, send /start again.')}
+      </p>
+    </>
+  );
+}
+
 function MessengerRow({
   channel,
   connected,
   emailVerified,
   busy,
   botUrl,
+  hint,
+  discordBotId,
   onToggle,
 }: {
   channel: Messenger;
@@ -306,6 +347,8 @@ function MessengerRow({
   emailVerified: boolean;
   busy: boolean;
   botUrl: string | null;
+  hint: string;
+  discordBotId?: string | undefined;
   onToggle: () => void;
 }) {
   return (
@@ -343,10 +386,18 @@ function MessengerRow({
           {t(connected ? 'Disconnect linked account' : 'Connect')}
         </button>
       </div>
+      {connected && discordBotId && <LinkedDiscord discordBotId={discordBotId} />}
+      {hint && (
+        <p role="status" class={styles.accountEmptyValue}>
+          {hint}
+        </p>
+      )}
       <a
         id={`${channel}-link-open`}
         class={styles.telegramPendingLink}
-        {...(botUrl ? { href: botUrl } : {})}
+        {...(botUrl
+          ? { href: hint && discordBotId ? `https://discord.com/users/${discordBotId}` : botUrl }
+          : {})}
         target="_blank"
         rel="noopener noreferrer"
         hidden={!botUrl}
@@ -406,7 +457,11 @@ function MessengerConnection({
       connected={Boolean(profile && isLinked(profile, channel))}
       emailVerified={Boolean(profile?.emailVerified)}
       busy={messengerBusy}
+      hint={messengerLink.hint}
       botUrl={messengerLink.botUrl}
+      discordBotId={
+        channel === 'discord' && profile?.discord?.implemented ? profile.discord.botId : undefined
+      }
       onToggle={() => {
         onClearError?.();
         void handleMessengerLink();

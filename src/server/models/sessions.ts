@@ -315,10 +315,16 @@ export async function findLinkSessionStatus(
   requestHash: string,
   userId: string,
   channel: Messenger = 'telegram',
-): Promise<{ status: string; pending_until: number; calendarConflict: number | null } | null> {
+): Promise<{
+  status: string;
+  pending_until: number;
+  choice: string | null;
+  calendarConflict: number | null;
+} | null> {
   const session = await database(env)
     .select({
       status: browserSessions.status,
+      choice: sql<string | null>`json_extract(metadata,'$.choice')`,
       calendarConflict: sql<number | null>`json_extract(metadata,'$.calendarConflict')`,
       pending_until: browserSessions.pending_until,
     })

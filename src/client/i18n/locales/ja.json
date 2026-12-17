@@ -386,6 +386,8 @@
   "Save": "保存",
   "Confirm in Discord": "Discordで確認",
   "Continue with Discord": "Discordで続ける",
+  "Open Daymerit in Discord": "DiscordでDaymeritを開く",
+  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "「メッセージ」を選んで「/start」を送信してください。15分以上メッセージがない場合は、もう一度「/start」を送信してください。",
   "Open Discord": "Discordを開く",
   "Verify an email before disconnecting Discord.": "Discordの連携を解除する前にメールアドレスを認証してください。",
   "Discord is not configured.": "Discordが設定されていません。",

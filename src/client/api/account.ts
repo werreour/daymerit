@@ -25,7 +25,16 @@ export const profileSchema = z
     email: z.string().nullable(),
     emailVerified: z.boolean(),
     telegram: z.object({ id: z.string() }).nullable(),
-    discord: z.object({ implemented: z.boolean(), linked: z.boolean() }).optional(),
+    discord: z
+      .object({
+        implemented: z.boolean(),
+        linked: z.boolean(),
+        botId: z
+          .string()
+          .regex(/^[1-9]\d{15,19}$/)
+          .optional(),
+      })
+      .optional(),
     whatsapp: z.object({ implemented: z.boolean(), linked: z.boolean() }),
     whatsappConnection: z.object({ implemented: z.boolean(), linked: z.boolean() }).optional(),
   })
@@ -41,6 +50,7 @@ export const telegramLinkStartSchema = z.object({
 });
 
 export const telegramLinkStatusSchema = z.object({
+  reviewInChat: z.boolean().optional(),
   status: z.string(),
 });
 

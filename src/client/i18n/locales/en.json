@@ -386,6 +386,8 @@
   "Save": "Save",
   "Confirm in Discord": "Confirm in Discord",
   "Continue with Discord": "Continue with Discord",
+  "Open Daymerit in Discord": "Open Daymerit in Discord",
+  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "Choose Message and send /start. After 15 minutes of inactivity, send /start again.",
   "Open Discord": "Open Discord",
   "Verify an email before disconnecting Discord.": "Verify an email before disconnecting Discord.",
   "Discord is not configured.": "Discord is not configured.",

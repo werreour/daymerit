@@ -130,7 +130,10 @@ export async function completeDiscord(request: Request, env: Env) {
       fail('Account unavailable.', 403);
     }
     const sender = await discordSender(config.appId, id);
-    await inspectTelegramAuth(env, challenge, sender);
+    const inspected = await inspectTelegramAuth(env, challenge, sender);
+    if (inspected.choice) {
+      return json({ status: 'pending', bot: config.appId });
+    }
     await decideTelegramAuth(env, challenge, sender, 'approve');
     return json({ status: 'approved', bot: pending.purpose === 'link' ? config.appId : null });
   } catch (error) {

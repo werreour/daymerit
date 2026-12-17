@@ -59,7 +59,7 @@ A preview release requires preview credentials, including `CLOUDFLARE_ACCOUNT_ID
 DEPLOY_TARGET=preview npm run deploy
 ```
 
-The live command builds and tests a new package. It does not reuse an earlier dry-run package. Verify the deployed build, database and webhook, and record the result for the next operator. If a phase fails, [inspect it before retrying](recovery.md).
+The live command builds and tests a new package. For Discord, [register the preview commands separately](preview.md#messenger-apps). It does not reuse an earlier dry-run package. Verify the deployed build, database and webhook, and record the result for the next operator. If a phase fails, [inspect it before retrying](recovery.md).
 
 ## Finish production webhook registration
 

@@ -14,6 +14,7 @@ import { languages, LocalizedText, t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
 import { navigationStore, sessionStore, type ProfileSetter } from '../stores/index.js';
 import { icon, inlineLink, legalLinks, sourceLink } from '../ui/controls.styles.js';
+import { languageListMotion } from '../ui/LanguagePickerMenu.styles.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
 import { downloadMarkdownExport } from './data-export.js';
@@ -48,7 +49,7 @@ function LanguageSection({
       </summary>
       <div
         id="language-options"
-        class={styles.languageOptions}
+        class={cx(styles.languageOptions, languageListMotion)}
         role="radiogroup"
         aria-label={t('Calendar language')}
       >

@@ -181,10 +181,12 @@ function AssistantScreenContent() {
   }, [accountId, channel]);
 
   useLayoutEffect(() => {
-    if (navState.restoreFocus) {
+    // Only on entry. Switching guide tabs also changes restoreFocus.
+    if (navigationStore.navState.peek().restoreFocus) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
       sectionRef.current?.querySelector('h1')?.focus({ preventScroll: true });
     }
-  }, [navState.restoreFocus]);
+  }, []);
 
   return (
     <section ref={sectionRef} id="assistant-screen" class={cx(assistantScreen, 'assistant-screen')}>

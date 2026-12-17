@@ -606,3 +606,28 @@ test('optional messenger credentials require a complete group and separate previ
     /WHATSAPP_PHONE_NUMBER_ID/,
   );
 });
+
+test('Discord registration upserts only the configured application’s DM commands', async () => {
+  const { registerDiscordCommands } = await import('../scripts/discord-commands.js');
+  const app = '123456789012345678';
+  const env = { DISCORD_APPLICATION_ID: ` ${app} `, DISCORD_BOT_TOKEN: ' synthetic ' };
+  const names: string[] = [];
+  await registerDiscordCommands(env, async (url, init) => {
+    assert.equal(url, `https://discord.com/api/v10/applications/${app}/commands`);
+    assert.equal(init?.method, 'POST');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bot synthetic');
+    assert.equal(init.redirect, 'error');
+    assert.ok(typeof init.body === 'string');
+    const command = z
+      .object({ name: z.string(), contexts: z.array(z.number()) })
+      .parse(JSON.parse(init.body));
+    assert.deepEqual(command.contexts, [1]);
+    names.push(command.name);
+    return Response.json({});
+  });
+  assert.deepEqual(names.sort(), ['merge', 'start', 'unlink']);
+  await assert.rejects(
+    registerDiscordCommands(env, async () => new Response(null, { status: 403 })),
+    /HTTP 403/,
+  );
+});

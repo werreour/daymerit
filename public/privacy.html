@@ -295,10 +295,12 @@
               <strong>Connection and security information:</strong> browser sessions, assistant
               permissions, authorization records, request identifiers and rate-limit records.
               Sign-in information can include your IP address, approximate location derived from it,
-              browser and operating system. When you sign in or link an account through Telegram or
-              WhatsApp, the provider processes the approval message, which can show these details.
-              Linking messages can also include your email address. We record the interface language
-              to localize the sign-in request.
+              browser and operating system. Telegram and WhatsApp process sign-in and linking
+              messages that may show these details. If you request an account merge with
+              <code>/merge</code>, Telegram, WhatsApp or Discord processes the confirmation message
+              in your private chat. Linking and merge messages may show your email address and these
+              browser and location details. We record the interface language to localize the sign-in
+              request.
             </li>
             <li>
               <strong>Support correspondence:</strong> information you send when asking for help.
@@ -475,14 +477,22 @@
             linked and available for sign-in.
           </p>
           <p>
-            You can disconnect assistants and linked messaging accounts in Connections. To
-            disconnect a messaging account, first verify an email address so you can still sign in.
-            Disconnecting a service does not delete messages already held by that provider.
+            You can disconnect assistants and messaging accounts in Connections. To disconnect a
+            messaging account there, first verify an email address. In a private chat, you can send
+            <code>/unlink</code> and confirm to disconnect if you have another way to sign in. If
+            the calendar has entries and this is your only sign-in, add a verified email first.
+            Disconnecting does not delete messages already held by the provider.
           </p>
           <p>
-            Delete your account yourself in Settings → Delete account (permanent, removing account
-            data from active storage). Unlinking a messaging account, removing your email or signing
-            out does not delete the account.
+            If a chat is your only sign-in and the calendar is empty, <code>/unlink</code> may offer
+            to delete the account permanently. This requires a separate confirmation and removes the
+            account’s settings and saved conversation. When linking two accounts, confirming
+            <code>/merge</code> can remove the empty account and connect its sign-in to the account
+            you keep. Neither command deletes a calendar with entries.
+          </p>
+          <p>
+            You can permanently delete your account in Settings → Delete account. This removes
+            account data from active storage. Removing your email or signing out keeps your account.
           </p>
           <p>
             For any privacy question or request, we’re happy to help directly at

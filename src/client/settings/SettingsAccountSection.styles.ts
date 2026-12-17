@@ -384,6 +384,27 @@ export const linkedAccountButton = css`
   }
 `;
 
+export const openBot = css`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--lime);
+  color: var(--on-lime);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  ${tapTransition}
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--lime-hover);
+    }
+  }
+`;
+
 export const telegramPendingLink = css`
   display: inline-flex;
   align-items: center;

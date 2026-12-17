@@ -19,6 +19,7 @@ import {
 } from './schemas.js';
 import { createXai, processScoringMessage, type ChartDelivery } from './scoring-agent.js';
 import type { BotService } from './service.js';
+import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import { createTelegramAuthComposer, type TelegramAuthService } from './telegram-auth.js';
 import {
   createBotInfo,
@@ -275,7 +276,7 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
       return;
     }
     if (/^\/start(?:@\w+)?(?:\s|$)/.test(command)) {
-      await ctx.reply(botText(language, 'activityHelp'));
+      await ctx.reply(`${botText(language, 'activityHelp')}\n\n${linkCopy(language).hint}`);
       return;
     }
     if (statsCommand.test(command)) {

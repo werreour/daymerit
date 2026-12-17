@@ -1,6 +1,6 @@
 import type { Env } from './types.js';
 
-function previewDomain(env: Env) {
+export function previewDomain(env: Env) {
   return env.PREVIEW_ALLOWED_EMAIL_DOMAIN?.trim().toLowerCase().replace(/^@/, '');
 }
 

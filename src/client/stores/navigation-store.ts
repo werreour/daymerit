@@ -180,6 +180,12 @@ class DeferredHistorySync {
     this.schedule(URL_SYNC_DELAY_MS);
   }
 
+  pushImmediate(url: string, href: string, replace: boolean) {
+    // Reuse a closing sheet's entry even when the next screen opens immediately.
+    this.enqueuePush(url, href, replace);
+    this.flushAll();
+  }
+
   tryCancelLastPush(): boolean {
     const last = this.pendingOps.at(-1);
     if (!last || last.replace) {
@@ -308,9 +314,8 @@ class BrowserHistoryRouter implements NavigationRouter {
       this.urlStack.push(nextHref);
     }
     if (!isMobileSheetTransition(route) || (route.screen === 'calendar' && !route.modal)) {
-      this.sync.flushImmediate();
-      writeHistory(url, replace);
-      this.emitRoute(this.parse(new URL(location.href)));
+      this.sync.pushImmediate(url, nextHref, replace);
+      this.emitRoute(this.parse(new URL(nextHref)));
       return;
     }
     this.emitRoute(route);
@@ -346,7 +351,10 @@ class BrowserHistoryRouter implements NavigationRouter {
       return;
     }
     const hasRitmState = hasPrevious && hasRitmHistoryState();
-    if (!isMobileSheetTransition(target)) {
+    // A guide replaces the full screen. Deferring Back like a sheet lets the
+    // browser restore scroll a second time after the calendar is interactive.
+    const leavingGuide = this.parse(new URL(this.renderedHref)).screen === 'connect';
+    if (leavingGuide || !isMobileSheetTransition(target)) {
       this.sync.flushImmediate();
       if (hasRitmState) {
         history.go(-steps);
@@ -376,7 +384,32 @@ export function createHistoryRouter(
 const defaultEnv: NavigationEnvironment = {
   getUrl: () => new URL(location.href),
   createRouter: createHistoryRouter,
-  startViewTransition: (callback) => document.startViewTransition(callback),
+  startViewTransition(callback) {
+    // Back can restore the calendar offset before the old guide snapshot.
+    // Chromium can deliver the scroll event *after* capture, so also check at
+    // the pre-paint frame. Release both guards before rendering the calendar.
+    const top = window.scrollY;
+    const keepPosition = () => {
+      if (window.scrollY !== top) {
+        window.scrollTo({ top, behavior: 'instant' });
+      }
+    };
+    const frame = requestAnimationFrame(keepPosition);
+    window.addEventListener('scroll', keepPosition, { once: true });
+    const release = () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', keepPosition);
+    };
+    try {
+      return document.startViewTransition(() => {
+        release();
+        callback();
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
+  },
   prefersReducedMotion: () =>
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
@@ -394,7 +427,8 @@ function canViewTransition(
   fromGuide: boolean,
   toGuide: boolean,
 ) {
-  if (!animate || fromGuide === toGuide || env.prefersReducedMotion()) {
+  // Animate the live guide on entry so Back can receive taps immediately.
+  if (!animate || !fromGuide || toGuide || env.prefersReducedMotion()) {
     return false;
   }
   if (env === defaultEnv) {

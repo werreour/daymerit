@@ -68,7 +68,7 @@ export interface Profile extends User {
   email: string | null;
   emailVerified: boolean;
   telegram: { id: string } | null;
-  discord?: { implemented: boolean; linked: boolean };
+  discord?: { implemented: boolean; linked: boolean; botId?: string };
   whatsapp: { implemented: false; linked: false };
   whatsappConnection: { implemented: boolean; linked: boolean };
 }

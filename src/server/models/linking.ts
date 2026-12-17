@@ -1,3 +1,4 @@
+import { mergeGuard } from './bot-links.js';
 import { messengerFor, type Messenger } from '../core/messenger.js';
 import { notificationStatement } from './mail.js';
 import {
@@ -293,7 +294,12 @@ export async function canAdoptEmptyAccount(
         .from(oauthGrants)
         .where(and(eq(oauthGrants.user_id, emptyUserId), eq(oauthGrants.revoked, 0)))
         .limit(1),
+      // D1 allows five terms per compound SELECT. Add future checks to the batch.
       unionAll(
+        db
+          .select({ user_id: users.id })
+          .from(users)
+          .where(and(eq(users.id, emptyUserId), eq(users.service, true))),
         db
           .select({ user_id: linkedAccounts.user_id })
           .from(linkedAccounts)
@@ -352,6 +358,7 @@ export async function approveDirectTelegramLink(
           eq(browserSessions.status, 'pending'),
           gt(browserSessions.pending_until, now),
           noConflict,
+          sql`json_extract(metadata,'$.mergeOwner') IS NULL`,
         ),
       ),
     insertTelegramLinkQuery(db, requestHash, telegramId, targetUserId),
@@ -556,6 +563,7 @@ export async function approveEmptyAccountAdoption(
   emptyTargetUserId: string,
   telegramOwnerId: string,
   telegramId: string,
+  proof: string,
 ): Promise<void> {
   if (emptyTargetUserId === telegramOwnerId) {
     return;
@@ -591,6 +599,7 @@ export async function approveEmptyAccountAdoption(
           eq(browserSessions.auth_method, messengerFor(telegramId)),
           eq(browserSessions.status, 'pending'),
           gt(browserSessions.pending_until, now),
+          mergeGuard(db, telegramOwnerId, telegramId, emptyTargetUserId, 'keepBot', proof),
           emptyTargetAccountGuards(db, telegramOwnerId),
           noConflict,
         ),

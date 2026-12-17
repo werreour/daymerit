@@ -126,17 +126,23 @@ test('empty first-day account auto-opens spotlight on first load, steps through 
   await completeFirstDayTour(page);
 
   // Connect a channel (Apple Shortcuts & Siri) directly from FirstDayGuide and return straight to calendar.
+  await page.setViewportSize({ width: 667, height: 375 });
   await page.locator('#first-day-connect-siri').click();
   await expect(page.locator('#assistant-screen')).toBeVisible();
   await expect(page.locator('#assistant-screen button').first()).toContainText('Back to calendar');
   await page.locator('#shortcut-issue-button').click();
   await expect(page.locator('#shortcut-token-reveal')).toBeVisible();
+  if (testInfo.project.name === 'mobile') {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
   await page.locator('#assistant-screen button').first().click();
 
   // The first configured channel ends automatic onboarding.
   await expect(page.locator('#connections-dialog')).toBeHidden();
   await expect(page.locator('#first-day-guide')).toBeHidden();
   await expect(page.locator('#first-day-replay')).toBeHidden();
+  await expect(page.locator('#connections-trigger')).toBeFocused();
+  await expect(page.locator('#connections-trigger')).toBeInViewport();
   await page.locator('#settings-trigger').click();
   await page.getByRole('button', { name: /^Replay tour/ }).click();
   await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
@@ -399,4 +405,188 @@ test('both calendar spotlight targets stay above the German tour card on a short
       return box && bounds.length === 2 && bounds.every((r) => r.top >= 0 && r.bottom < box.y);
     })
     .toBe(true);
+});
+
+test('first-day setup opens at the top and restores the tapped row before the return transition', async ({
+  page,
+  request,
+  isMobile,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await signup(page, request);
+  const opener = page.locator('#first-day-connect-siri');
+  await opener.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const top = await page.evaluate(() => window.scrollY);
+  expect(top).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const watch = () => {
+      if (document.body.classList.contains('assistant-active')) {
+        root.dataset.enterTop ??= String(window.scrollY);
+        if (window.scrollY !== 0) {
+          root.dataset.guideJump = String(window.scrollY);
+        }
+      } else if (
+        root.dataset.enterTop !== undefined &&
+        document.getElementById('first-day-guide')
+      ) {
+        root.dataset.returnTop = String(window.scrollY);
+        return;
+      }
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
+  await opener.click();
+  const back = page.getByRole('button', { name: 'Back to calendar' });
+  await expect(back).toBeInViewport();
+  await expect(page.locator('html')).toHaveAttribute('data-enter-top', '0');
+  if (isMobile) {
+    // A quick tap must reach the live button even during guide entry.
+    const box = await back.boundingBox();
+    if (!box) {
+      throw Error('Back button is missing.');
+    }
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  } else {
+    await back.evaluate((el) =>
+      Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+    );
+    await page.goBack();
+  }
+  await expect(opener).toBeFocused();
+  await expect(page.locator('html')).toHaveAttribute('data-return-top', String(top));
+  expect(await page.locator('html').getAttribute('data-guide-jump')).toBeNull();
+  await expect(page).toHaveURL('/');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+  await page.evaluate(() => document.activeViewTransition?.finished);
+  await page.evaluate(async () => {
+    window.scrollTo({ top: 100, behavior: 'instant' });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  await page.goForward();
+  await expect(back).toBeInViewport();
+  await page.evaluate(() => document.activeViewTransition?.finished);
+  await page.evaluate(async () => {
+    window.scrollTo({ top: 180, behavior: 'instant' });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const guideTop = window.scrollY;
+    window.addEventListener(
+      'popstate',
+      () => {
+        requestAnimationFrame(() => {
+          if (document.body.classList.contains('assistant-active') && window.scrollY !== guideTop) {
+            document.documentElement.dataset.snapshotJump = String(window.scrollY);
+          }
+        });
+      },
+      { once: true },
+    );
+  });
+  await page.goBack();
+  await expect(opener).toBeFocused();
+  expect(await page.locator('html').getAttribute('data-snapshot-jump')).toBeNull();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(100);
+  expect(await page.evaluate(() => history.scrollRestoration)).toBe('auto');
+});
+
+test('a manual tour keeps the spotlight in place until the exit fade finishes', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await signup(page, request);
+  const chip = page.locator('#first-day-highlight-rubric');
+  await chip.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  const origin = await page.evaluate(() => window.scrollY);
+  await chip.click();
+  await page.locator('#tour-preview-rubric').click();
+  await page.locator('#first-day-example-return').click();
+  await page.locator('#first-day-spotlight-next').click();
+  await page.locator('#first-day-spotlight-next').click();
+  const replay = page.locator('#first-day-replay');
+  await expect(replay).toBeFocused();
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeLessThan(origin);
+  await replay.click();
+  const closing = page.locator('#first-day-spotlight-overlay[data-closing]');
+  // Restart during the fade, before the original scroll position has been restored.
+  const duringFade = await closing.evaluate(() => {
+    document.getElementById('first-day-replay')?.click();
+    return window.scrollY;
+  });
+  expect(duringFade).toBe(before);
+  await expect(page.locator('#first-day-spotlight-title')).toHaveText('Calendar overview');
+  for (let step = 0; step < 3; step += 1) {
+    await page.locator('#first-day-spotlight-next').click();
+  }
+  await replay.click();
+  await closing.waitFor();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(origin);
+  await expect(chip).toBeFocused();
+  await expect(chip).toBeInViewport();
+});
+
+test('Tab during a manual tour exit keeps the new focus', async ({ page, request }) => {
+  await signup(page, request);
+  const chip = page.locator('#first-day-highlight-rubric');
+  await chip.click();
+  await page.locator('#first-day-spotlight-next').click();
+  await page.locator('#first-day-spotlight-next').click();
+  await expect(page.locator('#first-day-replay')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const next = await page.evaluate(() => document.activeElement?.id);
+  expect(next).toBeTruthy();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe(next);
+  await expect(chip).not.toBeFocused();
+});
+
+test('opening Language as the tour closes keeps the menu in view', async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await signup(page, request);
+  await page.locator('#first-day-highlight-rubric').click();
+  await page.locator('#first-day-spotlight-next').click();
+  await page.locator('#first-day-spotlight-next').click();
+  await page.locator('#first-day-replay').click();
+  await page.locator('#calendar-language').click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeHidden();
+  await expect(page.locator('#calendar-language-menu')).toBeInViewport();
+});
+
+test('tour taps give one pulse per action and the demo respects reduced motion', async ({
+  page,
+  request,
+  isMobile,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'vibrate', {
+      value: () => {
+        const root = document.documentElement;
+        root.dataset.pulses = String(Number(root.dataset.pulses ?? 0) + 1);
+        return true;
+      },
+    });
+  });
+  await signup(page, request, { completeTour: false });
+  const root = page.locator('html');
+  const month = page.locator('#tour-preview-month');
+  const count = Number(await root.getAttribute('data-pulses'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  if (isMobile) {
+    await month.tap();
+    await expect(root).toHaveAttribute('data-pulses', String(count + 1));
+  } else {
+    await month.press('Enter');
+  }
+  await expect(page.locator('#first-day-example')).toHaveCSS('animation-name', 'none');
+  await page.locator('#first-day-example-return').press('Enter');
+  await expect(month).toBeFocused();
+  expect(Number(await root.getAttribute('data-pulses'))).toBe(count + (isMobile ? 1 : 0));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await month.press('Enter');
+  await expect(page.locator('#first-day-example')).toHaveCSS('animation-name', 'tour-enter');
 });

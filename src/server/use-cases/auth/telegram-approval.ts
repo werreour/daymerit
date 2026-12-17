@@ -15,7 +15,7 @@ import {
   SESSION_SECONDS,
 } from '../../models/sessions.js';
 import { acceptTelegramRegistration, telegramRegistration } from '../../models/users.js';
-import { approveTelegramLink } from './link-telegram.js';
+import { inspectLinkChoice, approveTelegramLink } from './link-telegram.js';
 
 interface ChallengeSession {
   requestHash: string;
@@ -23,6 +23,7 @@ interface ChallengeSession {
 }
 
 export interface TelegramAuthInspectResult {
+  choice?: import('../../models/bot-links.js').LinkChoice | undefined;
   purpose: string;
   status: string;
   createdAt: number;
@@ -57,6 +58,7 @@ async function loadChallengeSession(
   const now = timestamp();
   if (
     !session ||
+    session.purpose.startsWith('bot-') ||
     session.auth_method !== messengerFor(userId) ||
     session.expires_at <= now ||
     session.pending_until <= now
@@ -88,7 +90,14 @@ export async function inspectTelegramAuth(
   const metadata = readMetadata(session);
   delete metadata.session;
   delete metadata.visit;
+  delete metadata.mergeOwner;
+  delete metadata.mergeProof;
+  const choice =
+    session.purpose === 'link' && session.status === 'pending'
+      ? await inspectLinkChoice(env, session, userId)
+      : undefined;
   return {
+    ...(choice ? { choice } : {}),
     purpose: session.purpose,
     status: sessionStatus(session) === 'agreement' ? 'approved' : sessionStatus(session),
     createdAt: session.created_at * 1000,

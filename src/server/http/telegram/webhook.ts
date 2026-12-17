@@ -25,6 +25,7 @@ import {
   type DeliveryLease,
 } from '../../models/telegram-deliveries.js';
 import { acceptBotRegistration, telegramRegistration } from '../../models/users.js';
+import { accountCommand, accountReply } from '../../use-cases/bot/account-commands.js';
 import { decideTelegramAuth, inspectTelegramAuth } from '../../use-cases/auth/telegram-approval.js';
 import { botText } from '../../use-cases/bot/language.js';
 import { createTelegramRuntime, type TelegramBotServices } from '../../use-cases/bot/runtime.js';
@@ -148,6 +149,10 @@ async function parseWebhookUpdate(
 
 function createAuthService(env: Env, renew: () => Promise<void>): TelegramBotServices['auth'] {
   return {
+    async account(sender, command, language) {
+      await renew();
+      return accountReply(env, sender, command, language);
+    },
     async inspect(challenge, userId) {
       await renew();
       return inspectTelegramAuth(env, challenge, userId);
@@ -268,7 +273,10 @@ function botLimitKind(actionable: ActionableTelegramUpdate): BotRateLimitKind {
     return 'scoring';
   }
   const text = message?.text;
-  return typeof text === 'string' && !START_COMMAND.test(text) && !statsCommand.test(text)
+  return typeof text === 'string' &&
+    !START_COMMAND.test(text) &&
+    !accountCommand.test(text) &&
+    !statsCommand.test(text)
     ? 'scoring'
     : 'control';
 }

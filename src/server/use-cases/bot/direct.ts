@@ -1,3 +1,4 @@
+import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import { HttpError } from '../../../shared/errors.js';
 import type { Env } from '../../core/types.js';
 import type { DiscordConfig, WhatsAppConfig } from '../../core/messenger.js';
@@ -35,6 +36,10 @@ export async function approval(
       await client.text(
         adapt(result.status === 'approved' ? copy.alreadyApproved : copy.alreadyDeclined),
       );
+      return;
+    }
+    if (result.choice && decision !== 'deny') {
+      await client.text(linkCopy(lang)[result.choice]);
       return;
     }
     if (decision) {
@@ -101,7 +106,7 @@ export async function scoreDirect(
       {
         id: turnId,
         chatId: senderId,
-        startTyping: typing.start,
+        startTyping: () => typing.start(),
         text:
           message.type === 'text'
             ? message.text.body
@@ -135,7 +140,7 @@ export async function scoreDirect(
       telegram: {
         channel,
         preferAccountLanguage: Boolean(message.type === 'audio' && profile.voice_language),
-        start: typing.start,
+        start: () => typing.start(),
         progress: async (...args) => {
           await client.reply(...args);
           typing.refresh();

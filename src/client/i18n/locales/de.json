@@ -386,6 +386,8 @@
   "Save": "Speichern",
   "Confirm in Discord": "In Discord bestätigen",
   "Continue with Discord": "Mit Discord fortfahren",
+  "Open Daymerit in Discord": "Daymerit in Discord öffnen",
+  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "Wähle „Nachricht“ und sende /start. Nach 15 Minuten ohne neue Nachricht sende erneut /start.",
   "Open Discord": "Discord öffnen",
   "Verify an email before disconnecting Discord.": "Bestätige eine E-Mail-Adresse, bevor du Discord trennst.",
   "Discord is not configured.": "Discord ist nicht konfiguriert.",

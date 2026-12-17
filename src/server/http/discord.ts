@@ -13,6 +13,7 @@ import {
   type PendingScoring,
 } from '../models/scoring-work.js';
 import { claimDeliveryLease } from '../models/telegram-deliveries.js';
+import { accountButton, accountReply, sendCommand } from '../use-cases/bot/account-commands.js';
 import { botText } from '../use-cases/bot/language.js';
 import {
   DiscordClient,
@@ -35,9 +36,9 @@ const dm = z.object({
   user: z.object({ id: snowflake, bot: z.literal(false).optional() }),
   locale: z.string().optional(),
 });
-const command = z.object({ name: z.literal('start') });
+const command = z.object({ name: z.enum(['start', 'unlink', 'merge']) });
 const click = z.object({
-  custom_id: z.string().regex(/^(?:resume|agree)$/),
+  custom_id: z.union([z.enum(['resume', 'agree']), z.string().regex(accountButton)]),
   component_type: z.literal(2),
 });
 const interaction = z.discriminatedUnion('type', [
@@ -99,6 +100,10 @@ async function startChat(
   client: DiscordClient,
 ) {
   const preferred = normalizeLanguage(event.locale?.split('-')[0]);
+  const input = event.type === 2 ? `/${event.data.name}` : event.data.custom_id;
+  if (input === '/unlink' || input === '/merge' || accountButton.test(input)) {
+    return sendCommand(client, await accountReply(env, senderId, input, preferred));
+  }
   const current = await telegramRegistration(env, senderId);
   if (!current?.accepted && event.type === 3 && event.data.custom_id === 'agree') {
     await acceptTelegramRegistration(env, senderId, preferred);

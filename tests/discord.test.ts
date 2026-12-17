@@ -158,6 +158,7 @@ test('Discord sign-in and reauthentication are bound to the approver and need no
   assert.equal(accepted.status, 200);
   const profile = await testJson(await q.request('/api/profile', { cookie: sessionCookie }));
   assert.equal(profile.discord?.linked, true);
+  assert.equal(profile.discord?.botId, app);
   assert.equal(profile.telegram, null);
   assert.equal(profile.whatsapp.linked, false);
   const proof = await testJson(
@@ -603,10 +604,12 @@ test('Discord link conflicts reach the initiating account without exposing anoth
       assert.equal(result.status, 200);
       continue;
     }
-    assert.equal(result.status, 409);
+    assert.equal((await testJson(result)).status, 'pending');
     const poll = await q.request(`${path}/status?challenge=${challenge}`, { cookie: browser });
-    assert.equal(poll.status, 409);
-    assert.match((await testJson(poll)).error, /Discord account already has a calendar/);
+    assert.deepEqual(await testJson(poll), { status: 'pending', reviewInChat: true });
+    await q.submit({ type: 2, data: { name: 'merge' } });
+    assert.match(q.sent.at(-1) ?? '', /\/unlink/);
+    assert.doesNotMatch(q.sent.at(-1) ?? '', /dm:merge:/);
     const unrelated = await q.request(`${path}/status?challenge=${challenge}`, {
       cookie: first.sessionCookie,
     });
@@ -646,4 +649,43 @@ test('a failed ownership check skips only that Discord pause notice', async () =
   await q.gateway.alarm();
   assert.equal(q.sent.length, 1);
   assert.ok(q.sent[0]?.includes('resume'));
+});
+
+test('Discord resolves an empty account after OAuth in signed DMs without waking the Gateway', async () => {
+  const q = setup();
+  const sender = await discordSender(app, user);
+  await acceptTelegramRegistration(q.env, sender, 'en');
+  const { sessionCookie, user: web } = await q.registerEmailAccount(
+    'discord-web@example.test',
+    'secure-test-password-345',
+  );
+  q.sqlite
+    .prepare(
+      "INSERT INTO events(user_id,id,date,time,title,points) VALUES(?,'web','2026-12-01','13:00','Walk',3)",
+    )
+    .run(web.id);
+  const path = '/api/account/discord';
+  const { challenge, botUrl } = await testJson(
+    await q.request(path, { method: 'POST', data: {}, cookie: sessionCookie }),
+  );
+  const result = await q.rawPost(complete, oauth(botUrl), sessionCookie);
+  assert.equal((await testJson(result)).status, 'pending');
+  const status = async () =>
+    testJson(await q.request(`${path}/status?challenge=${challenge}`, { cookie: sessionCookie }));
+  assert.deepEqual(await status(), { status: 'pending', reviewInChat: true });
+  const first = () => {
+    const id = q.sent.at(-1)?.match(/"custom_id":"(dm:[^"]+)"/)?.[1];
+    assert.ok(id, q.sent.at(-1));
+    return id;
+  };
+  await q.submit({ type: 2, data: { name: 'merge' } });
+  assert.match(q.sent.at(-1) ?? '', /"style":2,"label":"Cancel","custom_id":"dm:dismiss:/);
+  await q.submit(click(first()));
+  assert.equal((await status()).status, 'approved');
+  assert.equal((await telegramRegistration(q.env, sender))?.id, web.id);
+  await q.submit({ type: 2, data: { name: 'unlink' } });
+  await q.submit(click(first()));
+  assert.equal(await telegramRegistration(q.env, sender), undefined);
+  assert.equal(q.wake.mock.calls.length, 0);
+  assert.equal(q.queue.length, 0);
 });

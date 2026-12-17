@@ -42,10 +42,11 @@ function isTouchClick(event: MouseEvent, lastTouchAt: number): boolean {
   if (event.detail === 0) {
     return false;
   }
-  const pointerType = 'pointerType' in event ? (event as PointerEvent).pointerType : '';
-  if (pointerType) {
-    return pointerType === 'touch';
+  if ('pointerType' in event && event.pointerType === 'touch') {
+    return true;
   }
+  // WebKit can label the click after a touch as a mouse click. A real mouse
+  // press clears lastTouchAt on pointerdown.
   return lastTouchAt > 0 && performance.now() - lastTouchAt <= TOUCH_CLICK_WINDOW_MS;
 }
 
@@ -54,7 +55,7 @@ function triggerTouchHaptic() {
     if (window.Telegram?.WebApp?.HapticFeedback) {
       window.Telegram.WebApp.HapticFeedback.impactOccurred('light');
     } else {
-      navigator.vibrate?.(6);
+      navigator.vibrate?.(12);
     }
   } catch {
     /* Haptic feedback is optional on unsupported devices. */
@@ -81,7 +82,7 @@ export function setupAppInteractions() {
       setInputMode(isTouch ? 'touch' : 'pointer');
       lastTouchAt = isTouch ? performance.now() : 0;
     },
-    { passive: true },
+    { passive: true, capture: true },
   );
 
   document.addEventListener(
@@ -124,13 +125,15 @@ export function setupAppInteractions() {
         return;
       }
       triggerTouchHaptic();
-      queueMicrotask(() => {
+      // Let the control record its focus before a dialog or link replaces it.
+      setTimeout(() => {
         if (document.activeElement === control) {
           blurTouchControl(control);
         }
-      });
+      }, 0);
     },
-    { passive: true },
+    // A tour or sheet action can remove the tapped control before bubbling.
+    { passive: true, capture: true },
   );
 }
 

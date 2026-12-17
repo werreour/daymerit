@@ -1,3 +1,4 @@
+import { confirmBotMerge } from './auth-harness.js';
 import assert from 'node:assert/strict';
 import { deriveClientHash } from '../src/shared/password-kdf.js';
 import { afterAll, describe, test } from 'vitest';
@@ -119,7 +120,7 @@ describe('email auth, Telegram linking, and OAuth PKCE lifecycle', () => {
     assert.equal(link.status, 200, await link.clone().text());
     const { challenge } = await link.json();
     assert.equal((await inspectTelegramAuth(env, challenge, '999')).status, 'pending');
-    assert.equal((await decideTelegramAuth(env, challenge, '999', 'approve')).status, 'approved');
+    assert.match(await confirmBotMerge(env, '999'), /Connected/);
     const linked = await (await request('/api/profile', { cookie })).json();
     assert.equal(linked.telegram!.id, '999');
     assert.equal(linked.email, 'person@example.test');

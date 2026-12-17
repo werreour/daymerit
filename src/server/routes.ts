@@ -286,7 +286,7 @@ app.post(
   ...accountCookie,
   rateLimitPolicy('telegramLink'),
   recentAccountSession(),
-  (c) => startTelegramLink(c.req.raw, c.env, c.get('user')),
+  (c) => startTelegramLink(c.req.raw, c.env, c.get('user'), c.get('session').cookie_hash),
 );
 app.get('/api/account/telegram/status', ...accountCookie, (c) =>
   readTelegramLinkStatus(c.req.raw, c.env, c.get('user').id),
@@ -309,7 +309,8 @@ app.post(
     await next();
   },
   recentAccountSession(),
-  (c) => startTelegramLink(c.req.raw, c.env, c.get('user'), 'whatsapp'),
+  (c) =>
+    startTelegramLink(c.req.raw, c.env, c.get('user'), c.get('session').cookie_hash, 'whatsapp'),
 );
 app.get('/api/account/whatsapp/status', ...accountCookie, (c) =>
   readTelegramLinkStatus(c.req.raw, c.env, c.get('user').id, 'whatsapp'),
@@ -332,7 +333,8 @@ app.post(
     await next();
   },
   recentAccountSession(),
-  (c) => startTelegramLink(c.req.raw, c.env, c.get('user'), 'discord'),
+  (c) =>
+    startTelegramLink(c.req.raw, c.env, c.get('user'), c.get('session').cookie_hash, 'discord'),
 );
 app.get('/api/account/discord/status', ...accountCookie, (c) =>
   readTelegramLinkStatus(c.req.raw, c.env, c.get('user').id, 'discord'),

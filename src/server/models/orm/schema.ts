@@ -144,6 +144,14 @@ export const accountEmails = sqliteTable('account_emails', {
   verified_at: integer(),
   password_scheme: text().notNull().default('legacy-scrypt'),
 });
+// Migration 0008. Legacy tokens still protect an account from automatic removal.
+export const legacyMcpTokens = sqliteTable('mcp_tokens', {
+  id: text().primaryKey().notNull(),
+  user_id: text().notNull(),
+  token_hash: text().notNull().unique(),
+  name: text().notNull(),
+  created_at: createdAt(),
+});
 export const linkedAccounts = sqliteTable(
   'linked_accounts',
   {

@@ -14,7 +14,16 @@ import { FirstDayGuide, qualifiesForFirstDay, useFirstDayState } from './FirstDa
 import { spotlightTarget } from './FirstDayGuide.styles.js';
 import { FirstDaySpotlight } from './FirstDaySpotlight.js';
 import { LanguageMenu } from './LanguageMenu.js';
-import { bounds, iso, monthYearParts, panelKind, weekStart, today, type Route } from './model.js';
+import {
+  bounds,
+  iso,
+  monthYearParts,
+  panelKind,
+  weekStart,
+  today,
+  type ConnectChannel,
+  type Route,
+} from './model.js';
 import { MonthGrid } from './MonthGrid.js';
 import { useCalendarShape } from './shape.js';
 
@@ -293,10 +302,12 @@ function CalendarCard({
 function FirstDaySection({
   eligible,
   firstDay,
+  openChannel,
   spotlightWeekIso,
 }: {
   eligible: boolean;
   firstDay: ReturnType<typeof useFirstDayState>;
+  openChannel: (channel: ConnectChannel) => void;
   spotlightWeekIso: string | null;
 }) {
   return (
@@ -312,9 +323,7 @@ function FirstDaySection({
             firstDay.activeHighlight === 'finish' ? 'connections' : firstDay.activeHighlight
           }
           onSelectHighlight={firstDay.openSpotlight}
-          onOpenChannel={(channel) =>
-            navigationStore.openConnectGuide(channel, { returnTo: 'calendar' })
-          }
+          onOpenChannel={openChannel}
           onDismiss={firstDay.spotlightOpen ? undefined : firstDay.dismiss}
         />
       )}
@@ -327,9 +336,63 @@ function FirstDaySection({
         example={firstDay.example}
         onExample={firstDay.setExample}
         onDone={firstDay.completeTour}
+        onClosed={firstDay.restorePosition}
       />
     </>
   );
+}
+
+function useFirstDayChannel(accountId: string | undefined) {
+  const isGuide = navigationStore.isGuide.value;
+  const origin = useRef<{ channel: ConnectChannel; top: number } | null>(null);
+  useLayoutEffect(() => {
+    origin.current = null;
+  }, [accountId]);
+
+  // Keep the origin across browser Forward/Back, but never reuse it for
+  // guides opened from Settings or the Connections sheet.
+  useLayoutEffect(() => {
+    if (navigationStore.guideReturnMode.peek() !== 'calendar') {
+      origin.current = null;
+    }
+    const saved = origin.current;
+    if (!isGuide && saved && !navigationStore.activeModal.peek()) {
+      const button = document.getElementById(`first-day-connect-${saved.channel}`);
+      // Completing setup can remove the entire First day menu.
+      if (!button) {
+        return focusConnections();
+      }
+      window.scrollTo({ top: saved.top, behavior: 'instant' });
+      button.focus({ preventScroll: true });
+      // Forward may reopen the guide after the user scrolled elsewhere.
+      const rememberTop = () => {
+        if (!navigationStore.activeModal.peek()) {
+          saved.top = window.scrollY;
+        }
+      };
+      window.addEventListener('scroll', rememberTop);
+      return () => window.removeEventListener('scroll', rememberTop);
+    }
+    return undefined;
+  }, [accountId, isGuide]);
+
+  return (channel: ConnectChannel) => {
+    origin.current = { channel, top: window.scrollY };
+    navigationStore.openConnectGuide(channel, { returnTo: 'calendar' });
+  };
+}
+
+function focusConnections() {
+  const trigger = document.getElementById('connections-trigger');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  trigger?.focus({ preventScroll: true });
+  // Without a view transition the browser restores scroll after popstate.
+  const frame = requestAnimationFrame(() => {
+    if (trigger && document.activeElement === trigger && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  });
+  return () => cancelAnimationFrame(frame);
 }
 
 function useCalendarOnboarding(visible: boolean, panelOpen: boolean) {
@@ -354,7 +417,8 @@ function useCalendarOnboarding(visible: boolean, panelOpen: boolean) {
       firstDay.restart();
     }
   }, [ready, replay, firstDay]);
-  return { eligible, onCalendar, firstDay };
+  const openChannel = useFirstDayChannel(profile?.id);
+  return { eligible, onCalendar, firstDay, openChannel };
 }
 
 function CalendarPreview({
@@ -410,7 +474,7 @@ export function CalendarScreen() {
   const panelOpen = navigationStore.panelOpen.value;
 
   const visible = phase === 'authenticated' && !isGuide;
-  const { eligible, onCalendar, firstDay } = useCalendarOnboarding(visible, panelOpen);
+  const { eligible, onCalendar, firstDay, openChannel } = useCalendarOnboarding(visible, panelOpen);
   const example = firstDay.spotlightOpen ? firstDay.example : null;
   const month: Pick<Route, 'view' | 'anchor'> = {
     view: 'month',
@@ -466,6 +530,7 @@ export function CalendarScreen() {
         <FirstDaySection
           eligible={eligible}
           firstDay={firstDay}
+          openChannel={openChannel}
           spotlightWeekIso={spotlightWeekIso}
         />
       )}

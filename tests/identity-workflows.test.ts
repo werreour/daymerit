@@ -1,3 +1,4 @@
+import { confirmBotMerge } from './auth-harness.js';
 import assert from 'node:assert/strict';
 import { afterEach, test, vi } from 'vitest';
 import { deriveClientHash } from '../src/shared/password-kdf.js';
@@ -252,8 +253,8 @@ test('Shortcuts credentials block adoption before and during the atomic account 
       .prepare('INSERT INTO shortcut_tokens(user_id,token_hash,created_at) VALUES(?,?,1)')
       .run(user.id, 'protected');
   insert();
-  const approve = () => decideTelegramAuth(env, challenge, '504', 'approve');
-  await assert.rejects(approve(), { status: 409 });
+  const approve = () => confirmBotMerge(env, '504');
+  assert.match(await approve(), /expired/);
   sqlite.exec('DELETE FROM shortcut_tokens');
   const batch = env.DB.batch.bind(env.DB);
   let count = 0;
@@ -263,7 +264,7 @@ test('Shortcuts credentials block adoption before and during the atomic account 
     }
     return batch<T>(statements);
   };
-  await assert.rejects(approve(), { status: 409 });
+  assert.match(await approve(), /expired/);
   assert.equal(sqlite.prepare('SELECT user_id FROM shortcut_tokens').get()?.user_id, user.id);
   assert.equal(sqlite.prepare('SELECT user_id FROM account_emails').get()?.user_id, user.id);
 });

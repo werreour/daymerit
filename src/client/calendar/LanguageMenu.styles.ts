@@ -39,18 +39,6 @@ export const menuPopover = css`
   border-radius: 16px;
   box-shadow: 0 8px 28px #263b211a;
   font-size: 13px;
-  animation: language-menu-appear 140ms ease-out;
-
-  @keyframes language-menu-appear {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
 `;
 
 export const languageOptions = css`

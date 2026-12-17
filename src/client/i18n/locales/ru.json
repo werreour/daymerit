@@ -386,6 +386,8 @@
   "Save": "Сохранить",
   "Confirm in Discord": "Подтвердить в Discord",
   "Continue with Discord": "Продолжить через Discord",
+  "Open Daymerit in Discord": "Открыть Daymerit в Discord",
+  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "Нажмите «Написать» и отправьте /start. После 15 минут без сообщений отправьте /start ещё раз.",
   "Open Discord": "Открыть Discord",
   "Verify an email before disconnecting Discord.": "Подтвердите почту перед отключением Discord.",
   "Discord is not configured.": "Discord не настроен.",

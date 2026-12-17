@@ -63,6 +63,7 @@ export async function startTelegramLink(
   request: Request,
   env: Env,
   user: User,
+  sessionHash: string,
   channel: Messenger = 'telegram',
 ): Promise<Response> {
   if (channel === 'telegram' && (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN)) {
@@ -79,6 +80,7 @@ export async function startTelegramLink(
     now,
     metadata: JSON.stringify({
       ...requestMetadata(request, { language: profile.language }),
+      session: sessionHash,
       targetEmail: profile.email || '',
     }),
     targetUserId: user.id,
@@ -105,7 +107,12 @@ export async function readTelegramLinkStatus(
   if (channel === 'discord' && status === 'denied' && link?.calendarConflict === 1) {
     fail(discordCalendarConflict, 409);
   }
-  return json({ status });
+  return json({
+    status,
+    ...(channel === 'discord' && status === 'pending' && link?.choice
+      ? { reviewInChat: true }
+      : {}),
+  });
 }
 
 export async function disconnectTelegram(

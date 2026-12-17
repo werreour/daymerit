@@ -41,6 +41,13 @@ export const spotlightTarget = css`
 `;
 
 export const guideAside = css`
+  animation: tour-enter 190ms ease-out;
+
+  /* The return transition already moves the entire calendar, including this menu. */
+  :root:active-view-transition & {
+    animation-duration: 0s;
+  }
+
   width: min(var(--widget-width), calc(100% - 48px));
   margin: 0 auto 48px;
   padding: 20px;
