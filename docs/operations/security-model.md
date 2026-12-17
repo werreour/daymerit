@@ -7,14 +7,14 @@ Daymerit is designed around strict tenant isolation, explicit protocol boundarie
 
 ## What Daymerit Is (and Is Not)
 
-- **Not end-to-end encrypted**: Activity titles, dates, points, contexts, descriptions, scoring guides, point targets, and bot conversations are stored in plaintext in Cloudflare D1 so the server, browser views, MCP tools, and Telegram scoring assistant can process them.
+- **Not end-to-end encrypted**: Activity titles, dates, points, contexts, descriptions, scoring guides, point targets, and bot conversations are stored in plaintext in Cloudflare D1 so the server, browser views, MCP tools, and messenger scoring assistants can process them.
 - **Operator and provider visibility**: Authorized operators with Cloudflare/D1 access can technically inspect stored rows. External providers receive only the data required for their role:
   - **Cloudflare** hosts the Worker, static assets, rate limits, D1 database, scheduled tasks and queues. Queue messages carry a work ID and deployment generation. Payloads stay in D1.
   - **Resend** receives recipient addresses and the contents of verification, recovery, approval and account notification messages.
   - **Telegram** processes bot chats, inline approval callbacks, and Telegram user identifiers.
   - **Meta** processes WhatsApp phone numbers, business-scoped sender IDs, media and messages. The server stores hashed sender keys. It also needs the original delivery address in pending work.
   - **Discord** supplies user IDs through browser-bound OAuth2 with S256 PKCE. The server discards the OAuth token after the identity check. Pending work may include user IDs, channel IDs and attachment URLs.
-  - **xAI** receives messages and voice audio from all three bots, Apple Shortcuts messages, thread summaries and relevant guide and activity data. Text generation requests set `store: false`. Daymerit also sends Telegram voice notes and audio files to xAI for transcription. This separate endpoint receives the audio in a multipart upload without a `store` field. Daymerit processes audio in memory and keeps the transcript as message text. Provider-side retention is outside Daymerit's control. xAI is **never** called for browser calendar views or MCP requests.
+  - **xAI** receives messages and voice audio from all three bots, Apple Shortcuts messages, thread summaries and relevant guide and activity data. Text generation requests set `store: false`. Daymerit also sends voice notes and audio files from all three bots to xAI for transcription. This separate endpoint receives the audio in a multipart upload without a `store` field. Daymerit processes audio in memory and keeps the transcript as message text. Provider-side retention is outside Daymerit's control. xAI is **never** called for browser calendar views or MCP requests.
   - **User-authorized MCP assistants** receive data within their granted OAuth scope (`calendar:read` / `calendar:write`) until revoked.
 
 Preview uses its own database, queues, bot and credentials. Dynamic routes other than the webhook return `503` until the preview restrictions and active generation are ready. The webhook checks its secret and sender separately. Stale queue generations cannot run. See [preview settings](../self-hosting/configuration.md#release-and-preview-settings).

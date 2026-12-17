@@ -21,6 +21,8 @@ Browser / Assistant / Apple Shortcuts / Telegram
        ├─ /.well-known/*     -> OAuth protected-resource & AS metadata
        ├─ /mcp               -> Bearer access token (principal-bound)              -> D1 (no xAI)
        ├─ /shortcuts/message -> Bearer dm_sc_ token (hashed) + per-user lease      -> D1 + xAI
+       ├─ /webhook/whatsapp  -> Meta signature -> D1 + scoring queue -> xAI + WhatsApp
+       ├─ /webhook/discord   -> Signed interactions -> Discord Gateway Durable Object -> D1 + scoring queue
        └─ /webhook           -> Telegram secret + D1 -> inline controls or scoring queue -> xAI + Telegram
 ```
 
@@ -50,7 +52,7 @@ Inside `src/server/`, additional server-internal rules are enforced statically:
 
 ## Core Architectural Invariants
 
-1. **Trusted principal binding**: Every authenticated flow resolves the account ID in trusted server code (`accountSession` for browser cookies, `mcpOAuth` for OAuth bearer tokens, `shortcutBearer` for Apple Shortcuts tokens, or `telegramRegistration` for Telegram private chats) and constructs an account-bound service (`new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` in `src/server/models/targets.ts`). Request bodies and AI/MCP tool schemas never accept a user or account selector.
+1. **Trusted principal binding**: Every authenticated flow resolves the account ID in trusted server code (`accountSession` for browser cookies, `mcpOAuth` for OAuth bearer tokens, `shortcutBearer` for Apple Shortcuts tokens, `telegramRegistration` for Telegram private chats, or a verified WhatsApp or Discord sender and its linked account) and constructs an account-bound service (`new Calendar(env, userId)`, `new BotStore(env, userId)`, or `new TargetStore(env, userId)` in `src/server/models/targets.ts`). Request bodies and AI/MCP tool schemas never accept a user or account selector.
 2. **Composite tenant ownership**: Calendar activities are keyed by `(user_id, id)` in D1 (since migration `0018`). Every query, revision tag, cursor, summary rollup, target setting, and export precondition scopes to the authenticated account.
 3. **Language-preserving guides and activities, localized UI**: Neither scoring guides nor calendar activities are restricted to English. Both scoring guides and new events follow the account's preferred language when starting fresh or continue in their existing language, unless the owner explicitly instructs another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The web UI (including `document.title`), email templates, and Telegram auth/error copy support ten locales (`en`, `zh`, `es`, `fr`, `pt`, `ru`, `de`, `ja`, `it`, `uk`). Terms and Privacy notices remain English.
 4. **Background work** uses separate scoring and mail queues with dead-letter queues. The Worker accepts HTTP requests, consumes work IDs against D1 and runs daily cleanup at 03:00 UTC. Scoring and mail recovery run every five minutes. Telegram controls bypass scoring. Per-account ordering, delivery leases and transactional write receipts live in D1. Shortcuts holds its own lease through deferred memory persistence.

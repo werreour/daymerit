@@ -275,7 +275,7 @@ export async function canAdoptEmptyAccount(
   telegramOwnerId: string,
 ): Promise<boolean> {
   const db = database(env);
-  const [userEvents, userTurns, userThreads, activeGrants, customSettings, ownerEmails] =
+  const [userEvents, userTurns, userThreads, activeGrants, settingsOrLinks, ownerEmails] =
     await db.batch([
       db.select({ id: events.id }).from(events).where(eq(events.user_id, emptyUserId)).limit(1),
       db
@@ -294,6 +294,10 @@ export async function canAdoptEmptyAccount(
         .where(and(eq(oauthGrants.user_id, emptyUserId), eq(oauthGrants.revoked, 0)))
         .limit(1),
       unionAll(
+        db
+          .select({ user_id: linkedAccounts.user_id })
+          .from(linkedAccounts)
+          .where(eq(linkedAccounts.user_id, emptyUserId)),
         db
           .select({ user_id: shortcutTokens.user_id })
           .from(shortcutTokens)
@@ -318,7 +322,7 @@ export async function canAdoptEmptyAccount(
     userTurns.length > 0 ||
     userThreads.length > 0 ||
     activeGrants.length > 0 ||
-    customSettings.length > 0
+    settingsOrLinks.length > 0
   ) {
     return false;
   }

@@ -52,13 +52,13 @@ Returning users skip the agreement. For a new account, approve the browser in Te
 
 ### `Sign in again before changing linked accounts.` or `Sign in again before deleting your account.` (`401`)
 
-- **Cause**: Sensitive account operations (OAuth approval, `POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, `POST /api/account/shortcut`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
+- **Cause**: Sensitive account operations (OAuth approval, `POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, POST and DELETE on `/api/account/whatsapp` and `/api/account/discord`, `POST /api/account/shortcut`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
 - **Fix**: Complete the in-place authentication prompt to resume the account action.
 
-### `This Telegram account already has a calendar.` (`409`)
+### Messenger account already has a calendar (`409`)
 
-- **Cause**: Both the signed-in email account and the Telegram account already contain non-empty data (events, bot turns/threads, active OAuth grants, rubric `version > 1`, or a saved custom point target in `user_targets`). Daymerit does not merge two populated calendars.
-- **Fix**: Sign in directly with Telegram and attach an unused email in Settings, or keep the two accounts separate.
+- **Cause**: To adopt an existing messenger calendar, the signed-in email account must have no linked messenger, events, bot history, active OAuth grants, Shortcuts credential, edited scoring guide or saved custom target. The messenger account must have no attached email. Daymerit does not merge two populated calendars.
+- **Fix**: Sign in directly with the messenger and attach an unused email in Settings, or keep the two accounts separate.
 
 ## Telegram bot issues
 
@@ -75,6 +75,10 @@ Returning users skip the agreement. For a new account, approve the browser in Te
 ### The webhook acknowledges messages but there is no reply
 
 Check the scoring producer and consumer bindings, oldest queued message age, the matching dead-letter queue and Workers Logs. Compare the update ID in `scoring_work` with its `telegram_deliveries` status. An unclaimed reference may be waiting behind an earlier update for the same account. A completed row has no payload. Verify the active preview generation and owner restriction when testing preview. For email use the separate mail queue and `mail_jobs`. Keep recipient addresses, payloads, codes and tokens out of diagnostics.
+
+### A linked messenger cannot be disconnected
+
+Disconnecting requires a verified email, a recent session and approval in the messenger being removed. If that provider is disabled, restore its configuration and webhook for the same app and sender before trying again. A verified email alone cannot approve removal. Keep an alternative sign-in method and disconnect a phone-based account before giving up its number.
 
 ## Apple Shortcuts & Siri issues
 

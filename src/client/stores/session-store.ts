@@ -302,6 +302,8 @@ export class SessionStore {
   readonly phase = signal<AppPhase>('loading');
   readonly connectionError = signal('Loading your calendar…');
   readonly syncError = signal<string | null>(null);
+  // A background refresh cannot undo a failed preferences save.
+  readonly preferenceError = signal<string | null>(null);
   readonly profile = signal<Profile | null>(null);
   readonly scoringGuide = signal<Guide>({ notes: '', rules: [] });
   readonly currentDay = signal(iso(today()));
@@ -445,6 +447,7 @@ export class SessionStore {
     });
 
   private resetProfileQueue() {
+    this.preferenceError.value = null;
     this.profileScope.abort();
     this.profileScope = new AbortController();
     this.profileTail = null;

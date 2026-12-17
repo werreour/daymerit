@@ -377,6 +377,8 @@
   "Time zone": "Часовий пояс",
   "Date format": "Формат дати",
   "Time format": "Формат часу",
+  "Week starts on Monday": "Тиждень починається з понеділка",
+  "Week starts on Sunday": "Тиждень починається з неділі",
   "Week starts on": "Початок тижня",
   "Monday": "Понеділок",
   "Sunday": "Неділя",

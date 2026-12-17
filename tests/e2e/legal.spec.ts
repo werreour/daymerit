@@ -121,3 +121,30 @@ test('registration requires an unchecked agreement without changing existing sig
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   expect(sends).toBe(1);
 });
+
+for (const path of ['/privacy', '/terms']) {
+  test(`worker replacement updates an open cached ${path} notice`, async ({ page }) => {
+    await page.goto('/terms');
+    await page.evaluate(async (path) => {
+      const cache = await caches.open('daymerit-shell-prior');
+      await cache.put(
+        path,
+        new Response('<main>Previous notice</main>', { headers: { 'Content-Type': 'text/html' } }),
+      );
+      await navigator.serviceWorker.register('/sw.js?legacy-forwarding=1');
+      await navigator.serviceWorker.ready;
+    }, path);
+    await page.goto(path);
+    await expect(page.getByRole('main')).toHaveText('Previous notice');
+    // Trigger the browser's worker replacement without opening the app first.
+    const reset = page.waitForResponse((response) => response.url().endsWith('/sw-update.html'));
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+    });
+    await reset;
+    await expect(page.getByRole('main')).toContainText(
+      path === '/privacy' ? 'Discord' : 'bots and assistant connections',
+    );
+    await expect(page).toHaveURL(path);
+  });
+}

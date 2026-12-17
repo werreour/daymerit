@@ -8,11 +8,12 @@ import {
   validWhatsAppUrl,
   whatsappAuthUrl,
   whatsappChallenge,
+  whatsappGreetingLanguage,
 } from '../src/shared/whatsapp-auth.js';
 import { createHarness } from './auth-harness.js';
 import { cookie, testJson, returningTelegramUser } from './support.js';
 import { timestamp } from '../src/server/core/clock.js';
-import { scopeReply } from '../src/server/use-cases/bot/language.js';
+import { botText, scopeReply } from '../src/server/use-cases/bot/language.js';
 import { whatsappConfig } from '../src/server/core/messenger.js';
 import { whatsappWebhook } from '../src/server/http/whatsapp.js';
 import { consumeScoring } from '../src/server/http/telegram/webhook.js';
@@ -182,6 +183,7 @@ test('WhatsApp accepts edited greetings in all languages and validates outgoing 
     assert.doesNotMatch(message, /👋|\uFFFD/u);
     assert.equal(whatsappChallenge(message.replace('I’m', "I'm")), challenge);
     assert.equal(whatsappChallenge(message), challenge);
+    assert.equal(whatsappGreetingLanguage(message), language);
     assert.ok(message.endsWith(`dm_auth_${challenge}`));
     const previous = message.replace('dm_auth_', '');
     assert.equal(whatsappChallenge(previous), challenge);
@@ -583,4 +585,47 @@ test('WhatsApp setup errors precede reauthentication for older sessions', async 
   });
   assert.equal(r.status, 503);
   assert.equal((await testJson(r)).error, 'WhatsApp is not configured.');
+});
+
+test('WhatsApp language choice localizes consent without registering until a signed reply', async () => {
+  const q = setup();
+  await q.submit('intro', text('Hello'));
+  await q.submit('choose', press('language'));
+  const menu = z
+    .object({
+      interactive: z.object({
+        type: z.literal('list'),
+        action: z.object({
+          sections: z.array(
+            z.object({
+              rows: z.array(z.object({ id: z.string(), title: z.string().min(1).max(24) })),
+            }),
+          ),
+        }),
+      }),
+    })
+    .parse(JSON.parse(q.sent.at(-1) ?? ''));
+  assert.deepEqual(
+    menu.interactive.action.sections[0]?.rows.map((row) => row.id),
+    SUPPORTED_LANGUAGES,
+  );
+  for (const id of SUPPORTED_LANGUAGES) {
+    await q.submit(`language-${id}`, {
+      type: 'interactive',
+      interactive: { type: 'list_reply', list_reply: { id } },
+    });
+    const body = q.sent.at(-1) ?? '';
+    assert.ok(body.includes(botText(id, 'agreement')));
+    const title = botText(id, 'acceptTermsShort');
+    assert.ok(title.length <= 20 && body.includes(title));
+    assert.match(q.action(), /^terms:/);
+  }
+  const consent = q.action();
+  assert.match(consent, /^terms:uk:/);
+  await q.submit('expired', press(consent.replace(/:\d{10}:/, ':1000000000:')));
+  assert.ok(q.sent.at(-1)?.includes(botText('uk', 'agreement')));
+  await q.submit('tamper', press(consent.replace(':uk:', ':ru:')));
+  assert.equal(q.sqlite.prepare('SELECT 1 FROM users').get(), undefined);
+  await q.submit('accept-language', press(consent));
+  assert.equal(q.sqlite.prepare("SELECT 1 FROM users WHERE language='uk'").all().length, 1);
 });

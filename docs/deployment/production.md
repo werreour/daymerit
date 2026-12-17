@@ -37,6 +37,8 @@ A new empty database has no `d1_migrations` table yet. If it is missing on an ex
 [Pause writes](../operations/backups-and-upgrades.md#plan-the-write-pause) and drain background work. Keep the release verification probes reachable. Existing browser sessions and pending logins will be invalidated. Pending email changes must restart. Tell users to sign in again. Older code lacks the new approval checks. Read the [cutover notes](../operations/backups-and-upgrades.md#upgrading-across-migrations-00220026) before proceeding.
 :::
 
+For [messenger and calendar migrations 0032–0034](../operations/backups-and-upgrades.md#messenger-and-calendar-migrations-00320034), plan a write pause and drain messenger jobs. Check active Discord chats as well as webhooks.
+
 ## Run production
 
 Open **Actions → Deploy → Run workflow**. Keep **Use workflow from** on `main`. Enter the reviewed application branch, choose `production` and check `backup_ready` only when required preparations are complete. For the first deployment, confirm the verified empty target before checking the box.

@@ -151,6 +151,16 @@ export class WhatsAppClient {
       },
     });
   }
+  async languageMenu(rows: { id: string; title: string }[]) {
+    await this.post({
+      type: 'interactive',
+      interactive: {
+        type: 'list',
+        body: { text: rows.map((row) => row.title).join(' · ') },
+        action: { button: '🌐 Language', sections: [{ rows }] },
+      },
+    });
+  }
   typing(messageId: string) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
@@ -201,11 +211,11 @@ export class WhatsAppClient {
   }
   async reply(text: string, links: string[], language: string, chart?: ChartDelivery) {
     const chunks = parts(text, links, language, Boolean(chart));
+    if (chart && (!chunks.length || (chunks[0]?.length ?? 0) > 1024)) {
+      chunks.unshift('');
+    }
     if (chart?.reflection) {
       chunks.push(...parts(chart.reflection, [], language));
-    }
-    if (chart && (chunks[0]?.length ?? 0) > 1024) {
-      chunks.unshift('');
     }
     for (const [index, chunk] of chunks.entries()) {
       if (chart && index < chart.sentParts) {

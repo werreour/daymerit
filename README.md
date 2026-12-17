@@ -1,6 +1,6 @@
 # Deploy your own Daymerit
 
-Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email or Telegram. Telegram and Apple Shortcuts & Siri (`POST /shortcuts/message`) use xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
+Daymerit records activities and signed points, displays daily/weekly/monthly progress against a configurable proportional point target, and maintains a personal scoring guide. Users can sign in through verified email, Telegram, WhatsApp or Discord. The messenger bots and Apple Shortcuts & Siri (`POST /shortcuts/message`) use xAI to interpret messages; MCP lets an external assistant read and edit records directly, without calling Daymerit's AI.
 
 The documentation is deployed to [docs.daymerit.io](https://docs.daymerit.io/) via GitHub Pages. The guides below open the Markdown files in this repository.
 
@@ -112,7 +112,7 @@ The release generates the target configuration and builds the support links, leg
 
 Use a trusted `main` in your fork. No configuration commit is necessary. Deploy runs the checks itself. A push can publish the [documentation](docs/deployment/github-pages.md). Releasing the application requires a separate action.
 
-1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). For upgrades through [0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), verify D1 Time Travel, pause writes and drain background work. Users will need to sign in again.
+1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). For upgrades through [0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), verify D1 Time Travel, pause writes and drain background work. Users will need to sign in again. For [0032–0034](docs/operations/backups-and-upgrades.md#messenger-and-calendar-migrations-00320034), plan a write pause and drain messenger jobs.
 2. Open **Actions → Deploy → Run workflow**. Keep the workflow source on `main` and enter the trusted branch to release.
 3. Choose `preview` or `production`. Confirm `backup_ready` for pending production migrations after verifying the prerequisites, including when creating the schema in an empty D1.
 4. Start the run. Publication proceeds automatically after checks. Check the SHA, build ID and target URL in the summary.
@@ -123,7 +123,7 @@ See [Deploy with GitHub Actions](docs/deployment/github-actions.md) for the full
 
 Follow the [production verification checklist](docs/deployment/production.md#verify-the-live-service) for public endpoints, configuration and operational metadata. Never inspect or duplicate production account records. Exercise the following user flows only in an isolated test environment with synthetic accounts.
 
-- The homepage offers email and Telegram sign-in; Telegram-only accounts do not require an email address.
+- The homepage offers email and each configured messenger. Messenger-only accounts can sign in without email.
 - Registration delivers a verification message from your sender, and recovery works with a separate test account.
 - `/webhook` rejects missing or invalid Telegram secrets. An authorized malformed payload is rejected before AI/tool execution.
 - Your bot records a test activity and links to the correct day; edits to the guide link to the guide, and point-target updates link to Settings.
@@ -146,7 +146,7 @@ npm run docs:build           # Static output and internal-link validation
 
 Markdown lives in `docs/`; the Starlight renderer lives in `docs-site/`. See [testing and CI](docs/contributing/testing-and-ci.md) for automatic `main` checks, owner-approved PR runs, Git LFS hook/fork-PR caveats (including why `HUSKY=0` or `--no-verify` skips LFS uploads), and documentation publishing.
 
-Scoring guides and new activities follow the account's preferred language when starting fresh or continue in their existing language, unless you explicitly instruct another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The app interface supports ten languages, and signed-in users can change or remove their email (when an available messenger is linked) or permanently delete their account from Settings. Telegram, WhatsApp and Discord are optional and require separate provider setup. Calendar merging and offline record editing are unavailable. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
+Scoring guides and new activities follow the account's preferred language when starting fresh or continue in their existing language, unless you explicitly instruct another language or a multilingual format; event edits preserve the event's existing language unless asked to change it. The app interface supports ten languages, and signed-in users can change or remove their email (when an available messenger is linked) or permanently delete their account from Settings. The deployment workflow requires Telegram. WhatsApp and Discord are optional and each needs its own setup. Calendar merging and offline record editing are unavailable. [Current limits](docs/reference/limits.md) describes the remaining boundaries.
 
 ## Updating a fork
 

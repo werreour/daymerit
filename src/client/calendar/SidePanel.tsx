@@ -312,7 +312,7 @@ function panelMobileTitle(route: Route, kind: Screen): string {
     case 'period':
       return route.view === 'month'
         ? capitalize(format(start, { month: 'long', year: 'numeric' }))
-        : rangeTitle(route.view, start, end);
+        : rangeTitle(route.view, start, end).replaceAll('-', '\u2011');
     case 'calendar':
     case 'connect':
       return '';

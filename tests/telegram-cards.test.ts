@@ -6,6 +6,7 @@ import { beforeAll, test, vi } from 'vitest';
 import { createTestBotService, createTestTelegramServices, fixture } from './support.js';
 import { processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
 import { DiscordClient } from '../src/server/use-cases/bot/discord-client.js';
+import { WhatsAppClient } from '../src/server/use-cases/bot/whatsapp-client.js';
 import { periodStats } from '../src/server/use-cases/bot/period-stats.js';
 import { createTelegramRuntime } from '../src/server/use-cases/bot/runtime.js';
 import { statisticsSvg } from '../src/server/use-cases/bot/statistics-card.js';
@@ -1039,4 +1040,42 @@ test('Discord delivers a PNG with a caption and separate reflection without ping
   await client.reply('Summary', [], 'en', { ...chart, sentParts: 1 });
   assert.equal(delivered.length, 3);
   assert.equal(delivered[2], delivered[1]);
+});
+
+test('WhatsApp delivers a captionless chart before the separate reflection', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { store } = await createTestBotService(env, '5646');
+  const data = await periodStats(store, 'week', '2026-12-14');
+  const delivered: string[] = [];
+  const client = new WhatsAppClient(
+    {
+      phone: '15550000000',
+      phoneId: '23',
+      businessId: '24',
+      token: 'test',
+      secret: 'test',
+      verify: 'test',
+      key: 'test',
+    },
+    '15550000001',
+    async (_url, init) => {
+      if (init?.body instanceof FormData) {
+        assert.ok(init.body.get('file') instanceof Blob);
+        return Response.json({ id: '1234' });
+      }
+      assert.ok(typeof init?.body === 'string');
+      delivered.push(init.body);
+      return Response.json({});
+    },
+    async () => {},
+  );
+  const checkpoint = vi.fn(async () => {});
+  await client.reply('', [], 'en', { data, reflection: 'Reflection', sentParts: 0, checkpoint });
+  assert.equal(delivered.length, 2);
+  assert.match(delivered[0] ?? '', /"image":\{"id":"1234"\}/);
+  assert.match(delivered[1] ?? '', /Reflection/);
+  assert.deepEqual(checkpoint.mock.calls, [[1]]);
 });

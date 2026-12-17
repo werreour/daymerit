@@ -251,3 +251,41 @@ test('Settings error stays visible at top without scrolling, MCP section omits C
   await expect(page.locator('#export-status')).toContainText('Your calendar changed');
   await expect(page.locator('#export-status')).toHaveCSS('color', ERROR_COLOR);
 });
+
+test('messenger sign-in keeps distinct tap targets when a provider is unavailable', async ({
+  page,
+}) => {
+  await page.route('**/api/profile', (route) =>
+    route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
+  );
+  for (const whatsapp of [false, true]) {
+    await page.route(
+      '**/api/auth/options',
+      (route) => route.fulfill({ json: { telegram: true, whatsapp, discord: true } }),
+      { times: 1 },
+    );
+    await page.goto('/?lang=en');
+    const brands = whatsapp ? ['Telegram', 'WhatsApp', 'Discord'] : ['Telegram', 'Discord'];
+    const buttons = page.getByRole('button', { name: /^Continue with / });
+    await expect(buttons).toHaveCount(brands.length);
+    await expect(buttons).toHaveText(brands);
+    for (const width of [513, 320]) {
+      await page.setViewportSize({ width, height: 780 });
+      const boxes = await buttons.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { left, right, top, height } = node.getBoundingClientRect();
+          return { left, right, top, height, overflow: node.scrollWidth > node.clientWidth };
+        }),
+      );
+      for (const [index, box] of boxes.entries()) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.overflow).toBe(false);
+        expect(box.right).toBeLessThanOrEqual(width);
+        expect(box.top).toBe(boxes[0]!.top);
+        if (index > 0) {
+          expect(box.left - boxes[index - 1]!.right).toBeGreaterThanOrEqual(8);
+        }
+      }
+    }
+  }
+});

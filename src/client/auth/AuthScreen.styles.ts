@@ -272,9 +272,13 @@ export const authTextButton = css`
   padding: 8px 0;
   min-height: 44px;
   font-size: 14px;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
+  color: var(--positive);
+  font-weight: 550;
+
+  &:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 `;
 
 export const authDivider = css`
@@ -304,24 +308,64 @@ export const authDivider = css`
   }
 `;
 
-export const authSecondary = css`
-  &:not([hidden]) + &:not([hidden]) {
-    margin-top: 10px;
+export const messengers = css`
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+
+  svg {
+    flex: none;
   }
 
-  background: var(--dark-paper, #f3f6f0);
-  border: 1px solid var(--dark-border, var(--line));
-  min-height: 48px;
-  width: 100%;
-  box-sizing: border-box;
+  &:has(> :nth-child(3)) > button {
+    flex-direction: column;
+    gap: 5px;
+    padding: 11px 2px;
+    font-size: 14px;
+    line-height: 18px;
+  }
+`;
+
+export const authSecondary = css`
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 16px;
+  gap: 9px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 6px;
+  border: 1px solid var(--dark-border, var(--line));
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 15px;
   font-weight: 550;
-  line-height: 22px;
-  border-radius: 9px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 120ms ease;
+
+  @media (hover: hover) {
+    &:enabled:hover,
+    &:any-link:hover {
+      background: var(--soft);
+      border-color: var(--muted);
+    }
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:active {
+      transform: none;
+    }
+  }
 `;
 
 export const telegramLogin = css`
@@ -334,7 +378,6 @@ export const telegramWaiting = css`
     content: '';
     width: 12px;
     height: 12px;
-    margin-right: 10px;
     border: 2px solid var(--dark-border, #d5dfcc);
     border-top-color: var(--positive);
     border-radius: 50%;

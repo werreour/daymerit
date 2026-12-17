@@ -4,9 +4,9 @@
   "es": ["¡Hola! Vengo de Daymerit", "Mi código de verificación es"],
   "fr": ["Bonjour ! Je viens de Daymerit", "Voici mon code de vérification"],
   "pt": ["Olá! Venho do Daymerit", "Meu código de verificação é"],
-  "ru": ["Привет! Я из Daymerit", "Вот мой код подтверждения"],
+  "ru": ["Привет! Пишу с сайта Daymerit", "Вот мой код подтверждения"],
   "de": ["Hallo! Ich komme von Daymerit", "Hier ist mein Bestätigungscode"],
   "ja": ["こんにちは！Daymerit から来ました", "認証コードはこちらです"],
   "it": ["Ciao! Vengo da Daymerit", "Ecco il mio codice di verifica"],
-  "uk": ["Привіт! Я з Daymerit", "Ось мій код підтвердження"]
+  "uk": ["Привіт! Пишу із сайту Daymerit", "Ось мій код підтвердження"]
 }

@@ -141,7 +141,15 @@ export function rangeTitle(view: View, start: Date, end: Date) {
     return shortDate(start);
   }
   if (calendarFormat.value?.date === 'ymd') {
-    return `${shortDate(start)} – ${shortDate(end)}`;
+    const last =
+      start.getUTCFullYear() === end.getUTCFullYear()
+        ? calendarDayFormatter()
+            .formatToParts(end)
+            .slice(2)
+            .map(({ value }) => value)
+            .join('')
+        : shortDate(end);
+    return `${shortDate(start)} – ${last}`;
   }
   return calendarDayFormatter().formatRange(start, end);
 }

@@ -1,7 +1,11 @@
 export function validDiscordUrl(raw: string) {
-  const url = URL.parse(raw);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
   if (
-    !url ||
     url.origin !== 'https://discord.com' ||
     url.pathname !== '/oauth2/authorize' ||
     url.username ||

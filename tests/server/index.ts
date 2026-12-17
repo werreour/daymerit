@@ -47,6 +47,8 @@ self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && ['/terms', '/privacy'].includes(url.pathname))
+    event.respondWith(caches.match(event.request).then(hit => hit || fetch(event.request)));
   if (url.origin === self.location.origin && ['/', '/app.js'].includes(url.pathname))
     event.respondWith(fetch(event.request, {cache: 'no-store'}));
 });

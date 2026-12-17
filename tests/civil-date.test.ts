@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { browserCalendarFormat } from '../src/client/calendar/preferences.js';
+import { browserCalendarFormat, calendarFormat } from '../src/client/calendar/preferences.js';
 import { clockTime } from '../src/shared/calendar-format.js';
 import { test } from 'vitest';
 import { matchAppPath } from '../src/shared/app-routes.js';
 import { calendarMonthRange, isoDateSchema } from '../src/shared/calendar-api.js';
 import { parseCivilDate, clippedCivilIso } from '../src/shared/civil-date.js';
-import { calendarDate, iso, shift, bounds } from '../src/client/calendar/model.js';
+import { calendarDate, iso, shift, bounds, rangeTitle } from '../src/client/calendar/model.js';
 import { parseRoute } from '../src/client/calendar/route-url.js';
 
 test.each(['0001-01-01', '0004-02-29', '0099-12-31', '2000-02-29', '2024-03-31', '9999-12-31'])(
@@ -82,4 +82,16 @@ test('regional defaults use browser region and handle midnight and noon', () => 
   assert.equal(clockTime('00:05', '12h'), '12:05 AM');
   assert.equal(clockTime('12:15', '12h'), '12:15 PM');
   assert.equal(clockTime('19:05', '24h'), '19:05');
+});
+
+test('year-first week headings only repeat the year at a year boundary', () => {
+  const saved = calendarFormat.value;
+  try {
+    calendarFormat.value = { date: 'ymd', time: '24h', weekStart: 'sunday' };
+    const start = new Date('2026-12-06T12:00Z');
+    assert.equal(rangeTitle('week', start, shift(start, 6)), '2026-12-06 – 12-12');
+    assert.equal(rangeTitle('week', shift(start, 21), shift(start, 27)), '2026-12-27 – 2027-01-02');
+  } finally {
+    calendarFormat.value = saved;
+  }
 });

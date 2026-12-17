@@ -191,18 +191,24 @@ function CalendarHead({
 }
 
 function CalendarSyncBanner({ syncError }: { syncError: string | null }) {
+  const saveError = sessionStore.preferenceError.value;
+  const message = saveError ?? syncError;
   return (
-    <div id="sync-status" class={styles.syncStatus} role="status" hidden={!syncError}>
-      <span id="sync-message">{syncError ? t(syncError) : ''}</span>
+    <div id="sync-status" class={styles.syncStatus} role="status" hidden={!message}>
+      <span id="sync-message">{message ? t(message) : ''}</span>
       <button
-        id="retry-sync"
+        id={saveError ? 'dismiss-save-error' : 'retry-sync'}
         type="button"
         class={actionButton}
         onClick={() => {
-          void sessionStore.refresh();
+          if (saveError) {
+            sessionStore.preferenceError.value = null;
+          } else {
+            void sessionStore.refresh();
+          }
         }}
       >
-        {t('Try again')}
+        {t(saveError ? 'Close' : 'Try again')}
       </button>
     </div>
   );

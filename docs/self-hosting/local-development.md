@@ -123,6 +123,8 @@ Use a dedicated Meta test app and test recipient. The WhatsApp adapter stays dis
 4. Configure the test app's WhatsApp callback using the tunnel URL followed by `/webhook/whatsapp`. Subscribe to `messages` and connect the app to the test WhatsApp Business Account. After each tunnel restart, update the callback URL in Meta, verify it again with the same verification token and check the `messages` subscription. A change of URL alone does not require a new access token.
 5. To reuse an existing local calendar, sign in first, then open **Connections → Messengers → WhatsApp → Connect**. Open WhatsApp, send the prefilled message and approve the request. Accepting registration in a new chat creates a separate calendar.
 
+For a new WhatsApp-only account, send a message to the bot. Choose **🌐 Language** to read the registration prompt in your language before accepting. Your selection sets the initial account language. Terms and Privacy remain in English.
+
 The signed webhook reaches local Wrangler. Replies and voice processing use live Meta and xAI services. Calendar links use the local public URL, which only works on the development machine. Stop the tunnel with Ctrl+C and remove the temporary callback in Meta after testing.
 
 For repeated tests, use a dedicated Employee system user with access limited to the test app and its WhatsApp assets. Request `whatsapp_business_messaging` and `whatsapp_business_management`. Check the token expiration when issuing it. Replace expired or revoked tokens in `.env` and restart the Worker.

@@ -152,7 +152,13 @@ export async function receiveDirect(
     }
   }
   if ('discord' in message) {
-    return true;
+    // Unlinking between registration and queue admission can leave a receipt
+    // without work. Discord has no inline control message to settle it.
+    const claimed = await claimDeliveryLease(env.DB, id);
+    if ('outcome' in claimed) {
+      return claimed.outcome === 'settled';
+    }
+    return claimed.lease.release(true);
   }
   const user = current?.accepted ? await findUser(env, current.id, true) : null;
   return execute(delivery, undefined, user?.language);

@@ -2,6 +2,7 @@
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-de 1`] = `
 {
+  "acceptTermsShort": "Ich stimme zu",
   "activityHelp": "Sag mir, was du erfassen möchtest. Ich verwende deine Punkteregeln zum Speichern. Du kannst auch Regeln ändern und Einträge bearbeiten oder entfernen. Öffne zum Anmelden den Telegram-Link der Website.",
   "approveSignIn": "Anmeldung bestätigen",
   "browserTimezoneLabel": "Browser-Zeitzone",
@@ -35,6 +36,7 @@ Mit der Bestätigung erhalten diese E-Mail-Adresse und ihr Passwort Zugriff auf 
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-en 1`] = `
 {
+  "acceptTermsShort": "I agree",
   "activityHelp": "Tell me what you did and I’ll log it using your scoring guide. You can also change scoring rules, edit entries, or remove them. To sign in to the website, open its Telegram link.",
   "approveSignIn": "Approve sign-in",
   "browserTimezoneLabel": "Browser time zone",
@@ -68,6 +70,7 @@ Approving lets this email and its password access your calendar. Approve only if
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-es 1`] = `
 {
+  "acceptTermsShort": "Acepto",
   "activityHelp": "Dime qué quieres registrar. Usaré tu guía de puntos para guardarlo. También puedes cambiar reglas, editar o eliminar registros. Para acceder a la web, abre su enlace de Telegram.",
   "approveSignIn": "Autorizar acceso",
   "browserTimezoneLabel": "Zona horaria del navegador",
@@ -101,6 +104,7 @@ Al autorizar, este correo y su contraseña podrán acceder a tu calendario. Auto
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-fr 1`] = `
 {
+  "acceptTermsShort": "J’accepte",
   "activityHelp": "Dites-moi ce que vous souhaitez enregistrer. J’utiliserai votre barème pour le sauvegarder. Vous pouvez aussi modifier les règles et les activités, ou supprimer des activités. Pour accéder au site, ouvrez son lien Telegram.",
   "approveSignIn": "Autoriser la connexion",
   "browserTimezoneLabel": "Fuseau horaire du navigateur",
@@ -134,6 +138,7 @@ En autorisant cette demande, vous permettez à cette adresse et à son mot de pa
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-it 1`] = `
 {
+  "acceptTermsShort": "Accetto",
   "activityHelp": "Dimmi cosa vuoi registrare. Userò la tua guida ai punti per salvarlo. Puoi anche cambiare le regole, modificare o rimuovere attività. Per accedere al sito, apri il suo link Telegram.",
   "approveSignIn": "Autorizza accesso",
   "browserTimezoneLabel": "Fuso orario del browser",
@@ -167,6 +172,7 @@ Autorizzando, consenti a questa email e alla sua password di accedere al tuo cal
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-ja 1`] = `
 {
+  "acceptTermsShort": "同意する",
   "activityHelp": "記録したいことを教えてください。スコアガイドを使って保存します。ルールの変更や記録の編集・削除もできます。サイトへのログインには、サイトのTelegramリンクを開いてください。",
   "approveSignIn": "ログインを承認",
   "browserTimezoneLabel": "ブラウザーのタイムゾーン",
@@ -200,6 +206,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-pt 1`] = `
 {
+  "acceptTermsShort": "Concordo",
   "activityHelp": "Me conte o que você quer registrar. Vou calcular os pontos de acordo com seu guia. Você também pode mudar as regras, editar registros ou excluir atividades. Para entrar no site, abra o link do Telegram que aparece lá.",
   "approveSignIn": "Autorizar acesso",
   "browserTimezoneLabel": "Fuso horário do navegador",
@@ -233,6 +240,7 @@ Se você autorizar, quem tiver esse e-mail e a senha poderá acessar seu calend�
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-ru 1`] = `
 {
+  "acceptTermsShort": "Принимаю",
   "activityHelp": "Пишите, что хотите зафиксировать. Я подберу правило оценки и сохраню запись. Можно менять правила, исправлять и удалять записи. Для входа на сайт откройте ссылку Telegram на сайте.",
   "approveSignIn": "Подтвердить вход",
   "browserTimezoneLabel": "Часовой пояс браузера",
@@ -266,6 +274,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-uk 1`] = `
 {
+  "acceptTermsShort": "Погоджуюся",
   "activityHelp": "Пишіть, що хочете зафіксувати. Я застосую ваш довідник балів і збережу запис. Також можна змінювати правила, редагувати й видаляти записи. Для входу на сайт відкрийте його посилання для Telegram.",
   "approveSignIn": "Підтвердити вхід",
   "browserTimezoneLabel": "Часовий пояс браузера",
@@ -299,6 +308,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
 
 exports[`i18n engine, snapshots, rich-text helper, and error normalization > preserves readable catalog snapshots across UI, bot, and email copy for all 10 locales > bot-zh 1`] = `
 {
+  "acceptTermsShort": "同意",
   "activityHelp": "告诉我您想记录什么，我会根据您的评分指南保存。您也可以修改规则、编辑或删除记录。要登录网站，请打开网站提供的Telegram链接。",
   "approveSignIn": "批准登录",
   "browserTimezoneLabel": "浏览器时区",
@@ -958,7 +968,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "This disables your current shortcut token immediately.": "Dadurch wird dein aktuelles Kurzbefehl-Token sofort deaktiviert.",
   "This link is invalid or has expired.": "Dieser Link ist ungültig oder abgelaufen.",
   "This link request has expired.": "Diese Verknüpfungsanfrage ist abgelaufen.",
-  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "Lösche dein Konto, deine Aktivitäten, deine Punkteregeln und deine verknüpften Verbindungen dauerhaft. Wenn du eine Kopie behalten möchtest, lade zuerst deine Daten herunter.",
+  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "Dadurch werden dein Konto, deine Aktivitäten, deine Punkteregeln und deine Verbindungen dauerhaft gelöscht. Wenn du eine Kopie behalten möchtest, lade zuerst deine Daten herunter.",
   "This replaces your current shortcut token and breaks existing shortcuts until updated.": "Dadurch wird dein aktuelles Token ersetzt und bestehende Kurzbefehle funktionieren erst nach der Aktualisierung wieder.",
   "This sign-in request has expired.": "Diese Anmeldeanfrage ist abgelaufen.",
   "Time format": "Uhrzeitformat",
@@ -1002,6 +1012,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Schwach",
   "Week": "Woche",
   "Week starts on": "Wochenbeginn",
+  "Week starts on Monday": "Die Woche beginnt am Montag",
+  "Week starts on Sunday": "Die Woche beginnt am Sonntag",
   "Week {range}": "Woche {range}",
   "Welcome back": "Willkommen zurück",
   "WhatsApp account": "WhatsApp-Konto",
@@ -1414,6 +1426,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Weak",
   "Week": "Week",
   "Week starts on": "Week starts on",
+  "Week starts on Monday": "Week starts on Monday",
+  "Week starts on Sunday": "Week starts on Sunday",
   "Week {range}": "Week {range}",
   "Welcome back": "Welcome back",
   "WhatsApp account": "WhatsApp account",
@@ -1826,6 +1840,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Débil",
   "Week": "Semana",
   "Week starts on": "Inicio de semana",
+  "Week starts on Monday": "La semana empieza el lunes",
+  "Week starts on Sunday": "La semana empieza el domingo",
   "Week {range}": "Semana {range}",
   "Welcome back": "Hola de nuevo",
   "WhatsApp account": "Cuenta de WhatsApp",
@@ -2194,7 +2210,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "This disables your current shortcut token immediately.": "Cela désactive immédiatement votre jeton de raccourci actuel.",
   "This link is invalid or has expired.": "Ce lien est invalide ou a expiré.",
   "This link request has expired.": "Cette demande d’association a expiré.",
-  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "Supprimez définitivement votre compte, vos activités, votre barème et vos connexions associées. Si vous souhaitez en conserver une copie, téléchargez d’abord vos données.",
+  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "Cette action supprime définitivement votre compte, vos activités, votre barème et vos connexions associées. Si vous souhaitez en conserver une copie, téléchargez d’abord vos données.",
   "This replaces your current shortcut token and breaks existing shortcuts until updated.": "Cela remplace votre jeton actuel et interrompt vos raccourcis existants jusqu’à leur mise à jour.",
   "This sign-in request has expired.": "Cette demande de connexion a expiré.",
   "Time format": "Format de l’heure",
@@ -2238,6 +2254,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Faible",
   "Week": "Semaine",
   "Week starts on": "Début de semaine",
+  "Week starts on Monday": "La semaine commence le lundi",
+  "Week starts on Sunday": "La semaine commence le dimanche",
   "Week {range}": "Semaine {range}",
   "Welcome back": "Heureux de vous revoir",
   "WhatsApp account": "Compte WhatsApp",
@@ -2252,7 +2270,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "You can still sign in with Telegram.": "Vous pourrez toujours vous connecter avec Telegram.",
   "You can still sign in with WhatsApp.": "Vous pourrez toujours vous connecter avec WhatsApp.",
   "You decide how many points each activity earns. Here, a 30-minute walk earns 5 points.": "Vous fixez le barème de chaque activité. Ici, 30 minutes de marche rapportent 5 points.",
-  "Your calendar stays yours. Disconnect any time in Connections.": "Votre calendrier reste le vôtre. Déconnectez l’assistant à tout moment dans les connexions.",
+  "Your calendar stays yours. Disconnect any time in Connections.": "Votre calendrier reste le vôtre. Vous pouvez déconnecter vos applications et services à tout moment dans les connexions.",
   "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "Vos règles personnelles se trouvent dans l’icône Barème mise en évidence ci-dessus. Votre assistant les lit et les met à jour.",
   "Your workspace may need an administrator to add this connection.": "Un administrateur de votre espace de travail peut être nécessaire pour ajouter cette connexion.",
   "iPhone & iPad": "iPhone et iPad",
@@ -2606,7 +2624,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "This disables your current shortcut token immediately.": "Disattiva subito il token attuale per Comandi Rapidi.",
   "This link is invalid or has expired.": "Il link non è valido o è scaduto.",
   "This link request has expired.": "Questa richiesta di collegamento è scaduta.",
-  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "Elimina definitivamente il tuo account, le attività, la guida ai punti e le connessioni collegate. Se vuoi conservarne una copia, scarica prima i tuoi dati.",
+  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "Questa operazione elimina definitivamente il tuo account, le attività, la guida ai punti e le connessioni collegate. Se vuoi conservarne una copia, scarica prima i tuoi dati.",
   "This replaces your current shortcut token and breaks existing shortcuts until updated.": "Sostituisce il token attuale e interrompe i comandi rapidi esistenti finché non li aggiorni.",
   "This sign-in request has expired.": "Questa richiesta di accesso è scaduta.",
   "Time format": "Formato ora",
@@ -2650,6 +2668,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Debole",
   "Week": "Settimana",
   "Week starts on": "Inizio settimana",
+  "Week starts on Monday": "La settimana inizia di lunedì",
+  "Week starts on Sunday": "La settimana inizia di domenica",
   "Week {range}": "Settimana {range}",
   "Welcome back": "Ciao di nuovo",
   "WhatsApp account": "Account WhatsApp",
@@ -2664,7 +2684,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "You can still sign in with Telegram.": "Potrai comunque accedere con Telegram.",
   "You can still sign in with WhatsApp.": "Potrai comunque accedere con WhatsApp.",
   "You decide how many points each activity earns. Here, a 30-minute walk earns 5 points.": "Decidi tu quanti punti vale ogni attività. Qui una camminata di 30 minuti vale 5 punti.",
-  "Your calendar stays yours. Disconnect any time in Connections.": "Il calendario resta tuo. Puoi scollegare l’assistente in qualsiasi momento dalle Connessioni.",
+  "Your calendar stays yours. Disconnect any time in Connections.": "Il calendario resta tuo. Puoi scollegare app e servizi in qualsiasi momento dalle Connessioni.",
   "Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.": "Le tue regole personali sono nell’icona evidenziata Guida ai punti in alto. Il tuo assistente le legge e aggiorna mentre registri.",
   "Your workspace may need an administrator to add this connection.": "Nel tuo spazio di lavoro potrebbe essere necessario un amministratore per aggiungere questa connessione.",
   "iPhone & iPad": "iPhone e iPad",
@@ -2868,12 +2888,12 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Loading your calendar…": "カレンダーを読み込み中…",
   "Local application": "ローカルアプリ",
   "Local preview · deploy to connect": "ローカルプレビュー · 接続には公開が必要です",
-  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "メッセンジャー、Siri、またはAIアシスタントから活動を記録すると、Daymeritが採点してカレンダーに追加します。",
+  "Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.": "メッセージアプリ、Siri、またはAIアシスタントから活動を記録すると、Daymeritが採点してカレンダーに追加します。",
   "Log activities with Siri or a quick shortcut on iPhone, iPad, Apple Watch, or Mac.": "iPhone、iPad、Apple Watch、MacのSiriやショートカットから活動を記録できます。",
   "Mac": "Mac",
   "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "上部の強調表示された「接続」アイコンから、メッセージアプリ・AppleショートカットとSiri・AIアシスタントをいつでも管理できます。",
-  "Messengers": "メッセンジャー",
-  "Messengers, Siri, and AI assistants": "メッセージアプリ、Siri、AI アシスタント",
+  "Messengers": "メッセージアプリ",
+  "Messengers, Siri, and AI assistants": "メッセージアプリ、Siri、AIアシスタント",
   "Monday": "月曜日",
   "Month": "月間",
   "Month and year": "年月",
@@ -3062,6 +3082,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "弱い",
   "Week": "週",
   "Week starts on": "週の始まり",
+  "Week starts on Monday": "週の始まり：月曜日",
+  "Week starts on Sunday": "週の始まり：日曜日",
   "Week {range}": "{range}の週",
   "Welcome back": "おかえりなさい",
   "WhatsApp account": "WhatsAppアカウント",
@@ -3474,6 +3496,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Fraca",
   "Week": "Semana",
   "Week starts on": "Início da semana",
+  "Week starts on Monday": "A semana começa na segunda-feira",
+  "Week starts on Sunday": "A semana começa no domingo",
   "Week {range}": "Semana {range}",
   "Welcome back": "Que bom ter você de volta",
   "WhatsApp account": "Conta do WhatsApp",
@@ -3697,7 +3721,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Mac": "Mac",
   "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "Нажмите на подсвеченный значок «Подключения» вверху. Там можно настроить мессенджеры, быстрые команды Apple, Siri и ИИ-помощников.",
   "Messengers": "Мессенджеры",
-  "Messengers, Siri, and AI assistants": "Мессенджеры, Siri и ИИ-ассистенты",
+  "Messengers, Siri, and AI assistants": "Мессенджеры, Siri и ИИ-помощники",
   "Monday": "Понедельник",
   "Month": "Месяц",
   "Month and year": "Месяц и год",
@@ -3886,6 +3910,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Низкая",
   "Week": "Неделя",
   "Week starts on": "Начало недели",
+  "Week starts on Monday": "Неделя начинается с понедельника",
+  "Week starts on Sunday": "Неделя начинается с воскресенья",
   "Week {range}": "Неделя {range}",
   "Welcome back": "С возвращением",
   "WhatsApp account": "Аккаунт WhatsApp",
@@ -4298,6 +4324,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "Низька",
   "Week": "Тиждень",
   "Week starts on": "Початок тижня",
+  "Week starts on Monday": "Тиждень починається з понеділка",
+  "Week starts on Sunday": "Тиждень починається з неділі",
   "Week {range}": "Тиждень {range}",
   "Welcome back": "З поверненням",
   "WhatsApp account": "Акаунт WhatsApp",
@@ -4520,8 +4548,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Log activities with Siri or a quick shortcut on iPhone, iPad, Apple Watch, or Mac.": "在iPhone、iPad、Apple Watch或Mac上通过Siri或快捷指令记录活动。",
   "Mac": "Mac",
   "Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.": "随时从上方高亮的“连接”图标管理聊天应用、Apple快捷指令与Siri以及AI助手。",
-  "Messengers": "即时通讯",
-  "Messengers, Siri, and AI assistants": "聊天应用、Siri 和 AI 助手",
+  "Messengers": "聊天应用",
+  "Messengers, Siri, and AI assistants": "聊天应用、Siri和AI助手",
   "Monday": "星期一",
   "Month": "月",
   "Month and year": "年月",
@@ -4666,7 +4694,7 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "This disables your current shortcut token immediately.": "这将立即停用当前快捷指令令牌。",
   "This link is invalid or has expired.": "链接无效或已过期。",
   "This link request has expired.": "此关联请求已过期。",
-  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "永久删除您的账户、活动记录、评分指南和已关联的连接。如需保留副本，请先下载您的数据。",
+  "This permanently deletes your account, activities, scoring guide, and connections. Download your data first if you want a copy.": "此操作将永久删除您的账户、活动记录、评分指南和已关联的连接。如需保留副本，请先下载您的数据。",
   "This replaces your current shortcut token and breaks existing shortcuts until updated.": "这将替换当前快捷指令令牌，现有快捷指令在更新前将无法使用。",
   "This sign-in request has expired.": "此登录请求已过期。",
   "Time format": "时间格式",
@@ -4710,6 +4738,8 @@ exports[`i18n engine, snapshots, rich-text helper, and error normalization > pre
   "Weak": "弱",
   "Week": "周",
   "Week starts on": "每周开始于",
+  "Week starts on Monday": "每周从星期一开始",
+  "Week starts on Sunday": "每周从星期日开始",
   "Week {range}": "周：{range}",
   "Welcome back": "欢迎回来",
   "WhatsApp account": "WhatsApp账户",

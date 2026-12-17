@@ -8,6 +8,7 @@ import { discordConfig } from '../src/server/core/messenger.js';
 import { transcribeMessengerAudio } from '../src/server/use-cases/bot/transcription.js';
 import { discordSender } from '../src/server/use-cases/bot/discord-client.js';
 import { DiscordGateway } from '../src/server/discord-gateway.js';
+import { pruneSettledDeliveries } from '../src/server/models/telegram-deliveries.js';
 import { timestamp } from '../src/server/core/clock.js';
 import { createHarness } from './auth-harness.js';
 import { acceptTelegramRegistration, telegramRegistration } from '../src/server/models/users.js';
@@ -402,6 +403,55 @@ test('DM sessions share one connection but expire independently and stay paused 
   assert.equal(q.socket.closed, 1000);
   assert.equal(q.storage.deleteAlarm.mock.calls.length, 1);
 });
+test('a disconnect during a failed Discord handoff replays from the admitted sequence', async () => {
+  const q = await gateway();
+  assert.ok(q.env.SCORING_QUEUE);
+  vi.spyOn(q.env.SCORING_QUEUE, 'send').mockImplementationOnce(async () => {
+    q.socket.emit({ op: 7, d: null });
+    throw new Error('Queue unavailable');
+  });
+  await q.send();
+  await q.flush();
+  await q.gateway.alarm();
+  const next = sockets[1];
+  assert.ok(next);
+  next.emit({ op: 10, d: { heartbeat_interval: 40000 } });
+  assert.ok(next.frames[0]?.includes('"op":6'));
+  assert.ok(next.frames[0]?.includes('"seq":1'));
+});
+test('expiring the last chat keeps a reconnect alive for a pending Discord start', async () => {
+  const q = await gateway();
+  vi.setSystemTime(Date.now() + 15 * 60000 - 1000);
+  q.socket.emit({ op: 7, d: null });
+  await q.flush();
+  await q.gateway.alarm();
+  const next = sockets[1];
+  assert.ok(next);
+  next.emit({ op: 10, d: { heartbeat_interval: 40000 } });
+  const start = vi.spyOn(q.gateway, 'fetch');
+  const joining = q.open(other, second);
+  await vi.waitFor(() => assert.equal(start.mock.calls.length, 1));
+  vi.setSystemTime(Date.now() + 1001);
+  await q.gateway.alarm();
+  next.emit({ op: 0, t: 'RESUMED', s: 2, d: {} });
+  const response = await joining;
+  assert.equal(response.status, 200);
+  await q.flush();
+  vi.setSystemTime(Date.now() + 16 * 60000);
+  await q.gateway.alarm();
+  assert.equal(next.closed, 1000);
+});
+test('a failed Discord start during reconnect does not enroll the new chat', async () => {
+  const q = await gateway();
+  await vi.advanceTimersByTimeAsync(80001);
+  await q.flush();
+  const response = await q.open(other, second);
+  assert.equal(response.status, 503);
+  vi.setSystemTime(Date.now() + 16 * 60000);
+  await q.gateway.alarm();
+  assert.equal(q.sent.length, 1);
+  assert.ok(!q.storage.put.mock.calls.some(([key]) => key === `dm:${second}`));
+});
 test('a missed heartbeat resumes the application session without starting a second identify', async () => {
   const q = await gateway();
   await vi.advanceTimersByTimeAsync(80001);
@@ -458,6 +508,24 @@ test('Discord voice notes confine the signed attachment and respect a separate s
   assert.equal(await transcribeMessengerAudio(config, source, provider, review), 'Прочитал книгу');
   assert.equal(calls, 2);
 });
+test('unlink during Discord admission leaves no unprunable delivery or message digest', async () => {
+  const q = await gateway();
+  q.sqlite.exec(`
+    CREATE TRIGGER disconnect_during_admission AFTER INSERT ON whatsapp_messages BEGIN
+      DELETE FROM linked_accounts WHERE provider='discord';
+    END;
+  `);
+  await q.send();
+  assert.deepEqual(q.queue, []);
+  assert.deepEqual(q.sent, []);
+  await pruneSettledDeliveries(q.env.DB, timestamp() + 31 * 86400);
+  assert.equal(
+    q.sqlite.prepare('SELECT 1 FROM telegram_deliveries WHERE update_id<0').get(),
+    undefined,
+  );
+  assert.equal(q.sqlite.prepare('SELECT 1 FROM whatsapp_messages').get(), undefined);
+});
+
 test('unlink cancels queued Discord messages and stops stale DMs from keeping the connection awake', async () => {
   const q = await gateway();
   await q.send();

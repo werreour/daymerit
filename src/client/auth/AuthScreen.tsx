@@ -250,10 +250,16 @@ function AuthActions({
   );
 }
 
+const messengers = [
+  { channel: 'telegram', brand: 'Telegram', label: 'Continue with Telegram' },
+  { channel: 'whatsapp', brand: 'WhatsApp', label: 'Continue with WhatsApp' },
+  { channel: 'discord', brand: 'Discord', label: 'Continue with Discord' },
+] as const;
+
 interface AuthMessengerProps {
   telegramAvailable: boolean;
   discordAvailable: boolean;
-  onMessengerStart: (channel: 'whatsapp' | 'discord') => void;
+  onMessengerStart: (channel: (typeof messengers)[number]['channel'], focused: boolean) => void;
   whatsappAvailable: boolean;
 
   telegramStarting: boolean;
@@ -261,47 +267,37 @@ interface AuthMessengerProps {
   displayedFeedback: string;
   feedbackTone: FeedbackTone;
   showRetryButton: boolean;
-  telegramStartRef: { current: HTMLButtonElement | null };
   telegramLinkRef: { current: HTMLAnchorElement | null };
-  onTelegramStart: () => void;
   onRetry: () => void;
 }
-function AuthTelegramAndFeedback(props: AuthMessengerProps) {
+function AuthMessengersAndFeedback(props: AuthMessengerProps) {
   const showFeedback = Boolean(props.displayedFeedback) || props.showRetryButton;
+  const available = messengers.filter(({ channel }) => props[`${channel}Available`]);
   return (
     <>
-      <div
-        class={styles.authDivider}
-        id="auth-divider"
-        hidden={!props.telegramAvailable && !props.whatsappAvailable && !props.discordAvailable}
-      >
+      <div class={styles.authDivider} id="auth-divider" hidden={!available.length}>
         <span>{t('or')}</span>
       </div>
-      <button
-        ref={props.telegramStartRef}
-        type="button"
-        id="telegram-start"
-        class={styles.authSecondary}
-        hidden={!props.telegramAvailable || Boolean(props.waitingBotUrl)}
-        disabled={props.telegramStarting}
-        aria-busy={props.telegramStarting ? 'true' : undefined}
-        onClick={props.onTelegramStart}
-      >
-        {t('Continue with Telegram')}
-      </button>
-      {(['whatsapp', 'discord'] as const).map((channel) => (
-        <button
-          key={channel}
-          type="button"
-          id={`${channel}-start`}
-          class={styles.authSecondary}
-          hidden={!props[`${channel}Available`] || Boolean(props.waitingBotUrl)}
-          disabled={props.telegramStarting}
-          onClick={() => props.onMessengerStart(channel)}
-        >
-          {t(channel === 'discord' ? 'Continue with Discord' : 'Continue with WhatsApp')}
-        </button>
-      ))}
+      <div class={styles.messengers} hidden={!available.length || Boolean(props.waitingBotUrl)}>
+        {available.map(({ channel, brand, label }) => (
+          <button
+            key={channel}
+            type="button"
+            id={`${channel}-start`}
+            class={styles.authSecondary}
+            aria-label={t(label)}
+            disabled={props.telegramStarting}
+            onClick={(event) =>
+              props.onMessengerStart(channel, document.activeElement === event.currentTarget)
+            }
+          >
+            <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+              <use href={`#icon-${channel}`} />
+            </svg>
+            {available.length === 1 ? t(label) : brand}
+          </button>
+        ))}
+      </div>
       <a
         ref={props.telegramLinkRef}
         id="telegram-login"
@@ -360,7 +356,6 @@ function useAuthCardController() {
   const connectionError = sessionStore.connectionError.value;
   const signedOut = phase === 'signed_out';
   const agreementRef = useRef<HTMLInputElement>(null);
-  const telegramStartRef = useRef<HTMLButtonElement>(null);
   const telegramLinkRef = useRef<HTMLAnchorElement>(null);
 
   const onApproved = useCallback(() => {
@@ -431,7 +426,6 @@ function useAuthCardController() {
     displayedFeedback,
     feedbackTone,
     agreementRef,
-    telegramStartRef,
     telegramLinkRef,
   };
 }
@@ -450,7 +444,6 @@ function AuthCardContent() {
     displayedFeedback,
     feedbackTone,
     agreementRef,
-    telegramStartRef,
     telegramLinkRef,
   } = useAuthCardController();
 
@@ -502,23 +495,17 @@ function AuthCardContent() {
         onResend={() => void form.handleResend()}
         onToggleMode={() => form.switchMode(form.mode === 'login' ? 'register' : 'login')}
       />
-      <AuthTelegramAndFeedback
+      <AuthMessengersAndFeedback
         telegramAvailable={telegramAllowed && Boolean(authBootstrap?.telegramAvailable)}
         whatsappAvailable={telegramAllowed && Boolean(authBootstrap?.whatsappAvailable)}
         discordAvailable={telegramAllowed && Boolean(authBootstrap?.discordAvailable)}
-        onMessengerStart={(channel) =>
-          void telegram.startSignIn(document.activeElement?.id === `${channel}-start`, channel)
-        }
+        onMessengerStart={(channel, focused) => void telegram.startSignIn(focused, channel)}
         telegramStarting={telegram.starting}
         waitingBotUrl={telegramAllowed ? telegram.waitingBotUrl : null}
         displayedFeedback={displayedFeedback}
         feedbackTone={feedbackTone}
         showRetryButton={phase === 'error'}
-        telegramStartRef={telegramStartRef}
         telegramLinkRef={telegramLinkRef}
-        onTelegramStart={() => {
-          void telegram.startSignIn(document.activeElement === telegramStartRef.current);
-        }}
         onRetry={() => void sessionStore.refresh()}
       />
     </div>

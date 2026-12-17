@@ -39,6 +39,8 @@ Use an installation-specific queue prefix. Production names end in `-scoring` an
 
 See [Get tokens and keys](credentials.md) for how to obtain each value and [Environments and secrets](../deployment/environments.md) for where to save it in GitHub. For command-line use, see [Local release and dry run](../deployment/local-release.md).
 
+For optional WhatsApp and Discord bots, configure the complete `WHATSAPP_*` or `DISCORD_*` group in [Environments and secrets](../deployment/environments.md). Preview also requires a restricted tester for each enabled bot.
+
 The [application release workflow](../deployment/github-actions.md) supplies service credentials only to the trusted publish step. Use synthetic settings for local rehearsals. Production migrations run only in GitHub Deploy. Cloudflare deployment credentials stay with the deployment tools. Worker runtime secrets are passed via Wrangler’s `--secrets-file` using an owner-only temporary file removed in a finally block. Never commit credentials.
 
 | Variable                  | Required by `deploy`/`preflight`  | Default                        | Purpose and Constraints                                                                                                                                                                                                                                                                                                               |
@@ -94,7 +96,7 @@ Sign in to the production app as the owner and open `/api/profile` on that origi
 
 Open `/stats` after signing in through verified email or the owner's linked Telegram identity. The same linked identity can send `/stats` in a private bot chat. The service flag grants no access.
 
-An operator can set `users.service` to `1` to count an account separately and exclude it from usage and AI rankings. The default is `0`. Accounts without an email or a Telegram identity are omitted entirely. See [storage and schema](../architecture/storage-and-schema.md).
+An operator can set `users.service` to `1` to count an account separately and exclude it from usage and AI rankings. The default is `0`. Accounts without an email or a linked messenger identity are omitted entirely. See [storage and schema](../architecture/storage-and-schema.md).
 
 An active account reads the calendar or adds an activity at least once on a UTC day. Loading the calendar counts, including automatic refreshes. Channel totals overlap. The English report covers today, the last seven days or the last 30 days, including today, in UTC. Active counts deduplicate accounts across the selected period. AI rankings sum the costs reported by xAI during that period. Missing provider costs are omitted.
 

@@ -295,6 +295,18 @@ describe('proportional targets and default advisory', () => {
     }
   });
 
+  test('adoption preflight protects an otherwise empty account linked to another messenger', async () => {
+    const { env, sqlite } = setup();
+    await ensureUser(env, 'linked-only');
+    await ensureUser(env, 'discord-owner');
+    sqlite
+      .prepare(
+        "INSERT INTO linked_accounts (provider, provider_id, user_id) VALUES ('telegram', ?, ?)",
+      )
+      .run('12345', 'linked-only');
+    assert.equal(await canAdoptEmptyAccount(env, 'linked-only', 'discord-owner'), false);
+  });
+
   test('preserves accounts with custom targets during adoption preflight and orphan cleanup', async () => {
     const { env, sqlite } = setup();
     await ensureUser(env, 'target-only');

@@ -322,7 +322,7 @@ export const settingsNote = css`
   color: var(--muted);
   font-size: 13px;
   line-height: 1.45;
-  margin: 0 0 0 31px;
+  margin: 0;
 `;
 export const notice = css`
   margin: 10px 0 0;

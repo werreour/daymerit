@@ -1,6 +1,16 @@
+import {
+  languages,
+  SUPPORTED_LANGUAGES,
+  isSupportedLanguage,
+  type LanguageCode,
+} from '../../../shared/i18n/languages.js';
 import { approval } from './direct.js';
 import { z } from 'zod';
-import { looksLikeWhatsAppAuth, whatsappChallenge } from '../../../shared/whatsapp-auth.js';
+import {
+  looksLikeWhatsAppAuth,
+  whatsappChallenge,
+  whatsappGreetingLanguage,
+} from '../../../shared/whatsapp-auth.js';
 import { DEFAULT_PUBLIC_URL } from '../../../shared/config.js';
 import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
@@ -35,10 +45,16 @@ export const incoming = z
     }),
     base.extend({
       type: z.literal('interactive'),
-      interactive: z.object({
-        type: z.literal('button_reply'),
-        button_reply: z.object({ id: z.string().max(256) }),
-      }),
+      interactive: z.discriminatedUnion('type', [
+        z.object({
+          type: z.literal('button_reply'),
+          button_reply: z.object({ id: z.string().max(256) }),
+        }),
+        z.object({
+          type: z.literal('list_reply'),
+          list_reply: z.object({ id: z.enum(SUPPORTED_LANGUAGES) }),
+        }),
+      ]),
     }),
   ])
   .refine((m) => Boolean(m.from_user_id || m.from));
@@ -76,43 +92,67 @@ function adapt(copy: string) {
   return copy.replaceAll('Telegram', 'WhatsApp');
 }
 
-async function termsId(turn: WhatsAppTurn, expires: number) {
-  const digest = await hash(`wa-terms:${turn.senderId}:${expires}:${turn.config.secret}`);
-  return `terms:${expires}:${digest}`;
+async function termsId(turn: WhatsAppTurn, expires: number, language: LanguageCode) {
+  // Preserve outstanding English consents. Bind every other choice to its signature.
+  const scope = language === 'en' ? 'terms' : `terms:${language}`;
+  const digest = await hash(`wa-${scope}:${turn.senderId}:${expires}:${turn.config.secret}`);
+  return `${scope}:${expires}:${digest}`;
 }
-export async function handleControl(turn: WhatsAppTurn, language?: string) {
-  const { env, message, client, senderId } = turn;
-  if (message.type === 'text' && looksLikeWhatsAppAuth(message.text.body)) {
-    const challenge = whatsappChallenge(message.text.body);
-    if (!challenge) {
-      await client.text(adapt(botText(language, 'authRequestInvalid')));
-      return;
-    }
-    return approval(turn, challenge);
-  }
-  const button = message.type === 'interactive' ? message.interactive.button_reply.id : '';
-  const decision = button.match(/^(approve|deny):([\w-]{43})$/);
-  if (decision?.[2]) {
-    return approval(turn, decision[2], decision[1]);
-  }
-  const expires = Number(button.match(/^terms:(\d{10}):[a-f0-9]{64}$/)?.[1]);
-  if (!language && expires > timestamp()) {
-    const expected = await termsId(turn, expires);
-    if (sameSecret(expected, button)) {
-      await turn.renew();
-      await acceptTelegramRegistration(env, senderId, 'en');
-      language = 'en';
-    }
-  }
-  if (!language) {
-    const site = env.PUBLIC_URL || DEFAULT_PUBLIC_URL;
-    const body = [
-      botText('en', 'agreement'),
-      new URL('/terms', site).href,
-      new URL('/privacy', site).href,
-    ].join('\n\n');
-    await client.buttons(body, [{ title: 'I agree', id: await termsId(turn, timestamp() + 600) }]);
+async function registration(turn: WhatsAppTurn, button: string) {
+  if (button === 'language') {
+    await turn.client.languageMenu(
+      SUPPORTED_LANGUAGES.map((id) => ({ id, title: languages[id]?.[0] ?? id })),
+    );
     return;
   }
-  await client.text(adapt(botText(language, 'activityHelp')));
+  const match = button.match(/^terms:(?:([a-z]{2}):)?(\d{10}):[a-f0-9]{64}$/);
+  const expires = Number(match?.[2]);
+  const language = isSupportedLanguage(match?.[1]) ? match[1] : 'en';
+  if (expires > timestamp()) {
+    const expected = await termsId(turn, expires, language);
+    if (sameSecret(expected, button)) {
+      await turn.renew();
+      await acceptTelegramRegistration(turn.env, turn.senderId, language);
+      return language;
+    }
+  }
+  const choice = turn.message.type === 'interactive' ? turn.message.interactive : undefined;
+  const locale = choice?.type === 'list_reply' ? choice.list_reply.id : language;
+  const site = turn.env.PUBLIC_URL || DEFAULT_PUBLIC_URL;
+  const body = [
+    botText(locale, 'agreement'),
+    new URL('/terms', site).href,
+    new URL('/privacy', site).href,
+  ].join('\n\n');
+  await turn.client.buttons(body, [
+    {
+      title: botText(locale, 'acceptTermsShort'),
+      id: await termsId(turn, timestamp() + 600, locale),
+    },
+    { title: '🌐 Language', id: 'language' },
+  ]);
+}
+export async function handleControl(turn: WhatsAppTurn, language?: string) {
+  const { message, client } = turn;
+  if (message.type === 'text' && looksLikeWhatsAppAuth(message.text.body)) {
+    const locale = language ?? whatsappGreetingLanguage(message.text.body);
+    const challenge = whatsappChallenge(message.text.body);
+    if (!challenge) {
+      await client.text(adapt(botText(locale, 'authRequestInvalid')));
+      return;
+    }
+    return approval(turn, challenge, undefined, locale);
+  }
+  const button =
+    message.type === 'interactive' && message.interactive.type === 'button_reply'
+      ? message.interactive.button_reply.id
+      : '';
+  const decision = button.match(/^(approve|deny):([\w-]{43})$/);
+  if (decision?.[2]) {
+    return approval(turn, decision[2], decision[1], language);
+  }
+  const locale = language ?? (await registration(turn, button));
+  if (locale) {
+    await client.text(adapt(botText(locale, 'activityHelp')));
+  }
 }

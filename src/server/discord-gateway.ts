@@ -119,7 +119,7 @@ export class DiscordGateway {
     });
   }
   private async schedule() {
-    if (!this.active.size) {
+    if (!this.active.size && !this.waiting.size) {
       this.close();
       this.resume = undefined;
       this.checkpoint = undefined;
@@ -146,6 +146,20 @@ export class DiscordGateway {
       return new Response(null, { status: 403 });
     }
     const data = session.parse(await request.json());
+    // A failed start must not admit later DMs or send an idle notice.
+    if (!this.connected) {
+      if (!this.socket && this.failures) {
+        return new Response(null, { status: 503 });
+      }
+      const result = new Promise<boolean>((resolve) => this.waiting.add(resolve));
+      if (!this.socket) {
+        this.connect(config.token, config.appId);
+      }
+      const ok = await result;
+      if (!ok || !this.connected) {
+        return new Response(null, { status: 503 });
+      }
+    }
     const now = Date.now();
     const current = this.active.get(data.channel);
     const since =
@@ -157,19 +171,6 @@ export class DiscordGateway {
       expires: now + idle,
     });
     await this.schedule();
-    if (!this.connected) {
-      if (!this.socket && this.failures) {
-        return new Response(null, { status: 503 });
-      }
-      const result = new Promise<boolean>((resolve) => this.waiting.add(resolve));
-      if (!this.socket) {
-        this.connect(config.token, config.appId);
-      }
-      const ok = await result;
-      if (!ok) {
-        return new Response(null, { status: 503 });
-      }
-    }
     return new Response('OK');
   }
   private signal(ok: boolean) {
@@ -204,7 +205,7 @@ export class DiscordGateway {
     this.state.waitUntil(this.schedule());
   }
   private connect(token: string, appId: string) {
-    const url = new URL(this.resume?.url ?? 'wss://gateway.discord.gg');
+    const url = new URL(this.checkpoint?.url ?? 'wss://gateway.discord.gg');
     url.search = 'v=10&encoding=json';
     const socket = new WebSocket(url.href);
     this.socket = socket;
@@ -244,6 +245,9 @@ export class DiscordGateway {
         .object({ heartbeat_interval: z.int().positive() })
         .parse(p.d);
       this.timer = setTimeout(() => this.heartbeat(socket, interval), Math.random() * interval);
+      // Heartbeats track packets received. A disconnect can race queue admission,
+      // so resume only from the last dispatch we finished processing.
+      this.resume = this.checkpoint && { ...this.checkpoint };
       const resume = this.resume;
       // DIRECT_MESSAGES only. Never subscribe to servers or privileged content.
       socket.send(
@@ -297,7 +301,9 @@ export class DiscordGateway {
           }
           if (this.resume?.session === checkpoint.session) {
             await this.state.storage.put('resume', checkpoint);
-            this.checkpoint = checkpoint;
+            if (this.resume?.session === checkpoint.session) {
+              this.checkpoint = checkpoint;
+            }
           }
         })
         .catch(() => {

@@ -23,13 +23,14 @@ interface TargetProps {
   profile: Profile;
   open: boolean;
   onError: (error: unknown) => void;
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
 }
 
-function useTargetDraft({ profile, open, onError }: TargetProps) {
+function useTargetDraft({ profile, open, onError, saving, setSaving }: TargetProps) {
   const saved = profile.target ?? DEFAULT_TARGET;
   const [period, setPeriod] = useState<PointTarget['period']>(saved.period);
   const [points, setPoints] = useState(String(saved.points));
-  const [saving, setSaving] = useState(false);
   const lifetime = useAbortLifetime(true);
   const parsed = pointTargetSchema.safeParse({ period, points: Number(points) });
 
@@ -64,13 +65,9 @@ function useTargetDraft({ profile, open, onError }: TargetProps) {
     try {
       await sessionStore.saveProfile({ target: parsed.data, expectedAccount: profile.id });
     } catch (error) {
-      if (!signal.aborted) {
-        onError(error);
-      }
+      onError(error);
     } finally {
-      if (!signal.aborted) {
-        setSaving(false);
-      }
+      setSaving(false);
     }
   };
 

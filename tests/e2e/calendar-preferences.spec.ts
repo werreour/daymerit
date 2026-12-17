@@ -159,6 +159,7 @@ test('calendar describes the available settings before opening and previews a re
   await page.goto('/settings');
   const panel = page.locator('#calendar-settings');
   const toggle = page.locator('#calendar-toggle');
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   await expect(toggle).toContainText('Date and time formats');
   await expect(toggle).toContainText('Time zone and first day of the week');
   await expect(panel).toBeHidden();
@@ -217,4 +218,121 @@ test('closing a time zone picker keeps the Settings backdrop steady throughout t
   expect(Math.min(...samples)).toBe(1);
   await expect(zone).toContainText('Chisinau');
   await expect(page.locator('#calendar-zone-picker')).toHaveCount(0);
+});
+
+for (const [setting, exit] of [
+  ['calendar', 'Back'],
+  ['target', 'Back'],
+  ['target', 'Close'],
+  ['target', 'Reopen'],
+] as const) {
+  test(`${exit} during a ${setting} save preserves the result or shows the error`, async ({
+    page,
+  }) => {
+    const profile = makeProfile({
+      id: 'save',
+      time_zone: 'Europe/Lisbon',
+      calendar_format: { date: 'mdy', time: '12h', weekStart: 'sunday' },
+    });
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = page.waitForRequest(
+      (r) => r.method() === 'PATCH' && r.url().endsWith('/api/profile'),
+    );
+    await mockBaseRoutes(page, () => profile, {
+      onPatchProfile: async (route) => {
+        await pending;
+        if (setting !== 'calendar') {
+          await route.fulfill({ status: 500, json: { error: 'Could not save.' } });
+          return;
+        }
+        profile.calendar_format = z
+          .object({ calendarFormat: calendarFormatSchema })
+          .parse(route.request().postDataJSON()).calendarFormat;
+        await route.fulfill({ json: profile });
+      },
+    });
+    await page.goto('/settings');
+    await page.locator(`#${setting}-toggle`).click();
+    if (setting === 'calendar') {
+      await page.locator('#calendar-weekStart').click();
+      await page.locator('#calendar-weekStart-picker button[value="monday"]').click();
+      await page.locator('#calendar-settings button[type=submit]').click();
+    } else {
+      await page.locator('#target-points').fill('32');
+      await page.getByRole('button', { name: 'Save target' }).click();
+    }
+    await started;
+    if (exit !== 'Back') {
+      await page.locator('#settings-close').click();
+      await expect(page.locator('#settings-dialog')).toBeHidden();
+      if (exit === 'Reopen') {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.locator('#target-toggle').click();
+        await expect(page.locator('#target-points')).toBeDisabled();
+      }
+    } else {
+      await page.locator('#settings-back').click();
+      await expect(page.locator('#calendar-toggle')).toBeVisible();
+    }
+    if (setting === 'calendar') {
+      await page.locator('#calendar-toggle').click();
+      await expect(page.locator('#calendar-time')).toBeDisabled();
+    }
+    const response = page.waitForResponse(
+      (r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/profile'),
+    );
+    release();
+    await response;
+    if (setting === 'calendar') {
+      await expect(page.locator('#calendar-time')).toBeEnabled();
+      await expect(page.locator('#calendar-weekStart')).toContainText('Monday');
+    } else if (exit === 'Close') {
+      await expect(page.locator('#sync-message')).toBeVisible();
+      await page.locator('#dismiss-save-error').click();
+      await expect(page.locator('#sync-message')).toBeHidden();
+    } else {
+      await expect(page.locator('#settings-error')).toBeVisible();
+    }
+  });
+}
+
+test('saving browser defaults after a failed initialization reloads Sunday totals', async ({
+  page,
+}) => {
+  const profile = makeProfile({
+    id: 'failed-calendar-init',
+    time_zone: 'America/New_York',
+    calendar_format: null,
+  });
+  const starts: (string | null)[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/calendar') {
+      starts.push(url.searchParams.get('weekStart'));
+    }
+  });
+  await mockBaseRoutes(page, () => profile, {
+    onPatchProfile: async (route) => {
+      const body = z
+        .object({
+          initializeCalendar: z.boolean().optional(),
+          calendarFormat: calendarFormatSchema,
+        })
+        .parse(route.request().postDataJSON());
+      if (body.initializeCalendar) {
+        await route.fulfill({ status: 500, json: { error: 'Could not save.' } });
+        return;
+      }
+      profile.calendar_format = body.calendarFormat;
+      await route.fulfill({ json: profile });
+    },
+  });
+  await page.goto('/settings?month=2026-03');
+  await page.locator('#calendar-toggle').click();
+  expect(starts).toContain('monday');
+  await page.locator('#calendar-settings').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => starts).toContain('sunday');
 });

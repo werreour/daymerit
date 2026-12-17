@@ -36,6 +36,7 @@ export type BotMessageKey =
   | 'signInAlreadyDeclined'
   | 'agreement'
   | 'acceptTerms'
+  | 'acceptTermsShort'
   | 'activityHelp'
   | 'requestFailed'
   | 'rateLimited'
@@ -104,6 +105,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'This sign-in was declined.',
     agreement:
       'To create your Daymerit account, read the Terms of use and Privacy notice. Tap below to agree to the Terms and confirm you have read the Privacy notice. Then send the activity you want to record.',
+    acceptTermsShort: 'I agree',
     acceptTerms: 'I agree and have read the notice',
     activityHelp:
       'Tell me what you did and I’ll log it using your scoring guide. You can also change scoring rules, edit entries, or remove them. To sign in to the website, open its Telegram link.',
@@ -158,6 +160,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: '此登录已被拒绝。',
     agreement:
       '创建 Daymerit 账户前，请阅读使用条款和隐私声明。点击下方按钮即表示您同意使用条款并确认已阅读隐私声明。之后请发送您想记录的活动。',
+    acceptTermsShort: '同意',
     acceptTerms: '同意条款并确认已阅读声明',
     activityHelp:
       '告诉我您想记录什么，我会根据您的评分指南保存。您也可以修改规则、编辑或删除记录。要登录网站，请打开网站提供的Telegram链接。',
@@ -210,6 +213,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Este acceso fue rechazado.',
     agreement:
       'Para crear tu cuenta de Daymerit, lee las condiciones de uso y el aviso de privacidad. Pulsa el botón para aceptar las condiciones y confirmar que has leído el aviso. Después, envía la actividad que quieras registrar.',
+    acceptTermsShort: 'Acepto',
     acceptTerms: 'Acepto y he leído el aviso',
     activityHelp:
       'Dime qué quieres registrar. Usaré tu guía de puntos para guardarlo. También puedes cambiar reglas, editar o eliminar registros. Para acceder a la web, abre su enlace de Telegram.',
@@ -266,6 +270,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Cette connexion a été refusée.',
     agreement:
       'Pour créer votre compte Daymerit, lisez les conditions d’utilisation et la notice de confidentialité. Appuyez ci-dessous pour accepter les conditions et confirmer avoir lu la notice. Envoyez ensuite l’activité que vous souhaitez enregistrer.',
+    acceptTermsShort: 'J’accepte',
     acceptTerms: 'J’accepte et j’ai lu la notice',
     activityHelp:
       'Dites-moi ce que vous souhaitez enregistrer. J’utiliserai votre barème pour le sauvegarder. Vous pouvez aussi modifier les règles et les activités, ou supprimer des activités. Pour accéder au site, ouvrez son lien Telegram.',
@@ -322,6 +327,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Este acesso foi recusado.',
     agreement:
       'Para criar sua conta no Daymerit, leia os Termos de uso e o Aviso de privacidade. Toque abaixo para aceitar os termos e confirmar que leu o aviso. Depois, envie a atividade que quer registrar.',
+    acceptTermsShort: 'Concordo',
     acceptTerms: 'Aceito os termos e li o aviso',
     activityHelp:
       'Me conte o que você quer registrar. Vou calcular os pontos de acordo com seu guia. Você também pode mudar as regras, editar registros ou excluir atividades. Para entrar no site, abra o link do Telegram que aparece lá.',
@@ -376,6 +382,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Этот вход отклонён.',
     agreement:
       'Чтобы создать аккаунт Daymerit, прочитайте условия использования и политику конфиденциальности. Нажмите кнопку, чтобы принять условия и подтвердить, что вы прочитали политику. Затем напишите, какое занятие хотите записать.',
+    acceptTermsShort: 'Принимаю',
     acceptTerms: 'Принимаю условия, политика прочитана',
     activityHelp:
       'Пишите, что хотите зафиксировать. Я подберу правило оценки и сохраню запись. Можно менять правила, исправлять и удалять записи. Для входа на сайт откройте ссылку Telegram на сайте.',
@@ -431,6 +438,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Diese Anmeldung wurde abgelehnt.',
     agreement:
       'Lies die Nutzungsbedingungen und die Datenschutzhinweise, um dein Daymerit-Konto zu erstellen. Tippe unten, um den Bedingungen zuzustimmen und zu bestätigen, dass du die Hinweise gelesen hast. Sende dann die Aktivität, die du eintragen möchtest.',
+    acceptTermsShort: 'Ich stimme zu',
     acceptTerms: 'Ich stimme zu und habe die Hinweise gelesen',
     activityHelp:
       'Sag mir, was du erfassen möchtest. Ich verwende deine Punkteregeln zum Speichern. Du kannst auch Regeln ändern und Einträge bearbeiten oder entfernen. Öffne zum Anmelden den Telegram-Link der Website.',
@@ -488,6 +496,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'このログインは拒否されました。',
     agreement:
       'Daymerit のアカウントを作成するには、利用規約とプライバシー通知をお読みください。下のボタンを押すと、利用規約に同意し、通知を読んだことを確認できます。その後、記録したい活動を送信してください。',
+    acceptTermsShort: '同意する',
     acceptTerms: '規約に同意し、通知を読みました',
     activityHelp:
       '記録したいことを教えてください。スコアガイドを使って保存します。ルールの変更や記録の編集・削除もできます。サイトへのログインには、サイトのTelegramリンクを開いてください。',
@@ -545,6 +554,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Questo accesso è stato rifiutato.',
     agreement:
       'Per creare il tuo account Daymerit, leggi i termini di utilizzo e l’informativa sulla privacy. Tocca qui sotto per accettare i termini e confermare di aver letto l’informativa. Poi invia l’attività che vuoi registrare.',
+    acceptTermsShort: 'Accetto',
     acceptTerms: 'Accetto e ho letto l’informativa',
     activityHelp:
       'Dimmi cosa vuoi registrare. Userò la tua guida ai punti per salvarlo. Puoi anche cambiare le regole, modificare o rimuovere attività. Per accedere al sito, apri il suo link Telegram.',
@@ -601,6 +611,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     signInAlreadyDeclined: 'Цей вхід відхилено.',
     agreement:
       'Щоб створити обліковий запис Daymerit, прочитайте умови використання та політику конфіденційності. Натисніть кнопку, щоб прийняти умови й підтвердити, що ви прочитали політику. Потім напишіть, яке заняття хочете записати.',
+    acceptTermsShort: 'Погоджуюся',
     acceptTerms: 'Приймаю умови, політику прочитано',
     activityHelp:
       'Пишіть, що хочете зафіксувати. Я застосую ваш довідник балів і збережу запис. Також можна змінювати правила, редагувати й видаляти записи. Для входу на сайт відкрийте його посилання для Telegram.',

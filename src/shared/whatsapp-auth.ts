@@ -1,3 +1,4 @@
+import oldGreetings from './i18n/whatsapp-legacy.json' with { type: 'json' };
 import { normalizeLanguage, SUPPORTED_LANGUAGES, type LanguageCode } from './i18n/languages.js';
 import greetings from './i18n/whatsapp-auth.json' with { type: 'json' };
 
@@ -29,13 +30,18 @@ export function validWhatsAppUrl(link: string) {
   return Boolean(text && encodedPrefixes.has(text));
 }
 
-// Brazilian copy replaced the original Portuguese greeting. Honor both on outstanding links.
-const oldPortuguese = [greetings.pt[0], 'O meu código de verificação é'];
-for (const separator of ['. ', ' 👋 ']) {
-  const old = oldPortuguese.join(separator);
-  greetingPrefixes.add(normalizeGreeting(old));
-  encodedPrefixes.add(encodeURIComponent(`${old}\n`));
-  encodedPrefixes.add(encodeURIComponent(`${old}\ndm_auth_`));
+// Keep outstanding links valid when translations change.
+for (const parts of oldGreetings) {
+  for (const separator of ['. ', ' 👋 ']) {
+    const old = parts.join(separator);
+    greetingPrefixes.add(normalizeGreeting(old));
+    encodedPrefixes.add(encodeURIComponent(`${old}\n`));
+    encodedPrefixes.add(encodeURIComponent(`${old}\ndm_auth_`));
+  }
+}
+
+export function whatsappGreetingLanguage(text: string) {
+  return SUPPORTED_LANGUAGES.find((code) => text.startsWith(greeting(code)));
 }
 
 // Older WhatsApp Web links sometimes lost the emoji or replaced it with U+FFFD.

@@ -19,6 +19,8 @@ interface Props {
   profile: Profile;
   close: () => void;
   onError: (error: unknown) => void;
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
 }
 
 const example = new Date('2026-12-31T00:00:00Z');
@@ -138,16 +140,15 @@ function browserPreview(zone: string, format: CalendarFormat) {
     zoneName(localZone).split('/').at(-1),
     options.date[local.date],
     times[local.time],
-    `${t('Week starts on')} ${options.weekStart[local.weekStart]}`,
+    t(local.weekStart === 'monday' ? 'Week starts on Monday' : 'Week starts on Sunday'),
   ].join(' · ');
   return { zone: localZone, format: local, description, different };
 }
 
-function useCalendarDraft({ profile, open, close, onError }: Props) {
+function useCalendarDraft({ profile, open, close, onError, saving, setSaving }: Props) {
   const saved = profile.calendar_format ?? browserCalendarFormat();
   const [draft, setDraft] = useState<{ zone: string; format: CalendarFormat } | null>(null);
   const { zone, format } = draft ?? { zone: profile.time_zone ?? browserTimeZone(), format: saved };
-  const [saving, setSaving] = useState(false);
   const lifetime = useAbortLifetime(open);
   const formatChanged =
     !profile.calendar_format || formatFields.some((key) => saved[key] !== format[key]);
@@ -162,21 +163,21 @@ function useCalendarDraft({ profile, open, close, onError }: Props) {
     try {
       await sessionStore.saveProfile({
         expectedAccount: profile.id,
-        signal,
         ...(formatChanged ? { calendarFormat: format } : {}),
         ...(zoneChanged ? { timeZone: zone } : {}),
       });
+      // A committed save belongs to the account even if the user already went Back.
+      // An unset format loads Monday-based totals, even on a Sunday-first browser.
+      if (zoneChanged || (profile.calendar_format?.weekStart ?? 'monday') !== format.weekStart) {
+        void sessionStore.refresh();
+      }
       if (!signal.aborted) {
-        if (zoneChanged || (profile.calendar_format?.weekStart ?? 'monday') !== format.weekStart) {
-          void sessionStore.refresh();
-        }
         close();
       }
     } catch (error) {
-      if (!signal.aborted) {
-        onError(error);
-        setSaving(false);
-      }
+      onError(error);
+    } finally {
+      setSaving(false);
     }
   };
   return { zone, format, dirty, saving, save, setDraft };

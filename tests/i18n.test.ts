@@ -72,6 +72,7 @@ const EXPECTED_LOCALES: Readonly<Record<LanguageCode, string>> = {
 };
 
 const BOT_KEYS: readonly BotMessageKey[] = [
+  'acceptTermsShort',
   'signInTitle',
   'siteLabel',
   'requestedAtLabel',

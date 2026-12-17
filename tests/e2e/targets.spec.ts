@@ -182,4 +182,14 @@ test('a failed target save preserves the draft for retry', async ({ page, reques
     'aria-pressed',
     'true',
   );
+
+  await page.unroute('**/api/profile');
+  const retry = page.waitForResponse(
+    (result) => result.request().method() === 'PATCH' && result.url().endsWith('/api/profile'),
+  );
+  await section.getByRole('button', { name: 'Save target' }).click();
+  const saved = await retry;
+  expect(saved.status()).toBe(200);
+  expect(await saved.json()).toMatchObject({ target: { period: 'month', points: 500 } });
+  await expect(page.locator('#settings-error')).toBeHidden();
 });

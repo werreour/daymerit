@@ -21,11 +21,12 @@ export async function approval(
   },
   challenge: string,
   decision?: string,
+  fallbackLanguage = 'en',
 ) {
   const { env, client, senderId } = turn;
   const adapt = (copy: string) =>
     copy.replaceAll('Telegram', senderId.startsWith('dc:') ? 'Discord' : 'WhatsApp');
-  let lang = 'en';
+  let lang = fallbackLanguage;
   try {
     const result = await inspectTelegramAuth(env, challenge, senderId);
     lang = result.metadata.uiLanguage || lang;

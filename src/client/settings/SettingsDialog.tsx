@@ -403,7 +403,20 @@ const pageTitles = {
   index: 'Settings',
 } as const;
 
+// The dialog body unmounts on Close. Keep pending saves scoped to the account
+// outside it so reopening cannot overwrite a change that is still in flight.
+function usePendingSave(account: string) {
+  const [owner, setOwner] = useState<string | null>(null);
+  return {
+    saving: owner === account,
+    setSaving: (pending: boolean) =>
+      setOwner((current) => (pending ? account : current === account ? null : current)),
+  };
+}
+
 interface SettingsDialogContentProps {
+  calendarSave: ReturnType<typeof usePendingSave>;
+  targetSave: ReturnType<typeof usePendingSave>;
   page: SettingsPage;
   navigate: (page: SettingsPage) => void;
   profile: Profile | null;
@@ -420,6 +433,7 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
   const languageDetailsRef = useRef<HTMLDetailsElement>(null);
   const deleteDetailsRef = useRef<HTMLDetailsElement>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  const preferenceError = sessionStore.preferenceError.value;
   const accountLifetime = useAbortLifetime(true);
   const openLifetime = useAbortLifetime(open);
 
@@ -434,6 +448,12 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
   );
   const clearError = useCallback(() => setErrorKey(null), []);
   useLayoutEffect(clearError, [props.page, clearError]);
+  const saving = props.calendarSave.saving || props.targetSave.saving;
+  useLayoutEffect(() => {
+    if (saving) {
+      clearError();
+    }
+  }, [saving, clearError]);
   const languageState = useLanguagePersistence({
     accountId: profile?.id ?? null,
     onError: showError,
@@ -452,11 +472,23 @@ function useSettingsDialogState(props: SettingsDialogContentProps) {
     deleteState.resetDelete,
   );
 
+  useLayoutEffect(() => {
+    if (open && preferenceError) {
+      setErrorKey(preferenceError);
+      sessionStore.preferenceError.value = null;
+    }
+  }, [open, preferenceError]);
+
   return {
     languageDetailsRef,
     deleteDetailsRef,
     errorKey,
     accountLifetime,
+    showSaveError: (error: unknown) => {
+      if (profile && sessionStore.profile.peek()?.id === profile.id && !isAbortError(error)) {
+        sessionStore.preferenceError.value = errorMessage(error);
+      }
+    },
     showError,
     languageState,
     exportState,
@@ -515,10 +547,34 @@ function Preferences({
   );
 }
 
+function PreferenceForms({
+  profile,
+  open,
+  page,
+  navigate,
+  onError,
+  calendarSave,
+  targetSave,
+}: Pick<
+  SettingsDialogContentProps,
+  'open' | 'page' | 'navigate' | 'calendarSave' | 'targetSave'
+> & {
+  profile: Profile;
+  onError: (error: unknown) => void;
+}) {
+  const fields = { profile, open, onError };
+  if (page === 'calendar') {
+    return <CalendarSettings {...fields} {...calendarSave} close={() => navigate('index')} />;
+  }
+  if (page === 'target') {
+    return <TargetSettings {...fields} {...targetSave} />;
+  }
+  return null;
+}
+
 function SettingsDialogContent(props: SettingsDialogContentProps) {
   const { profile, language, open, page, navigate } = props;
   const state = useSettingsDialogState(props);
-
   return (
     <>
       <SettingsHeading
@@ -533,17 +589,7 @@ function SettingsDialogContent(props: SettingsDialogContentProps) {
           <ConnectionChoices profile={profile} />
         </div>
       )}
-      {profile && page === 'calendar' && (
-        <CalendarSettings
-          open={open}
-          profile={profile}
-          onError={state.showError}
-          close={() => navigate('index')}
-        />
-      )}
-      {profile && page === 'target' && (
-        <TargetSettings profile={profile} open={open} onError={state.showError} />
-      )}
+      {profile && <PreferenceForms {...props} profile={profile} onError={state.showSaveError} />}
       <div hidden={page !== 'index'} class={styles.index}>
         {!profile && (
           <LanguageSection
@@ -670,6 +716,8 @@ export function SettingsDialog() {
   const signingOut = sessionStore.signingOut.value;
   const accountKey = profile?.id ?? 'signed-out';
 
+  const calendarSave = usePendingSave(accountKey);
+  const targetSave = usePendingSave(accountKey);
   const { sheetRef, page, navigate, reset } = useSettingsPages(
     settingsOpen,
     accountKey,
@@ -694,6 +742,8 @@ export function SettingsDialog() {
       onAfterClose={reset}
     >
       <SettingsDialogContent
+        calendarSave={calendarSave}
+        targetSave={targetSave}
         key={accountKey}
         page={page}
         navigate={navigate}
