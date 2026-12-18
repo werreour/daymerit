@@ -4,6 +4,7 @@ import {
   BOT_FIND_EVENTS_LIMIT,
   BOT_FIND_EVENTS_RANGE_MAX_LIMIT,
 } from '../src/server/models/bot.js';
+import { BotStore } from '../src/server/models/bot.js';
 import type { ModelItem } from '../src/server/use-cases/bot/ai-types.js';
 import {
   compactTurnState,
@@ -14,7 +15,11 @@ import {
   WRITE_RECEIPT_BYTES,
   utf8Bytes,
 } from '../src/server/use-cases/bot/state-budget.js';
-import { botToolCallSchema } from '../src/server/use-cases/bot/tool-definitions.js';
+import {
+  advertisedBotTools,
+  telegramTools,
+  botToolCallSchema,
+} from '../src/server/use-cases/bot/tool-definitions.js';
 import { parse } from '../src/shared/schemas.js';
 import { createTestBotService, fixture, sqlRow, type TestReply } from './support.js';
 
@@ -27,6 +32,125 @@ test('large event confirmations fit the reserved state space and retain link dat
   });
   assert.ok(jsonUtf8Bytes(output) <= WRITE_RECEIPT_BYTES);
   assert.deepEqual(JSON.parse(output), { event, quantity: 1 });
+});
+
+test('the compatibility release advertises only rule-based writes, including batches', () => {
+  for (const tools of [advertisedBotTools, telegramTools]) {
+    assert.doesNotMatch(JSON.stringify(tools), /oneOffPoints/);
+  }
+});
+
+test('one-off totals including zero are idempotent and never change the guide', async () => {
+  const { env, sqlite } = fixture();
+  try {
+    const { bot, profile } = await createTestBotService(env, '123');
+    const store = new BotStore(env, profile.id);
+    const turnId = 'one-off';
+    const { rubric } = await bot.openTurn({ id: turnId, chatId: 'chat', text: 'Log these once' });
+    const args = {
+      title: 'Appointment',
+      date: '2026-12-09',
+      time: '15:30',
+      context: '',
+      description: '',
+      ruleId: null,
+      quantity: 1,
+      rubricVersion: rubric.version,
+      unitPoints: null,
+      scoreReason: null,
+    };
+    const add = async (callId: string, fields: object) =>
+      (await bot.runTool(
+        parse(botToolCallSchema, {
+          turnId,
+          callId,
+          name: 'add_event',
+          args: { ...args, ...fields },
+        }),
+      )) as TestReply;
+    await assert.rejects(add('unknown', { ruleId: 'missing' }), {
+      message: 'Add a matching rule to the scoring guide first.',
+    });
+    for (const oneOffPoints of [0, 7, -4]) {
+      const result = await add(String(oneOffPoints), { oneOffPoints });
+      assert.equal((await store.readActivity(result.event.id))?.points, oneOffPoints);
+      assert.deepEqual(await add(String(oneOffPoints), { oneOffPoints }), result);
+    }
+    for (const [index, invalid] of [
+      {},
+      { oneOffPoints: null },
+      { oneOffPoints: 0, quantity: 2 },
+      { oneOffPoints: 0, ruleId: 'walk' },
+      { oneOffPoints: 4, unitPoints: 2 },
+      { oneOffPoints: 1000 },
+      { oneOffPoints: 1.5 },
+    ].entries()) {
+      await assert.rejects(add(`invalid-${index}`, invalid), { status: 400 });
+    }
+    await assert.rejects(add('stale', { oneOffPoints: 0, rubricVersion: rubric.version + 1 }), {
+      status: 409,
+    });
+    assert.deepEqual(await store.readGuide(), rubric);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('checkpoint retries reuse the receipt for both rule formats and mixed batches', async () => {
+  const { env, sqlite } = fixture();
+  try {
+    const { bot } = await createTestBotService(env, '123');
+    const id = 'checkpoint';
+    const { rubric } = await bot.openTurn({ id, chatId: 'chat', text: 'Walk' });
+    const { runTool } = await import('../src/server/use-cases/bot/tool-execution.js');
+    const invoke = (name: string, callId: string, args: object) =>
+      runTool(
+        bot,
+        id,
+        { type: 'function_call', name, call_id: callId, arguments: JSON.stringify(args) },
+        true,
+      );
+    const guide = (await invoke('update_rubric', 'guide', {
+      version: rubric.version,
+      document: {
+        notes: '',
+        rules: [{ id: 'walk', title: 'Walk', unit: 'walk', criteria: 'A walk', points: 3 }],
+      },
+    })) as TestReply;
+    const old = {
+      ruleId: 'walk',
+      quantity: 1,
+      rubricVersion: guide.version,
+      unitPoints: null,
+      scoreReason: null,
+      context: '',
+      description: '',
+      date: '2026-12-15',
+      time: '12:00',
+      title: 'Walk',
+    };
+    const current = { ...old, oneOffPoints: null };
+    const saved = await invoke('add_event', 'first', old);
+    assert.deepEqual(await invoke('add_event', 'first', current), saved);
+    const batch = {
+      actions: [
+        { name: 'add_event', args: current },
+        {
+          name: 'add_event',
+          args: { ...current, ruleId: null, oneOffPoints: 0, title: 'Appointment' },
+        },
+      ],
+    };
+    const receipt = await invoke('batch_events', 'batch', batch);
+    assert.deepEqual(await invoke('batch_events', 'batch', batch), receipt);
+    const row = sqlRow(
+      sqlite.prepare('SELECT COUNT(*) AS count, SUM(points) AS total FROM events').get(),
+    );
+    assert.equal(row.count, 3);
+    assert.equal(row.total, 6);
+  } finally {
+    sqlite.close();
+  }
 });
 
 describe('bot store', () => {

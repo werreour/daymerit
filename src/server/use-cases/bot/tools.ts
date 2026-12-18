@@ -1,5 +1,6 @@
 import { periodStats } from './period-stats.js';
 import { fail } from '../../../shared/errors.js';
+import type { Guide } from '../../../shared/schemas.js';
 import { scoreForRule } from '../../../shared/rubric.js';
 import { formatDateTimeInZone } from '../../../shared/time-zone.js';
 import { validateActivity } from '../../core/calendar-input.js';
@@ -36,20 +37,43 @@ function planUpdateRubric(
   };
 }
 
+type AddEventArgs = Extract<BotToolCall, { name: 'add_event' }>['args'];
+
+function eventScore(args: AddEventArgs, rules: Guide['rules']) {
+  if (args.ruleId === null) {
+    if (
+      args.oneOffPoints === undefined ||
+      args.quantity !== 1 ||
+      args.unitPoints !== undefined ||
+      args.scoreReason !== undefined
+    ) {
+      fail('A one-off event requires a single confirmed total and no rule fields.');
+    }
+    return { points: args.oneOffPoints, rule: null };
+  }
+  if (args.oneOffPoints !== undefined) {
+    fail('Choose either a rule or a one-off score.');
+  }
+  const rule = rules.find(({ id }) => id === args.ruleId);
+  if (!rule) {
+    fail('Add a matching rule to the scoring guide first.');
+  }
+  return {
+    points: scoreForRule(rule, args.quantity, args.unitPoints, args.scoreReason),
+    rule: rule.title,
+  };
+}
+
 async function planAddEvent(
   store: BotStore,
-  args: Extract<BotToolCall, { name: 'add_event' }>['args'],
+  args: AddEventArgs,
   operationId: string,
 ): Promise<WritePlan> {
   const currentGuide = await store.readGuide();
   if (currentGuide.version !== args.rubricVersion) {
     fail('Scoring guide changed. Read it again.', 409);
   }
-  const rule = currentGuide.rules.find(({ id }) => id === args.ruleId);
-  if (!rule) {
-    fail('Add a matching rule to the scoring guide first.');
-  }
-  const points = scoreForRule(rule, args.quantity, args.unitPoints, args.scoreReason);
+  const { points, rule } = eventScore(args, currentGuide.rules);
   const context = [args.context, args.scoreReason ? `Scoring: ${args.scoreReason}` : '']
     .filter(Boolean)
     .join('\n\n');
@@ -74,7 +98,7 @@ async function planAddEvent(
         points: data.points,
         version: 1,
       },
-      rule: rule.title,
+      rule,
       quantity: args.quantity,
     },
   };

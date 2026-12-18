@@ -126,6 +126,15 @@ const addEventTool = defineBotTool(
   }),
 );
 
+// Read both checkpoint formats before any Worker starts writing one-off calls.
+// Keep the advertised schema unchanged until this reader is the rollback version.
+const replayAddEvent = addEventTool.callSchema.extend({
+  args: addEventTool.schema.extend({
+    ruleId: addEventTool.schema.shape.ruleId.nullable(),
+    oneOffPoints: optionalModelField(eventFields.points).optional(),
+  }),
+});
+
 const editEventTool = defineBotTool(
   'edit_event',
   'Edit a specific event only at the owner request. First find it. Points may be changed only if explicitly requested or recalculated using an applicable rubric rule. Preserve the event’s existing language unless the owner explicitly asks to change it or keep it multilingual. Preserve fields not requested.',
@@ -174,7 +183,7 @@ export const botToolCallSchema = z.discriminatedUnion('name', [
   updateRubricTool.callSchema,
   findEventsTool.callSchema,
   periodStatsTool.callSchema,
-  addEventTool.callSchema,
+  replayAddEvent,
   editEventTool.callSchema,
   deleteEventTool.callSchema,
   setTimeZoneTool.callSchema,
@@ -217,18 +226,21 @@ export const advertisedBotTools = botToolList.map(({ name, description, schema }
   parameters: toStrictJsonSchema(schema),
 }));
 
-export const eventBatch = z.strictObject({
-  actions: z
-    .array(
-      z.discriminatedUnion('name', [
-        addEventTool.callSchema.omit({ turnId: true, callId: true }),
-        editEventTool.callSchema.omit({ turnId: true, callId: true }),
-        deleteEventTool.callSchema.omit({ turnId: true, callId: true }),
-      ]),
-    )
-    .min(2)
-    .max(6),
-});
+function batchSchema(add: typeof replayAddEvent | typeof addEventTool.callSchema) {
+  return z.strictObject({
+    actions: z
+      .array(
+        z.discriminatedUnion('name', [
+          add.omit({ turnId: true, callId: true }),
+          editEventTool.callSchema.omit({ turnId: true, callId: true }),
+          deleteEventTool.callSchema.omit({ turnId: true, callId: true }),
+        ]),
+      )
+      .min(2)
+      .max(6),
+  });
+}
+export const eventBatch = batchSchema(replayAddEvent);
 
 const telegramActions = [
   ...advertisedBotTools,
@@ -243,7 +255,7 @@ const telegramActions = [
     name: 'batch_events',
     description:
       'Save 2–6 related, independent event changes together. Follow the individual tool rules. Find existing events before edits or removals. Each action commits separately. Check every result and never replay successful actions.',
-    parameters: toStrictJsonSchema(eventBatch),
+    parameters: toStrictJsonSchema(batchSchema(addEventTool.callSchema)),
   },
 ];
 

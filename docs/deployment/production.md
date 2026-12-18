@@ -15,6 +15,10 @@ Deploy applies migrations before uploading the Worker. Rehearse each intermediat
 2. Once every consumer can handle the new format, switch producers and writers. Backfill in bounded, restartable batches if needed. Keep retries idempotent.
 3. Remove old fields, formats and bindings in a later release only after verifying that old clients, queued work, retries and the rollback version no longer depend on them.
 
+### Bot scoring checkpoints
+
+Deploy the compatibility release first. It accepts both the original rule-based calls and calls carrying `oneOffPoints`, including inside `batch_events`. It still advertises only the original format. Verify that all consumers run this version before enabling one-off writes in a separate release. After enabling them, roll back only to a version that understands both formats. An older Worker could reject a pending call before checking its receipt and cause a duplicate entry.
+
 ## Decide what the release needs
 
 | Situation                                        | Before running Deploy                                                                                                                                           |
