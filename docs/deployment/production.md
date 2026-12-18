@@ -3,16 +3,26 @@ title: Release to production
 description: Check the release candidate, prepare the database, run the production workflow and verify the live installation.
 ---
 
-Production serves real accounts. Only the [GitHub Deploy workflow](github-actions.md) may apply production migrations. It runs them before uploading code. Never clone or export user data, including for verification or recovery tests. Schedule any necessary write pause and review the candidate **before** dispatching.
+Production serves real accounts. Only the [GitHub Deploy workflow](github-actions.md) may apply production migrations. It runs them before uploading code. Never clone or export user data, including for verification or recovery tests. Review the candidate **before** dispatching.
+
+## Keep production online
+
+Every deployment must preserve service availability. Keep the site, APIs, bots, webhook deliveries, queue consumers and scheduled jobs running during checks, migrations, rollout and verification. Do not install a maintenance page, block traffic or disable schedules for a release.
+
+Deploy applies migrations before uploading the Worker. Rehearse each intermediate state with synthetic data, including the running Worker on the upgraded schema, cached clients, queued messages and retries. If any step would interrupt service, split the change across deployments.
+
+1. Add compatible schema changes and deploy readers and consumers that accept both formats. Keep producing the old format.
+2. Once every consumer can handle the new format, switch producers and writers. Backfill in bounded, restartable batches if needed. Keep retries idempotent.
+3. Remove old fields, formats and bindings in a later release only after verifying that old clients, queued work, retries and the rollback version no longer depend on them.
 
 ## Decide what the release needs
 
-| Situation                                        | Before running Deploy                                                                                                                                            |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First release to an empty D1                     | Confirm the account, exact database name and UUID, and that no application data exists. The initial schema counts as pending migrations.                         |
-| Existing installation with no pending migrations | Confirm the database's applied migration history and compatibility with the intended Worker. Leave `backup_ready` unchecked if there are no pending migrations.  |
-| Existing installation with pending migrations    | Verify D1 Time Travel metadata, rehearse on synthetic data, assess compatibility and arrange any necessary write pause and drain before checking `backup_ready`. |
-| Unsure what a previous run changed               | [Inspect migration and Worker state](recovery.md#after-migrations-started) before selecting a candidate.                                                         |
+| Situation                                        | Before running Deploy                                                                                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First release to an empty D1                     | Confirm the account, exact database name and UUID, and that no application data exists. The initial schema counts as pending migrations.                        |
+| Existing installation with no pending migrations | Confirm the database's applied migration history and compatibility with the intended Worker. Leave `backup_ready` unchecked if there are no pending migrations. |
+| Existing installation with pending migrations    | Verify D1 Time Travel metadata, rehearse on synthetic data, verify compatibility at every step and split incompatible changes before dispatch.                  |
+| Unsure what a previous run changed               | [Inspect migration and Worker state](recovery.md#after-migrations-started) before selecting a candidate.                                                        |
 
 The confirmation records the operator's decision. It does not export data, pause requests or perform recovery. An unchecked box blocks production when the helper finds pending migrations. Review migration filenames and contents independently. A previous release record alone cannot tell you whether another process applied SQL.
 
@@ -34,10 +44,10 @@ git ls-files 'migrations/*.sql'
 A new empty database has no `d1_migrations` table yet. If it is missing on an existing installation, verify the target and schema history before proceeding. Follow [D1 recovery and upgrades](../operations/backups-and-upgrades.md) for the applicable migrations. Keep the matching Worker version, release SHA and D1 bookmark in the restricted release record. Validate migration behavior only with synthetic fixtures.
 
 :::caution[Upgrading through 0022–0026]
-[Pause writes](../operations/backups-and-upgrades.md#plan-the-write-pause) and drain background work. Keep the release verification probes reachable. Existing browser sessions and pending logins will be invalidated. Pending email changes must restart. Tell users to sign in again. Older code lacks the new approval checks. Read the [cutover notes](../operations/backups-and-upgrades.md#upgrading-across-migrations-00220026) before proceeding.
+Earlier Workers lack the new approval checks. Prepare a [compatible upgrade path](../operations/backups-and-upgrades.md#upgrading-across-migrations-00220026) before dispatch. Existing sessions and pending logins expire. Tell users to sign in again and restart pending email changes.
 :::
 
-For [messenger and calendar migrations 0032–0034](../operations/backups-and-upgrades.md#messenger-and-calendar-migrations-00320034), plan a write pause and drain messenger jobs. Check active Discord chats as well as webhooks.
+Upgrade from 0031 through [messenger and calendar migrations 0032–0034](../operations/backups-and-upgrades.md#messenger-and-calendar-migrations-00320034) with traffic and background jobs running. The previous Worker can keep writing throughout this upgrade.
 
 ## Run production
 
@@ -47,7 +57,7 @@ Watch **target**, **check** and **publish**. Confirm that the pinned SHA and mig
 
 ## Verify the live service
 
-Before resuming writes, verify the Worker version, D1 binding, applied migrations, active queues, cron schedules and build ID. Check the target's public endpoint with your actual hostname.
+After rollout, verify the Worker version, D1 binding, applied migrations, active queues, cron schedules and build ID. Check the target's public endpoint with your actual hostname.
 
 ```sh
 curl -fsS https://calendar.example.org/version.json
@@ -59,4 +69,4 @@ curl -fsS https://calendar.example.org/version.json
 - Exercise calendar changes, scoring and integrations with synthetic fixtures in isolation. Keep production release checks to public endpoints, configuration and operational metadata.
 - Watch Workers Logs, queue backlogs and dead letters. See [delivery troubleshooting](../operations/troubleshooting.md) for a missing email or delayed Telegram reply.
 
-Record the deployed SHA, build ID, URL and any migration or recovery notes. Production releases leave preview data untouched. If verification fails, keep any required write pause in place and use the [recovery guide](recovery.md).
+Record the deployed SHA, build ID, URL and any migration or recovery notes. Production releases leave preview data untouched. If verification fails, use the [recovery guide](recovery.md).

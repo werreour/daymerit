@@ -20,7 +20,9 @@ These instructions apply throughout this repository. Read the relevant [architec
 - Bind the account in trusted server code before calling models/tools. MCP and bot tools describe **what**, never **whose** data to access. Never accept model-selected account IDs.
 - Events are identified by `(user_id, id)`. Scope every read, mutation, cursor, revision, receipt, and export to the authenticated account.
 - Use Drizzle for ordinary queries; keep explicit SQL when atomic claims, fencing, batches, or query plans make it clearer. Preserve bounded indexed queries and keyset pagination; do not add offset/history scans.
-- Add forward migrations. Never edit applied migrations. Rehearse upgrades on isolated synthetic fixtures and check Worker compatibility and write-pause requirements.
+- Design every production deployment for zero downtime. Keep the site, APIs, bots, webhooks, queues and scheduled jobs available through checks, migrations and rollout. Never put the service into maintenance mode for a deployment.
+- Keep old and new Workers, cached clients and in-flight work compatible at every step. Deploy compatible readers and queue consumers before changing writers and producers. Preserve retries and idempotency. Split incompatible changes across multiple deployments, removing old formats only after old clients, messages and retries can no longer use them.
+- Add forward migrations. Never edit applied migrations. Rehearse upgrades with synthetic fixtures, including old and new code operating across each migration. Verify recovery readiness before dispatch.
 - Keep public application CSS inline at build time. The app service worker hard-caches only public shell/assets; APIs, auth, OAuth, MCP, and webhook responses stay network-only.
 - A release generation changes through the existing fingerprint/reset flow. Do not revalidate cached HTML or scripts on every navigation.
 

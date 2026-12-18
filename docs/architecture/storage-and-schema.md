@@ -87,7 +87,7 @@ Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models
 
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
 
-Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a D1 Time Travel check, synthetic rehearsal and brief write pause. See [D1 recovery and upgrades](../operations/backups-and-upgrades.md).
+Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a D1 Time Travel check, synthetic rehearsal and an intermediate Worker compatible with both keys. See [D1 recovery and upgrades](../operations/backups-and-upgrades.md).
 
 ## Migration `0019` (`user_targets`, Additive)
 
@@ -111,7 +111,7 @@ The same batch creates a localized delivery record for the former email address 
 
 Migration `0022_session_ownership.sql` recreates `browser_sessions` empty. All browsers must sign in again, including browsers awaiting Telegram confirmation. The replacement table requires an existing owner and approval timestamp for approved rows. Owner deletion cascades to sessions. Indexes and the link-protection trigger are restored. Calendars, guides and account records are preserved.
 
-Migration `0023_identity_approvals_and_mail.sql` introduces the approval and outbox tables, records the source address of email changes and invalidates outstanding single-address change links. Email changes and removals retire approvals and stale queued delivery requests. Deploy the matching Worker and queue bindings together during a write pause, after checking Time Travel metadata and rehearsing with synthetic fixtures. Earlier Workers can bypass the new confirmation protocol.
+Migration `0023_identity_approvals_and_mail.sql` introduces the approval and outbox tables, records the source address of email changes and invalidates outstanding single-address change links. Email changes and removals retire approvals and stale queued delivery requests. Prepare compatible approval handlers and queue consumers before migrating. Check Time Travel metadata and rehearse each stage with synthetic fixtures. Earlier Workers can bypass the new confirmation protocol.
 
 ## Migrations `0024` through `0026` for delivery, preview and retention
 

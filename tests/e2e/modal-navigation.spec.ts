@@ -185,3 +185,63 @@ test('a transient Telegram status error retries polling without resending the op
   expect(polls).toBe(2);
   expect(operations).toBe(1);
 });
+
+for (const viaSettings of [false, true]) {
+  test(`Messengers returns in place to Connections from ${viaSettings ? 'Settings' : 'the calendar'}`, async ({
+    page,
+  }) => {
+    await mockBaseRoutes(page, () => makeProfile({ id: 'transition-test' }));
+    await page.goto('/');
+    if (viaSettings) {
+      await page.locator('#settings-trigger').click();
+      await page.locator('#settings-connections-link').click();
+    } else {
+      await page.locator('#connections-trigger').click();
+    }
+    const open = page.locator('#connect-channel-messengers');
+    await expect(open).toBeVisible();
+    const surface = page.locator(viaSettings ? '#settings-dialog' : '#connections-dialog');
+    const settle = () =>
+      page.evaluate(async () => {
+        await document.activeViewTransition?.finished;
+      });
+    await page.evaluate(() => {
+      document.addEventListener('animationstart', (event) => {
+        if (['guide-enter', 'guide-return'].includes(event.animationName)) {
+          const root = document.documentElement;
+          root.dataset.motion = `${(root.dataset.motion ?? '') + event.animationName} `;
+        }
+      });
+      document.addEventListener('transitionrun', (event) => {
+        if (
+          event.propertyName === 'transform' &&
+          event.target instanceof HTMLElement &&
+          event.target.matches('[role="dialog"][data-sheet-open="true"]') &&
+          document.documentElement.dataset.motion
+        ) {
+          document.documentElement.dataset.sheetMoved = 'true';
+        }
+      });
+    });
+    for (const back of ['button', 'history']) {
+      await open.click();
+      const button = page.locator('#assistant-screen header > button');
+      await expect(button).toBeVisible();
+      await settle();
+      if (back === 'button') {
+        await button.click();
+      } else {
+        await page.goBack();
+      }
+      await expect(open).toBeVisible();
+      await settle();
+      await expect(surface).toBeInViewport();
+      await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+      expect(await page.locator('html').getAttribute('data-sheet-moved')).toBeNull();
+    }
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-motion',
+      'guide-enter guide-return guide-enter guide-return ',
+    );
+  });
+}

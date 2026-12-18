@@ -163,6 +163,11 @@ function AssistantScreenContent() {
   const channel = navState.route.channel ?? 'mcp';
   const backLabel = guideReturnMode === 'calendar' ? 'Back to calendar' : 'Back to Connections';
   const sectionRef = useRef<HTMLElement>(null);
+  // Remember how this page opened across profile refreshes and tab switches.
+  const snapshotEntry = useRef(
+    navState.previous?.modal === 'connections' &&
+      typeof document.startViewTransition === 'function',
+  );
   const [pageError, setPageError] = useState<string | null>(null);
   const clearPageError = useCallback(() => setPageError(null), []);
   const showPageError = useCallback((error: unknown) => {
@@ -189,7 +194,12 @@ function AssistantScreenContent() {
   }, []);
 
   return (
-    <section ref={sectionRef} id="assistant-screen" class={cx(assistantScreen, 'assistant-screen')}>
+    <section
+      ref={sectionRef}
+      data-snapshot-entry={snapshotEntry.current || undefined}
+      id="assistant-screen"
+      class={cx(assistantScreen, 'assistant-screen')}
+    >
       <ConnectChannelView
         channel={channel}
         navState={navState}

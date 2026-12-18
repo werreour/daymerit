@@ -47,7 +47,7 @@ const press = (id: string) => ({
   type: 'interactive',
   interactive: { type: 'button_reply', button_reply: { id } },
 });
-function setup() {
+function setup(typingResponse?: () => Response) {
   const harness = createHarness();
   const { env, sqlite } = harness;
   handles.push(sqlite);
@@ -61,6 +61,7 @@ function setup() {
     XAI_API_KEY: 'mock',
   });
   const sent: string[] = [];
+  const typing: unknown[] = [];
   const queue: unknown[] = [];
   const ai: string[] = [];
   env.SCORING_QUEUE = {
@@ -110,6 +111,11 @@ function setup() {
     }
     assert.equal(path, 'https://graph.facebook.com/v27.0/123/messages');
     assert.equal(init?.redirect, 'manual');
+    const payload: unknown = JSON.parse(body);
+    if (payload && typeof payload === 'object' && 'status' in payload) {
+      typing.push(payload);
+      return typingResponse?.() ?? Response.json({ success: true });
+    }
     sent.push(body);
     return Response.json({ messages: [{ id: 'm' }] });
   };
@@ -165,6 +171,7 @@ function setup() {
   return {
     ...harness,
     sent,
+    typing,
     queue,
     deliver,
     submit,
@@ -263,6 +270,7 @@ test('failed delivery callbacks expose only numeric error codes and never trigge
     await q.deliver(value);
     assert.deepEqual(warning.mock.calls, [['WhatsApp delivery rejected', { codes: [131031] }]]);
     assert.equal(q.sent.length, 0);
+    assert.equal(q.typing.length, 0);
     assert.equal(q.queue.length, 0);
   } finally {
     warning.mockRestore();
@@ -284,7 +292,33 @@ test('WhatsApp verifies callbacks and ignores foreign accounts, wrong senders, g
   await q.submit('d', { ...text('Hello'), group_id: 'test' });
   await q.submit('e', { ...text('Hello'), timestamp: String(timestamp() - 86401) });
   assert.equal(q.sent.length, 0);
+  assert.equal(q.typing.length, 0);
   assert.equal(q.queue.length, 0);
+});
+
+function typingFor(messageId: string) {
+  return {
+    messaging_product: 'whatsapp',
+    status: 'read',
+    message_id: messageId,
+    typing_indicator: { type: 'text' },
+  };
+}
+
+test('WhatsApp shows typing once for help and still replies if Meta rejects the indicator', async () => {
+  const q = setup(() =>
+    Response.json({ error: { code: 10, message: 'private details' } }, { status: 400 }),
+  );
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    await q.submit('wamid.help', text('/help'));
+    await q.submit('wamid.help', text('/help'));
+    assert.deepEqual(q.typing, [typingFor('wamid.help')]);
+    assert.equal(q.sent.length, 1);
+    assert.deepEqual(warning.mock.calls, [['WhatsApp typing rejected', { status: 400, code: 10 }]]);
+  } finally {
+    warning.mockRestore();
+  }
 });
 
 test('registration consent is bound to the sender, registration and queued deliveries deduplicate', async () => {
@@ -300,12 +334,14 @@ test('registration consent is bound to the sender, registration and queued deliv
   await q.submit('three', press(consent));
   assert.equal(count(), 1);
   assert.equal(q.sent.length, 3);
+  assert.deepEqual(q.typing, ['one', 'two', 'three'].map(typingFor));
   await q.submit('four', text('Add my walk'));
   await q.submit('four', text('Add my walk'));
   assert.equal(q.queue.length, 2);
   assert.equal(await q.run(0), true);
   assert.equal(await q.run(1), true);
   assert.equal(q.ai.length, 1);
+  assert.deepEqual(q.typing.slice(3), [typingFor('four')]);
   assert.match(q.sent.at(-1) ?? '', /Add my walk/);
   assert.equal(
     q.sqlite.prepare('SELECT payload FROM scoring_work WHERE payload IS NOT NULL').all().length,
@@ -581,6 +617,7 @@ test('WhatsApp preview requires an explicit phone and ignores all other senders'
   q.env.WHATSAPP_ADMIN_PHONE = '15551000000';
   await q.submit('ignored', text('hello'), secret, '15551000001');
   assert.equal(q.sent.length, 0);
+  assert.equal(q.typing.length, 0);
   await q.submit('allowed', text('hello'));
   assert.ok(q.sent.length);
 });
@@ -608,6 +645,7 @@ test('preview admits an additional phone and rechecks it for queued messages and
   await q.submit('wrong', text('Hello'), secret, '1555100000');
   await q.submit('opaque', { ...text('Hello'), from: undefined, from_user_id: 'US.test' });
   assert.equal(q.sent.length, 0);
+  assert.equal(q.typing.length, 0);
   await q.submit('original', text('Hello'));
   assert.ok(q.sent.length);
   await q.submit('link', text(`Daymerit ${challenge}`), secret, extra);

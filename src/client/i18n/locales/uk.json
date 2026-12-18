@@ -387,7 +387,7 @@
   "Confirm in Discord": "Підтвердити в Discord",
   "Continue with Discord": "Продовжити через Discord",
   "Open Daymerit in Discord": "Відкрити Daymerit у Discord",
-  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "Виберіть «Повідомлення» й надішліть /start. Після 15 хвилин без повідомлень надішліть /start ще раз.",
+  "Open the chat, type / and select /start from the command list. Repeat after 15 minutes of inactivity.": "Відкрийте чат, введіть / і виберіть /start зі списку команд. Після 15 хвилин без повідомлень повторіть цей крок.",
   "Open Discord": "Відкрити Discord",
   "Verify an email before disconnecting Discord.": "Підтвердьте пошту перед відключенням Discord.",
   "Discord is not configured.": "Discord не налаштовано.",

@@ -674,7 +674,8 @@ function useSettingsPages(open: boolean, account: string, connections: boolean) 
   // Keep the current page rendered through the sheet's exit animation.
   useLayoutEffect(() => {
     if (open) {
-      previous.current = 'index';
+      // The route transition already includes the restored sheet.
+      previous.current = navigationStore.returningToConnections.peek() ? 'connections' : 'index';
       setPage('index');
     }
   }, [account, open]);
@@ -734,7 +735,11 @@ export function SettingsDialog() {
       sheetRef={sheetRef}
       onEscape={page === 'index' ? handleClose : () => navigate('index')}
       open={settingsOpen}
-      immediate={Boolean(oauthRequest) || navigationStore.isGuide.value}
+      immediate={
+        Boolean(oauthRequest) ||
+        navigationStore.isGuide.value ||
+        navigationStore.returningToConnections.value
+      }
       useCloseWatcher={!urlOpen}
       className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
       ariaLabelledBy={page === 'connections' ? 'connections-title' : 'settings-title'}

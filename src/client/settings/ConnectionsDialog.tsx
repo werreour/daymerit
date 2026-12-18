@@ -46,7 +46,9 @@ export function ConnectionsDialog() {
     <ModalSheet
       id="connections-dialog"
       open={connectionsOpen}
-      immediate={Boolean(oauthRequest) || !profile || isGuide}
+      immediate={
+        Boolean(oauthRequest) || !profile || isGuide || navigationStore.returningToConnections.value
+      }
       className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
       ariaLabelledBy="connections-title"
       resetKey={profile?.id ?? 'signed-out'}

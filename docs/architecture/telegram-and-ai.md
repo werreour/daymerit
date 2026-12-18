@@ -27,7 +27,7 @@ For identity, the adapter hashes the business account ID together with the busin
 
 Opaque message IDs map to negative receipt numbers. The shared queue preserves per-account order across both messengers. Each has its own conversation and introduction state. Both support tool progress, follow-ups, voice, and a PNG recap with a separate reflection. A WhatsApp reply uses native formatting and visible link destinations. Unlinking cancels outstanding work for that identity. Operator reports remain restricted to the existing owner authentication methods.
 
-Migration `0032_whatsapp.sql` copies existing daily counters into a replacement table to widen its channel constraint, then adds a nullable voice preference. Apply it before enabling the new Worker. The old channel values remain valid after the upgrade. [Pause writes and drain jobs](../operations/backups-and-upgrades.md#plan-the-write-pause) while replacing the table. Keep WhatsApp disabled until the queue consumer understands both delivery formats.
+Migration `0032_whatsapp.sql` copies existing daily counters into a replacement table to widen its channel constraint, then adds a nullable voice preference. Apply it before enabling the new Worker. The old channel values remain valid after the upgrade. Keep webhooks and queue workers running [during the upgrade](../operations/backups-and-upgrades.md#messenger-and-calendar-migrations-00320034). Keep WhatsApp disabled until the queue consumer understands both delivery formats.
 
 ## Telegram webhook authentication and admission
 

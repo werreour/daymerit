@@ -421,14 +421,11 @@ function initialRoute(env: NavigationEnvironment): Route {
   return parseRoute(env.getUrl(), new Map());
 }
 
-function canViewTransition(
-  env: NavigationEnvironment,
-  animate: boolean,
-  fromGuide: boolean,
-  toGuide: boolean,
-) {
-  // Animate the live guide on entry so Back can receive taps immediately.
-  if (!animate || !fromGuide || toGuide || env.prefersReducedMotion()) {
+function canViewTransition(env: NavigationEnvironment, animate: boolean, from: Route, to: Route) {
+  // Keep the first-day guide live on entry for immediate Back taps.
+  const enterFromSheet = from.modal === 'connections' && to.screen === 'connect';
+  const leavingGuide = from.screen === 'connect' && to.screen !== 'connect';
+  if (!animate || !(enterFromSheet || leavingGuide) || env.prefersReducedMotion()) {
     return false;
   }
   if (env === defaultEnv) {
@@ -465,6 +462,10 @@ export class NavigationStore {
   readonly isGuide = computed(
     () => this.session.isAuthenticated.value && this.navState.value.route.screen === 'connect',
   );
+  readonly returningToConnections = computed(() => {
+    const { route, previous } = this.navState.value;
+    return route.modal === 'connections' && previous?.screen === 'connect';
+  });
   readonly panelOpen = computed(
     () =>
       this.session.isAuthenticated.value &&
@@ -590,7 +591,7 @@ export class NavigationStore {
       this.navState.value = {
         route: nextRoute,
         previous:
-          prev.route.screen === 'connect'
+          fromGuide && nextRoute.modal !== 'connections'
             ? undefined
             : { ...context, eventId: event?.id ?? context.eventId },
         animate: options.animate,
@@ -599,7 +600,7 @@ export class NavigationStore {
       };
     };
 
-    if (!canViewTransition(this.env, options.animate, fromGuide, toGuide)) {
+    if (!canViewTransition(this.env, options.animate, previousRoute, nextRoute)) {
       applyUpdate();
       if (reopenConnections) {
         this.flushReopenConnections();

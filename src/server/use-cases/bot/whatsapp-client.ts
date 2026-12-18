@@ -173,7 +173,14 @@ export class WhatsAppClient {
       void this.post(
         { status: 'read', message_id: messageId, typing_indicator: { type: 'text' } },
         signal,
-      ).catch(() => undefined);
+      ).catch((error: unknown) => {
+        if (error instanceof WhatsAppError) {
+          console.warn('WhatsApp typing rejected', { status: error.status, code: error.code });
+        } else if (!controller.signal.aborted) {
+          console.warn('WhatsApp typing unavailable', { timeout: signal.aborted });
+        }
+      });
+      // Meta clears the indicator on reply or after 25 seconds.
       timer = setTimeout(refresh, 20000);
     };
     return {

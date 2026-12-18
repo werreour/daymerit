@@ -461,7 +461,9 @@ function MessengerRow({
       </div>
       {connected && channel === 'discord' && directUrl && (
         <p class={styles.accountEmptyValue}>
-          {t('Choose Message and send /start. After 15 minutes of inactivity, send /start again.')}
+          {t(
+            'Open the chat, type / and select /start from the command list. Repeat after 15 minutes of inactivity.',
+          )}
         </p>
       )}
       {hint && (

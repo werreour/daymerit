@@ -27,7 +27,7 @@ A green **Quality** run does not mean the application was released. To confirm a
 - [Configure email delivery](self-hosting/email-delivery.md) and [troubleshoot sign-in, queues and browser updates](operations/troubleshooting.md).
 - Review the [security model](operations/security-model.md) and [limits and budgets](reference/limits.md). Daymerit processes account data on the server. It has no end-to-end encryption or offline sync of private records.
 
-Operators arrange any required write pause. Keep recovery in Cloudflare and never copy user data. See [messenger deployment](deployment/preview.md#messenger-apps). To test locally, follow the setup guide for [WhatsApp](self-hosting/local-development.md#local-whatsapp-test-number) or [Discord](self-hosting/local-development.md#local-discord-bot).
+Design [production deployments](deployment/production.md#keep-production-online) to keep services available throughout the rollout. Keep recovery in Cloudflare and never copy user data. See [messenger deployment](deployment/preview.md#messenger-apps). To test locally, follow the setup guide for [WhatsApp](self-hosting/local-development.md#local-whatsapp-test-number) or [Discord](self-hosting/local-development.md#local-discord-bot).
 
 ## Integrate and contribute
 

@@ -137,6 +137,17 @@ async function registration(turn: WhatsAppTurn, button: string) {
   ]);
 }
 export async function handleControl(turn: WhatsAppTurn, language?: string) {
+  // Commands and sign-in prompts bypass the scoring queue and its typing loop.
+  const typing = turn.client.typing(turn.message.id);
+  try {
+    typing.start();
+    await respondToControl(turn, language);
+  } finally {
+    typing.stop();
+  }
+}
+
+async function respondToControl(turn: WhatsAppTurn, language?: string) {
   const { message, client } = turn;
   if (message.type === 'text' && looksLikeWhatsAppAuth(message.text.body)) {
     const locale = language ?? whatsappGreetingLanguage(message.text.body);

@@ -188,7 +188,7 @@ function useMountedSheetEffects({
         layer,
         onEscape: () => onEscapeRef.current(),
       });
-      setBackdropInstant(inheritedBackdrop);
+      setBackdropInstant(inheritedBackdrop || immediateRef.current);
       clearSheetInlineStyle(sheet);
       if (immediateRef.current || prefersReducedMotion()) {
         setShown(true);
@@ -291,7 +291,7 @@ function MountedModalSheet({
   const backdropDownRef = useRef(false);
 
   const [shown, setShown] = useState(skipEnterAnimation || immediate || prefersReducedMotion());
-  const [backdropInstant, setBackdropInstant] = useState(false);
+  const [backdropInstant, setBackdropInstant] = useState(immediate && open);
 
   const { onDismissRef, onEscapeRef, onExitedRef, handleSwipeDismiss } = useMountedSheetCallbacks(
     dismissible,

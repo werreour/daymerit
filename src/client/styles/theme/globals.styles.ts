@@ -140,11 +140,15 @@ export const globals = css`
       overflow-x: clip;
     }
 
-    body.assistant-active #assistant-screen > * {
+    body.assistant-active #assistant-screen:not([data-snapshot-entry]) > * {
       animation: guide-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
 
-    :root:has(#first-day-guide)::view-transition-new(root) {
+    :root:has(#assistant-screen[data-snapshot-entry])::view-transition-new(root) {
+      animation: guide-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    :root:has(#connections-dialog, #first-day-guide)::view-transition-new(root) {
       animation: guide-return 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 

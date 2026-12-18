@@ -387,7 +387,7 @@
   "Confirm in Discord": "Confirmar no Discord",
   "Continue with Discord": "Continuar com o Discord",
   "Open Daymerit in Discord": "Abrir o Daymerit no Discord",
-  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "Selecione “Mensagem” e envie /start. Após 15 minutos sem mensagens, envie /start novamente.",
+  "Open the chat, type / and select /start from the command list. Repeat after 15 minutes of inactivity.": "Abra a conversa, digite / e escolha /start na lista de comandos. Repita após 15 minutos de inatividade.",
   "Open Discord": "Abrir o Discord",
   "Verify an email before disconnecting Discord.": "Verifique um e-mail antes de desconectar o Discord.",
   "Discord is not configured.": "O Discord não está configurado.",

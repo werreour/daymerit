@@ -387,7 +387,7 @@
   "Confirm in Discord": "在Discord中确认",
   "Continue with Discord": "使用Discord继续",
   "Open Daymerit in Discord": "在Discord中打开Daymerit",
-  "Choose Message and send /start. After 15 minutes of inactivity, send /start again.": "选择“发消息”，然后发送“/start”。若15分钟内没有新消息，请再次发送“/start”。",
+  "Open the chat, type / and select /start from the command list. Repeat after 15 minutes of inactivity.": "打开聊天窗口，输入“/”，从命令列表中选择“/start”。连续15分钟未发消息后，请重复此操作。",
   "Open Discord": "打开Discord",
   "Verify an email before disconnecting Discord.": "断开Discord前请先验证邮箱。",
   "Discord is not configured.": "未配置Discord。",

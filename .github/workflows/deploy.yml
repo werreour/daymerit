@@ -14,7 +14,7 @@ on:
         required: true
         options: [preview, production]
       backup_ready:
-        description: I verified an empty target or D1 Time Travel, migration compatibility and any required write pause
+        description: I verified an empty target or D1 Time Travel and compatibility throughout the online rollout
         type: boolean
         default: false
 

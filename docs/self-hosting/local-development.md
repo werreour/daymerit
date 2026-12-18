@@ -111,7 +111,7 @@ Built-in safety checks in `scripts/dev/telegram.ts`:
 3. Run `npm run dev` to build the app, apply local migrations and start Wrangler on port 8766. Install `cloudflared` and run `npm run discord:dev` in another terminal. Use the temporary HTTPS URL followed by `/webhook/discord` as the **Interactions Endpoint URL** in General Information. Save it again after restarting the tunnel.
 4. Under **OAuth2 → Redirects**, add `http://127.0.0.1:8766/api/auth/discord/callback`. Use the same host when opening Daymerit. Daymerit uses S256 PKCE without a client secret. If Discord rejects the exchange, check the exact redirect URI and the Public Client setting. Run `npm run discord:commands` for the local test application to register the private `/start`, `/merge` and `/unlink` commands. Run it again when the command list changes.
 5. For an existing calendar, sign in first and select **Connections → Messengers → Discord → Connect**. For a new calendar, choose **Continue with Discord** at sign-in. Authorize the app in Discord. Daymerit requests identity and personal command installation using OAuth2 with PKCE. The original window updates automatically. Complete any registration terms there.
-6. Reopen **Connections → Messengers → Discord → Open** and choose **Message**. Send `/start` in the DM and wait for confirmation before sending text or voice. After 15 minutes without a new message, use **Resume conversation** or `/start` before sending more. Messages sent during the pause are ignored. Starting from the bot and accepting the terms before linking will create a separate account.
+6. Reopen **Connections → Messengers → Discord → Open** and choose **Message**. In the DM, type `/`, select Daymerit’s `/start` from the command list and submit it. Wait for confirmation before sending text or voice. Plain text cannot wake a sleeping bot. After 15 minutes without a new message, use **Resume conversation** or `/start` before sending more. Messages sent during the pause are ignored. Starting from the bot and accepting the terms before linking will create a separate account.
 
 ## Local WhatsApp test number
 
@@ -132,7 +132,8 @@ For repeated tests, use a dedicated Employee system user with access limited to 
 Send `/help` from the allowed recipient and check for a reply in WhatsApp. For an unlinked number, the registration prompt confirms delivery. Leave it unanswered if you plan to link an existing calendar.
 
 - Run `npm run whatsapp:health` for a read-only check. A test account can report `BLOCKED` for business-initiated sends while replies to incoming messages still work.
-- For `WhatsApp delivery failed` with code `10`, check the system user's permissions on **both** the test WhatsApp account and the linked test messaging account. Template access alone does not allow sending. Meta may bundle sending with user management and payment information access on the linked account. Review that scope before granting it.
+- For `Messenger delivery failed` or `WhatsApp typing rejected` with code `10`, check the system user's permissions on **both** the test WhatsApp account and the linked test messaging account. Template access alone does not allow sending. Meta may bundle sending with user management and payment information access on the linked account. Review that scope before granting it.
+- `WhatsApp typing rejected` and `WhatsApp typing unavailable` indicate that the typing request failed. The bot still attempts to reply.
 - For `WhatsApp delivery rejected`, Meta accepted the API call and reported failure later in a status webhook.
 
 See the [account reference](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account) for the health check and error codes.

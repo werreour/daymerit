@@ -57,7 +57,7 @@ Read the helper's progress messages in order. The first message marks the start 
 | Registering private Discord commands      | The Worker is live and GitHub has not recorded the release. On preview, the reset and activation have completed. | Verify the live build and migrations. Retry [command registration](preview.md#messenger-apps) separately with the matching target’s app credentials. A fresh preview Deploy resets preview again. |
 | Record verified candidate and fingerprint | Publication may have finished even if GitHub could not record the release                                        | Compare the live build, database and webhook to the intended candidate before another run.                                                                                                        |
 
-If the live Worker cannot write to the current schema safely, keep writes paused. Release a compatible forward fix through GitHub Deploy. Never migrate production manually or copy user records for diagnosis. Any in-place [D1 recovery](../operations/backups-and-upgrades.md#check-recovery-readiness) requires separate authorization. Restoring an old Worker alone can leave it writing against an incompatible schema.
+If a schema mismatch makes writes unsafe, follow the [incompatible writer recovery procedure](../operations/backups-and-upgrades.md#recovery-with-incompatible-writers) and release a compatible forward fix through GitHub Deploy. Never migrate production manually or copy user records for diagnosis. Any in-place [D1 recovery](../operations/backups-and-upgrades.md#check-recovery-readiness) requires separate authorization. Restoring an old Worker alone can leave it writing against an incompatible schema.
 
 ### First deployment to a new hostname
 

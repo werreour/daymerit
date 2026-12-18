@@ -112,7 +112,7 @@ The release generates the target configuration and builds the support links, leg
 
 Use a trusted `main` in your fork. No configuration commit is necessary. Deploy runs the checks itself. A push can publish the [documentation](docs/deployment/github-pages.md). Releasing the application requires a separate action.
 
-1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). For upgrades through [0022–0026](docs/operations/backups-and-upgrades.md#upgrading-across-migrations-00220026), verify D1 Time Travel, pause writes and drain background work. Users will need to sign in again. For [0032–0034](docs/operations/backups-and-upgrades.md#messenger-and-calendar-migrations-00320034), plan a write pause and drain messenger jobs.
+1. Complete [production checks](docs/deployment/production.md) or [preview setup](docs/deployment/preview.md). Keep production available throughout the release. Split incompatible changes into [compatible deployments](docs/deployment/production.md#keep-production-online). For older installations, check the [upgrade notes](docs/operations/backups-and-upgrades.md#legacy-installations) before dispatch.
 2. Open **Actions → Deploy → Run workflow**. Keep the workflow source on `main` and enter the trusted branch to release.
 3. Choose `preview` or `production`. Confirm `backup_ready` for pending production migrations after verifying the prerequisites, including when creating the schema in an empty D1.
 4. Start the run. Publication proceeds automatically after checks. Check the SHA, build ID and target URL in the summary.
@@ -150,4 +150,4 @@ Scoring guides and new activities follow the account's preferred language when s
 
 ## Updating a fork
 
-Sync your fork, review changes to migrations and bindings, provision any new resources, then run Deploy. Repository variables and environment secrets stay in GitHub. See [production upgrades](docs/deployment/production.md) for recovery and write-pause requirements.
+Sync your fork, review changes to migrations and bindings, provision any new resources, then run Deploy. Repository variables and environment secrets stay in GitHub. See [production upgrades](docs/deployment/production.md) for recovery readiness and compatibility checks.

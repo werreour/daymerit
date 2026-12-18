@@ -54,13 +54,21 @@ The existing row should have a null theme. The integrity check should return `ok
 
 - Add new numbered migrations to [migrations/](https://github.com/werreour/daymerit/tree/main/migrations). Never edit an applied migration.
 - Only [GitHub Actions → Deploy](../deployment/github-actions.md) may apply production migrations. Its **publish** job applies pending SQL before uploading the Worker. Never run production SQL migrations from a workstation or another job.
-- Complete reviews and fixes before dispatch. For pending production migrations, confirm `backup_ready` after checking the empty target or Time Travel metadata, synthetic rehearsal, Worker compatibility and any required write pause. The input records readiness. It never requests a data export. See the [production checklist](../deployment/production.md).
+- Complete reviews and fixes before dispatch. For pending production migrations, confirm `backup_ready` after checking the empty target or Time Travel metadata, synthetic rehearsal, and compatibility throughout the rollout. The input records readiness. It never requests a data export. See the [production checklist](../deployment/production.md).
 
-### Plan the write pause
+### Keep deployments online
 
-Rehearse the maintenance window before dispatch. Stop incoming writes and drain existing work. Account for queue consumers, scheduled jobs and local processes as well as browser, MCP, Shortcuts and all three messenger webhooks. Keep pending Telegram updates for production.
+Follow the [production rollout sequence](../deployment/production.md#keep-production-online). A Time Travel bookmark can be recorded while traffic continues. If an upgrade would break an existing writer or consumer, defer dispatch and ship a compatible intermediate version first.
 
-The publisher needs to fetch `/version.json` and send three non-mutating probes to `POST /webhook`. It expects HTTP 403 for a missing or incorrect webhook secret and HTTP 400 for an authenticated invalid payload. A blanket maintenance page or a block on all webhook requests will fail verification after upload. Keep the pause independent of webhook registration. If you operate a reverse proxy that can inspect request bodies, one option is to forward the publisher's empty object and JSON `null` probes to the Worker for normal validation and temporarily return HTTP 503 for real updates. Daymerit does not provision this proxy. Verify that your ingress supports the required controls and rehearse the pause before scheduling the upgrade. Keep it short. [Telegram limits delivery retries](https://core.telegram.org/bots/api#setwebhook), so a long outage can lose updates.
+### Legacy installations
+
+There is no ready-made online upgrade from before [0018](#upgrading-across-migration-0018) or [0022](#upgrading-across-migrations-00220026). Do not deploy current main directly across those boundaries. Deploy applies every pending migration in the selected revision before it uploads the Worker. An intermediate branch must use the current release tooling and package format, include migration history only up to the safe boundary, and ship a Worker that supports both schemas and all pending work. Test each stage on synthetic data. Defer the upgrade until those releases are available and reviewed.
+
+### Recovery with incompatible writers
+
+These precautions apply only to incident recovery when a Worker cannot safely handle the schema, queued work or active connections. Planned rollbacks must keep the service online and retain compatible consumers. Prefer a compatible forward fix. If recovery requires isolating a writer, restrict the interruption to affected operations and preserve pending updates.
+
+The publisher needs to fetch `/version.json` and send three non-mutating probes to `POST /webhook`. It expects HTTP 403 for a missing or incorrect webhook secret and HTTP 400 for an authenticated invalid payload. A blanket maintenance page or a block on all webhook requests will fail verification after upload. Keep the pause independent of webhook registration. If you operate a reverse proxy that can inspect request bodies, one option is to forward the publisher's empty object and JSON `null` probes to the Worker for normal validation and temporarily return HTTP 503 for real updates. Daymerit does not provision this proxy. Verify that your ingress supports the required controls and rehearse recovery on synthetic fixtures. Keep it short. [Telegram limits delivery retries](https://core.telegram.org/bots/api#setwebhook), so a long outage can lose updates.
 
 For Discord, block new interactions at `/webhook/discord`, including Start and Resume. Existing chats receive messages through the outbound Gateway socket. Each accepted message restarts its 15-minute idle timer. Leave the current Worker running until all chats expire and the Durable Object alarm closes the last socket. Verify the idle close and absence of new work with aggregate telemetry. A fixed wait from the start of maintenance is insufficient. If traffic continues or you cannot confirm the drain, defer the rollback. Rehearse this sequence with synthetic chats in `tests/discord.test.ts`. Block `/webhook/whatsapp` separately. Keep the verification probes described above reachable.
 
@@ -70,22 +78,15 @@ For Discord, block new interactions at `/webhook/discord`, including Start and R
 
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `PRIMARY KEY (id)` to `PRIMARY KEY (user_id, id)` and recreates all `events` indexes and revision/summary triggers.
 
-### Why a Write Pause Is Required
+### Compatibility across primary key changes
 
 Older Worker versions execute `INSERT INTO events ... ON CONFLICT(id) DO NOTHING`. After migration `0018` changes the primary key to `(user_id, id)`, SQLite rejects `ON CONFLICT(id)` because `(id)` is no longer a unique constraint. Conversely, new Worker code using `ON CONFLICT(user_id, id)` fails against a pre-`0018` schema.
 
-Because `scripts/release/deploy.ts` does **not** establish a maintenance window, follow this manual sequence when upgrading an existing pre-`0018` production database:
-
-1. **Rehearse the upgrade** with synthetic fixtures, the migration and the compatible Worker build.
-2. **Pause every writer** at the production ingress: browser APIs, MCP, Telegram webhook, and any local polling processes. Pausing only Telegram is insufficient. Preserve pending Telegram updates; do not use `drop_pending_updates`. Drain in-flight requests and bot operations before continuing.
-3. **Verify the D1 Time Travel bookmark** inside the write pause using metadata only.
-4. **Run GitHub Deploy** while traffic remains paused. Its **publish** job migrates D1 and uploads the compatible Worker.
-5. **Verify migration status and Worker version** before restoring traffic. If verification fails, keep writes paused and follow the [recovery procedure](#check-recovery-readiness).
-6. **Restore traffic and verify** public health checks, queues and webhook status. Deploy registers the webhook. Use the [production webhook helper](../deployment/local-release.md#finish-production-webhook-registration) only if registration still needs to finish.
+Do not upgrade directly across this boundary with an incompatible Worker. Prepare an intermediate release whose event writes work with both key layouts. Rehearse both layouts and duplicate handling with synthetic fixtures. Verify the D1 Time Travel bookmark and use GitHub Deploy for the schema change only after compatible writers are live. Verify the Worker, migration status, queues and webhook before retiring the compatibility code.
 
 ## Upgrading Across Migration `0019`
 
-Migration [0019_point_targets.sql](https://github.com/werreour/daymerit/blob/main/migrations/0019_point_targets.sql) is strictly additive: it creates the `user_targets` table with `ON DELETE CASCADE` to `users(id)` and **no backfill**, and does not rebuild existing tables. Accounts without a row read the default `20/day` (`usesDefaultTarget: true`), so `0019` does not require the table-rebuild write pause required for `0018`.
+Migration [0019_point_targets.sql](https://github.com/werreour/daymerit/blob/main/migrations/0019_point_targets.sql) is strictly additive: it creates the `user_targets` table with `ON DELETE CASCADE` to `users(id)` and **no backfill**, and does not rebuild existing tables. Accounts without a row read the default `20/day` (`usesDefaultTarget: true`), so older Workers remain compatible.
 
 ## Upgrading Across Migration `0020`
 
@@ -97,7 +98,7 @@ Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/m
 
 ## Upgrading across migrations 0022–0026
 
-These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) require a coordinated cutover. Verify Time Travel readiness and rehearse with synthetic fixtures. Provision both queues and their dead-letter queues in the correct environment. [Pause writes](#plan-the-write-pause), including webhook traffic, and drain old work before dispatching Deploy. All browser sessions and pending logins will be invalidated. Pending email changes must restart. Resume traffic only after verifying the matching Worker, bindings and generation. An older Worker lacks the new approval checks. If the release fails, keep writes paused and follow the [recovery procedure](#check-recovery-readiness).
+These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) invalidate existing sessions and pending logins. Pending email changes must restart. An older Worker lacks the new approval checks. Before upgrading a legacy installation, prepare intermediate releases that enforce the approval rules, provision both queues and their dead-letter queues, and support pending jobs from the previous release. Verify Time Travel readiness and rehearse each stage with synthetic fixtures. Defer the upgrade if any intermediate state would bypass approvals or interrupt service.
 
 Monitor the daily 03:00 UTC handler, queue backlog and dead letters. Cleanup saturation logs indicate that eligible rows remain for later passes. Preview deployment intentionally clears application rows and changes the generation after verification.
 
@@ -119,7 +120,7 @@ On rollback, reset the browser shell at `/?reset-sw=1` to match the Worker. In p
 
 GitHub Deploy creates `telegram_introductions` and two triggers before publishing the Worker. No write pause or session reset is required. Existing accounts receive the introduction on their next eligible Telegram message. Unlinking or moving a Telegram identity closes pending confirmations.
 
-For a planned rollback across this release, [pause incoming Telegram updates](#plan-the-write-pause), preserve pending updates and keep the deployment probes reachable. Stop any local pollers for this installation. Let the current Worker drain the scoring queue and verify that no unfinished `scoring_work` remains before switching versions. An older Worker cannot process queued audio or resume a partially completed batch safely. It ignores the introduction table and cannot act on pending confirmations.
+Keep the current consumer for planned rollbacks. During emergency recovery with an incompatible consumer, [isolate incoming Telegram updates](#recovery-with-incompatible-writers), preserve pending updates and keep the deployment probes reachable. Stop any local pollers for this installation. Let the current Worker drain the scoring queue and verify that no unfinished `scoring_work` remains before switching versions. An older Worker cannot process queued audio or resume a partially completed batch safely. It ignores the introduction table and cannot act on pending confirmations.
 
 Deploy runs the publisher from the dispatch commit on `main`. Its package checks require the renderer, four font modules and the matching Wrangler rules. Selecting a branch built before this release fails those checks. Prepare a reviewed rollback commit on `main` that reverts the incompatible application and release tooling together. Keep the applied migration file and its schema intact. Dispatch Deploy from that commit with `main` as the application branch. Verify the Worker, queues and webhook before restoring traffic.
 
@@ -139,8 +140,8 @@ Prefer self-service deletion in Settings. If that is unavailable, verify ownersh
 
 ## Messenger and calendar migrations 0032–0034
 
-Migrations 0032 and 0034 rebuild the daily usage table to accept additional channels. Plan a write pause and drain pending jobs before the upgrade so usage counters and queued requests remain consistent. Migration 0033 adds nullable calendar preferences. Weeks still start on Monday after the upgrade. The browser supplies the initial date and time formats. Users can choose Sunday in Settings, which changes the dates included in weekly totals.
+Migrations 0032 and 0034 rebuild the daily usage table to accept additional channels. Both retain the existing columns, counters and channel values. The Worker serving schema 0031 remains compatible after each migration, so keep requests, queues and scheduled jobs running. Migration 0033 adds nullable calendar preferences. Weeks still start on Monday after the upgrade. The browser supplies the initial date and time formats. Users can choose Sunday in Settings, which changes the dates included in weekly totals.
 
-Rehearse on synthetic fixtures. For production, check the D1 identity, migration list and Time Travel bookmark, then use the Deploy workflow. Check counters for each channel in the rehearsal. Keep a Worker compatible with all new channel values, the Discord Durable Object export and its binding when rolling back code. Before rolling back, [pause inbound traffic and let active Discord chats expire](#plan-the-write-pause). Let the current Worker drain `scoring_work`. Older consumers cannot handle negative delivery IDs. Do not replay old table definitions over new data.
+Rehearse on synthetic fixtures. For production, check the D1 identity, migration list and Time Travel bookmark, then use the Deploy workflow. Check counters for each channel in the rehearsal. Keep a Worker compatible with all new channel values, the Discord Durable Object export and its binding when rolling back code. Only in emergency recovery with incompatible consumers, [isolate affected messaging channels and let active Discord chats expire](#recovery-with-incompatible-writers). Let the current Worker drain `scoring_work`. Older consumers cannot handle negative delivery IDs. Do not replay old table definitions over new data.
 
 After a rollback, open `/?reset-sw=1` to load the shell that matches the Worker. A cached client that requests Sunday weeks can otherwise show incorrect totals at month boundaries against a Monday-only Worker. After an upgrade, use the same reset if an older tab cannot display a WhatsApp or Discord confirmation.
