@@ -64,6 +64,9 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
   const botUrl = consentUrl(baseURL);
   const profile = makeProfile({
     id: 'messenger-user',
+    telegramBotUsername: 'TestBot',
+    whatsappBotPhone: '15550102030',
+    whatsapp: { implemented: true, linked: false },
     language: 'en',
     telegram: { id: '123' },
     discord: { implemented: true, linked: false, botId: '123456789012345678' },
@@ -98,7 +101,8 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
   await expect(page.locator('#voice-language')).toBeFocused();
   const consent = page.waitForEvent('popup');
   const chat = page.getByRole('link', { name: 'Open Daymerit in Discord' });
-  await expect(chat).toHaveCount(0);
+  await expect(chat).toHaveAttribute('href', 'https://discord.com/users/123456789012345678');
+  await expect(page.locator('#discord-account-state')).toHaveText('Not connected');
   await page.locator('#link-discord').click();
   const popup = await consent;
   await expect(popup).toHaveURL(botUrl);
@@ -111,6 +115,16 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(chat).toHaveAttribute('href', 'https://discord.com/users/123456789012345678');
   await expect(page.locator('#messengers-settings')).toContainText('/start');
+  for (const selector of ['a[id$="-open-bot"]', 'button[id^="link-"]']) {
+    const columns = await page.locator(`#messengers-settings ${selector}`).evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { x, width } = button.getBoundingClientRect();
+        return [x, width];
+      }),
+    );
+    expect(columns).toHaveLength(3);
+    expect(columns).toEqual([columns[0], columns[0], columns[0]]);
+  }
   await page.reload();
   const openChat = page.waitForEvent('popup');
   await chat.click();
@@ -201,7 +215,11 @@ test('Discord approval shows a profile refresh failure in the open guide', async
   const popup = await consent;
   await popup.close();
   await expect(page.locator('#connect-page-error')).toBeVisible({ timeout: 8000 });
-  await expect(page.getByRole('link', { name: 'Open Daymerit in Discord' })).toHaveCount(0);
+  await expect(page.locator('#discord-account-state')).toHaveText('Not connected');
+  await expect(page.getByRole('link', { name: 'Open Daymerit in Discord' })).toHaveAttribute(
+    'href',
+    'https://discord.com/users/123456789012345678',
+  );
 });
 
 test('Discord link review points to the bot and keeps polling after consent', async ({

@@ -1,5 +1,6 @@
 import { previewConfigured } from './preview.js';
 import { whatsappAuthUrl } from '../../shared/whatsapp-auth.js';
+import { previewWhatsAppPhones } from '../../shared/whatsapp-preview.js';
 import { telegramAuthUrl } from '../../shared/config.js';
 import { fail } from '../../shared/errors.js';
 import type { Env } from './types.js';
@@ -49,9 +50,11 @@ export function whatsappConfig(env: Env) {
     WHATSAPP_PHONE_NUMBER: phone,
     WHATSAPP_BUSINESS_ACCOUNT_ID: businessId,
   } = env;
+  const previewPhones =
+    env.DEPLOY_ENV === 'preview' ? previewWhatsAppPhones(env.WHATSAPP_ADMIN_PHONE) : undefined;
   if (
-    (env.DEPLOY_ENV === 'preview' &&
-      (!previewConfigured(env) || !/^[1-9]\d{6,14}$/.test(env.WHATSAPP_ADMIN_PHONE ?? ''))) ||
+    previewPhones === null ||
+    (previewPhones && !previewConfigured(env)) ||
     !token ||
     !secret ||
     !verify ||
@@ -66,7 +69,16 @@ export function whatsappConfig(env: Env) {
   ) {
     return null;
   }
-  return { token, secret, verify, phoneId, phone, businessId, key: env.XAI_API_KEY };
+  return {
+    token,
+    secret,
+    verify,
+    phoneId,
+    phone,
+    businessId,
+    key: env.XAI_API_KEY,
+    ...(previewPhones && { previewPhones }),
+  };
 }
 
 export type WhatsAppConfig = NonNullable<ReturnType<typeof whatsappConfig>>;

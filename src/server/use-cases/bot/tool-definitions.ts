@@ -1,4 +1,4 @@
-import { recapSchema } from './ai-types.js';
+import { confirmedChanges, recapSchema } from './ai-types.js';
 import { z } from 'zod';
 import { eventCursorSchema, isoDateSchema } from '../../../shared/calendar-api.js';
 import { eventFields, guide, type EventInput } from '../../../shared/schemas.js';
@@ -38,6 +38,7 @@ export interface BotTurnPayload {
 
 export interface BotRoutePayload {
   productHelp?: boolean | undefined;
+  calendarLookup?: boolean | undefined;
   id: string;
   threadId?: string | null | undefined;
   language: string;
@@ -246,6 +247,19 @@ const telegramActions = [
   },
 ];
 
+const confirmationFields = toStrictJsonSchema(
+  z.strictObject({
+    confirmation: z
+      .string()
+      .max(700)
+      .nullable()
+      .describe(
+        'Null unless the immediately preceding tool saved a change. Then give one short message confirming that result with inline links, including any batch failures.',
+      ),
+    confirmedChanges,
+  }),
+);
+
 // One stable schema across steps. A confirmation travels with the next
 // call so progress needs no additional model request. The runner removes
 // it before validating the action and requires a successful prior receipt.
@@ -254,14 +268,9 @@ export const telegramTools = telegramActions.map((tool) => ({
   parameters: {
     ...tool.parameters,
     properties: {
-      confirmation: {
-        type: ['string', 'null'],
-        maxLength: 700,
-        description:
-          'Null unless the immediately preceding tool saved a change. Then give one short message confirming that result with inline links, including any batch failures.',
-      },
+      ...confirmationFields.properties,
       ...tool.parameters.properties,
     },
-    required: ['confirmation', ...tool.parameters.required],
+    required: [...confirmationFields.required, ...tool.parameters.required],
   },
 }));

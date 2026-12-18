@@ -1,7 +1,7 @@
 import { supportedLanguageOrName } from '../../../shared/i18n/languages.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type { Ai, ModelItem, OpenedTurn, RoutedTurn, Routing } from './ai-types.js';
-import { routeSchema } from './ai-types.js';
+import { confirmedChanges, routeSchema } from './ai-types.js';
 import { botText, scopeReply } from './language.js';
 import type { BotService } from './service.js';
 import {
@@ -21,7 +21,13 @@ import { telegramErrorCode } from './telegram-client.js';
 import { checkpointTelegramDelivery, plainTelegramReply } from './telegram-reply.js';
 import { recapContract, recapInstructions, unpackRecap } from './statistics-reply.js';
 import { statisticsForReply, type Statistics } from './statistics-card.js';
-import { changeLinks, receiptLinks, writes } from './write-receipts.js';
+import {
+  changeLinks,
+  claimsMatchReceipts,
+  receiptLinks,
+  writes,
+  type Receipts,
+} from './write-receipts.js';
 import {
   createXai,
   DEFAULT_XAI_MODEL,
@@ -95,6 +101,7 @@ interface TurnContext {
   id: string;
   message: string;
   productHelp?: boolean;
+  calendarLookup?: boolean;
   deadline: number;
   bot: BotService;
   ai: Ai;
@@ -108,6 +115,7 @@ async function resolveRouting(context: TurnContext, opened: OpenedTurn): Promise
   if (opened.turn.thread_id) {
     return {
       productHelp: opened.turn.routing?.productHelp,
+      calendarLookup: opened.turn.routing?.calendarLookup,
       inScope: true,
       threadId: opened.turn.thread_id,
       language: opened.turn.routing?.language || opened.profile?.language || 'en',
@@ -168,11 +176,15 @@ async function routeTurn(
     return { refused };
   }
   context.productHelp = routing.productHelp === true;
+  context.calendarLookup = Boolean(
+    context.telegram && !context.productHelp && opened.profile?.time_zone && routing.calendarLookup,
+  );
   const routed = await context.bot.routeTurn({
     id: context.id,
     threadId: opened.turn.thread_id || routing.threadId,
     language: routing.language,
     productHelp: context.productHelp,
+    calendarLookup: context.calendarLookup,
   });
   context.language =
     supportedLanguageOrName(routed.thread.language) ?? opened.profile?.language ?? 'en';
@@ -308,16 +320,22 @@ function checkpointedReply(state: ModelItem[]): string | null {
   return outputText({ output: trailing }) || null;
 }
 
-function takeConfirmation(calls: ModelItem[]) {
+function takeConfirmation(calls: ModelItem[], pending: Receipts) {
   let confirmation = '';
   for (const call of calls) {
     const args = parseJsonObject(call.arguments);
-    if (!args || !('confirmation' in args)) {
+    if (!args || !('confirmation' in args || 'confirmedChanges' in args)) {
       continue;
     }
-    const { confirmation: text, ...rest } = args;
+    const { confirmation: text, confirmedChanges: claims, ...rest } = args;
     call.arguments = JSON.stringify(rest);
-    if (typeof text === 'string' && text.length <= 700) {
+    const parsed = confirmedChanges.safeParse(claims);
+    if (
+      typeof text === 'string' &&
+      text.length <= 700 &&
+      parsed.data?.length &&
+      claimsMatchReceipts(pending, parsed.data)
+    ) {
       confirmation ||= text.trim();
     }
   }
@@ -358,11 +376,29 @@ async function notifyProgress(context: TurnContext, state: ModelItem[], text: st
   await checkpointTelegramDelivery(() => context.bot.saveState({ id: context.id, state }));
 }
 
+function draftCorrection(context: TurnContext, state: ModelItem[], claims?: string[]) {
+  if (claims?.length && !claimsMatchReceipts(writes(state), claims)) {
+    return '\nYour previous draft claimed changes without matching successful tool results. Check the original request and current receipts. Never repeat a saved action. Only perform outstanding changes explicitly authorized by the user. If anything is unclear, ask. Report only completed actions.';
+  }
+  // The router identifies a clear lookup but never selects dates or tools.
+  // Allow the assistant to explain errors after a failed lookup.
+  const lookedUp = state.some(
+    (item) =>
+      item.type === 'function_call' &&
+      (item.name === 'find_events' || item.name === 'period_stats'),
+  );
+  if (context.calendarLookup && !lookedUp) {
+    return '\nYou tried to finish a calendar lookup without reading the calendar. Call period_stats for an overall recap or find_events for a specific question. Never repeat a write or send a progress announcement.';
+  }
+  return '';
+}
+
 async function runModelSteps(
   context: TurnContext,
   instructions: string,
   state: ModelItem[],
 ): Promise<string> {
+  let correction = '';
   // Persist model calls before executing them, and replay missing tool receipts after a crash.
   for (let step = 0; step < MAX_MODEL_STEPS; step++) {
     if (Date.now() > context.deadline) {
@@ -387,13 +423,17 @@ async function runModelSteps(
     const recap = statistics && recapContract(statistics.period);
     // A statistics read is not a terminal action. The assistant may still
     // need to complete another explicit request before composing the recap.
-    const response = await context.ai.respond({
-      instructions: recap ? `${instructions}\n${recapInstructions()}` : instructions,
-      input: state,
-      ...(recap ? { text: { format: recap.format } } : {}),
-      ...(context.productHelp ? {} : { tools: available, parallel_tool_calls: false }),
-      max_output_tokens: 2000,
-    });
+    const response = await context.ai.respond(
+      {
+        instructions:
+          (recap ? `${instructions}\n${recapInstructions()}` : instructions) + correction,
+        input: state,
+        ...(recap ? { text: { format: recap.format } } : {}),
+        ...(context.productHelp ? {} : { tools: available, parallel_tool_calls: false }),
+        max_output_tokens: 2000,
+      },
+      context.telegram && !recap ? 'messenger' : undefined,
+    );
     if (jsonUtf8Bytes(response.output) > MAX_MODEL_OUTPUT_BYTES) {
       throw Error('Model output is too large.');
     }
@@ -401,19 +441,31 @@ async function runModelSteps(
     if (context.productHelp && incomingCalls.length) {
       throw Error('Unexpected tool call in a final reply.');
     }
+    const issue = incomingCalls.length
+      ? ''
+      : draftCorrection(context, state, response.claimedChanges);
+    if (issue) {
+      // Discard the draft before checkpointing. Retain all tool receipts.
+      if (correction) {
+        return botText(context.language, 'requestFailed');
+      }
+      correction = issue;
+      continue;
+    }
     const exceedsBudget =
       priorRounds + 1 >= MAX_MODEL_STEPS ||
       countToolCalls(state) + countToolCalls(incomingCalls) > MAX_TOTAL_TOOL_CALLS;
     if (incomingCalls.length > 0 && exceedsBudget) {
       throw new BotExecutionLimitError('The assistant did not finish this request.');
     }
-    const candidate = context.telegram ? takeConfirmation(incomingCalls) : '';
     const pending = context.telegram ? writes(state).filter((write) => !write.confirmation) : [];
-    const confirmation =
-      candidate && pending.some((write) => write.item === state.at(-1)) ? candidate : '';
+    // A progress update may cover only the preceding receipt. Strip its
+    // metadata even if we drop the text, so the next tool can still run.
+    const preceding = pending.filter((write) => write.item === state.at(-1));
+    const confirmation = context.telegram ? takeConfirmation(incomingCalls, preceding) : '';
     const result =
       statistics && !incomingCalls.length
-        ? unpackRecap(response, statistics, context.language, pending.length > 0)
+        ? unpackRecap(response, statistics, context.language, pending)
         : response;
     appendBoundedState(state, result.output);
     await context.bot.saveState({ id: context.id, state });

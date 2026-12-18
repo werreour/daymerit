@@ -607,6 +607,38 @@ test('optional messenger credentials require a complete group and separate previ
   );
 });
 
+test('preview combines verified WhatsApp phones and rejects invalid or oversized lists', () => {
+  const env = {
+    ...credentials(),
+    WHATSAPP_ACCESS_TOKEN: 'test',
+    WHATSAPP_APP_SECRET: 'test',
+    WHATSAPP_VERIFY_TOKEN: 'v'.repeat(32),
+    WHATSAPP_PHONE_NUMBER: '15550000000',
+    WHATSAPP_PHONE_NUMBER_ID: '123',
+    WHATSAPP_BUSINESS_ACCOUNT_ID: '444',
+    WHATSAPP_ADMIN_PHONE: '15550000001',
+    WHATSAPP_EXTRA_PHONES: '15550000002, 15550000003',
+  };
+  const values = (extra: string, target: Target = 'preview'): Record<string, string> =>
+    runtimeValues(targetConfig(target, installation), target, {
+      ...env,
+      WHATSAPP_EXTRA_PHONES: extra,
+    });
+  assert.equal(values('').WHATSAPP_ADMIN_PHONE, env.WHATSAPP_ADMIN_PHONE);
+  assert.equal(
+    values(env.WHATSAPP_EXTRA_PHONES).WHATSAPP_ADMIN_PHONE,
+    '15550000001,15550000002,15550000003',
+  );
+  assert.equal(values(env.WHATSAPP_EXTRA_PHONES, 'production').WHATSAPP_ADMIN_PHONE, undefined);
+  for (const extra of [
+    '*',
+    '15550000002,',
+    '15550000002,15550000003,15550000004,15550000005,15550000006',
+  ]) {
+    assert.throws(() => values(extra), /WHATSAPP_EXTRA_PHONES/);
+  }
+});
+
 test('Discord registration upserts only the configured application’s DM commands', async () => {
   const { registerDiscordCommands } = await import('../scripts/discord-commands.js');
   const app = '123456789012345678';

@@ -1041,6 +1041,7 @@ test('Telegram confirms each saved group, keeps typing, and queues a correction 
     if (step === 3) {
       assert.match(body, /"confirmation":/);
       return tool('batch_events', {
+        confirmedChanges: ['update_rubric'],
         confirmation: 'Walks are now worth 3 points in [your guide](rubric).',
         actions: [walk('Park'), walk('Beach')],
       });
@@ -1052,9 +1053,17 @@ test('Telegram confirms each saved group, keeps typing, and queues a correction 
     }
     if (step === 5) {
       assert.match(body, /telegramConfirmation/);
-      return message('😊 Both walks are in for [Thursday](2026-12-10), +6 together.');
+      return message(
+        JSON.stringify({
+          reply: '😊 Both walks are in for [Thursday](2026-12-10), +6 together.',
+          claimedChanges: ['add_event', 'add_event'],
+          destinations: [],
+        }),
+      );
     }
-    return message('Which walk should I move?');
+    return message(
+      JSON.stringify({ reply: 'Which walk should I move?', claimedChanges: [], destinations: [] }),
+    );
   };
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {

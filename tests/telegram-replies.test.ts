@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { DiscordClient } from '../src/server/use-cases/bot/discord-client.js';
 import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
 import { recapCount } from '../src/server/use-cases/bot/language.js';
 import { introductionMessage } from '../src/server/use-cases/bot/introduction.js';
-import { processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
+import { createXai, processScoringMessage } from '../src/server/use-cases/bot/scoring-agent.js';
 import { plainTelegramReply, telegramReply } from '../src/server/use-cases/bot/telegram-reply.js';
 import { runTool } from '../src/server/use-cases/bot/tool-execution.js';
 import { changeLinks } from '../src/server/use-cases/bot/write-receipts.js';
@@ -271,7 +272,10 @@ test('a failed intermediate message leaves its result available to the final rep
                 type: 'function_call',
                 name: 'read_rubric',
                 call_id: 'read',
-                arguments: JSON.stringify({ confirmation: 'I saved [your goal](settings).' }),
+                arguments: JSON.stringify({
+                  confirmedChanges: ['set_point_target'],
+                  confirmation: 'I saved [your goal](settings).',
+                }),
               },
             ],
           };
@@ -362,11 +366,15 @@ test('a later update only links its own write if the prior notification failed',
           return call('update_rubric', {
             version: 1,
             document: { notes: 'Morning walks', rules: [] },
+            confirmedChanges: ['set_point_target'],
             confirmation: 'Saved the goal.',
           });
         }
         if (step === 3) {
-          return call('read_rubric', { confirmation: 'Updated your guide.' });
+          return call('read_rubric', {
+            confirmedChanges: ['update_rubric'],
+            confirmation: 'Updated your guide.',
+          });
         }
         return {
           output: [
@@ -398,4 +406,173 @@ test('recap labels handle regional language names and empty periods', () => {
   assert.equal(recapCount('Brazilian Portuguese', 0, 'points'), '0 pontos');
   assert.equal(recapCount('Simplified Chinese', 2, 'entries'), '2条记录');
   assert.equal(recapCount('Mandarin', 1, 'points'), '1分');
+});
+
+test('Discord discards a claimed event with only a target receipt, including on repeated unsupported drafts', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { bot } = await createTestBotService(env, '291');
+  const sent: string[] = [];
+  let step = 0;
+  const provider = createXai({
+    key: 'test',
+    fetcher: async (_url, init) => {
+      step++;
+      assert.match(typeof init?.body === 'string' ? init.body : '', /messenger_answer/);
+      if (step === 1) {
+        return Response.json({
+          output: [
+            {
+              type: 'function_call',
+              name: 'set_point_target',
+              call_id: 'goal',
+              arguments: JSON.stringify({ period: 'day', points: 20, confirmation: null }),
+            },
+          ],
+        });
+      }
+      const text = JSON.stringify({
+        reply: 'Logged a walk and set the target.',
+        destinations: [],
+        claimedChanges: ['add_event', 'set_point_target'],
+      });
+      return Response.json({
+        output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+      });
+    },
+  });
+  await processScoringMessage({
+    turnId: 'discord-test-291',
+    chatId: 291,
+    bot,
+    text: 'One walk, and yes keep 20 a day.',
+    publicUrl: 'https://calendar.example.test',
+    telegram: { channel: 'discord', start: () => {}, progress: async () => {} },
+    send: async (text, links) => {
+      sent.push(text, ...links);
+    },
+    ai: {
+      ...provider,
+      route: async () => ({ inScope: true, language: 'en', threadId: null }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(step, 3);
+  assert.match(sent[0] ?? '', /couldn’t finish/);
+  assert.equal(sent[1], 'https://calendar.example.test/settings');
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM events').get()?.n, 0);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM bot_operations').get()?.n, 1);
+});
+
+test('Discord read-only follow-ups deliver working day and guide links from the configured origin', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { bot } = await createTestBotService(env, '292');
+  const sent: string[] = [];
+  const client = new DiscordClient(
+    { token: 'test', appId: '123' },
+    '456',
+    async (_, init) => {
+      sent.push(typeof init?.body === 'string' ? init.body : '');
+      return Response.json({});
+    },
+    async () => {},
+  );
+  const provider = createXai({
+    key: 'test',
+    fetcher: async () => {
+      const text = JSON.stringify({
+        reply: 'Here is [that day](2026-12-10) and the scoring guide.',
+        destinations: ['2026-12-10', 'rubric', 'https://outside.example.test'],
+        claimedChanges: [],
+      });
+      return Response.json({
+        output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+      });
+    },
+  });
+  const request = {
+    turnId: 'discord-test-292',
+    chatId: 292,
+    bot,
+    text: 'Links to that day and my guide?',
+    publicUrl: 'https://calendar.example.test',
+    telegram: { channel: 'discord' as const, start: () => {}, progress: async () => {} },
+    send: client.reply.bind(client),
+    ai: {
+      ...provider,
+      route: async () => ({ inScope: true, language: 'en', threadId: null }),
+      summarize: async () => '',
+    },
+  };
+  await processScoringMessage(request);
+  const replay = await processScoringMessage(request);
+  assert.deepEqual(replay.links, [day, guide]);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0]?.includes(`[that day](<${day}>)`));
+  assert.ok(sent[0]?.includes(`](<${guide}>)`));
+  assert.doesNotMatch(sent[0] ?? '', /outside/);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM bot_operations').get()?.n, 0);
+});
+
+test('a discarded Discord draft can be corrected with a real write exactly once', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { bot } = await createTestBotService(env, '293');
+  let step = 0;
+  const sent: string[] = [];
+  await processScoringMessage({
+    turnId: 'discord-test-293',
+    chatId: 293,
+    bot,
+    text: 'Set my daily goal to 22.',
+    telegram: { channel: 'discord', start: () => {}, progress: async () => {} },
+    send: async (text) => {
+      sent.push(text);
+    },
+    ai: {
+      route: async () => ({ inScope: true, threadId: null, language: 'en' }),
+      summarize: async () => '',
+      respond: async ({ input }) => {
+        step++;
+        assert.doesNotMatch(JSON.stringify(input), /unsupported draft/);
+        if (step === 2) {
+          return {
+            output: [
+              {
+                type: 'function_call',
+                name: 'set_point_target',
+                call_id: 'target',
+                arguments: JSON.stringify({ points: 22, period: 'day' }),
+              },
+            ],
+          };
+        }
+        return {
+          claimedChanges: ['set_point_target'],
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: step === 1 ? 'unsupported draft' : 'Saved 22 points per day.',
+                },
+              ],
+            },
+          ],
+        };
+      },
+    },
+  });
+  assert.deepEqual(sent, ['Saved 22 points per day.']);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM bot_operations').get()?.n, 1);
+  assert.equal(sqlite.prepare('SELECT points FROM user_targets').get()?.points, 22);
 });

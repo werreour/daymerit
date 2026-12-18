@@ -419,6 +419,7 @@ export class BotStore {
     requestedThreadId: string | null | undefined,
     language: string,
     productHelp = false,
+    calendarLookup = false,
   ): Promise<void> {
     const targetId = await this.resolveThreadId(turn, requestedThreadId);
     const pendingTurn = and(
@@ -438,6 +439,7 @@ export class BotStore {
       threadId: targetId,
       language,
       productHelp,
+      calendarLookup,
     });
     const ownedThread = exists(
       this.orm

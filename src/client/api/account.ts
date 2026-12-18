@@ -25,6 +25,14 @@ export const profileSchema = z
     email: z.string().nullable(),
     emailVerified: z.boolean(),
     telegram: z.object({ id: z.string() }).nullable(),
+    telegramBotUsername: z
+      .string()
+      .regex(/^[a-zA-Z0-9_]{5,32}$/)
+      .optional(),
+    whatsappBotPhone: z
+      .string()
+      .regex(/^\d{7,15}$/)
+      .optional(),
     discord: z
       .object({
         implemented: z.boolean(),

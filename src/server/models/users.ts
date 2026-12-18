@@ -391,6 +391,8 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
   const target = targetRows[0];
   const email = emailRows[0];
   const discord = discordConfig(env);
+  const whatsapp = whatsappConfig(env);
+  const username = env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '');
   const telegram = messengerRows.find((row) => row.provider === 'telegram');
   const shortcut = shortcutRows[0];
   return {
@@ -405,6 +407,10 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
     email: email?.email || null,
     emailVerified: Boolean(email?.verified_at),
     telegram: telegram ? { id: telegram.provider_id } : null,
+    ...(env.TELEGRAM_BOT_TOKEN &&
+      username &&
+      /^[a-zA-Z0-9_]{5,32}$/.test(username) && { telegramBotUsername: username }),
+    ...(whatsapp && { whatsappBotPhone: whatsapp.phone }),
     discord: {
       implemented: Boolean(discord),
       ...(discord && { botId: discord.appId }),
@@ -413,7 +419,7 @@ export async function profileForUser(env: Env, user: User): Promise<Profile> {
     // The previously cached client validates both placeholder flags as literal false.
     whatsapp: { implemented: false, linked: false },
     whatsappConnection: {
-      implemented: Boolean(whatsappConfig(env)),
+      implemented: Boolean(whatsapp),
       linked: messengerRows.some((row) => row.provider === 'whatsapp'),
     },
   };

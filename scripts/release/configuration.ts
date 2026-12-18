@@ -1,6 +1,7 @@
 import { statsAccountId } from '../../src/shared/stats.js';
 import { ReleaseError, required, targetOrigin } from './installation.js';
 import { mailSender } from '../../src/shared/mail-sender.js';
+import { previewWhatsAppPhones } from '../../src/shared/whatsapp-preview.js';
 import { type Target, type WorkerConfig } from './worker-config.js';
 
 // Clear every field when a channel is disabled. Wrangler retains omitted secrets.
@@ -36,6 +37,14 @@ function messengerSecrets(target: Target, env: NodeJS.ProcessEnv) {
         throw new ReleaseError(`Invalid preview restriction: ${admin}`);
       }
     }
+  }
+  const extra = env.WHATSAPP_EXTRA_PHONES?.trim();
+  if (target === 'preview' && env.WHATSAPP_PHONE_NUMBER_ID?.trim() && extra) {
+    const phones = previewWhatsAppPhones(`${values.WHATSAPP_ADMIN_PHONE},${extra}`);
+    if (!phones) {
+      throw new ReleaseError('Invalid preview restriction: WHATSAPP_EXTRA_PHONES');
+    }
+    values.WHATSAPP_ADMIN_PHONE = phones.join(',');
   }
   if (
     env.DISCORD_APPLICATION_ID?.trim() &&

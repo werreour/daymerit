@@ -68,7 +68,10 @@ async function signedRequest(request: Request, config: WhatsAppConfig) {
   }
 }
 
-function fresh(message: Incoming) {
+function accepted(config: WhatsAppConfig, message: Incoming) {
+  if (config.previewPhones && !config.previewPhones.includes(message.from ?? '')) {
+    return false;
+  }
   const age = timestamp() - Number(message.timestamp);
   return age >= -60 && age < SCORING_LIFETIME;
 }
@@ -139,11 +142,7 @@ export async function whatsappWebhook(request: Request, env: Env, fetcher: typeo
   }
   for (const raw of extractMessages(body, config)) {
     const event = incoming.safeParse(raw);
-    if (
-      !event.success ||
-      !fresh(event.data) ||
-      (env.DEPLOY_ENV === 'preview' && event.data.from !== env.WHATSAPP_ADMIN_PHONE)
-    ) {
+    if (!event.success || !accepted(config, event.data)) {
       continue;
     }
     const done = await receive(env, config, event.data, fetcher);
@@ -165,10 +164,9 @@ export async function consumeWhatsApp(env: Env, work: PendingScoring, fetcher: t
   const { message } = item;
   const { senderId, address } = await identity(config, message);
   if (
-    (env.DEPLOY_ENV === 'preview' && message.from !== env.WHATSAPP_ADMIN_PHONE) ||
     item.update_id !== work.update_id ||
     senderId !== work.sender_id ||
-    !fresh(message)
+    !accepted(config, message)
   ) {
     return true;
   }

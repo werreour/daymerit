@@ -720,7 +720,11 @@ describe('PostDeliveryError when delivered-state write fails after send', () => 
             };
             const text = body.instructions?.includes('scope and conversation router')
               ? JSON.stringify({ inScope: true, threadId: null, language: 'English' })
-              : 'Already delivered answer.';
+              : JSON.stringify({
+                  reply: 'Already delivered answer.',
+                  claimedChanges: [],
+                  destinations: [],
+                });
             return Response.json({
               status: 'completed',
               output: [

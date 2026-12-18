@@ -1033,7 +1033,11 @@ async function testDirectWebhookAndBotService(): Promise<void> {
             xaiCalls === 1
               ? JSON.stringify({ inScope: true, threadId: null, language: 'English' })
               : xaiCalls === 2
-                ? 'Tell me any activity to score.'
+                ? JSON.stringify({
+                    reply: 'Tell me any activity to score.',
+                    claimedChanges: [],
+                    destinations: [],
+                  })
                 : 'Explained how to log activities.';
           return Response.json({
             status: 'completed',

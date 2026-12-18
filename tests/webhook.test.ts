@@ -1331,7 +1331,16 @@ describe('Telegram webhook security, delivery leases, quotas, and bot resilience
             {
               type: 'message',
               role: 'assistant',
-              content: [{ type: 'output_text', text: 'Your reply was delivered.' }],
+              content: [
+                {
+                  type: 'output_text',
+                  text: JSON.stringify({
+                    reply: 'Your reply was delivered.',
+                    claimedChanges: [],
+                    destinations: [],
+                  }),
+                },
+              ],
             },
           ],
         });

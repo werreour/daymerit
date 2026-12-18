@@ -40,6 +40,8 @@ test('connect WhatsApp alongside Telegram and set a separate voice language', as
     id: 'messenger-user',
     language: 'en',
     telegram: { id: '123' },
+    telegramBotUsername: 'TestBot',
+    whatsappBotPhone: '15550102030',
     whatsapp: { implemented: true, linked: false },
   });
   await mockBaseRoutes(page, () => profile);
@@ -60,6 +62,16 @@ test('connect WhatsApp alongside Telegram and set a separate voice language', as
   await page.goto('/connections/messengers');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   await expect(page.locator('#voice-language')).toContainText('Detect automatically');
+  const whatsapp = page.locator('#whatsapp-open-bot');
+  await expect(whatsapp).toHaveAttribute('href', 'https://wa.me/15550102030');
+  await expect(page.locator('#telegram-open-bot')).toHaveAttribute('href', 'https://t.me/TestBot');
+  await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'Mock chat' }));
+  const popup = page.waitForEvent('popup');
+  await whatsapp.press('Enter');
+  const chat = await popup;
+  await expect(chat).toHaveURL('https://wa.me/15550102030');
+  await chat.close();
+  await expect(page.locator('#whatsapp-link-open')).toBeHidden();
   await page.locator('#voice-language').click();
   const picker = page.getByRole('dialog', { name: 'Voice message language' });
   await expect(picker.locator('button[aria-pressed=true]')).toHaveText('Detect automatically');
@@ -68,6 +80,7 @@ test('connect WhatsApp alongside Telegram and set a separate voice language', as
   await page.locator('#link-whatsapp').click();
   await expect(page.locator('#whatsapp-link-open')).toHaveAttribute('href', botUrl);
   await expect(page.locator('#whatsapp-account-state')).toHaveText('Connected', { timeout: 8000 });
+  await expect(whatsapp).toHaveAttribute('href', 'https://wa.me/15550102030');
   await expect(page.locator('#voice-language')).toContainText('Русский');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -86,6 +99,7 @@ test('WhatsApp Connect stays available before a sender is configured', async ({ 
     route.fulfill({ status: 503, json: { error: 'WhatsApp is not configured.' } }),
   );
   await page.goto('/connections/messengers');
+  await expect(page.locator('#whatsapp-open-bot')).toHaveCount(0);
   await expect(page.locator('#whatsapp-account-state')).toHaveText('Not connected');
   await page.locator('#link-whatsapp').click();
   await expect(page.getByText('WhatsApp is not configured.', { exact: true })).toBeVisible();

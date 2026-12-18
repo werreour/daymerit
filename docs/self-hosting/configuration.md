@@ -39,7 +39,7 @@ Use an installation-specific queue prefix. Production names end in `-scoring` an
 
 See [Get tokens and keys](credentials.md) for how to obtain each value and [Environments and secrets](../deployment/environments.md) for where to save it in GitHub. For command-line use, see [Local release and dry run](../deployment/local-release.md).
 
-For optional WhatsApp and Discord bots, configure the complete `WHATSAPP_*` or `DISCORD_*` group in [Environments and secrets](../deployment/environments.md). Preview also requires a restricted tester for each enabled bot.
+For optional WhatsApp and Discord bots, configure the complete `WHATSAPP_*` or `DISCORD_*` group in [Environments and secrets](../deployment/environments.md). Preview also requires explicitly allowed testers for each enabled bot.
 
 The [application release workflow](../deployment/github-actions.md) supplies service credentials only to the trusted publish step. Use synthetic settings for local rehearsals. Production migrations run only in GitHub Deploy. Cloudflare deployment credentials stay with the deployment tools. Worker runtime secrets are passed via Wrangler’s `--secrets-file` using an owner-only temporary file removed in a finally block. Never commit credentials.
 

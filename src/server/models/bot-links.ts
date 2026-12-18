@@ -79,13 +79,17 @@ async function otherLogin(env: Env, db: Db, owner: string, sender: string) {
     return sql`0`;
   }
   // In preview a provider can stay linked after the permitted tester changes.
-  // Be conservative for opaque WhatsApp identifiers we cannot match to the allowed phone.
+  // Be conservative for opaque WhatsApp identifiers we cannot match to a verified phone.
   const allowed = preview
     ? [
         env.TELEGRAM_ADMIN_USER_ID ?? '',
         ...(discord ? [`dc:${await hash(`${discord.appId}:${env.DISCORD_ADMIN_USER_ID}`)}`] : []),
-        ...(whatsapp
-          ? [`wa:${await hash(`${whatsapp.businessId}:${env.WHATSAPP_ADMIN_PHONE}`)}`]
+        ...(whatsapp?.previewPhones
+          ? await Promise.all(
+              whatsapp.previewPhones.map(
+                async (phone) => `wa:${await hash(`${whatsapp.businessId}:${phone}`)}`,
+              ),
+            )
           : []),
       ]
     : undefined;

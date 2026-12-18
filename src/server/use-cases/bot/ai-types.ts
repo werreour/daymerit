@@ -3,6 +3,20 @@ import { pointTargetSchema } from '../../../shared/targets.js';
 import { z } from 'zod';
 import type { Guide } from '../../../shared/schemas.js';
 
+export const changeClaims = z.array(
+  z.enum([
+    'add_event',
+    'edit_event',
+    'delete_event',
+    'update_rubric',
+    'set_point_target',
+    'set_timezone',
+  ]),
+);
+export const confirmedChanges = changeClaims.describe(
+  'For confirmation list each change that message says was saved, one per successful individual operation, including batch items. Use [] when confirmation is null.',
+);
+
 export const modelItem = z.looseObject({
   type: z.string().optional(),
   role: z.string().optional(),
@@ -30,6 +44,7 @@ export const recapSchema = z.strictObject({
 
 export const routeSchema = z.object({
   productHelp: z.boolean().optional(),
+  calendarLookup: z.boolean().optional(),
   inScope: z.boolean(),
   threadId: z.string().nullable(),
   language: z
@@ -91,7 +106,10 @@ export interface IntroductionAi {
 }
 
 export interface Ai {
-  respond(options: Record<string, unknown>): Promise<ModelResponse>;
+  respond(
+    options: Record<string, unknown>,
+    mode?: 'messenger',
+  ): Promise<ModelResponse & { claimedChanges?: string[] }>;
   route(input: {
     threads: BotThread[];
     recent: { user_text: string; reply: string }[];

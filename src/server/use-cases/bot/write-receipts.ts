@@ -45,6 +45,38 @@ export function writes(state: ModelItem[]) {
   });
 }
 
+// Count successful actions individually, including partial batches. A goal
+// receipt cannot substantiate a calendar entry or a second saved activity.
+export type Receipts = ReturnType<typeof writes>;
+
+export function claimsMatchReceipts(receipts: Receipts, claims: string[]) {
+  const saved = receipts.flatMap((write) => write.saved.map((action) => action.name));
+  for (const claim of claims) {
+    const index = saved.indexOf(claim);
+    if (index < 0) {
+      return false;
+    }
+    saved.splice(index, 1);
+  }
+  return true;
+}
+
+// Read-only navigation is independent of proof of a write. Resolve only
+// local destinations against trusted configuration, including on retries.
+function requestedLinks(item: ModelItem | undefined, publicUrl: string) {
+  if (item?.role !== 'assistant' || item.type !== 'message') {
+    return [];
+  }
+  const keys = z.array(z.string()).max(3).safeParse(item.destinations);
+  return (keys.data ?? []).flatMap((key) => {
+    if (key === 'rubric' || key === 'settings') {
+      return [new URL(key === 'rubric' ? RUBRIC_PATH : SETTINGS_PATH, publicUrl).href];
+    }
+    const date = z.iso.date().safeParse(key);
+    return date.success ? [new URL(dayReviewPath(date.data), publicUrl).href] : [];
+  });
+}
+
 export function changeLinks(
   state: ModelItem[],
   publicUrl = DEFAULT_PUBLIC_URL,
@@ -53,7 +85,8 @@ export function changeLinks(
   const saved = writes(state)
     .filter((write) => !pendingTelegram || !write.confirmation)
     .flatMap((write) => write.saved);
-  return receiptLinks(saved, publicUrl, !pendingTelegram);
+  const links = receiptLinks(saved, publicUrl, !pendingTelegram);
+  return [...new Set([...links, ...requestedLinks(state.at(-1), publicUrl)])];
 }
 
 export function receiptLinks(

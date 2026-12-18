@@ -14,6 +14,7 @@ import { createHarness } from './auth-harness.js';
 import { cookie, testJson, returningTelegramUser } from './support.js';
 import { timestamp } from '../src/server/core/clock.js';
 import { botText, scopeReply } from '../src/server/use-cases/bot/language.js';
+import { botLinkState } from '../src/server/models/bot-links.js';
 import { whatsappConfig } from '../src/server/core/messenger.js';
 import { whatsappWebhook } from '../src/server/http/whatsapp.js';
 import { consumeScoring } from '../src/server/http/telegram/webhook.js';
@@ -333,6 +334,8 @@ test('WhatsApp links to an existing Telegram account, isolates challenges, prese
   const p = await profileForUser(q.env, user);
   assert.deepEqual(p.whatsapp, { implemented: false, linked: false });
   assert.equal(p.whatsappConnection.linked, true);
+  assert.equal(p.whatsappBotPhone, phone);
+  assert.equal(p.telegramBotUsername, 'TestBot');
   assert.equal(p.telegram?.id, '12345');
   assert.equal(q.sqlite.prepare('SELECT id FROM users').all().length, 1);
   await q.submit('a', text('Add a walk'));
@@ -580,6 +583,49 @@ test('WhatsApp preview requires an explicit phone and ignores all other senders'
   assert.equal(q.sent.length, 0);
   await q.submit('allowed', text('hello'));
   assert.ok(q.sent.length);
+});
+
+test('preview admits an additional phone and rechecks it for queued messages and alternate logins', async () => {
+  const q = setup();
+  const extra = '15551000001';
+  Object.assign(q.env, {
+    DEPLOY_ENV: 'preview',
+    PREVIEW_GENERATION: 'preview1',
+    TELEGRAM_ADMIN_USER_ID: '101',
+    PREVIEW_ALLOWED_EMAIL_DOMAIN: 'example.test',
+    WHATSAPP_ADMIN_PHONE: `15551000000,${extra}`,
+  });
+  q.sqlite.exec("INSERT INTO preview_release VALUES(1,'preview1')");
+  const user = await returningTelegramUser(q.env, '101');
+  const result = await startTelegramLink(
+    new Request(endpoint),
+    q.env,
+    user,
+    'test-session',
+    'whatsapp',
+  );
+  const { challenge } = z.object({ challenge: z.string() }).parse(await result.json());
+  await q.submit('wrong', text('Hello'), secret, '1555100000');
+  await q.submit('opaque', { ...text('Hello'), from: undefined, from_user_id: 'US.test' });
+  assert.equal(q.sent.length, 0);
+  await q.submit('original', text('Hello'));
+  assert.ok(q.sent.length);
+  await q.submit('link', text(`Daymerit ${challenge}`), secret, extra);
+  await q.submit('confirm', press(q.action()), secret, extra);
+  const state = () => botLinkState(q.env, user.id, '101');
+  assert.equal((await state())?.alternate, 1);
+  await q.submit('allowed', text('Walk'), secret, extra);
+  assert.equal(await q.run(0), true);
+  assert.ok(q.ai.length);
+  await q.submit('revoked', text('Run'), secret, extra);
+  assert.equal(q.queue.length, 2);
+  const replies = q.sent.length;
+  q.env.WHATSAPP_ADMIN_PHONE = '15551000000';
+  assert.equal((await state())?.alternate, 0);
+  assert.equal(await q.run(1), true);
+  assert.equal(q.sent.length, replies);
+  q.env.WHATSAPP_ADMIN_PHONE = '15551000000,';
+  assert.equal(whatsappConfig(q.env), null);
 });
 
 test('WhatsApp setup errors precede reauthentication for older sessions', async () => {

@@ -3,6 +3,19 @@ import { cleanSummary, tapTransition } from '../styles/mixins/controls.js';
 import { icon } from '../ui/controls.styles.js';
 
 export const accountCard = css`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  column-gap: 8px;
+  container-type: inline-size;
+
+  & > div {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  & > div > * {
+    grid-column: 1 / -1;
+  }
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
@@ -320,16 +333,24 @@ export const cancelActionButton = css`
 `;
 
 export const linkedAccount = css`
-  display: flex;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 `;
 
 export const linkedAccountInfo = css`
   display: grid;
   gap: 2px;
   min-width: 0;
+
+  @container (max-width: 309px) {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
 `;
 
 export const linkedAccountName = css`
@@ -343,7 +364,7 @@ export const linkedAccountState = css`
   color: var(--muted);
   font-size: 13px;
   line-height: 1.35;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 `;
 
 export const linkedAccountConnected = css`
@@ -352,7 +373,7 @@ export const linkedAccountConnected = css`
 
 export const linkedAccountButton = css`
   && {
-    flex-shrink: 0;
+    grid-column: 3;
     white-space: nowrap;
     min-height: 44px;
     padding: 0 14px;
@@ -385,18 +406,33 @@ export const linkedAccountButton = css`
 `;
 
 export const openBot = css`
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
+  min-width: 44px;
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 0 12px;
   border-radius: 10px;
   background: var(--lime);
   color: var(--on-lime);
   font-size: 14px;
   font-weight: 600;
-  text-align: center;
+  text-decoration: none;
   ${tapTransition}
+
+  grid-column: 2;
+
+  @container (max-width: 380px) {
+    padding: 0 9px;
+    svg {
+      display: none;
+    }
+  }
+
+  @container (max-width: 309px) {
+    grid-column: 1 / 3;
+  }
 
   @media (hover: hover) {
     &:hover {

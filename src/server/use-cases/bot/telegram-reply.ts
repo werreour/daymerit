@@ -28,7 +28,7 @@ function destination(url: string, language: string) {
   return { key, label };
 }
 
-// Only links from server-side write receipts can become Telegram entities.
+// Only server-resolved destinations can become Telegram entities.
 // Remove legacy footer lines only when their exact destination is attached.
 function cleanTelegramReply(reply: string, links: string[]): string {
   return reply

@@ -313,22 +313,50 @@ function useMessengerLinkAction({
   return { busy, trigger };
 }
 
-function LinkedDiscord({ discordBotId }: { discordBotId: string }) {
+function chatUrl(profile: Profile | null, channel: Messenger) {
+  if (channel === 'telegram' && profile?.telegramBotUsername) {
+    return `https://t.me/${profile.telegramBotUsername}`;
+  }
+  if (channel === 'whatsapp' && profile?.whatsappBotPhone && profile.whatsapp.implemented) {
+    return `https://wa.me/${profile.whatsappBotPhone}`;
+  }
+  if (channel === 'discord' && profile?.discord?.implemented && profile.discord.botId) {
+    return `https://discord.com/users/${profile.discord.botId}`;
+  }
+  return undefined;
+}
+
+function OpenBot({ channel, url }: { channel: Messenger; url: string }) {
   return (
-    <>
-      <a
-        id="discord-open-bot"
-        class={styles.openBot}
-        href={`https://discord.com/users/${discordBotId}`}
-        target="_blank"
-        rel="noopener noreferrer"
+    <a
+      id={`${channel}-open-bot`}
+      class={styles.openBot}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={t(
+        channel === 'discord'
+          ? 'Open Daymerit in Discord'
+          : channel === 'telegram'
+            ? 'Open Telegram'
+            : 'Open WhatsApp',
+      )}
+    >
+      <span>{t('Open')}</span>
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
       >
-        {t('Open Daymerit in Discord')}
-      </a>
-      <p class={styles.accountEmptyValue}>
-        {t('Choose Message and send /start. After 15 minutes of inactivity, send /start again.')}
-      </p>
-    </>
+        <path d="M4 12 12 4M5 4h7v7" />
+      </svg>
+    </a>
   );
 }
 
@@ -339,7 +367,7 @@ function MessengerRow({
   busy,
   botUrl,
   hint,
-  discordBotId,
+  directUrl,
   onToggle,
 }: {
   channel: Messenger;
@@ -348,7 +376,7 @@ function MessengerRow({
   busy: boolean;
   botUrl: string | null;
   hint: string;
-  discordBotId?: string | undefined;
+  directUrl: string | undefined;
   onToggle: () => void;
 }) {
   return (
@@ -365,6 +393,7 @@ function MessengerRow({
             {t(connected ? 'Connected' : 'Not connected')}
           </small>
         </div>
+        {directUrl && !botUrl && <OpenBot channel={channel} url={directUrl} />}
         <button
           type="button"
           id={`link-${channel}`}
@@ -386,7 +415,11 @@ function MessengerRow({
           {t(connected ? 'Disconnect linked account' : 'Connect')}
         </button>
       </div>
-      {connected && discordBotId && <LinkedDiscord discordBotId={discordBotId} />}
+      {connected && channel === 'discord' && directUrl && (
+        <p class={styles.accountEmptyValue}>
+          {t('Choose Message and send /start. After 15 minutes of inactivity, send /start again.')}
+        </p>
+      )}
       {hint && (
         <p role="status" class={styles.accountEmptyValue}>
           {hint}
@@ -396,7 +429,7 @@ function MessengerRow({
         id={`${channel}-link-open`}
         class={styles.telegramPendingLink}
         {...(botUrl
-          ? { href: hint && discordBotId ? `https://discord.com/users/${discordBotId}` : botUrl }
+          ? { href: hint && channel === 'discord' && directUrl ? directUrl : botUrl }
           : {})}
         target="_blank"
         rel="noopener noreferrer"
@@ -459,9 +492,7 @@ function MessengerConnection({
       busy={messengerBusy}
       hint={messengerLink.hint}
       botUrl={messengerLink.botUrl}
-      discordBotId={
-        channel === 'discord' && profile?.discord?.implemented ? profile.discord.botId : undefined
-      }
+      directUrl={chatUrl(profile, channel)}
       onToggle={() => {
         onClearError?.();
         void handleMessengerLink();

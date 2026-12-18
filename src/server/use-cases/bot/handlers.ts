@@ -45,7 +45,13 @@ export async function routeBotTurn(store: BotStore, payload: BotRoutePayload): P
     fail('Message not found.', 404);
   }
   if (!turn.thread_id) {
-    await store.bindTurnToThread(turn, payload.threadId, payload.language, payload.productHelp);
+    await store.bindTurnToThread(
+      turn,
+      payload.threadId,
+      payload.language,
+      payload.productHelp,
+      payload.calendarLookup,
+    );
   }
   const thread = await store.readRoutedThread(turn.id);
   if (!thread) {

@@ -893,8 +893,9 @@ test('a chart read before a target change permits the change and a fresh chart w
       deliveries++;
       assert.equal(chart?.data.target, 25);
       assert.match(message, /Saved your goal/u);
-      assert.equal(links.length, 1);
+      assert.equal(links.length, 2);
       assert.ok(links[0]?.endsWith('/settings'));
+      assert.ok(links[1]?.endsWith('/day/2026-12-14/review'));
     },
     ai: {
       route: async () => ({ inScope: true, threadId: null, language: 'en' }),
@@ -911,7 +912,12 @@ test('a chart read before a target change permits the change and a fresh chart w
                 type: 'function_call',
                 name: 'set_point_target',
                 call_id: 'target',
-                arguments: JSON.stringify({ period: 'day', points: 25, confirmation: 'Untrusted' }),
+                arguments: JSON.stringify({
+                  period: 'day',
+                  points: 25,
+                  confirmedChanges: ['set_point_target'],
+                  confirmation: 'Untrusted',
+                }),
               },
             ],
           };
@@ -926,6 +932,7 @@ test('a chart read before a target change permits the change and a fresh chart w
                 arguments: JSON.stringify({
                   period: 'day',
                   date: '2026-12-14',
+                  confirmedChanges: ['set_point_target'],
                   confirmation: 'Saved your goal.',
                 }),
               },
@@ -936,6 +943,7 @@ test('a chart read before a target change permits the change and a fresh chart w
         return modelReply({
           caption: { entries: [] },
           reflection: [],
+          confirmedChanges: ['set_point_target'],
           confirmation: 'Saved your goal.',
         });
       },
@@ -1078,4 +1086,145 @@ test('WhatsApp delivers a captionless chart before the separate reflection', asy
   assert.match(delivered[0] ?? '', /"image":\{"id":"1234"\}/);
   assert.match(delivered[1] ?? '', /Reflection/);
   assert.deepEqual(checkpoint.mock.calls, [[1]]);
+});
+
+test('an empty day can explain missing records without manufacturing an activity or a trend', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { store } = await createTestBotService(env, '296');
+  const stats = await periodStats(store, 'day', '2026-12-10');
+  const reply = unpackRecap(
+    modelReply({
+      caption: { entries: ['Imagined activity'] },
+      emptyNote: 'I cannot find the ride we discussed.',
+      reflection: ['Imagined trend'],
+    }),
+    stats,
+    'en',
+  );
+  assert.match(outputText(reply), /0 entries\n\nI cannot find the ride/);
+  assert.doesNotMatch(outputText(reply), /Imagined/);
+  assert.equal(reply.output[0]?.telegramReflection, '');
+});
+
+test('Discord drops unsupported activity claims in progress and chart confirmations but keeps the chart and target link', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { bot } = await createTestBotService(env, '297');
+  let step = 0;
+  const sent: string[] = [];
+  const overclaim = {
+    confirmation: 'Saved the walk and the target.',
+    confirmedChanges: ['set_point_target', 'add_event'],
+  };
+  await processScoringMessage({
+    turnId: 'discord-test-297',
+    chatId: 297,
+    bot,
+    text: 'Log the walk, set 20 points a day and show my day.',
+    telegram: {
+      channel: 'discord',
+      start: () => {},
+      progress: async (text) => {
+        sent.push(text);
+      },
+    },
+    send: async (msg, links, _language, chart) => {
+      sent.push(msg);
+      assert.equal(chart?.data.eventCount, 0);
+      assert.ok(links.some((link) => link.endsWith('/settings')));
+    },
+    ai: {
+      route: async () => ({ inScope: true, threadId: null, language: 'en' }),
+      summarize: async () => '',
+      respond: async () => {
+        step++;
+        if (step === 1) {
+          return {
+            output: [
+              {
+                type: 'function_call',
+                name: 'set_point_target',
+                call_id: 'goal',
+                arguments: JSON.stringify({ period: 'day', points: 20 }),
+              },
+            ],
+          };
+        }
+        if (step === 2) {
+          return {
+            output: [
+              {
+                type: 'function_call',
+                name: 'period_stats',
+                call_id: 'chart',
+                arguments: JSON.stringify({ period: 'day', date: '2026-12-10', ...overclaim }),
+              },
+            ],
+          };
+        }
+        return modelReply({
+          ...overclaim,
+          caption: { entries: [] },
+          emptyNote: 'Nothing was logged.',
+        });
+      },
+    },
+  });
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent.join(' '), /Saved the walk/);
+  assert.match(sent[0] ?? '', /Nothing was logged/);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM events').get()?.n, 0);
+});
+
+test('Discord retries a premature recap reply before delivery and lets the scorer select the date', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { bot, profile } = await createTestBotService(env, '298');
+  profile.time_zone = 'UTC';
+  let step = 0;
+  const sent: string[] = [];
+  await processScoringMessage({
+    turnId: 'discord-test-298',
+    chatId: 298,
+    bot,
+    text: 'How did my day go?',
+    telegram: { channel: 'discord', start: () => {}, progress: async () => {} },
+    send: async (msg, links, _language, chart) => {
+      sent.push(msg);
+      assert.equal(chart?.data.eventCount, 0);
+      assert.ok(links.some((link) => link.endsWith('/day/2026-12-10/review')));
+    },
+    ai: {
+      route: async () => ({ inScope: true, calendarLookup: true, threadId: null, language: 'en' }),
+      summarize: async () => '',
+      respond: async ({ input }) => {
+        step++;
+        assert.doesNotMatch(JSON.stringify(input), /Checking now/);
+        if (step === 1) {
+          return {
+            output: [
+              {
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: 'Checking now.' }],
+              },
+            ],
+          };
+        }
+        if (step === 2) {
+          return statsCall('day', '2026-12-10');
+        }
+        return modelReply({ caption: { entries: [] }, emptyNote: 'Nothing was logged.' });
+      },
+    },
+  });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0] ?? '', /Nothing was logged/);
 });
