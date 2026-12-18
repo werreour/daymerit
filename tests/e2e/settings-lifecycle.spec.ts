@@ -24,6 +24,10 @@ function mockBaseRoutes(
   });
 }
 
+test.beforeEach(async ({ context }) => {
+  await context.route('https://t.me/**', (route) => route.fulfill({ body: 'Mock Telegram' }));
+});
+
 test('translated disconnect labels remain whole beside connection metadata', async ({ page }) => {
   const profile = makeProfile({ id: 'translated-account', language: 'uk' });
   await mockBaseRoutes(page, () => profile, {
@@ -116,7 +120,7 @@ test('delayed Telegram linking after close and account switch never starts polli
   await page.clock.runFor(6000);
 
   expect(statusPolls).toBe(0);
-  await expect(page.locator('#telegram-link-open')).toBeHidden();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Not connected');
   await expect(page.locator('#connect-page-error')).toHaveCount(0);
 });
 
@@ -169,8 +173,12 @@ test('closing Settings aborts an active Telegram link poll and prevents post-clo
   });
   await page.locator('#connections-trigger').click();
   await page.locator('#connect-channel-messengers').click();
+  const popup = page.waitForEvent('popup');
   await page.locator('#link-telegram').click();
-  await expect(page.locator('#telegram-link-open')).toBeVisible();
+  const bot = await popup;
+  await expect(bot).toHaveURL('https://t.me/daymerit_bot?start=live-challenge');
+  await bot.close();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Confirm in Telegram');
 
   // Trigger the initial poll, then leave Messengers while the status check is pending.
   await page.clock.runFor(1600);
@@ -189,7 +197,7 @@ test('closing Settings aborts an active Telegram link poll and prevents post-clo
   expect(pollCount).toBe(1);
 
   await page.locator('#connect-channel-messengers').click();
-  await expect(page.locator('#telegram-link-open')).toBeHidden();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Not connected');
   await expect(page.locator('#connect-page-error')).toHaveCount(0);
 });
 
@@ -499,7 +507,7 @@ test('empty-account Telegram adoption poll succeeds across session transition wi
   await page.locator('#connections-trigger').click();
   await page.locator('#connect-channel-messengers').click();
   await page.locator('#link-telegram').click();
-  await expect(page.locator('#telegram-link-open')).toBeVisible();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Confirm in Telegram');
 
   // Server adopts the empty email account into the existing Telegram owner account.
   current = makeProfile({
@@ -559,7 +567,7 @@ test('markdown export pins initial profile to displayed account when cookie alre
   expect(downloads).toBe(0);
 });
 
-test('Settings dialog syncs native close, guards MCP/Telegram double-click, and hides expired Telegram spinner', async ({
+test('Settings dialog syncs native close, guards MCP/Telegram double-click, and clears expired Telegram confirmation', async ({
   page,
 }) => {
   await page.clock.install({ time: new Date('2026-12-08T12:00:00Z') });
@@ -568,6 +576,7 @@ test('Settings dialog syncs native close, guards MCP/Telegram double-click, and 
     email: 'a@example.test',
     emailVerified: true,
     telegram: { id: 'tg-1' },
+    telegramBotUsername: 'TestBot',
   });
   let connections: ConnectionItem[] = [
     {
@@ -665,19 +674,21 @@ test('Settings dialog syncs native close, guards MCP/Telegram double-click, and 
   await page.locator('#connect-channel-messengers').click();
   const tgButton = page.locator('#link-telegram');
   await expect(tgButton).toHaveText('Disconnect');
+  await expect(page.locator('#telegram-open-bot')).toBeVisible();
   await tgButton.click();
   await telegramDeleteStarted.promise;
   await expect(tgButton).toBeDisabled();
   telegramDeleteMayFinish.resolve();
   await expect(tgButton).toHaveText('Connect');
+  await expect(page.locator('#telegram-open-bot')).toHaveCount(0);
   await expect(tgButton).toBeEnabled();
   expect(telegramDeleteCalls).toBe(1);
 
-  // Client-side Telegram link expiry stops polling, hides the spinner link, and surfaces expiry error.
+  // Expiry stops polling and restores the disconnected state.
   await tgButton.click();
-  await expect(page.locator('#telegram-link-open')).toBeVisible();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Confirm in Telegram');
   await page.clock.runFor(2000);
-  await expect(page.locator('#telegram-link-open')).toBeHidden();
+  await expect(page.locator('#telegram-account-state')).toHaveText('Not connected');
   await expect(page.locator('#connect-page-error')).toHaveText('This link request has expired.');
 });
 

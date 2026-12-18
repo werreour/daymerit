@@ -141,6 +141,16 @@ export function reserveTelegramWindow(): Window | null {
   }
 }
 
+export function closeTelegramWindow(popup: Window | null) {
+  try {
+    if (popup && !popup.closed) {
+      popup.close();
+    }
+  } catch {
+    /* Ignore browser-blocked or cross-origin popup close errors. */
+  }
+}
+
 export function handoffTelegramWindow(popup: Window | null, botUrl: URL) {
   try {
     if (popup && !popup.closed) {

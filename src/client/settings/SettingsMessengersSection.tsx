@@ -13,7 +13,9 @@ import {
   parseTelegramUrl,
   reserveTelegramWindow,
   handoffTelegramWindow,
+  closeTelegramWindow,
 } from '../auth/auth-helpers.js';
+import { pendingApproval } from '../api/approval.js';
 import { linkCopy } from '../../shared/i18n/bot-links.js';
 import { t, languages, getLanguage } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
@@ -233,6 +235,35 @@ function useMessengerLinkPoller(
   return { botUrl, start, hint: reviewInChat ? linkCopy(getLanguage()).review : '' };
 }
 
+async function requestMessengerLink(
+  channel: Messenger,
+  expectedAccount: string,
+  signal: AbortSignal,
+) {
+  // Reserve a tab during the click, before a slow request loses user activation.
+  // If reauthentication needs this tab, dismiss the blank window immediately.
+  let popup = reserveTelegramWindow();
+  let interrupted = false;
+  const unsubscribe = pendingApproval.subscribe((prompt) => {
+    if (prompt && popup) {
+      closeTelegramWindow(popup);
+      popup = null;
+      interrupted = true;
+    }
+  });
+  try {
+    const result = await startTelegramLink({ channel, expectedAccount, signal });
+    signal.throwIfAborted();
+    const url = parseTelegramUrl(result.botUrl, channel);
+    handoffTelegramWindow(interrupted ? reserveTelegramWindow() : popup, url);
+    popup = null;
+    return { ...result, url };
+  } finally {
+    unsubscribe();
+    closeTelegramWindow(popup);
+  }
+}
+
 function useMessengerLinkAction({
   channel,
   profile,
@@ -287,14 +318,9 @@ function useMessengerLinkAction({
         });
         return;
       }
-      const result = await startTelegramLink({ channel, expectedAccount: profile.id, signal });
+      const result = await requestMessengerLink(channel, profile.id, signal);
       if (!signal.aborted) {
-        const validUrl = parseTelegramUrl(result.botUrl, channel);
-        startPolling(validUrl.href, result.challenge, result.expiresAt);
-        // Reauthentication may need this tab. Open Discord only once the link is ready.
-        if (channel === 'discord') {
-          handoffTelegramWindow(reserveTelegramWindow(), validUrl);
-        }
+        startPolling(result.url.href, result.challenge, result.expiresAt);
       }
     } catch (error) {
       if (!signal.aborted && !isAbortError(error)) {
@@ -360,6 +386,12 @@ function OpenBot({ channel, url }: { channel: Messenger; url: string }) {
   );
 }
 
+const pendingStatus = {
+  telegram: 'Confirm in Telegram',
+  discord: 'Confirm in Discord',
+  whatsapp: 'Confirm in WhatsApp',
+} as const;
+
 function MessengerRow({
   channel,
   connected,
@@ -379,6 +411,8 @@ function MessengerRow({
   directUrl: string | undefined;
   onToggle: () => void;
 }) {
+  const pendingUrl = hint && channel === 'discord' && directUrl ? directUrl : botUrl;
+  const status = connected ? 'Connected' : pendingUrl ? pendingStatus[channel] : 'Not connected';
   return (
     <div class={styles.accountRow} role="group" aria-labelledby={`messenger-${channel}-name`}>
       <div class={styles.linkedAccount}>
@@ -388,16 +422,19 @@ function MessengerRow({
           </span>
           <small
             id={`${channel}-account-state`}
+            aria-live="polite"
             class={cx(styles.linkedAccountState, connected && styles.linkedAccountConnected)}
           >
-            {t(connected ? 'Connected' : 'Not connected')}
+            {t(status)}
           </small>
         </div>
-        {directUrl && !botUrl && <OpenBot channel={channel} url={directUrl} />}
+        {connected && directUrl && !botUrl && <OpenBot channel={channel} url={directUrl} />}
         <button
           type="button"
           id={`link-${channel}`}
           class={styles.linkedAccountButton}
+          aria-busy={busy || undefined}
+          data-pending={pendingUrl && !connected ? 'true' : undefined}
           disabled={busy || (connected && !emailVerified)}
           title={
             connected && !emailVerified
@@ -410,9 +447,16 @@ function MessengerRow({
                 )
               : undefined
           }
-          onClick={onToggle}
+          aria-describedby={`${channel}-account-state`}
+          onClick={() => {
+            if (pendingUrl && !connected) {
+              window.open(pendingUrl, '_blank', 'noopener,noreferrer');
+              return;
+            }
+            onToggle();
+          }}
         >
-          {t(connected ? 'Disconnect linked account' : 'Connect')}
+          <span>{t(connected ? 'Disconnect linked account' : 'Connect')}</span>
         </button>
       </div>
       {connected && channel === 'discord' && directUrl && (
@@ -425,24 +469,6 @@ function MessengerRow({
           {hint}
         </p>
       )}
-      <a
-        id={`${channel}-link-open`}
-        class={styles.telegramPendingLink}
-        {...(botUrl
-          ? { href: hint && channel === 'discord' && directUrl ? directUrl : botUrl }
-          : {})}
-        target="_blank"
-        rel="noopener noreferrer"
-        hidden={!botUrl}
-      >
-        {t(
-          channel === 'discord'
-            ? 'Open Discord'
-            : channel === 'whatsapp'
-              ? 'Open WhatsApp'
-              : 'Open Telegram',
-        )}
-      </a>
     </div>
   );
 }

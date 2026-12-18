@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { makeProfile, mockBaseRoutes } from './support/api.js';
+import { deferred, makeProfile, mockBaseRoutes } from './support/api.js';
 
 const challenge = 'a'.repeat(43);
 const botUrl = `https://wa.me/15550102030?text=${encodeURIComponent(`Hi! I’m here from Daymerit. My verification code is\ndm_auth_${challenge}`)}`;
@@ -63,29 +63,106 @@ test('connect WhatsApp alongside Telegram and set a separate voice language', as
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   await expect(page.locator('#voice-language')).toContainText('Detect automatically');
   const whatsapp = page.locator('#whatsapp-open-bot');
-  await expect(whatsapp).toHaveAttribute('href', 'https://wa.me/15550102030');
+  await expect(whatsapp).toHaveCount(0);
   await expect(page.locator('#telegram-open-bot')).toHaveAttribute('href', 'https://t.me/TestBot');
-  await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'Mock chat' }));
-  const popup = page.waitForEvent('popup');
-  await whatsapp.press('Enter');
-  const chat = await popup;
-  await expect(chat).toHaveURL('https://wa.me/15550102030');
-  await chat.close();
-  await expect(page.locator('#whatsapp-link-open')).toBeHidden();
   await page.locator('#voice-language').click();
   const picker = page.getByRole('dialog', { name: 'Voice message language' });
   await expect(picker.locator('button[aria-pressed=true]')).toHaveText('Detect automatically');
   await picker.getByRole('button', { name: 'Русский' }).click();
   await expect.poll(() => profile.voice_language).toBe('ru');
+  await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'Mock chat' }));
+  const handoff = page.waitForEvent('popup', { timeout: 4500 });
   await page.locator('#link-whatsapp').click();
-  await expect(page.locator('#whatsapp-link-open')).toHaveAttribute('href', botUrl);
+  const verification = await handoff;
+  await expect(verification).toHaveURL(botUrl);
+  await verification.close();
+  await expect(page.locator('#whatsapp-account-state')).toHaveText('Confirm in WhatsApp');
+  await expect(whatsapp).toHaveCount(0);
   await expect(page.locator('#whatsapp-account-state')).toHaveText('Connected', { timeout: 8000 });
   await expect(whatsapp).toHaveAttribute('href', 'https://wa.me/15550102030');
+  const popup = page.waitForEvent('popup');
+  await whatsapp.press('Enter');
+  const chat = await popup;
+  await expect(chat).toHaveURL('https://wa.me/15550102030');
+  await chat.close();
   await expect(page.locator('#voice-language')).toContainText('Русский');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const voiceRow = page.locator('#voice-language');
   expect(await voiceRow.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+});
+
+test('a blocked WhatsApp handoff reuses the same Connect button and challenge', async ({
+  page,
+}) => {
+  const profile = makeProfile({ id: 'blocked', whatsapp: { implemented: true, linked: false } });
+  await mockBaseRoutes(page, () => profile);
+  const gate = deferred();
+  let starts = 0;
+  await page.route('**/api/account/whatsapp', async (route) => {
+    starts++;
+    await gate.promise;
+    return route.fulfill({ json: pending() });
+  });
+  await page.route('**/api/account/whatsapp/status**', (route) =>
+    route.fulfill({ json: { status: 'pending' } }),
+  );
+  await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'Mock chat' }));
+  await page.addInitScript(() => {
+    const open = window.open.bind(window);
+    window.open = () => {
+      window.open = open;
+      return null;
+    };
+  });
+  await page.goto('/connections/messengers');
+  const row = page.getByRole('group', { name: 'WhatsApp' });
+  const connect = row.getByRole('button', { name: 'Connect' });
+  const width = await connect.evaluate((button) => button.getBoundingClientRect().width);
+  await connect.click();
+  await expect(connect).toBeDisabled();
+  await expect(connect).toHaveAttribute('aria-busy', 'true');
+  await expect(connect).toHaveCSS('cursor', 'progress');
+  expect(await connect.evaluate((button) => button.getBoundingClientRect().width)).toBe(width);
+  gate.resolve();
+  await expect(row).toContainText('Confirm in WhatsApp');
+  await expect(connect).toBeEnabled();
+  await expect(connect).not.toHaveAttribute('aria-busy', 'true');
+  expect(await connect.evaluate((button) => button.getBoundingClientRect().width)).toBe(width);
+  await expect(row.locator('a,button')).toHaveCount(1);
+  const reopened = page.waitForEvent('popup');
+  await connect.click();
+  const chat = await reopened;
+  await expect(chat).toHaveURL(botUrl);
+  await chat.close();
+  expect(starts).toBe(1);
+});
+
+test('WhatsApp Connect closes the reserved tab when approval needs the current page', async ({
+  page,
+}) => {
+  await mockBaseRoutes(page, () => makeProfile({ id: 'approval' }));
+  await page.route('**/api/account/whatsapp', (route) =>
+    route.fulfill({
+      status: 202,
+      json: {
+        status: 'approval_required',
+        account: 'approval',
+        channel: 'email',
+        challenge: crypto.randomUUID(),
+      },
+    }),
+  );
+  await page.goto('/connections/messengers');
+  const popup = page.waitForEvent('popup');
+  const connect = page.locator('#link-whatsapp');
+  await connect.click();
+  const blank = await popup;
+  await expect(page.locator('#approval-proof')).toBeVisible();
+  await expect.poll(() => blank.isClosed()).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(connect).toBeEnabled();
+  await expect(page.locator('#whatsapp-account-state')).toHaveText('Not connected');
 });
 
 test('WhatsApp Connect stays available before a sender is configured', async ({ page }) => {

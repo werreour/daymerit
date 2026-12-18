@@ -385,6 +385,63 @@ export const linkedAccountButton = css`
     font-weight: 500;
   }
 
+  &&[aria-busy='true'],
+  &&[data-pending] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--positive);
+
+    &::before {
+      content: '';
+      box-sizing: border-box;
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--dark-border, #d5dfcc);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: messenger-wait 900ms linear infinite;
+    }
+  }
+
+  &&[aria-busy='true'] {
+    cursor: progress;
+    opacity: 1;
+    position: relative;
+
+    &::before {
+      position: absolute;
+    }
+    span {
+      opacity: 0;
+    }
+  }
+
+  /* Keep the same intrinsic column width as Connect during approval. */
+  &&[data-pending]:enabled {
+    &::before {
+      width: 12px;
+      height: 12px;
+      margin-inline: -9px 6px;
+    }
+    span {
+      margin-inline-end: -9px;
+    }
+  }
+
+  @keyframes messenger-wait {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &&[aria-busy='true']::before,
+    &&[data-pending]::before {
+      animation: none;
+    }
+  }
+
   @media (hover: hover) {
     &&:hover:not(:disabled) {
       background: var(--dark-soft, #edf2e8);
@@ -392,7 +449,7 @@ export const linkedAccountButton = css`
     }
   }
 
-  &&:disabled {
+  &&:disabled:not([aria-busy='true']) {
     opacity: 0.55;
     cursor: not-allowed;
   }
@@ -437,46 +494,6 @@ export const openBot = css`
   @media (hover: hover) {
     &:hover {
       background: var(--lime-hover);
-    }
-  }
-`;
-
-export const telegramPendingLink = css`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--dark-paper, #f3f6f0);
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 550;
-  text-decoration: none;
-
-  &::before {
-    content: '';
-    width: 12px;
-    height: 12px;
-    margin-right: 10px;
-    border: 2px solid var(--dark-border, #d5dfcc);
-    border-top-color: var(--positive);
-    border-radius: 50%;
-    animation: settings-tg-waiting 900ms linear infinite;
-  }
-
-  @keyframes settings-tg-waiting {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    &::before {
-      animation: none;
     }
   }
 `;

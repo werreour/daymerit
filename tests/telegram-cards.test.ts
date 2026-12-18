@@ -1228,3 +1228,85 @@ test('Discord retries a premature recap reply before delivery and lets the score
   assert.equal(sent.length, 1);
   assert.match(sent[0] ?? '', /Nothing was logged/);
 });
+
+test('a monthly recap keeps every section and the separate reflection across messengers', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = fixture();
+  onTestFinished(() => sqlite.close());
+  const { store, profile } = await createTestBotService(env, '5650');
+  const insert = sqlite.prepare(
+    "INSERT INTO events(id,date,time,title,points,context,description,user_id) VALUES(?,?,'09:00',?,3,'','',?)",
+  );
+  const sections = ['Reading', 'Cycling', 'Cooking'].map((topic, group) => ({
+    topic,
+    items: Array.from({ length: 4 }, (_, i) => {
+      const day = String(group * 4 + i + 1).padStart(2, '0');
+      const title = `${topic} session ${day} with the neighborhood club at the community center on the waterfront`;
+      insert.run(day, `2026-12-${day}`, title, profile.id);
+      return title;
+    }),
+  }));
+  const data = await periodStats(store, 'month', '2026-12-14');
+  const paragraphs = ['Each group met four times.', 'All three contributed equally.'] as const;
+  const report = unpackRecap(
+    modelReply({ caption: { sections }, reflection: paragraphs }),
+    data,
+    'en',
+  );
+  const caption = outputText(report);
+  const reflection = report.output[0]?.telegramReflection;
+  assert.ok(typeof reflection === 'string');
+  const chart = { data, reflection, sentParts: 0, checkpoint: async () => {} };
+  const expected = [...sections.flatMap(({ topic, items }) => [topic, ...items]), ...paragraphs];
+  const telegram = [
+    ...telegramReply(caption, [], 'en', true),
+    ...telegramReply(reflection, [], 'en'),
+  ];
+  const messages: string[] = [];
+  const provider: typeof fetch = async (_url, init) => {
+    if (init?.body instanceof FormData) {
+      const payload = init.body.get('payload_json');
+      if (typeof payload === 'string') {
+        messages.push(payload);
+      }
+      return Response.json({ id: '1234' });
+    }
+    assert.ok(typeof init?.body === 'string');
+    messages.push(init.body);
+    return Response.json({});
+  };
+  const discord = new DiscordClient(
+    { token: 'test', appId: '111111111111111111' },
+    '123456789012345678',
+    provider,
+    async () => {},
+  );
+  const whatsapp = new WhatsAppClient(
+    {
+      phone: '15550000000',
+      phoneId: '23',
+      businessId: '24',
+      token: 'test',
+      secret: 'test',
+      verify: 'test',
+      key: 'test',
+    },
+    '15550000001',
+    provider,
+    async () => {},
+  );
+  const outputs = [telegram.map(({ text }) => text)];
+  for (const client of [discord, whatsapp]) {
+    await client.reply(caption, [], 'en', chart);
+    outputs.push(messages.splice(0));
+  }
+  for (const chunks of outputs) {
+    const body = chunks.join('\n');
+    for (const item of expected) {
+      assert.ok(body.includes(item), item);
+    }
+    assert.ok(chunks.at(-1)?.includes(paragraphs[0]));
+    assert.ok(!chunks.at(-1)?.includes('Cooking'));
+  }
+});

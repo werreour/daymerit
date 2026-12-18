@@ -1,3 +1,4 @@
+import { matchAppPath } from '../../shared/app-routes.js';
 import { batch, computed, signal } from '@preact/signals';
 import { isSupportedLanguage } from '../../shared/i18n/languages.js';
 import type { Guide } from '../../shared/schemas.js';
@@ -345,6 +346,7 @@ export class SessionStore {
   private userId: string | null = null;
   private lastRefreshAt = 0;
   private oauthShown = false;
+  private discordPolling = false;
 
   constructor(
     calendar: CalendarStore,
@@ -666,7 +668,7 @@ export class SessionStore {
     if (this.signOutPromise) {
       return;
     }
-    if (passive && (this.controller || this.authBootstrap.peek()?.token)) {
+    if (passive && (this.discordPolling || this.controller || this.authBootstrap.peek()?.token)) {
       return;
     }
     this.controller?.abort();
@@ -765,6 +767,26 @@ export class SessionStore {
         this.oauthRequest.value = nextOAuth;
       }
     });
+  };
+
+  // On return from OAuth the poller checks approval immediately. Let it choose the
+  // destination before a visibility refresh can mount the signed-in screen.
+  deferRefreshForDiscord = () => {
+    this.discordPolling = true;
+    return () => {
+      this.discordPolling = false;
+    };
+  };
+
+  finishDiscordSignIn = () => {
+    const url = this.env.getUrl();
+    const route = matchAppPath(url.pathname);
+    if (
+      route?.kind === 'connections' ||
+      (route?.kind === 'connect' && route.channel === 'messengers')
+    ) {
+      this.env.replaceUrl(`/${url.search}${url.hash}`);
+    }
   };
 
   closeOAuth = () => {

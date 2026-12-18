@@ -381,9 +381,20 @@ function useAuthCardController() {
   const telegram = useTelegramLogin({
     active: telegramAllowed,
     sessionKey: authSessionKey,
-    onApproved,
+    onApproved(channel) {
+      if (channel === 'discord') {
+        sessionStore.finishDiscordSignIn();
+      }
+      onApproved();
+    },
     onFeedback: onTelegramFeedback,
   });
+
+  useLayoutEffect(() => {
+    if (telegram.waitingChannel === 'discord') {
+      return sessionStore.deferRefreshForDiscord();
+    }
+  }, [telegram.waitingChannel]);
 
   useLayoutEffect(() => {
     if (telegramAllowed && telegram.waitingBotUrl && telegram.restoreFocus) {

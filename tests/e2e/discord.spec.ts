@@ -37,13 +37,15 @@ test('Discord sign-in works without Telegram and opens OAuth without showing a c
   );
   await page.route('**/api/auth/status', (route) => route.fulfill({ json: { status: 'denied' } }));
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto('/');
+  const destination = '/connections/messengers?lang=en#setup';
+  await page.goto(destination);
   await expect(page.locator('#telegram-start')).toBeHidden();
   const consent = page.waitForEvent('popup');
   await page.locator('#discord-start').click();
   const popup = await consent;
   await expect(popup).toHaveURL(botUrl);
   await popup.close();
+  await expect(page).toHaveURL(new URL(destination, baseURL).href);
   await expect(page.locator('input[readonly]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.getByRole('link', { name: 'Open Discord' })).toHaveAttribute('href', botUrl);
@@ -55,7 +57,56 @@ test('Discord sign-in works without Telegram and opens OAuth without showing a c
   );
   await expect(page.getByLabel(/choose \/auth/)).toHaveCount(0);
   await expect(page.locator('#discord-start')).toBeVisible();
+  await expect(page).toHaveURL(new URL(destination, baseURL).href);
+  await page.route('**/api/auth/discord/request', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Unavailable' } }),
+  );
+  await page.locator('#discord-start').click();
+  await expect(page.locator('#connection-message')).toHaveText(
+    'Could not prepare sign-in. Please try again.',
+  );
+  await expect(page).toHaveURL(new URL(destination, baseURL).href);
 });
+
+for (const path of ['/connections', '/connections/messengers', '/day/2026-12-18/review']) {
+  test(`Discord sign-in from ${path} returns to the calendar`, async ({ page, baseURL }) => {
+    const profile = makeProfile({
+      id: 'discord-sign-in',
+      discord: { implemented: true, linked: true, botId: '123456789012345678' },
+    });
+    let approved = false;
+    await mockBaseRoutes(page, () => profile);
+    await page.route('**/api/profile', (route) =>
+      approved
+        ? route.fulfill({ json: profile })
+        : route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
+    );
+    await page.route('**/api/auth/options', (route) =>
+      route.fulfill({ json: { telegram: false, discord: true } }),
+    );
+    await page.route('**/api/auth/discord/request', (route) =>
+      route.fulfill({ json: pending(consentUrl(baseURL)) }),
+    );
+    await page.route('**/api/auth/status', (route) => {
+      approved = true;
+      return route.fulfill({ json: { status: 'approved' } });
+    });
+    await page.goto(path);
+    await page.locator('#discord-start').click();
+    if (path.startsWith('/day/')) {
+      await expect(page.locator('#panel-content')).toBeVisible({ timeout: 8000 });
+      await expect(page).toHaveURL(new URL(path, baseURL).href);
+      return;
+    }
+    await expect(page).toHaveURL(new URL('/', baseURL).href, { timeout: 8000 });
+    await expect(page.locator('#connections-trigger')).toBeVisible();
+    await expect(page.locator('#connections-dialog')).toBeHidden();
+    await page.goto(path);
+    await expect(
+      page.locator(path === '/connections' ? '#connections-dialog' : '#messengers-settings'),
+    ).toBeVisible();
+  });
+}
 
 test('connect Discord alongside Telegram and set a separate voice language', async ({
   page,
@@ -101,29 +152,34 @@ test('connect Discord alongside Telegram and set a separate voice language', asy
   await expect(page.locator('#voice-language')).toBeFocused();
   const consent = page.waitForEvent('popup');
   const chat = page.getByRole('link', { name: 'Open Daymerit in Discord' });
-  await expect(chat).toHaveAttribute('href', 'https://discord.com/users/123456789012345678');
+  await expect(chat).toHaveCount(0);
+  await expect(page.locator('#whatsapp-open-bot')).toHaveCount(0);
   await expect(page.locator('#discord-account-state')).toHaveText('Not connected');
   await page.locator('#link-discord').click();
   const popup = await consent;
   await expect(popup).toHaveURL(botUrl);
   await popup.close();
   await expect(page.locator('input[readonly]')).toHaveCount(0);
-  await expect(page.locator('#discord-link-open')).toHaveAttribute('href', botUrl);
+  await expect(page.locator('#discord-account-state')).toHaveText('Confirm in Discord');
   await expect(page.locator('#discord-account-state')).toHaveText('Connected', { timeout: 8000 });
   await expect(page.locator('#voice-language')).toContainText('Русский');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(chat).toHaveAttribute('href', 'https://discord.com/users/123456789012345678');
   await expect(page.locator('#messengers-settings')).toContainText('/start');
-  for (const selector of ['a[id$="-open-bot"]', 'button[id^="link-"]']) {
+  await expect(page.locator('#whatsapp-open-bot')).toHaveCount(0);
+  for (const [selector, count] of [
+    ['a[id$="-open-bot"]', 2],
+    ['button[id^="link-"]', 3],
+  ] as const) {
     const columns = await page.locator(`#messengers-settings ${selector}`).evaluateAll((buttons) =>
       buttons.map((button) => {
         const { x, width } = button.getBoundingClientRect();
         return [x, width];
       }),
     );
-    expect(columns).toHaveLength(3);
-    expect(columns).toEqual([columns[0], columns[0], columns[0]]);
+    expect(columns).toHaveLength(count);
+    expect(columns).toEqual(Array(count).fill(columns[0]));
   }
   await page.reload();
   const openChat = page.waitForEvent('popup');
@@ -216,10 +272,7 @@ test('Discord approval shows a profile refresh failure in the open guide', async
   await popup.close();
   await expect(page.locator('#connect-page-error')).toBeVisible({ timeout: 8000 });
   await expect(page.locator('#discord-account-state')).toHaveText('Not connected');
-  await expect(page.getByRole('link', { name: 'Open Daymerit in Discord' })).toHaveAttribute(
-    'href',
-    'https://discord.com/users/123456789012345678',
-  );
+  await expect(page.locator('#discord-open-bot')).toHaveCount(0);
 });
 
 test('Discord link review points to the bot and keeps polling after consent', async ({
@@ -247,10 +300,11 @@ test('Discord link review points to the bot and keeps polling after consent', as
   const section = page.locator('#messengers-settings');
   await expect(section).toContainText('/merge');
   await expect(section).toContainText('/unlink');
-  await expect(page.locator('#discord-link-open')).toHaveAttribute(
-    'href',
-    'https://discord.com/users/123456789012345678',
-  );
+  const review = page.waitForEvent('popup');
+  await page.locator('#link-discord').click();
+  const chat = await review;
+  await expect(chat).toHaveURL('https://discord.com/users/123456789012345678');
+  await chat.close();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   profile.discord!.linked = true;
   merged = true;

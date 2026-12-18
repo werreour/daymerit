@@ -3,6 +3,7 @@ import { pollTelegramAuthStatus, requestTelegramAuth } from '../api/auth.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
 import {
   browserContextPayload,
+  closeTelegramWindow,
   handoffTelegramWindow,
   parseTelegramUrl,
   reserveTelegramWindow,
@@ -13,15 +14,17 @@ const POLL_DELAY = 2500;
 const MAX_POLL_DELAY = 15000;
 const DEFAULT_PENDING_MS = 10 * 60_000;
 
+type LoginChannel = 'telegram' | 'whatsapp' | 'discord';
+
 export interface UseTelegramLoginArgs {
   active: boolean;
   sessionKey: number;
-  onApproved: () => void;
+  onApproved: (channel: LoginChannel) => void;
   onFeedback: (key: string, tone: 'neutral' | 'error') => void;
 }
 
 interface PollerState {
-  channel: 'telegram' | 'whatsapp' | 'discord';
+  channel: LoginChannel;
   timer: ReturnType<typeof setTimeout> | undefined;
   controller: AbortController | null;
   enabled: boolean;
@@ -31,18 +34,8 @@ interface PollerState {
   expiresAt: number;
   delay: number;
   generation: number;
-  onApproved: () => void;
+  onApproved: (channel: LoginChannel) => void;
   onFeedback: (key: string, tone: 'neutral' | 'error') => void;
-}
-
-function closeTelegramWindow(popup: Window | null) {
-  try {
-    if (popup && !popup.closed) {
-      popup.close();
-    }
-  } catch {
-    /* Ignore browser-blocked or cross-origin popup close errors. */
-  }
 }
 
 function resolveExpiresAt(expiresAt: number | null | undefined): number {
@@ -55,7 +48,7 @@ function resolveExpiresAt(expiresAt: number | null | undefined): number {
 function handleTerminalStatus(status: string, state: PollerState, stop: () => void): boolean {
   if (status === 'approved' || status === 'agreement') {
     stop();
-    state.onApproved();
+    state.onApproved(state.channel);
     return true;
   }
   if (status === 'denied') {
@@ -127,7 +120,7 @@ async function runPollIteration(state: PollerState, stop: () => void, scheduleNe
 
 async function performTelegramStart(
   state: PollerState,
-  channel: 'telegram' | 'whatsapp' | 'discord',
+  channel: LoginChannel,
   hadFocus: boolean,
   poll: () => void,
   setStarting: (value: boolean) => void,
@@ -167,7 +160,7 @@ async function performTelegramStart(
       closeTelegramWindow(telegramWindow);
       state.timer = setTimeout(() => {
         if (generation === state.generation) {
-          state.onApproved();
+          state.onApproved(state.channel);
         }
       }, 0);
       return;
@@ -281,7 +274,7 @@ export function useTelegramLogin({
   }, [poll, stop]);
 
   const startSignIn = useCallback(
-    (hadFocus: boolean, channel: 'telegram' | 'whatsapp' | 'discord' = 'telegram') =>
+    (hadFocus: boolean, channel: LoginChannel = 'telegram') =>
       performTelegramStart(
         refs.current,
         channel,
@@ -294,5 +287,6 @@ export function useTelegramLogin({
     [poll],
   );
 
-  return { starting, waitingBotUrl, restoreFocus, startSignIn };
+  const waitingChannel = waitingBotUrl ? refs.current.channel : null;
+  return { starting, waitingBotUrl, waitingChannel, restoreFocus, startSignIn };
 }
