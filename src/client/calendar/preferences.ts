@@ -54,3 +54,8 @@ export function browserCalendarFormat(language = globalThis.navigator?.language)
     return europeanFormat;
   }
 }
+
+// Only the explicit browser preset in Settings should import a regional week start.
+export function initialCalendarFormat(language = globalThis.navigator?.language): CalendarFormat {
+  return { ...browserCalendarFormat(language), weekStart: 'monday' };
+}

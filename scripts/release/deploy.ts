@@ -42,13 +42,13 @@ async function main() {
     return;
   }
   await publish(metadata, env, liveAdapter);
-  if (remote && target === 'preview' && process.env.DISCORD_APPLICATION_ID?.trim()) {
-    console.log('Registering private Discord commands for the deployed preview');
+  if (remote && process.env.DISCORD_APPLICATION_ID?.trim()) {
+    console.log(`Registering private Discord commands for the deployed ${target}`);
     try {
       await registerDiscordCommands(env);
     } catch {
       throw new ReleaseError(
-        'Preview deployed but Discord command registration failed. Register the commands separately before testing.',
+        `${target} deployed but Discord command registration failed. Register the commands separately.`,
       );
     }
   }

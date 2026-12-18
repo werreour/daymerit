@@ -54,6 +54,7 @@ curl -fsS https://calendar.example.org/version.json
 ```
 
 - Match `buildId` to the release summary. Bring an already-open browser tab to the foreground and check that it updates to the new generation.
+- For Discord, verify the registration of `/start`, `/merge` and `/unlink` in the publish log. Set the production app’s interactions endpoint to the production origin plus `/webhook/discord` once the Worker can receive requests.
 - Confirm the expected sign-in options and Telegram webhook. The workflow checks the webhook endpoint and registration. It does not sign in as a user or deliver an end-to-end test message.
 - Exercise calendar changes, scoring and integrations with synthetic fixtures in isolation. Keep production release checks to public endpoints, configuration and operational metadata.
 - Watch Workers Logs, queue backlogs and dead letters. See [delivery troubleshooting](../operations/troubleshooting.md) for a missing email or delayed Telegram reply.

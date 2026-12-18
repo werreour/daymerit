@@ -14,7 +14,7 @@ import {
   isUnauthorizedError,
   type ConditionalResult,
 } from '../api/transport.js';
-import { browserTimeZone, browserCalendarFormat, calendarFormat } from '../calendar/preferences.js';
+import { browserTimeZone, initialCalendarFormat, calendarFormat } from '../calendar/preferences.js';
 import { iso, setCalendarTimeZone, today } from '../calendar/model.js';
 import { getLanguage, setLanguage } from '../i18n/register.js';
 import type { CalendarStore } from './calendar-store.js';
@@ -197,7 +197,7 @@ async function persistCalendarDefaults(
   try {
     const updated = await api.updateProfile({
       ...(!profile.time_zone && detectedZone ? { timeZone } : {}),
-      ...(initializeFormat ? { calendarFormat: browserCalendarFormat() } : {}),
+      ...(initializeFormat ? { calendarFormat: initialCalendarFormat() } : {}),
       initializeCalendar: true,
       expectedAccount: profile.id,
       signal,

@@ -8,7 +8,11 @@ import {
 import { formatDateTimeInZone, isValidTimeZone } from '../../shared/time-zone.js';
 import type { Profile } from '../api/account.js';
 import { calendarDayFormatter, todayInTimeZone } from '../calendar/model.js';
-import { browserCalendarFormat, browserTimeZone } from '../calendar/preferences.js';
+import {
+  browserCalendarFormat,
+  browserTimeZone,
+  initialCalendarFormat,
+} from '../calendar/preferences.js';
 import { getLocale, t } from '../i18n/register.js';
 import { sessionStore } from '../stores/index.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
@@ -146,7 +150,7 @@ function browserPreview(zone: string, format: CalendarFormat) {
 }
 
 function useCalendarDraft({ profile, open, close, onError, saving, setSaving }: Props) {
-  const saved = profile.calendar_format ?? browserCalendarFormat();
+  const saved = profile.calendar_format ?? initialCalendarFormat();
   const [draft, setDraft] = useState<{ zone: string; format: CalendarFormat } | null>(null);
   const { zone, format } = draft ?? { zone: profile.time_zone ?? browserTimeZone(), format: saved };
   const lifetime = useAbortLifetime(open);

@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 test.use({ locale: 'en-US', timezoneId: 'America/New_York' });
 
-test('calendar uses browser defaults once and applies account settings across midnight and week boundaries', async ({
+test('US calendar starts on Monday and keeps an explicit Sunday start after reload', async ({
   page,
   isMobile,
 }) => {
@@ -41,12 +41,12 @@ test('calendar uses browser defaults once and applies account settings across mi
   const current = page.locator('#dates [aria-current=date]');
   await expect(current).toHaveAttribute('data-date', '2026-12-14');
   await expect(current).toHaveAttribute('aria-label', /December 14/);
-  await expect(page.locator('[data-week="2026-12-13"]')).toBeVisible();
+  await expect(page.locator('[data-week="2026-12-14"]')).toBeVisible();
   expect(updates).toEqual([
     {
       timeZone: 'America/New_York',
       initializeCalendar: true,
-      calendarFormat: { date: 'mdy', time: '12h', weekStart: 'sunday' },
+      calendarFormat: { date: 'mdy', time: '12h', weekStart: 'monday' },
     },
   ]);
   await current.click();
@@ -87,7 +87,7 @@ test('calendar uses browser defaults once and applies account settings across mi
   await expect(zone).toContainText('Lisbon');
   await expect(zone).toBeFocused();
   await page.locator('#calendar-weekStart').click();
-  await page.locator('#calendar-weekStart-picker button[value="monday"]').click();
+  await page.locator('#calendar-weekStart-picker button[value="sunday"]').click();
   await expect(page.locator('#calendar-weekStart')).toBeFocused();
   const date = page.locator('#calendar-date');
   await date.press('Enter');
@@ -112,8 +112,9 @@ test('calendar uses browser defaults once and applies account settings across mi
   await expect(page).not.toHaveURL(/\/settings/);
   await expect(current).toHaveAttribute('data-date', '2026-12-15');
   await expect(current).toHaveAttribute('aria-label', /15 December/);
-  await expect(page.locator('[data-week="2026-12-14"]')).toBeVisible();
+  await expect(page.locator('[data-week="2026-12-13"]')).toBeVisible();
   await page.reload();
+  await expect(page.locator('[data-week="2026-12-13"]')).toBeVisible();
   await expect(current).toHaveAttribute('data-date', '2026-12-15');
   await page.locator('[data-date="2026-12-14"]').click();
   await expect(page.locator('time').filter({ hasText: '18:30' }).first()).toBeVisible();
@@ -333,6 +334,10 @@ test('saving browser defaults after a failed initialization reloads Sunday total
   await page.goto('/settings?month=2026-03');
   await page.locator('#calendar-toggle').click();
   expect(starts).toContain('monday');
+  const weekStart = page.locator('#calendar-weekStart');
+  await expect(weekStart).toContainText('Monday');
+  await page.getByRole('button', { name: /Use browser settings/ }).click();
+  await expect(weekStart).toContainText('Sunday');
   await page.locator('#calendar-settings').getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => starts).toContain('sunday');
 });

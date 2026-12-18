@@ -195,9 +195,9 @@ test('all five examples stay in the tour without opening live views or changing 
   await expect(page.locator('#dates .date-points')).toHaveCount(0);
 
   await button('Week').click();
-  // Both Playwright device profiles use en-US, which starts weeks on Sunday.
-  await expect(example).toContainText('112 / 140');
-  await expect(page.locator('[data-week="2026-06-07"]')).toHaveAttribute('aria-current', 'true');
+  // The first full Monday-to-Sunday week in the sample month is June 1–7.
+  await expect(example).toContainText('126 / 140');
+  await expect(page.locator('[data-week="2026-06-01"]')).toHaveAttribute('aria-current', 'true');
   await expect(example).toHaveAccessibleDescription(/dashed line/);
   await expect(example.locator('h4')).toHaveCount(7);
   await expect(example.locator('.week-chart')).toBeVisible();

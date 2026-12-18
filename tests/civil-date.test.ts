@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { browserCalendarFormat, calendarFormat } from '../src/client/calendar/preferences.js';
+import {
+  browserCalendarFormat,
+  calendarFormat,
+  initialCalendarFormat,
+} from '../src/client/calendar/preferences.js';
 import { clockTime } from '../src/shared/calendar-format.js';
 import { test } from 'vitest';
 import { matchAppPath } from '../src/shared/app-routes.js';
@@ -64,6 +68,15 @@ test('month and week arithmetic uses UTC throughout leap days, year rollovers an
   }
   assert.equal(clippedCivilIso(calendarDate(1, 0, 0)), '0001-01-01');
   assert.equal(calendarMonthRange('9999-12').to, '9999-12-31');
+});
+
+test('initial weeks start on Monday while date and time follow the browser', () => {
+  for (const locale of ['en-US', 'pt-PT', 'pt-BR', 'ja-JP', 'de-DE', 'en', '??']) {
+    assert.deepEqual(initialCalendarFormat(locale), {
+      ...browserCalendarFormat(locale),
+      weekStart: 'monday',
+    });
+  }
 });
 
 test('regional defaults use browser region and handle midnight and noon', () => {

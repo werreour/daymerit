@@ -139,7 +139,7 @@ Prefer self-service deletion in Settings. If that is unavailable, verify ownersh
 
 ## Messenger and calendar migrations 0032–0034
 
-Migrations 0032 and 0034 rebuild the daily usage table to accept additional channels. Plan a write pause and drain pending jobs before the upgrade so usage counters and queued requests remain consistent. Migration 0033 adds nullable calendar preferences. Existing accounts initially use browser defaults, which can move the start of the week to Sunday and change the dates included in weekly totals.
+Migrations 0032 and 0034 rebuild the daily usage table to accept additional channels. Plan a write pause and drain pending jobs before the upgrade so usage counters and queued requests remain consistent. Migration 0033 adds nullable calendar preferences. Weeks still start on Monday after the upgrade. The browser supplies the initial date and time formats. Users can choose Sunday in Settings, which changes the dates included in weekly totals.
 
 Rehearse on synthetic fixtures. For production, check the D1 identity, migration list and Time Travel bookmark, then use the Deploy workflow. Check counters for each channel in the rehearsal. Keep a Worker compatible with all new channel values, the Discord Durable Object export and its binding when rolling back code. Before rolling back, [pause inbound traffic and let active Discord chats expire](#plan-the-write-pause). Let the current Worker drain `scoring_work`. Older consumers cannot handle negative delivery IDs. Do not replay old table definitions over new data.
 
