@@ -8,7 +8,7 @@ Daymerit runs as a single Cloudflare Worker paired with Cloudflare Workers Stati
 ## Runtime Topology
 
 ```text
-Browser / Assistant / Apple Shortcuts / Telegram
+Browser / Assistant / Apple Shortcuts / Telegram / WhatsApp / Discord
   │
   ├─ Static shell & icons (/connect, /terms, /privacy, /app.js, ...)
   │    └─ Served by Cloudflare Workers Assets (public/_headers)

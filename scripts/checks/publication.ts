@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -27,13 +28,13 @@ function isForbiddenPath(filePath: string): boolean {
 }
 
 // Compare known private values without printing them or loading them into the process environment.
-function collectKnownSecrets(): string[] {
+async function collectKnownSecrets(): Promise<string[]> {
   const secrets: string[] = [];
   for (const envFile of LOCAL_ENV_FILES) {
     if (!existsSync(envFile)) {
       continue;
     }
-    const values = parseEnv(readFileSync(envFile, 'utf8'));
+    const values = parseEnv(await readFile(envFile, 'utf8'));
     for (const [name, value] of Object.entries(values)) {
       if (
         value &&
@@ -47,7 +48,7 @@ function collectKnownSecrets(): string[] {
   }
   for (const secretFile of LOCAL_SECRET_FILES) {
     if (existsSync(secretFile)) {
-      const value = readFileSync(secretFile, 'utf8').trim();
+      const value = (await readFile(secretFile, 'utf8')).trim();
       if (value.length >= 16 && !/^(replace-|change-me)/i.test(value)) {
         secrets.push(value);
       }
@@ -85,7 +86,10 @@ function listBuiltBrowserAssets(): string[] {
     );
 }
 
-function scanWorkingTree(paths: readonly string[], knownSecrets: readonly string[]): number {
+async function scanWorkingTree(
+  paths: readonly string[],
+  knownSecrets: readonly string[],
+): Promise<number> {
   let problems = 0;
   for (const filePath of paths) {
     if (isForbiddenPath(filePath)) {
@@ -101,7 +105,8 @@ function scanWorkingTree(paths: readonly string[], knownSecrets: readonly string
       console.warn(`Publication file over 2 MB excluded: ${JSON.stringify(filePath)}`);
       continue;
     }
-    if (containsSecret(readFileSync(filePath, 'utf8'), knownSecrets)) {
+    const contents = await readFile(filePath, 'utf8');
+    if (containsSecret(contents, knownSecrets)) {
       console.error(`Possible secret in ${JSON.stringify(filePath)}`);
       problems += 1;
     }
@@ -109,10 +114,14 @@ function scanWorkingTree(paths: readonly string[], knownSecrets: readonly string
   return problems;
 }
 
-function scanBuiltAssets(assets: readonly string[], knownSecrets: readonly string[]): number {
+async function scanBuiltAssets(
+  assets: readonly string[],
+  knownSecrets: readonly string[],
+): Promise<number> {
   let problems = 0;
   for (const assetPath of assets) {
-    if (containsSecret(readFileSync(assetPath, 'utf8'), knownSecrets)) {
+    const contents = await readFile(assetPath, 'utf8');
+    if (containsSecret(contents, knownSecrets)) {
       console.error(`Possible secret in ${JSON.stringify(assetPath)}`);
       problems += 1;
     }
@@ -232,15 +241,15 @@ function scanGitHistory(knownSecrets: readonly string[]): {
   return { commits: commits.length, problems, skippedLargeBlobs: blobs.length - eligible.length };
 }
 
-const knownSecrets = collectKnownSecrets();
+const knownSecrets = await collectKnownSecrets();
 const paths = listPublishablePaths();
 // Generated browser files are excluded from Git, but they are public on deployment.
 const browserAssets = listBuiltBrowserAssets();
 // Check published Git objects too; never print matching contents or secrets.
 const history = scanGitHistory(knownSecrets);
 const totalProblems =
-  scanWorkingTree(paths, knownSecrets) +
-  scanBuiltAssets(browserAssets, knownSecrets) +
+  (await scanWorkingTree(paths, knownSecrets)) +
+  (await scanBuiltAssets(browserAssets, knownSecrets)) +
   history.problems;
 
 if (totalProblems > 0) {

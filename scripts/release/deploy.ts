@@ -25,8 +25,8 @@ async function main() {
   const sha =
     process.env.RELEASE_SHA ||
     execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const digest = remote ? required('RELEASE_DIGEST') : checkAndBundle(sha, target);
-  const metadata = preflightPackage(sha, target, digest);
+  const digest = remote ? required('RELEASE_DIGEST') : await checkAndBundle(sha, target);
+  const metadata = await preflightPackage(sha, target, digest);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,

@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'vitest';
 
@@ -12,11 +13,11 @@ const markdownFiles = [
 ];
 
 describe('documentation source references', () => {
-  test('source links point to real maintained files', () => {
+  test('source links point to real maintained files', async () => {
     const missing: string[] = [];
     let references = 0;
     for (const file of markdownFiles) {
-      const markdown = readFileSync(file, 'utf8');
+      const markdown = await readFile(file, 'utf8');
       for (const match of markdown.matchAll(
         /https:\/\/github\.com\/[^/]+\/[^/]+\/(?:blob|tree)\/main\/([^\s)#]+)/g,
       )) {
@@ -31,24 +32,24 @@ describe('documentation source references', () => {
     assert.deepEqual(missing, []);
   });
 
-  test('all documentation pages appear in the sidebar', () => {
-    const config = readFileSync('docs-site/astro.config.mjs', 'utf8');
+  test('all documentation pages appear in the sidebar', async () => {
+    const config = await readFile('docs-site/astro.config.mjs', 'utf8');
     for (const file of markdownFiles.filter((name) => name.startsWith('docs/'))) {
       const slug = file.slice(5, -3);
       assert.ok(config.includes(`slug: '${slug}'`), `Missing sidebar page: ${file}`);
     }
   });
 
-  test('tracked Wrangler configuration contains only local resources', () => {
-    const config = readFileSync('wrangler.jsonc', 'utf8');
+  test('tracked Wrangler configuration contains only local resources', async () => {
+    const config = await readFile('wrangler.jsonc', 'utf8');
     assert.match(config, /"database_id":\s*"00000000-0000-0000-0000-000000000000"/);
     assert.match(config, /"pattern":\s*"local\.invalid"/);
   });
 
-  test('bot architecture, limits, and security docs stay aligned on 36-day 200-event find_events cap and reflection scope', () => {
-    const telegramDoc = readFileSync('docs/architecture/telegram-and-ai.md', 'utf8');
-    const limitsDoc = readFileSync('docs/reference/limits.md', 'utf8');
-    const securityDoc = readFileSync('docs/operations/security-model.md', 'utf8');
+  test('bot architecture, limits, and security docs stay aligned on 36-day 200-event find_events cap and reflection scope', async () => {
+    const telegramDoc = await readFile('docs/architecture/telegram-and-ai.md', 'utf8');
+    const limitsDoc = await readFile('docs/reference/limits.md', 'utf8');
+    const securityDoc = await readFile('docs/operations/security-model.md', 'utf8');
 
     assert.match(
       telegramDoc,

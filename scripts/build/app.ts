@@ -1,3 +1,4 @@
+import './prompts.js';
 import { createHash } from 'node:crypto';
 import wywInJS from '@wyw-in-js/esbuild';
 import { build } from 'esbuild';

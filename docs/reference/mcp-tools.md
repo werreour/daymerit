@@ -95,6 +95,8 @@ Sets the owner's point target after they choose or confirm it, without rescoring
 
 Directly saves an event with explicit signed integer points in the existing guide/event language (or preferred language from `get_preferences` when starting fresh, unless instructed otherwise). Advertises `{ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }`.
 
+Use `0` for an agreed neutral entry. One-off points apply only to this event and never change the scoring guide. Ask before assigning a missing score.
+
 #### Input (`z.strictObject`)
 
 | Field         | Type      | Required              | Constraints                                                                                                                                                                                 |

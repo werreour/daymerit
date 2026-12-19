@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, test } from 'vitest';
 import { hash } from '../src/server/core/crypto.js';
@@ -892,14 +893,14 @@ async function testCreateActivityRejectsDeletedUserWithoutGhostSideEffects(): Pr
   }
 }
 
-function testMigration0016PreservesData(): void {
+async function testMigration0016PreservesData(): Promise<void> {
   const sqlite = new DatabaseSync(':memory:');
   try {
     const migrations = readdirSync('migrations')
       .filter((name) => name.endsWith('.sql'))
       .sort();
     for (const name of migrations.filter((name) => name < '0016')) {
-      sqlite.exec(readFileSync(`migrations/${name}`, 'utf8'));
+      sqlite.exec(await readFile(`migrations/${name}`, 'utf8'));
     }
     sqlite
       .prepare(
@@ -923,7 +924,7 @@ function testMigration0016PreservesData(): void {
       .run(42);
 
     for (const name of migrations.filter((name) => name >= '0016')) {
-      sqlite.exec(readFileSync(`migrations/${name}`, 'utf8'));
+      sqlite.exec(await readFile(`migrations/${name}`, 'utf8'));
     }
 
     assert.equal(sqlRow(sqlite.prepare('SELECT id FROM oauth_grants').get()).id, 'g1');

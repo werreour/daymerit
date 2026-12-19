@@ -1,3 +1,5 @@
+import { systemPrompt } from './system-prompt.js';
+import { prompts } from '#prompts';
 import { supportedLanguageOrName } from '../../../shared/i18n/languages.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type { Ai, ModelItem, OpenedTurn, RoutedTurn, Routing } from './ai-types.js';
@@ -19,7 +21,7 @@ import { telegramTools } from './tool-definitions.js';
 import { actionCount, runTool } from './tool-execution.js';
 import { telegramErrorCode } from './telegram-client.js';
 import { checkpointTelegramDelivery, plainTelegramReply } from './telegram-reply.js';
-import { recapContract, recapInstructions, unpackRecap } from './statistics-reply.js';
+import { recapContract, unpackRecap } from './statistics-reply.js';
 import { statisticsForReply, type Statistics } from './statistics-card.js';
 import {
   changeLinks,
@@ -33,7 +35,6 @@ import {
   DEFAULT_XAI_MODEL,
   DEFAULT_XAI_ROUTER_MODEL,
   outputText,
-  systemPrompt,
   tools,
 } from './xai.js';
 
@@ -378,7 +379,7 @@ async function notifyProgress(context: TurnContext, state: ModelItem[], text: st
 
 function draftCorrection(context: TurnContext, state: ModelItem[], claims?: string[]) {
   if (claims?.length && !claimsMatchReceipts(writes(state), claims)) {
-    return '\nYour previous draft claimed changes without matching successful tool results. Check the original request and current receipts. Never repeat a saved action. Only perform outstanding changes explicitly authorized by the user. If anything is unclear, ask. Report only completed actions.';
+    return prompts.missingReceipt();
   }
   // The router identifies a clear lookup but never selects dates or tools.
   // Allow the assistant to explain errors after a failed lookup.
@@ -388,7 +389,7 @@ function draftCorrection(context: TurnContext, state: ModelItem[], claims?: stri
       (item.name === 'find_events' || item.name === 'period_stats'),
   );
   if (context.calendarLookup && !lookedUp) {
-    return '\nYou tried to finish a calendar lookup without reading the calendar. Call period_stats for an overall recap or find_events for a specific question. Never repeat a write or send a progress announcement.';
+    return prompts.missingLookup();
   }
   return '';
 }
@@ -425,8 +426,7 @@ async function runModelSteps(
     // need to complete another explicit request before composing the recap.
     const response = await context.ai.respond(
       {
-        instructions:
-          (recap ? `${instructions}\n${recapInstructions()}` : instructions) + correction,
+        instructions: (recap ? `${instructions}\n${prompts.recap()}` : instructions) + correction,
         input: state,
         ...(recap ? { text: { format: recap.format } } : {}),
         ...(context.productHelp ? {} : { tools: available, parallel_tool_calls: false }),

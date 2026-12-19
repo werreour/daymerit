@@ -192,7 +192,7 @@ function registerWriteTools(
       name,
       {
         description:
-          'Directly save an event with explicit signed points. Write title, context and description in the existing language of the scoring guide and existing events, or in the preferred language from get_preferences when starting fresh, unless the owner explicitly instructs another language or a multilingual format. No AI is called. Supply a stable unique id for idempotent retries.',
+          'Directly save an event with explicit signed points. Use 0 for an agreed neutral entry. One-off points apply only to this event. Ask before assigning missing scores or creating reusable rules. This tool does not change the guide. Write title, context and description in the existing language of the scoring guide and existing events, or in the preferred language from get_preferences when starting fresh, unless the owner explicitly instructs another language or a multilingual format. No AI is called. Supply a stable unique id for idempotent retries.',
         inputSchema: activityCreateSchema.required({ id: true }),
         annotations: { ...write, destructiveHint: false },
       },

@@ -34,10 +34,15 @@ test('large event confirmations fit the reserved state space and retain link dat
   assert.deepEqual(JSON.parse(output), { event, quantity: 1 });
 });
 
-test('the compatibility release advertises only rule-based writes, including batches', () => {
+test('all bot channels advertise a single confirmed one-off total', () => {
   for (const tools of [advertisedBotTools, telegramTools]) {
-    assert.doesNotMatch(JSON.stringify(tools), /oneOffPoints/);
+    const add = tools.find((tool) => tool.name === 'add_event');
+    assert.ok(add);
+    assert.ok(add.parameters.required.includes('oneOffPoints'));
+    assert.match(add.description, /owner-approved total/);
   }
+  const batch = telegramTools.find((tool) => tool.name === 'batch_events');
+  assert.match(JSON.stringify(batch?.parameters), /oneOffPoints/);
 });
 
 test('one-off totals including zero are idempotent and never change the guide', async () => {
@@ -69,11 +74,32 @@ test('one-off totals including zero are idempotent and never change the guide', 
         }),
       )) as TestReply;
     await assert.rejects(add('unknown', { ruleId: 'missing' }), {
-      message: 'Add a matching rule to the scoring guide first.',
+      message: 'No matching rule. Ask the owner about a one-off score or a new rule.',
     });
     for (const oneOffPoints of [0, 7, -4]) {
       const result = await add(String(oneOffPoints), { oneOffPoints });
       assert.equal((await store.readActivity(result.event.id))?.points, oneOffPoints);
+      // A rollback must match the receipt written by the compatibility reader.
+      const replay = parse(botToolCallSchema, {
+        turnId,
+        callId: String(oneOffPoints),
+        name: 'add_event',
+        args: { oneOffPoints, ...args },
+      });
+      assert.equal(
+        JSON.stringify(replay.args),
+        JSON.stringify({
+          title: args.title,
+          date: args.date,
+          time: args.time,
+          context: '',
+          description: '',
+          ruleId: null,
+          rubricVersion: rubric.version,
+          quantity: 1,
+          oneOffPoints,
+        }),
+      );
       assert.deepEqual(await add(String(oneOffPoints), { oneOffPoints }), result);
     }
     for (const [index, invalid] of [

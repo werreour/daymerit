@@ -20,6 +20,17 @@ test('public notices are accessible before sign-in and cached for offline readin
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of use');
   await expect(page.getByRole('main')).toContainText('at least one month');
   await expect(page.getByRole('main')).toContainText('inactivity');
+  for (const name of [
+    'Telegram',
+    'WhatsApp',
+    'Meta',
+    'Discord',
+    'xAI',
+    'OpenAI',
+    'Google (Gemini)',
+  ]) {
+    await expect(page.getByRole('main')).toContainText(name);
+  }
   await expect(page.getByRole('main')).toContainText('Nothing here excludes rights');
   await page
     .getByRole('navigation', { name: 'Legal pages' })
@@ -32,6 +43,8 @@ test('public notices are accessible before sign-in and cached for offline readin
     ['Telegram', 'https://telegram.org/privacy'],
     ['WhatsApp', 'https://www.whatsapp.com/legal/privacy-policy'],
     ['Discord', 'https://discord.com/privacy'],
+    ['OpenAI', 'https://openai.com/policies/privacy-policy/'],
+    ['Google (Gemini)', 'https://policies.google.com/privacy'],
   ] as const) {
     await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', policy);
   }

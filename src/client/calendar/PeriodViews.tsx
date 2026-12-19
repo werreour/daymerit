@@ -165,7 +165,11 @@ function EventRows({ route, list, example }: { route: Route; list: Activity[]; e
                   </time>
                   <span class={styles.eventTitle}>{event.title}</span>
                   <span
-                    class={cx(styles.eventPoints, event.points < 0 && styles.eventPointsNegative)}
+                    class={cx(
+                      styles.eventPoints,
+                      event.points < 0 && styles.eventPointsNegative,
+                      event.points === 0 && styles.eventPointsNeutral,
+                    )}
                   >
                     {signed(event.points)}
                   </span>
@@ -369,6 +373,8 @@ export function EventDetailPanel({
           styles.detailPoints,
           event.points < 0 && styles.eventPointsNegative,
           event.points < 0 && styles.detailPointsNegative,
+          event.points === 0 && styles.eventPointsNeutral,
+          event.points === 0 && styles.detailPointsNeutral,
         )}
       >
         {signed(event.points)}

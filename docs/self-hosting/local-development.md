@@ -57,7 +57,7 @@ npm run build \
 
 Key behaviors of `npm run dev`:
 
-- Builds the application in `dist/` via `tsx scripts/build/app.ts`. Restart `npm run dev` after client edits. Build `docs-site/dist/` separately with `npm run docs:build`.
+- Builds the application in `dist/` via `tsx scripts/build/app.ts`. Restart `npm run dev` after client or prompt edits. The isolated server (`npm run dev:test`) and the opt-in live scoring check (`npm run test:scoring`) also rebuild prompts on startup. Build `docs-site/dist/` separately with `npm run docs:build`.
 - Applies all D1 migrations locally to `.wrangler/state/`. The local binding now uses a placeholder UUID. If an older local calendar appears empty after upgrading, preserve the old state and export the previous local database before importing into the new one. Remote databases are unaffected.
 - Forces `EMAIL_PREVIEW=true` and `PUBLIC_URL=http://127.0.0.1:8766` so local testing never sends real emails.
 - Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.

@@ -17,7 +17,7 @@ Deploy applies migrations before uploading the Worker. Rehearse each intermediat
 
 ### Bot scoring checkpoints
 
-Deploy the compatibility release first. It accepts both the original rule-based calls and calls carrying `oneOffPoints`, including inside `batch_events`. It still advertises only the original format. Verify that all consumers run this version before enabling one-off writes in a separate release. After enabling them, roll back only to a version that understands both formats. An older Worker could reject a pending call before checking its receipt and cause a duplicate entry.
+Deploy the compatibility release first. It accepts both the original rule-based calls and calls carrying `oneOffPoints`, including inside `batch_events`. It still advertises only the original format. Verify that all consumers run this version before enabling one-off writes in a separate release. After enabling them, roll back only to a version that understands both formats. The earliest safe rollback version for one-off writes is `3d13b7a`. An older Worker could reject a pending call before checking its receipt and cause a duplicate entry.
 
 ## Decide what the release needs
 

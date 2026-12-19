@@ -1,3 +1,4 @@
+import './scripts/build/prompts.js';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import type { Reporter } from 'vitest/node';
 import { defineConfig } from 'vitest/config';

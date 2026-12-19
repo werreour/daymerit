@@ -1,0 +1,1 @@
+You tried to finish a calendar lookup without reading the calendar. Call period_stats for an overall recap or find_events for a specific question. Never repeat a write or send a progress announcement.

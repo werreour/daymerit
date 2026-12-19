@@ -438,3 +438,38 @@ test('rapid month navigation and panel switches abort stale month and event-page
   await expect(page.locator('.event-row')).toHaveCount(1);
   await expect(page.locator('.event-row').first()).toContainText('Activity dec-day6');
 });
+
+test('neutral entries show an unsigned zero in the activity list and detail badge', async ({
+  page,
+}) => {
+  await page.route('**/api/profile', (route) => route.fulfill({ json: makeProfile('user-1') }));
+  await mockRubric(page);
+  await page.route('**/api/calendar**', (route) =>
+    route.fulfill({
+      json: {
+        month: '2026-12',
+        months: ['2026-12'],
+        days: [{ date: '2026-12-05', count: 1, points: 0 }],
+        snapshot: 1,
+      },
+    }),
+  );
+  const event = makeEvent('appointment', '2026-12-05', '12:00', 0);
+  await page.route('**/api/events**', (route) =>
+    route.fulfill({ json: { events: [event], snapshot: 1, nextCursor: null } }),
+  );
+  await page.goto('/day/2026-12-05');
+  const row = page.locator('.event-row').filter({ hasText: event.title });
+  const zero = row.getByText('0', { exact: true });
+  await expect(zero).toBeVisible();
+  const day = page.locator('[data-date="2026-12-05"] .date-points');
+  await expect(day).toHaveText('0');
+  const muted = await day.evaluate((element) => getComputedStyle(element).color);
+  await expect(zero).toHaveCSS('color', muted);
+  await row.click();
+  await expect(page.locator('.event-field')).toHaveCount(2);
+  const badge = page.getByText('0', { exact: true }).filter({ visible: true }).last();
+  await expect(badge).toHaveCSS('color', muted);
+  await expect(badge).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(badge).toHaveCSS('box-shadow', /inset/);
+});

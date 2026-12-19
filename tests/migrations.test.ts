@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { DatabaseSync, backup } from 'node:sqlite';
-import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'vitest';
@@ -21,19 +22,19 @@ describe('additive SQLite migrations and backup/restore', () => {
     }
   });
 
-  test('0032 through 0034 preserve usage and settings for all messenger channels', () => {
+  test('0032 through 0034 preserve usage and settings for all messenger channels', async () => {
     const db = new DatabaseSync(':memory:');
     handles.push(db);
     db.exec('PRAGMA foreign_keys=ON');
     for (const name of readdirSync('migrations')
       .filter((name) => name.endsWith('.sql') && name < '0032')
       .sort()) {
-      db.exec(readFileSync(`migrations/${name}`, 'utf8'));
+      db.exec(await readFile(`migrations/${name}`, 'utf8'));
     }
     db.exec(
       "INSERT INTO users(id,language) VALUES('sample','en'); INSERT INTO daily_usage(user_id,channel,did_read,additions,usd_ticks) VALUES('sample','telegram',1,5,7)",
     );
-    db.exec(readFileSync('migrations/0032_whatsapp.sql', 'utf8'));
+    db.exec(await readFile('migrations/0032_whatsapp.sql', 'utf8'));
     db.exec("INSERT INTO daily_usage(user_id,channel,additions) VALUES('sample','whatsapp',2)");
     assert.equal(
       db.prepare("SELECT voice_language FROM users WHERE id='sample'").get()?.voice_language,
@@ -51,8 +52,8 @@ describe('additive SQLite migrations and backup/restore', () => {
         ['whatsapp', 2, 0],
       ],
     );
-    db.exec(readFileSync('migrations/0033_calendar_format.sql', 'utf8'));
-    db.exec(readFileSync('migrations/0034_discord.sql', 'utf8'));
+    db.exec(await readFile('migrations/0033_calendar_format.sql', 'utf8'));
+    db.exec(await readFile('migrations/0034_discord.sql', 'utf8'));
     db.exec("INSERT INTO daily_usage(user_id,channel,additions) VALUES('sample','discord',4)");
     assert.deepEqual(
       db
@@ -77,7 +78,7 @@ describe('additive SQLite migrations and backup/restore', () => {
       .filter((name) => name.endsWith('.sql'))
       .sort();
     for (const name of migrations.filter((name) => name < '0010')) {
-      original.exec(readFileSync(`migrations/${name}`, 'utf8'));
+      original.exec(await readFile(`migrations/${name}`, 'utf8'));
     }
     original.prepare('INSERT INTO users(id) VALUES(?)').run('legacy-email');
     original
@@ -95,7 +96,7 @@ describe('additive SQLite migrations and backup/restore', () => {
       .run('kept', '2026-12-01', '10:00', 'Synthetic activity', 3, 'legacy-email');
 
     for (const name of migrations.filter((name) => name >= '0010' && name < '0018')) {
-      original.exec(readFileSync(`migrations/${name}`, 'utf8'));
+      original.exec(await readFile(`migrations/${name}`, 'utf8'));
     }
     original
       .prepare(
@@ -130,7 +131,7 @@ describe('additive SQLite migrations and backup/restore', () => {
     original.exec(`INSERT INTO browser_sessions(cookie_hash,request_hash,pending_until,expires_at,created_at,metadata,purpose,target_user_id)
       VALUES ('pending','pending-request',500,500,1,'{}','link','legacy-email')`);
     for (const name of migrations.filter((name) => name >= '0018')) {
-      original.exec(readFileSync(`migrations/${name}`, 'utf8'));
+      original.exec(await readFile(`migrations/${name}`, 'utf8'));
     }
     assert.equal(
       original.prepare("SELECT service FROM users WHERE id='legacy-email'").get()?.service,

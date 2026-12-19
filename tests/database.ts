@@ -1,14 +1,20 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { Env } from '../src/server/core/types.js';
+const names = await readdir('migrations');
+const migrations = await Promise.all(
+  names
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => readFile(`migrations/${name}`, 'utf8')),
+);
+
 // A transaction-preserving D1 test double. Row casts mirror D1's generic query API.
 export function database(onQuery: () => void = () => {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
-  for (const name of readdirSync('migrations')
-    .filter((x) => x.endsWith('.sql'))
-    .sort()) {
-    sqlite.exec(readFileSync(`migrations/${name}`, 'utf8'));
+  for (const sql of migrations) {
+    sqlite.exec(sql);
   }
   const batchExecutors = new WeakMap<D1PreparedStatement, <T>() => D1Result<T>>();
   function statement(sql: string, args: SQLInputValue[] = []): D1PreparedStatement {

@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
@@ -87,7 +88,7 @@ function resolveDependency(
   dependencies: string[],
   problems: string[],
 ): void {
-  if (!specifier.startsWith('.')) {
+  if (!specifier.startsWith('.') && !specifier.startsWith('#')) {
     return;
   }
   const resolution = ts.resolveModuleName(
@@ -168,10 +169,10 @@ function inspectNode(
   ts.forEachChild(node, (child) => inspectNode(child, file, dependencies, problems));
 }
 
-function inspectSourceFile(file: string, problems: string[]): string[] {
+async function inspectSourceFile(file: string, problems: string[]): Promise<string[]> {
   const source = ts.createSourceFile(
     file,
-    readFileSync(file, 'utf8'),
+    await readFile(file, 'utf8'),
     ts.ScriptTarget.Latest,
     true,
   );
@@ -209,7 +210,7 @@ function findRuntimeCycles(graph: Map<string, string[]>, problems: string[]): vo
 const problems: string[] = [];
 const graph = new Map<string, string[]>();
 for (const file of collectSourceFiles(SRC_ROOT)) {
-  graph.set(file, inspectSourceFile(file, problems));
+  graph.set(file, await inspectSourceFile(file, problems));
 }
 findRuntimeCycles(graph, problems);
 

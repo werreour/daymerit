@@ -311,3 +311,11 @@ test('Discord link review points to the bot and keeps polling after consent', as
   await expect(page.locator('#discord-account-state')).toHaveText('Connected', { timeout: 8000 });
   await expect(section).not.toContainText('/merge');
 });
+
+test('unconfigured Discord explains why Connect is disabled', async ({ page }) => {
+  await mockBaseRoutes(page, () => makeProfile({ id: 'user-1' }));
+  await page.goto('/connections/messengers');
+  const row = page.getByRole('group', { name: 'Discord', exact: true });
+  await expect(row).toContainText('Discord is not configured.');
+  await expect(row.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+});

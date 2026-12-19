@@ -111,29 +111,22 @@ const findEventsTool = defineBotTool(
 
 const addEventTool = defineBotTool(
   'add_event',
-  'Record an event using a current rubric rule. Backend computes points = selected unit value × quantity. For a fixed rule pass null for unitPoints and scoreReason. For a range rule choose integer unitPoints between points.min and points.max using its criteria and include a scoreReason; ask if necessary details are missing. Write the event title, context, description and scoreReason in the existing language of the scoring guide and existing events, or in the account preferred language when starting fresh, unless the owner explicitly instructs another language or a multilingual format. Date and time use the owner’s configured account time zone (or the updated timeZone and currentLocalDateTime returned by set_timezone in this turn). If no time zone is configured yet, ask for the owner’s time zone or city and save it with set_timezone before resolving relative dates or current time. Ask for a scoring rule if none fits.',
+  'Record one event. For a one-off use ruleId=null, quantity=1, unitPoints=null, scoreReason=null and the owner-approved total in oneOffPoints, including 0 for a neutral event. Never infer consent from a prior event. For a current rubric rule use its ruleId and oneOffPoints=null. Backend computes points = selected unit value × quantity. For a fixed rule pass null for unitPoints and scoreReason. For a range rule choose integer unitPoints between points.min and points.max using its criteria and include a scoreReason; ask if necessary details are missing. Write the event title, context, description and scoreReason in the existing language of the scoring guide and existing events, or in the account preferred language when starting fresh, unless the owner explicitly instructs another language or a multilingual format. Date and time use the owner’s configured account time zone (or the updated timeZone and currentLocalDateTime returned by set_timezone in this turn). If no time zone is configured yet, ask for the owner’s time zone or city and save it with set_timezone before resolving relative dates or current time. When a score is missing, suggest a suitable choice and wait for agreement.',
   z.strictObject({
     title: eventFields.title,
     date: eventFields.date,
     time: eventFields.time,
     context: eventFields.context,
     description: eventFields.description,
-    ruleId: z.string().min(1),
+    ruleId: z.string().min(1).nullable(),
     rubricVersion: z.int().positive(),
     quantity: z.number(),
     unitPoints: optionalModelField(z.int()),
     scoreReason: optionalModelField(z.string().max(2000)),
-  }),
-);
-
-// Read both checkpoint formats before any Worker starts writing one-off calls.
-// Keep the advertised schema unchanged until this reader is the rollback version.
-const replayAddEvent = addEventTool.callSchema.extend({
-  args: addEventTool.schema.extend({
-    ruleId: addEventTool.schema.shape.ruleId.nullable(),
+    // Keep the replay reader's field order. Receipts compare serialized arguments.
     oneOffPoints: optionalModelField(eventFields.points).optional(),
   }),
-});
+);
 
 const editEventTool = defineBotTool(
   'edit_event',
@@ -183,7 +176,7 @@ export const botToolCallSchema = z.discriminatedUnion('name', [
   updateRubricTool.callSchema,
   findEventsTool.callSchema,
   periodStatsTool.callSchema,
-  replayAddEvent,
+  addEventTool.callSchema,
   editEventTool.callSchema,
   deleteEventTool.callSchema,
   setTimeZoneTool.callSchema,
@@ -226,21 +219,18 @@ export const advertisedBotTools = botToolList.map(({ name, description, schema }
   parameters: toStrictJsonSchema(schema),
 }));
 
-function batchSchema(add: typeof replayAddEvent | typeof addEventTool.callSchema) {
-  return z.strictObject({
-    actions: z
-      .array(
-        z.discriminatedUnion('name', [
-          add.omit({ turnId: true, callId: true }),
-          editEventTool.callSchema.omit({ turnId: true, callId: true }),
-          deleteEventTool.callSchema.omit({ turnId: true, callId: true }),
-        ]),
-      )
-      .min(2)
-      .max(6),
-  });
-}
-export const eventBatch = batchSchema(replayAddEvent);
+export const eventBatch = z.strictObject({
+  actions: z
+    .array(
+      z.discriminatedUnion('name', [
+        addEventTool.callSchema.omit({ turnId: true, callId: true }),
+        editEventTool.callSchema.omit({ turnId: true, callId: true }),
+        deleteEventTool.callSchema.omit({ turnId: true, callId: true }),
+      ]),
+    )
+    .min(2)
+    .max(6),
+});
 
 const telegramActions = [
   ...advertisedBotTools,
@@ -255,7 +245,7 @@ const telegramActions = [
     name: 'batch_events',
     description:
       'Save 2–6 related, independent event changes together. Follow the individual tool rules. Find existing events before edits or removals. Each action commits separately. Check every result and never replay successful actions.',
-    parameters: toStrictJsonSchema(batchSchema(addEventTool.callSchema)),
+    parameters: toStrictJsonSchema(eventBatch),
   },
 ];
 

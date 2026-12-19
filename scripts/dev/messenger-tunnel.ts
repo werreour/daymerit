@@ -1,6 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { timingSafeEqual } from 'node:crypto';
 
@@ -13,7 +13,7 @@ if (messenger !== 'whatsapp' && messenger !== 'discord') {
 const discord = messenger === 'discord';
 const path = `/webhook/${messenger}`;
 const port = discord ? 8769 : 8768;
-const verify = Buffer.from(parseEnv(readFileSync('.env', 'utf8')).WHATSAPP_VERIFY_TOKEN ?? '');
+const verify = Buffer.from(parseEnv(await readFile('.env', 'utf8')).WHATSAPP_VERIFY_TOKEN ?? '');
 if (!discord && verify.length < 32) {
   throw Error('Set WHATSAPP_VERIFY_TOKEN in .env first.');
 }

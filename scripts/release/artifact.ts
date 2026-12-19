@@ -1,15 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import { ReleaseError, siteSettings } from './installation.js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  lstatSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-  mkdirSync,
-  rmSync,
-} from 'node:fs';
+import { cpSync, lstatSync, readdirSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { type WorkerConfig, type Target, targetConfig } from './worker-config.js';
@@ -67,7 +60,7 @@ function writeConfig(config: WorkerConfig, packaged: boolean) {
   writeFileSync(configPath, JSON.stringify(mapped));
 }
 
-export function contentsDigest(root: string) {
+export async function contentsDigest(root: string) {
   const hash = createHash('sha256');
   for (const name of readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()) {
     const file = join(root, name);
@@ -78,7 +71,9 @@ export function contentsDigest(root: string) {
     if (!stat.isFile() || name.split('/').some((part) => part.startsWith('.'))) {
       throw new ReleaseError('Unsupported file in release package.');
     }
-    const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
+    const digest = createHash('sha256')
+      .update(await readFile(file))
+      .digest('hex');
     hash.update(JSON.stringify([name, digest]));
   }
   return hash.digest('hex');
@@ -106,7 +101,7 @@ function workerModules(directory: string) {
   });
 }
 
-function manifest(
+async function manifest(
   root: string,
   sha: string,
   target: Target,
@@ -115,7 +110,7 @@ function manifest(
 ) {
   const version = z
     .object({ buildId: z.string().regex(/^[a-f0-9]{64}$/) })
-    .parse(JSON.parse(readFileSync(join(root, 'dist/version.json'), 'utf8')));
+    .parse(JSON.parse(await readFile(join(root, 'dist/version.json'), 'utf8')));
   for (const path of [
     'dist/index.html',
     'dist/app.js',
@@ -130,7 +125,7 @@ function manifest(
   return { sha: shaSchema.parse(sha), target, buildId: version.buildId, config, site };
 }
 
-export function verifyPackage(
+export async function verifyPackage(
   root: string,
   sha: string,
   target: Target,
@@ -138,7 +133,8 @@ export function verifyPackage(
   expected: string,
   site: ReturnType<typeof siteSettings>,
 ) {
-  if (contentsDigest(root) !== expected) {
+  const actual = await contentsDigest(root);
+  if (actual !== expected) {
     throw new ReleaseError('Release digest mismatch');
   }
   const files = readdirSync(root).sort().join(',');
@@ -149,24 +145,25 @@ export function verifyPackage(
   ) {
     throw new ReleaseError('Unexpected artifact content.');
   }
-  const metadata = manifest(root, sha, target, config, site);
-  if (JSON.stringify(metadata) !== readFileSync(join(root, 'manifest.json'), 'utf8')) {
+  const metadata = await manifest(root, sha, target, config, site);
+  const saved = await readFile(join(root, 'manifest.json'), 'utf8');
+  if (JSON.stringify(metadata) !== saved) {
     throw new ReleaseError('Release source, environment or configuration mismatch');
   }
   return metadata;
 }
 
-export function preflightPackage(sha: string, target: Target, digest: string) {
+export async function preflightPackage(sha: string, target: Target, digest: string) {
   const config = targetConfig(target, process.env);
   const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
-  const metadata = verifyPackage(artifact, sha, target, config, digest, site);
+  const metadata = await verifyPackage(artifact, sha, target, config, digest, site);
   writeConfig(config, true);
   wrangler(['deploy', '--dry-run', '--no-bundle']);
   return metadata;
 }
 
 // Build outside the secret-bearing job. Reject changes to tested bytes before packaging.
-export function checkAndBundle(sha: string, target: Target) {
+export async function checkAndBundle(sha: string, target: Target) {
   const config = targetConfig(target, process.env);
   const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
   const env = { ...releaseEnvironment(process.env), ...site };
@@ -193,14 +190,15 @@ export function checkAndBundle(sha: string, target: Target) {
   }
   cpSync('output/release-bundle/worker.js', join(artifact, 'server/worker.mjs'));
   cpSync('migrations', join(artifact, 'migrations'), { recursive: true });
-  const assets = contentsDigest('dist');
+  const assets = await contentsDigest('dist');
   npm('test:e2e', true);
   npm('scan:publication');
   cpSync('dist', join(artifact, 'dist'), { recursive: true });
-  if (assets !== contentsDigest(join(artifact, 'dist'))) {
+  const packaged = await contentsDigest(join(artifact, 'dist'));
+  if (assets !== packaged) {
     throw new ReleaseError('Public files changed during release checks');
   }
-  const metadata = manifest(artifact, sha, target, config, site);
+  const metadata = await manifest(artifact, sha, target, config, site);
   writeFileSync(join(artifact, 'manifest.json'), JSON.stringify(metadata));
   return contentsDigest(artifact);
 }

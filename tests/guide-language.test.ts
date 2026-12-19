@@ -85,6 +85,9 @@ test('bot systemPrompt and tools follow existing or preferred language unless in
   );
   assert.match(emptyPrompt, /preferred language: ru/);
   assert.match(emptyPrompt, /multilingual/i);
+  assert.match(emptyPrompt, /likely to recur/);
+  assert.match(emptyPrompt, /Wait for the owner’s choice/);
+  assert.match(emptyPrompt, /Never turn a one-time score into a rule/);
   assert.doesNotMatch(emptyPrompt, /MUST be English|English scoreReason|recorded English title/i);
 
   const existingPrompt = systemPrompt(
@@ -134,4 +137,12 @@ test('bot systemPrompt and tools follow existing or preferred language unless in
   assert.match(editEvent, /existing language/i);
   assert.match(editEvent, /multilingual/i);
   assert.doesNotMatch(editEvent, /English/i);
+});
+
+test('guide and memory keep literal Markdown, quotes and template expressions', () => {
+  const notes = '**R&D** <10 "points" {{language}}';
+  const memory = 'Asked about {{> help}} & **yesterday**';
+  const prompt = systemPrompt('English', { notes, rules: [], version: 1 }, memory, 'UTC');
+  assert.ok(prompt.includes(notes));
+  assert.ok(prompt.includes(memory));
 });

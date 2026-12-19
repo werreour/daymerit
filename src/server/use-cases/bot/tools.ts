@@ -56,7 +56,7 @@ function eventScore(args: AddEventArgs, rules: Guide['rules']) {
   }
   const rule = rules.find(({ id }) => id === args.ruleId);
   if (!rule) {
-    fail('Add a matching rule to the scoring guide first.');
+    fail('No matching rule. Ask the owner about a one-off score or a new rule.');
   }
   return {
     points: scoreForRule(rule, args.quantity, args.unitPoints, args.scoreReason),

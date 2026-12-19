@@ -212,6 +212,18 @@ describe('architecture checks use the project TypeScript resolver', () => {
   test('rejects extensionless cross-layer imports and runtime imports of JSX modules', () => {
     const fixtures: Record<string, string>[] = [
       {
+        'package.json': JSON.stringify({
+          imports: {
+            '#prompts': {
+              types: './src/server/prompts.d.ts',
+              default: './output/worker-prompts.js',
+            },
+          },
+        }),
+        'src/client/app.ts': "import { prompts } from '#prompts';",
+        'src/server/prompts.d.ts': 'export declare const prompts: object;',
+      },
+      {
         'src/client/app.ts': "import '../server/core/crypto';",
         'src/server/core/crypto.ts': 'export const value = 1;',
       },

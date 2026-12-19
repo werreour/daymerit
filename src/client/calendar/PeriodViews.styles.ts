@@ -68,6 +68,10 @@ export const eventPointsNegative = css`
   color: var(--negative);
 `;
 
+export const eventPointsNeutral = css`
+  color: var(--muted);
+`;
+
 export const detailMeta = css`
   margin: 0 0 10px;
   font-size: 13px;
@@ -89,6 +93,11 @@ export const detailPoints = css`
 
 export const detailPointsNegative = css`
   background: var(--dark-danger-soft, #f9eeeb);
+`;
+
+export const detailPointsNeutral = css`
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
 `;
 
 export const eventField = css`

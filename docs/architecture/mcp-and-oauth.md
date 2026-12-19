@@ -5,6 +5,8 @@ description: OAuth authorization code + PKCE discovery, consent, rotating refres
 
 Daymerit exposes a remote Model Context Protocol (MCP) endpoint at `POST /mcp` so external AI assistants (such as ChatGPT, Claude, or Grok) can read and edit a user's calendar, scoring guide, and preferences/point target directly. Every MCP request is authenticated with an OAuth bearer access token scoped to that user and never invokes xAI on the server.
 
+A one-off entry uses `create_event` with the agreed total. A neutral entry uses `points: 0` and still counts as an activity. An assistant should consider how often the activity occurs separately from whether to score it, suggest a suitable option and wait for agreement when the score is unclear. Saving an event never creates a scoring rule. Use `update_scoring_guide` only when the owner wants to change future scoring.
+
 ## Discovery Metadata
 
 OAuth and MCP clients discover endpoints via well-known GET routes in [src/server/routes.ts](https://github.com/werreour/daymerit/blob/main/src/server/routes.ts) and [src/server/http/oauth.ts](https://github.com/werreour/daymerit/blob/main/src/server/http/oauth.ts):

@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+
+const headers = await readFile('public/_headers', 'utf8');
 
 // Match the single global Workers Assets header block in local browser tests.
 export function readAssetHeaders(): Record<string, string> {
-  const lines = readFileSync('public/_headers', 'utf8').trim().split(/\r?\n/);
+  const lines = headers.trim().split(/\r?\n/);
   if (lines.shift() !== '/*') {
     throw Error('Preview expects a global static asset header block.');
   }

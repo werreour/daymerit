@@ -1,5 +1,5 @@
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { SUPPORTED_LANGUAGES } from '../src/shared/i18n/languages.js';
 import { beforeAll, test, vi } from 'vitest';
@@ -19,17 +19,17 @@ import { runTool } from '../src/server/use-cases/bot/tool-execution.js';
 beforeAll(async () => {
   // Emulate Wrangler's binary module imports, but run the actual Worker
   // initializer and renderer. Charts must be ready before the first request.
-  vi.doMock('@resvg/resvg-wasm/index_bg.wasm', () => ({
-    default: new WebAssembly.Module(readFileSync('node_modules/@resvg/resvg-wasm/index_bg.wasm')),
+  vi.doMock('@resvg/resvg-wasm/index_bg.wasm', async () => ({
+    default: new WebAssembly.Module(await readFile('node_modules/@resvg/resvg-wasm/index_bg.wasm')),
   }));
   for (const name of ['latin', 'latin-ext', 'cyrillic']) {
     const path = `@fontsource-variable/onest/files/onest-${name}-wght-normal.woff2`;
-    vi.doMock(path, () => ({
-      default: new Uint8Array(readFileSync(`node_modules/${path}`)).buffer,
+    vi.doMock(path, async () => ({
+      default: new Uint8Array(await readFile(`node_modules/${path}`)).buffer,
     }));
   }
-  vi.doMock('../src/server/fonts/calendar-cjk.ttf', () => ({
-    default: new Uint8Array(readFileSync('src/server/fonts/calendar-cjk.ttf')).buffer,
+  vi.doMock('../src/server/fonts/calendar-cjk.ttf', async () => ({
+    default: new Uint8Array(await readFile('src/server/fonts/calendar-cjk.ttf')).buffer,
   }));
   await import('../src/server/worker.js');
 });

@@ -3,7 +3,7 @@ title: Daymerit documentation
 description: Run Daymerit locally, deploy it through GitHub Actions, connect assistants and operate your installation.
 ---
 
-Daymerit is a private activity calendar. Record activities, keep a personal scoring guide and compare daily, weekly and monthly totals with your goals. Use the browser, Telegram, Apple Shortcuts or an assistant connected through MCP.
+Daymerit is a private activity calendar. Record activities, keep a personal scoring guide and compare daily, weekly and monthly totals with your goals. Use the browser, Telegram, WhatsApp, Discord, Apple Shortcuts or an assistant connected through MCP.
 
 ## Start here
 

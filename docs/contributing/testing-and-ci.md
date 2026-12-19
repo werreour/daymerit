@@ -39,7 +39,7 @@ Finally, `npm run scan:publication` verifies that no private paths, secret patte
 
 ### Git Hooks
 
-`npm ci` (or `npm install`) installs Husky through the root `prepare` script. Hooks are versioned in `.husky/` and enabled locally via `core.hooksPath=.husky/_`.
+`npm ci` (or `npm install`) installs Husky and precompiles the server prompts through the root `prepare` script. Hooks are versioned in `.husky/` and enabled locally via `core.hooksPath=.husky/_`.
 
 - **Before commit**, `npm run check:commit` runs formatting, type-aware ESLint and architecture checks, Markdown lint, strict TypeScript, and configuration validation. These non-mutating checks inspect the whole working tree, including unstaged changes.
 - **Before push**, `.husky/pre-push` runs `npm run check:push` to scan for private paths and secrets. With remote arguments the hook also checks for Git LFS up front and passes Git’s ref updates to `git lfs pre-push` after the scan succeeds. Bypassing the hook with `HUSKY=0` or `git push --no-verify` skips both the scan and Git LFS uploads. CI cannot fetch new videos if their LFS objects are missing.

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { z } from 'zod';
 import { ReleaseError, productionSettings, previewDatabase, targetOrigin } from './installation.js';
@@ -135,9 +135,11 @@ export function validateWorkerConfig(raw: unknown, origin: string, preview = fal
   return config;
 }
 
+const path = 'wrangler.jsonc';
+const source = await readFile(path, 'utf8');
+
 export function checkWorkerConfig(): WorkerConfig {
-  const path = 'wrangler.jsonc';
-  const parsed = ts.parseConfigFileTextToJson(path, readFileSync(path, 'utf8'));
+  const parsed = ts.parseConfigFileTextToJson(path, source);
   if (parsed.error) {
     throw new ReleaseError('Invalid Wrangler JSONC configuration.');
   }

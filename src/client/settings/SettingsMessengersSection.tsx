@@ -475,17 +475,17 @@ function MessengerRow({
   );
 }
 
-function UpcomingMessengerRow({ id, name }: { id: string; name: string }) {
+function UnconfiguredDiscordRow() {
   return (
-    <div class={styles.accountRow} role="group" aria-labelledby={`messenger-${id}-name`}>
+    <div class={styles.accountRow} role="group" aria-labelledby="messenger-discord-name">
       <div class={styles.linkedAccount}>
         <div class={styles.linkedAccountInfo}>
-          <span id={`messenger-${id}-name`} class={styles.linkedAccountName}>
-            {name}
+          <span id="messenger-discord-name" class={styles.linkedAccountName}>
+            Discord
           </span>
-          <small class={styles.linkedAccountState}>{t('Coming soon')}</small>
+          <small class={styles.linkedAccountState}>{t('Discord is not configured.')}</small>
         </div>
-        <button type="button" id={`link-${id}`} class={styles.linkedAccountButton} disabled>
+        <button type="button" id="link-discord" class={styles.linkedAccountButton} disabled>
           {t('Connect')}
         </button>
       </div>
@@ -590,7 +590,7 @@ export function SettingsMessengersSection(props: SettingsMessengersSectionProps)
         {profile?.discord?.implemented || profile?.discord?.linked ? (
           <MessengerConnection {...props} channel="discord" />
         ) : (
-          <UpcomingMessengerRow id="discord" name="Discord" />
+          <UnconfiguredDiscordRow />
         )}
         {profile && <VoiceLanguage {...props} profile={profile} />}
       </div>

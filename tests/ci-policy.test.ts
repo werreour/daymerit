@@ -1,12 +1,12 @@
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { describe, test } from 'vitest';
 
 const object = z.record(z.string(), z.unknown());
-const workflow = object.parse(parseYaml(readFileSync('.github/workflows/quality.yml', 'utf8')));
+const workflow = object.parse(parseYaml(await readFile('.github/workflows/quality.yml', 'utf8')));
 const jobs = z.record(z.string(), object).parse(workflow.jobs);
 const target = z
   .object({ steps: z.array(z.object({ with: z.object({ script: z.string() }) })) })

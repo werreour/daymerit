@@ -29,18 +29,18 @@ For example, run this from the repository root with Node.js 22.16 or later to re
 
 ```sh
 node --input-type=module <<'JS'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFile, readdir } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 
 const db = new DatabaseSync(':memory:')
-const apply = name => db.exec(readFileSync('migrations/' + name, 'utf8'))
-for (const name of readdirSync('migrations').sort()) {
+const apply = async name => db.exec(await readFile('migrations/' + name, 'utf8'))
+for (const name of (await readdir('migrations')).sort()) {
   if (name.endsWith('.sql') && name < '0027') {
-    apply(name)
+    await apply(name)
   }
 }
 db.exec("INSERT INTO users (id) VALUES ('fixture')")
-apply('0027_user_theme.sql')
+await apply('0027_user_theme.sql')
 console.log(db.prepare('SELECT id, theme FROM users').all())
 console.log(db.prepare('PRAGMA integrity_check').all())
 console.log(db.prepare('PRAGMA foreign_key_check').all())

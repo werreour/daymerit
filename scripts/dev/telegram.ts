@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { GrammyError, type Api } from 'grammy/web';
 import type { Update } from 'grammy/types';
 import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
@@ -17,9 +18,9 @@ function isLivePid(pid: number): boolean {
   }
 }
 
-function acquireLock(lockPath: string): void {
+async function acquireLock(lockPath: string): Promise<void> {
   if (existsSync(lockPath)) {
-    const pid = Number(readFileSync(lockPath, 'utf8'));
+    const pid = Number(await readFile(lockPath, 'utf8'));
     if (isLivePid(pid)) {
       throw new Error('This local bot is already running.');
     }
@@ -70,7 +71,7 @@ async function forwardUpdate(update: Update, base: string, secret: string): Prom
 }
 
 async function pollLoop(api: Api, base: string, secret: string, statePath: string): Promise<void> {
-  let offset = existsSync(statePath) ? Number(readFileSync(statePath, 'utf8')) : 0;
+  let offset = existsSync(statePath) ? Number(await readFile(statePath, 'utf8')) : 0;
   while (true) {
     try {
       const updates = await api.getUpdates({
@@ -119,6 +120,6 @@ const statePath = `.telegram-auth-${createHash('sha256')
   .update(config.TELEGRAM_BOT_TOKEN)
   .digest('hex')
   .slice(0, 12)}`;
-acquireLock(`${statePath}.lock`);
+await acquireLock(`${statePath}.lock`);
 console.log(`Telegram bot @${username} is listening locally.`);
 await pollLoop(api, base, config.TELEGRAM_WEBHOOK_SECRET, statePath);

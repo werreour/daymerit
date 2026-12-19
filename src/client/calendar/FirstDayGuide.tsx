@@ -222,7 +222,7 @@ export const HIGHLIGHT_OPTIONS: readonly {
     id: 'rubric',
     examples: ['rubric'],
     label: 'Scoring guide',
-    body: 'Your personal rules live in the highlighted Scoring guide icon above. Your assistant reads and updates them as you log.',
+    body: 'Open the highlighted Scoring guide to see your rules. Your assistant uses them to score activities and changes them only with your approval.',
   },
   {
     id: 'connections',

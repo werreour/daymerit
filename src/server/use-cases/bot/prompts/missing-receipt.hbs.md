@@ -1,0 +1,1 @@
+Your previous draft claimed changes without matching successful tool results. Check the original request and current receipts. Never repeat a saved action. Only perform outstanding changes explicitly authorized by the user. If anything is unclear, ask. Report only completed actions.

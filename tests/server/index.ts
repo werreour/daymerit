@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises';
 // Isolated in-memory preview. Never load .env, send email, call AI, or connect to production.
 import '../node-crypto.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { extname } from 'node:path';
 import { serve } from '@hono/node-server';
 import { parse, serialize } from 'hono/utils/cookie';
@@ -168,7 +169,7 @@ function resolvePreviewFile(pathname: string): string | undefined {
 
 function createPreviewAssets(assetHeaders: Record<string, string>): Env['ASSETS'] {
   return {
-    fetch(request: Request) {
+    async fetch(request: Request) {
       const url = new URL(request.url);
       // Local-only migration fixture: reproduce a legacy controller that forwards
       // shell requests and never checks versions after losing its cache.
@@ -188,7 +189,7 @@ function createPreviewAssets(assetHeaders: Record<string, string>): Env['ASSETS'
       if (!file || !existsSync(`dist/${file}`)) {
         return new Response('Not found', { status: 404 });
       }
-      return new Response(readFileSync(`dist/${file}`), {
+      return new Response(await readFile(`dist/${file}`), {
         headers: {
           ...assetHeaders,
           'Cache-Control': 'no-store',

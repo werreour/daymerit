@@ -175,6 +175,9 @@ describe('MCP protocol validation and hardening', () => {
     assert.match(initBody.result.instructions, /existing language of the guide and events/i);
     assert.match(initBody.result.instructions, /preferred language from get_preferences/i);
     assert.match(initBody.result.instructions, /multilingual/i);
+    assert.match(initBody.result.instructions, /likely to recur/);
+    assert.match(initBody.result.instructions, /Wait for the owner’s choice/);
+    assert.match(initBody.result.instructions, /Never turn a one-time score into a rule/);
     assert.doesNotMatch(initBody.result.instructions, /Events stay English/i);
 
     const listed = await call({ jsonrpc: '2.0', id: 911, method: 'tools/list' });
@@ -209,6 +212,29 @@ describe('MCP protocol validation and hardening', () => {
     assert.match(updateEventDescription, /multilingual/i);
     assert.doesNotMatch(updateEventDescription, /English/i);
 
+    const neutral = await call({
+      jsonrpc: '2.0',
+      id: 9111,
+      method: 'tools/call',
+      params: {
+        name: 'create_event',
+        arguments: {
+          id: 'mcp-neutral',
+          date: '2026-12-08',
+          time: '14:30',
+          title: 'Приём у врача',
+          points: 0,
+          context: '',
+          description: '',
+        },
+      },
+    });
+    const neutralBody = z.object({
+      result: z.object({
+        structuredContent: z.object({ event: z.object({ points: z.literal(0) }) }),
+      }),
+    });
+    neutralBody.parse(await neutral.json());
     const created = await call({
       jsonrpc: '2.0',
       id: 912,

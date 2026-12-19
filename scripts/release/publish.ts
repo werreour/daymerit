@@ -12,7 +12,7 @@ type Values = ReturnType<typeof runtimeValues>;
 type Release = { target: Target; config: WorkerConfig; buildId: string; sha: string };
 export type Adapter = {
   fetcher: typeof fetch;
-  command: (args: string[], live: boolean) => void;
+  command: (args: string[], live: boolean) => void | Promise<void>;
   progress: (step: string) => void;
 };
 
@@ -214,7 +214,7 @@ async function register(
   }
 }
 
-function deployBundle(values: Values, env: NodeJS.ProcessEnv, adapter: Adapter) {
+async function deployBundle(values: Values, env: NodeJS.ProcessEnv, adapter: Adapter) {
   const dir = mkdtempSync(join(tmpdir(), 'daymerit-runtime-'));
   try {
     const path = join(dir, 'secrets.json');
@@ -223,7 +223,7 @@ function deployBundle(values: Values, env: NodeJS.ProcessEnv, adapter: Adapter) 
     if (values.DEPLOY_ENV === 'preview') {
       args.push('--var', `PREVIEW_GENERATION:${required('PREVIEW_GENERATION', env)}`);
     }
-    adapter.command(args, true);
+    await adapter.command(args, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -263,9 +263,9 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
     }
   }
   adapter.progress('Applying D1 migrations. A later failure may leave schema changes applied.');
-  adapter.command(['d1', 'migrations', 'apply', 'DB', '--remote'], true);
+  await adapter.command(['d1', 'migrations', 'apply', 'DB', '--remote'], true);
   adapter.progress('Publishing checked assets and Worker with runtime secrets');
-  deployBundle(values, env, adapter);
+  await deployBundle(values, env, adapter);
   adapter.progress('Checking published version');
   const response = await adapter.fetcher(`${values.PUBLIC_URL}/version.json`, {
     cache: 'no-store',

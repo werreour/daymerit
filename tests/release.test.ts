@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import {
   checkReleaseContext,
   ReleaseError,
@@ -5,7 +6,7 @@ import {
   siteSettings,
 } from '../scripts/release/installation.js';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -284,7 +285,7 @@ test('invalid bindings, paths, cron, queues, migrations and resource aliases fai
   }
 });
 
-test('release manifest binds checked public bytes, Worker, migrations, target and source', () => {
+test('release manifest binds checked public bytes, Worker, migrations, target and source', async () => {
   const root = mkdtempSync(join(tmpdir(), 'release-artifact-'));
   const config = targetConfig('production', installation);
   const site = siteSettings(installation, 'production', installation.PUBLIC_URL);
@@ -311,13 +312,16 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
       join(root, 'manifest.json'),
       JSON.stringify({ sha, target: 'production', buildId, config, site }),
     );
-    const digest = contentsDigest(root);
-    assert.equal(verifyPackage(root, sha, 'production', config, digest, site).buildId, buildId);
-    assert.throws(() =>
+    const digest = await contentsDigest(root);
+    const verified = await verifyPackage(root, sha, 'production', config, digest, site);
+    assert.equal(verified.buildId, buildId);
+    await assert.rejects(() =>
       verifyPackage(root, sha, 'preview', targetConfig('preview', installation), digest, site),
     );
-    assert.throws(() => verifyPackage(root, 'b'.repeat(40), 'production', config, digest, site));
-    assert.throws(() =>
+    await assert.rejects(() =>
+      verifyPackage(root, 'b'.repeat(40), 'production', config, digest, site),
+    );
+    await assert.rejects(() =>
       verifyPackage(root, sha, 'production', config, digest, {
         ...site,
         SUPPORT_EMAIL: 'changed@example.test',
@@ -325,13 +329,14 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
     );
     const wasm = join(root, `server/${sha}-index_bg.wasm`);
     rmSync(wasm);
-    assert.throws(
-      () => verifyPackage(root, sha, 'production', config, contentsDigest(root), site),
+    const incomplete = await contentsDigest(root);
+    await assert.rejects(
+      () => verifyPackage(root, sha, 'production', config, incomplete, site),
       /Worker module/,
     );
     writeFileSync(wasm, 'checked');
     writeFileSync(join(root, 'dist/app.js'), 'replaced');
-    assert.throws(() => verifyPackage(root, sha, 'production', config, digest, site));
+    await assert.rejects(() => verifyPackage(root, sha, 'production', config, digest, site));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -416,14 +421,14 @@ function simulate(target: Target, fault = '') {
       assert.equal(url.pathname, '/webhook');
       return new Response(null, { status: init?.body === 'null' ? 400 : 403 });
     },
-    command: (args) => {
+    command: async (args) => {
       steps.push(args[0]!);
       if (args[0] === 'deploy') {
         assert.equal(args[1], '--no-bundle');
         const file = args[3]!;
         files.push(file);
         assert.deepEqual(
-          JSON.parse(readFileSync(file, 'utf8')),
+          JSON.parse(await readFile(file, 'utf8')),
           runtimeValues(config, target, env),
         );
       }
@@ -520,10 +525,10 @@ const workflow = z
       publish: job.extend({ needs: z.array(z.string()), environment: z.string() }),
     }),
   })
-  .parse(parse(readFileSync('.github/workflows/deploy.yml', 'utf8')));
+  .parse(parse(await readFile('.github/workflows/deploy.yml', 'utf8')));
 
-test('the release workflow exposes the documented public installation settings to both jobs', () => {
-  const example = readFileSync('.env.production.example', 'utf8');
+test('the release workflow exposes the documented public installation settings to both jobs', async () => {
+  const example = await readFile('.env.production.example', 'utf8');
   for (const name of [
     'WORKER_NAME',
     'DATABASE_NAME',

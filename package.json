@@ -2,10 +2,17 @@
   "name": "daymerit",
   "private": true,
   "type": "module",
+  "imports": {
+    "#prompts": {
+      "types": "./src/server/use-cases/bot/prompts.d.ts",
+      "default": "./output/worker-prompts.js"
+    }
+  },
   "scripts": {
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local --port 8766 --infer-origin-from-routes=false --env-file .env --var EMAIL_PREVIEW:true --var PUBLIC_URL:http://127.0.0.1:8766",
     "dev:stats": "npm run build && DAYMERIT_STATS_PREVIEW=1 npm run dev:test",
     "check:analytics": "tsx --env-file=.env scripts/checks/analytics.ts",
+    "predev:test": "tsx scripts/build/prompts.ts",
     "dev:test": "tsx tests/server/index.ts",
     "whatsapp:health": "tsx --env-file=.env scripts/dev/whatsapp-health.ts",
     "whatsapp:dev": "tsx scripts/dev/messenger-tunnel.ts whatsapp",
@@ -21,6 +28,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "pretest:scoring": "tsx scripts/build/prompts.ts",
     "test:scoring": "tsx tests/scoring-live.ts",
     "quality": "npm run check:commit && npm test && npm run test:e2e",
     "scan:publication": "tsx scripts/checks/publication.ts",
@@ -35,7 +43,7 @@
     "docs:check": "npm run check --prefix docs-site",
     "docs:build": "npm run build --prefix docs-site",
     "docs:preview": "npm run preview --prefix docs-site",
-    "prepare": "husky",
+    "prepare": "husky && tsx scripts/build/prompts.ts",
     "check:commit": "npm run format:check && npm run lint && npm run lint:docs && npm run typecheck && npm run check:config",
     "check:push": "npm run scan:publication"
   },
@@ -75,6 +83,7 @@
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.4",
     "grammy": "^1.48.0",
+    "handlebars": "^4.7.10",
     "hono": "^5.0.0",
     "i18next": "^27.2.11",
     "ipaddr.js": "^2.5.0",
