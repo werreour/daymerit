@@ -14,7 +14,7 @@ import { isAbortError } from '../ui/useAbortLifetime.js';
 import {
   STRENGTH_LABELS,
   authEndpoint,
-  deriveSubmissionHash,
+  deriveCompletionHash,
   loadStrengthModule,
 } from './auth-helpers.js';
 
@@ -25,7 +25,7 @@ export interface StrengthHint {
 
 export type FeedbackTone = 'neutral' | 'error';
 
-export interface AuthFeedback {
+interface AuthFeedback {
   key: string;
   tone: FeedbackTone;
 }
@@ -124,8 +124,8 @@ async function submitEmailAuth(
       return 'aborted' as const;
     }
     clientHash = await deriveClientHash(params.password, initialized.salt);
-  } else if (params.mode !== 'complete' || params.requiresPassword) {
-    clientHash = await deriveSubmissionHash(params);
+  } else if (params.mode === 'complete' && params.requiresPassword) {
+    clientHash = await deriveCompletionHash(params);
   }
   if (signal.aborted) {
     return 'aborted' as const;

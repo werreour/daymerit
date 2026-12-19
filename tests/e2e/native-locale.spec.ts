@@ -1,3 +1,4 @@
+import { infoHref } from './support/origins.js';
 import { test, expect } from '@playwright/test';
 import ja from '../../src/client/i18n/locales/ja.json' with { type: 'json' };
 import zh from '../../src/client/i18n/locales/zh.json' with { type: 'json' };
@@ -38,7 +39,7 @@ for (const [language, locale, catalog, yearWithUnit] of [
         .replace('{terms}', catalog['Terms of use'])
         .replace('{privacy}', catalog['Privacy notice']),
     );
-    await expect(consent.locator('a[href="/terms"]')).toBeVisible();
-    await expect(consent.locator('a[href="/privacy"]')).toBeVisible();
+    await expect(consent.locator(`a[href="${infoHref}/terms?theme=system"]`)).toBeVisible();
+    await expect(consent.locator(`a[href="${infoHref}/privacy?theme=system"]`)).toBeVisible();
   });
 }

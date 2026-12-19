@@ -1,5 +1,7 @@
+import type { Page } from '@playwright/test';
+import { INFO, STATS } from './support/origins.js';
 import { deferred } from './support/api.js';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/origins.js';
 import { statsRange } from '../../src/shared/stats.js';
 
 test('tagged landing forwards only the campaign receipt to sign-up', async ({ page }) => {
@@ -8,8 +10,8 @@ test('tagged landing forwards only the campaign receipt to sign-up', async ({ pa
     views.push(route.request().postDataJSON());
     await route.fulfill({ status: 204 });
   });
-  await page.goto('/landing?utm=insta&extra=ignore');
-  const cta = page.locator('a.cta').first();
+  await page.goto(`${INFO}/?utm=insta&extra=ignore`);
+  const cta = page.getByRole('link', { name: 'Try it out' }).first();
   await expect(cta).toHaveAttribute('href', /utm=insta&visit=/);
   await cta.click();
   await page.locator('#auth-mode').click();
@@ -110,36 +112,36 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
         })
       : route.fulfill({ status: 401, json: {} });
   });
-  await page.goto('/stats?lang=ru');
+  await page.goto(`${STATS}/?lang=ru`);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
-  await expect(page.locator('.metrics').first()).toContainText('157');
+  await expect(page.getByTestId('metrics').first()).toContainText('157');
   await expect(page.getByRole('heading', { name: 'Worker' })).toBeVisible();
   await expect(page.getByText('20,133', { exact: true })).toBeVisible();
-  await expect(page.locator('.rank').filter({ hasText: 'search.example' })).toContainText('32%');
+  await expect(page.getByTestId('rank').filter({ hasText: 'search.example' })).toContainText('32%');
   await expect(page.locator('ol')).toContainText('61.5%');
   await expect(page.getByText('4 MiB')).toBeVisible();
   await expect(page.locator('table').first()).toContainText('17');
   await expect(page.locator('table').last()).toContainText('7.5%');
-  await expect(page.locator('main')).not.toContainText('/landing?utm=');
+  await expect(page.locator('main')).not.toContainText(`${INFO}/?utm=`);
   await expect(page.locator('ol')).toContainText('$1.2300');
   await page.screenshot({
     path: `output/ui-review/stats-${info.project.name}.png`,
     fullPage: true,
   });
-  const cloud = page.locator('.cloud-trend');
+  const cloud = page.getByTestId('cloud-trend');
   const requests = cloud.getByRole('group', { name: 'Requests' }).getByRole('button').last();
   await expect(requests).toHaveAccessibleName('Dec 14 · 302 · 1.5%');
-  await expect(cloud.locator('.scale')).toHaveText('100%50%0%');
+  await expect(cloud.getByTestId('scale')).toHaveText('100%50%0%');
   const full = await requests.locator('span').evaluate((bar) => bar.getBoundingClientRect().height);
   await cloud.getByRole('button', { name: 'Zoom to 0–10%' }).click();
-  await expect(cloud.locator('.scale')).toHaveText('10%5%0%');
+  await expect(cloud.getByTestId('scale')).toHaveText('10%5%0%');
   await expect(requests).toHaveAccessibleName('Dec 14 · 302 · 1.5%');
   const zoomed = await requests
     .locator('span')
     .evaluate((bar) => bar.getBoundingClientRect().height);
   expect(zoomed / full).toBeCloseTo(10, 1);
   await cloud.getByRole('button', { name: 'Show 0–100%' }).click();
-  await expect(cloud.locator('.scale')).toHaveText('100%50%0%');
+  await expect(cloud.getByTestId('scale')).toHaveText('100%50%0%');
   await page.getByRole('button', { name: 'Events added' }).click();
   const events = page.getByRole('group', { name: 'Events added' });
   await expect(events.getByRole('button').last()).toHaveAccessibleName('Dec 14 · 26 · 12.5%');
@@ -156,29 +158,119 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
   await week.click();
   await expect(week).toBeFocused();
   await expect(page.locator('ol')).toContainText('$1.2300');
-  await expect(page.locator('.period')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByTestId('period')).toHaveAttribute('aria-busy', 'true');
   gate.resolve();
   await expect(page.locator('ol')).toContainText('$0.5500');
   await expect(week).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Cloudflare · Last 7 days' })).toBeVisible();
-  await expect(page.locator('.chart').first().getByRole('button')).toHaveCount(7);
+  await expect(page.getByTestId('chart').first().getByRole('button')).toHaveCount(7);
   await page.getByRole('button', { name: 'Today' }).click();
-  await expect(page.locator('.chart')).toHaveCount(0);
+  await expect(page.getByTestId('chart')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Cloudflare · Today' })).toBeVisible();
   const campaigns = page
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Campaign links' }) });
   await expect(campaigns).toContainText('No data yet');
-  await expect(campaigns).not.toContainText('/landing?utm=');
+  await expect(campaigns).not.toContainText(`${INFO}/?utm=`);
   failure = 'missing';
-  await page.locator('header button').click();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Missing API token');
   failure = 'server';
-  await page.locator('header button').click();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('report request failed');
   await expect(page.getByRole('alert')).not.toContainText('private error');
   allowed = false;
-  await page.locator('header button').click();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.locator('table')).toHaveCount(0);
   await expect(page.locator('[role=status]')).toContainText('Daymerit account');
+});
+
+function switchTabs(page: Page) {
+  return page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+test('dashboard signs in independently and its cookie never signs the user into the calendar', async ({
+  page,
+  context,
+  request,
+}) => {
+  for (const path of [
+    '/stats',
+    '/stats.html',
+    '/stats.js',
+    '/api/stats',
+    '/api/stats/cloudflare',
+  ]) {
+    expect((await request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+  }
+  await page.goto(STATS);
+  await page.getByLabel('Email').fill('owner@daymerit.test');
+  await page.getByLabel('Password').fill('Daymerit-preview-123');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  expect((await context.cookies()).find((c) => c.name === '__Host-daymerit_stats')).toMatchObject({
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Strict',
+  });
+  const calendar = await context.newPage();
+  await calendar.goto('/');
+  await expect(calendar.locator('#auth-email')).toBeVisible();
+  await calendar.close();
+  const logout = deferred();
+  const started = deferred();
+  await page.route('**/api/auth/logout', async (route) => {
+    started.resolve();
+    await logout.promise;
+    await route.continue();
+  });
+  const reports: string[] = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/stats') {
+      reports.push(req.url());
+    }
+  });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await started.promise;
+  await switchTabs(page);
+  logout.resolve();
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(reports).toEqual([]);
+  await page.reload();
+  await expect(page.getByLabel('Email')).toBeVisible();
+});
+
+test('dashboard sign-in survives switching to a messenger and back', async ({ page }) => {
+  await page.route('**/api/auth/request', (route) =>
+    route.fulfill({ json: { botUrl: 'https://t.me/test?start=synthetic' } }),
+  );
+  let polls = 0;
+  await page.route('**/api/auth/status', (route) => {
+    polls++;
+    if (polls === 1) {
+      return route.abort('connectionreset');
+    }
+    return route.fulfill({ json: { status: 'pending' } });
+  });
+  await page.goto(STATS);
+  const email = page.getByLabel('Email');
+  await email.fill('owner@example.test');
+  await switchTabs(page);
+  await expect(email).toHaveValue('owner@example.test');
+  await page.getByText('Continue with Telegram').click();
+  await expect.poll(() => polls).toBeGreaterThan(0);
+  await switchTabs(page);
+  await expect(page.getByRole('link', { name: 'Open Telegram to approve sign-in' })).toBeVisible();
+  await expect.poll(() => polls).toBeGreaterThan(1);
+  await expect(page.getByText('Local D1', { exact: false })).toHaveCount(0);
+  const closed = page.waitForResponse('**/api/auth/logout');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect((await closed).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Open Telegram to approve sign-in' })).toHaveCount(0);
 });

@@ -1,22 +1,33 @@
-import { cx } from '@linaria/core';
 import type { ComponentChildren } from 'preact';
-import { useRef, useState } from 'preact/hooks';
-import { APPLE_SHORTCUT_URL } from '../site.js';
+import { useState } from 'preact/hooks';
+import { APPLE_SHORTCUT_URL } from '../../browser/site.js';
 import { siriPosters, siriSetupExample, siriWalkthrough } from '../../shared/connect-media.js';
 import type { Profile } from '../api/account.js';
 import type { SiriPlatform } from '../calendar/model.js';
-import { getLanguage, t } from '../i18n/register.js';
+import { t } from '../i18n/register.js';
 import {
   SettingsShortcutSection,
   showAppleShortcutTemplate,
 } from '../settings/SettingsShortcutSection.js';
 import type { ProfileSetter } from '../stores/index.js';
-import { useTabIndicator } from './AssistantTabs.js';
-import * as tabStyles from './AssistantTabs.styles.js';
-import { ConnectShell } from './ConnectShell.js';
+import { GuideTabs } from './AssistantTabs.js';
+import { ConnectShell, type GuideControls } from './ConnectShell.js';
 import { Disclosure } from './Disclosure.js';
-import * as stepStyles from './GuideSteps.styles.js';
-import * as styles from './SiriConnectPage.styles.js';
+import {
+  assistantOpen,
+  GuidePrompt,
+  guideStep,
+  StepsContainer,
+  stepNumber,
+} from './GuideSteps.styles.js';
+import {
+  SetupExample,
+  SiriCard,
+  SiriControlsWrap,
+  SiriHero,
+  siriStepBody,
+  siriTabEqual,
+} from './SiriConnectPage.styles.js';
 import { WalkthroughPlayer } from './WalkthroughPlayer.js';
 
 interface SiriPlatformConfig {
@@ -53,80 +64,6 @@ const SIRI_PLATFORMS: Readonly<Record<SiriPlatform, SiriPlatformConfig>> = {
 
 const PLATFORM_LIST: readonly SiriPlatform[] = ['ios', 'mac'];
 
-function nextPlatformId(current: SiriPlatform, keyName: string): SiriPlatform | null {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(keyName)) {
-    return null;
-  }
-  if (keyName === 'Home') {
-    return PLATFORM_LIST[0] ?? 'ios';
-  }
-  if (keyName === 'End') {
-    return PLATFORM_LIST[PLATFORM_LIST.length - 1] ?? 'mac';
-  }
-  const index = PLATFORM_LIST.indexOf(current);
-  const delta = keyName === 'ArrowRight' ? 1 : PLATFORM_LIST.length - 1;
-  return PLATFORM_LIST[(index + delta) % PLATFORM_LIST.length] ?? 'ios';
-}
-
-function SiriPlatformTabs({
-  selected,
-  onSelect,
-}: {
-  selected: SiriPlatform;
-  onSelect: (platform: SiriPlatform) => void;
-}) {
-  const listRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<Partial<Record<SiriPlatform, HTMLButtonElement | null>>>({});
-  const language = getLanguage();
-  const indicator = useTabIndicator(listRef, tabRefs, PLATFORM_LIST, selected, language);
-  const indicatorStyle = indicator
-    ? { '--indicator-x': `${indicator.x}px`, '--indicator-width': `${indicator.width}px` }
-    : undefined;
-
-  return (
-    <div
-      ref={listRef}
-      class={tabStyles.assistantTabs}
-      role="tablist"
-      aria-label={t('Apple Shortcuts & Siri')}
-      style={indicatorStyle}
-    >
-      <span class={tabStyles.assistantTabIndicator} aria-hidden="true" />
-      {PLATFORM_LIST.map((id) => {
-        const platform = SIRI_PLATFORMS[id];
-        const active = platform.id === selected;
-        return (
-          <button
-            key={platform.id}
-            ref={(node) => {
-              tabRefs.current[platform.id] = node;
-            }}
-            id={`siri-tab-${platform.id}`}
-            class={cx(tabStyles.assistantTab, styles.siriTabEqual)}
-            type="button"
-            role="tab"
-            aria-selected={active ? 'true' : 'false'}
-            aria-controls="siri-steps-panel"
-            tabIndex={active ? 0 : -1}
-            onClick={() => onSelect(platform.id)}
-            onKeyDown={(event) => {
-              const target = nextPlatformId(platform.id, event.key);
-              if (!target) {
-                return;
-              }
-              event.preventDefault();
-              onSelect(target);
-              tabRefs.current[target]?.focus();
-            }}
-          >
-            {t(platform.label)}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function ShortcutInstall({ platform }: { platform: SiriPlatform }) {
   return (
     <>
@@ -145,16 +82,16 @@ function ShortcutInstall({ platform }: { platform: SiriPlatform }) {
         href={APPLE_SHORTCUT_URL}
         target="_blank"
         rel="noopener noreferrer"
-        class={stepStyles.assistantOpen}
+        class={assistantOpen}
       >
         {t('Add to Apple Shortcuts')}
       </a>
       {platform === 'ios' && (
-        <div class={styles.setupExample} data-siri-setup-example>
+        <SetupExample data-siri-setup-example>
           {/* One composite illustration. Stack its two screens on narrow devices. */}
           <img src={siriSetupExample} alt="" loading="lazy" />
           <img src={siriSetupExample} alt="" loading="lazy" />
-        </div>
+        </SetupExample>
       )}
     </>
   );
@@ -201,24 +138,24 @@ function SiriStepsAccordion({
               )}
             </p>
           )}
-          <blockquote class={stepStyles.guidePrompt}>{t(platform.triggerExample)}</blockquote>
+          <GuidePrompt>{t(platform.triggerExample)}</GuidePrompt>
         </>
       ),
     },
   ];
 
   return (
-    <div class={stepStyles.guideSteps}>
+    <StepsContainer>
       {steps.map((step, index) => (
         <Disclosure
           key={`${platform.id}-${index}`}
-          className={stepStyles.guideStep}
-          contentClassName={styles.siriStepBody}
+          className={guideStep}
+          contentClassName={siriStepBody}
           open={openStep === index}
           onToggle={(isOpen) => onSelectStep(isOpen ? index : -1)}
           summary={
             <>
-              <span class={stepStyles.stepNumber}>{index + 1}</span>
+              <span class={stepNumber}>{index + 1}</span>
               <span>{t(step.title)}</span>
             </>
           }
@@ -226,7 +163,7 @@ function SiriStepsAccordion({
           {step.body}
         </Disclosure>
       ))}
-    </div>
+    </StepsContainer>
   );
 }
 
@@ -237,11 +174,7 @@ export interface SiriConnectPageProps {
   onProfileChange: ProfileSetter;
   onError: (error: unknown) => void;
   onClearError?: (() => void) | undefined;
-  onSelectLanguage?: ((code: string) => void | Promise<void>) | undefined;
-  languageSaving?: boolean | undefined;
-  errorText?: string | null | undefined;
-  backLabel?: string | undefined;
-  onBack: () => void;
+  controls: GuideControls;
 }
 
 export function SiriConnectPage({
@@ -251,11 +184,7 @@ export function SiriConnectPage({
   onProfileChange,
   onError,
   onClearError,
-  onSelectLanguage,
-  languageSaving = false,
-  errorText = null,
-  backLabel = 'Back to Connections',
-  onBack,
+  controls,
 }: SiriConnectPageProps) {
   const [openStep, setOpenStep] = useState(0);
   const config = SIRI_PLATFORMS[platform];
@@ -266,19 +195,19 @@ export function SiriConnectPage({
       dataChannel="siri"
       title="Apple Shortcuts & Siri"
       subtitle="Log activities with Siri or a quick shortcut on iPhone, iPad, Apple Watch, or Mac."
-      backLabel={backLabel}
-      onBack={onBack}
-      onSelectLanguage={onSelectLanguage}
-      languageSaving={languageSaving}
-      errorText={errorText}
+      {...controls}
     >
-      <SiriPlatformTabs selected={config.id} onSelect={onSelectPlatform} />
-      <section
-        id="siri-steps-panel"
-        class={styles.siriCard}
-        role="tabpanel"
-        aria-labelledby={`siri-tab-${config.id}`}
-      >
+      <GuideTabs
+        ids={PLATFORM_LIST}
+        selectedId={config.id}
+        label={t('Apple Shortcuts & Siri')}
+        prefix="siri"
+        panel="siri-steps-panel"
+        tabClass={siriTabEqual}
+        labelFor={(id) => t(SIRI_PLATFORMS[id].label)}
+        onSelect={onSelectPlatform}
+      />
+      <SiriCard id="siri-steps-panel" role="tabpanel" aria-labelledby={`siri-tab-${config.id}`}>
         {hasTemplate && platform === 'ios' ? (
           <WalkthroughPlayer
             assistantName={t('Apple Shortcuts & Siri')}
@@ -286,25 +215,25 @@ export function SiriConnectPage({
             onSelectStep={setOpenStep}
           />
         ) : (
-          <div class={styles.siriHero}>
+          <SiriHero>
             <img src={config.poster} alt="" width={1280} height={720} />
-          </div>
+          </SiriHero>
         )}
-        <div class={styles.siriControlsWrap}>
+        <SiriControlsWrap>
           <SettingsShortcutSection
             profile={profile}
             onProfileChange={onProfileChange}
             onError={onError}
             onClearError={onClearError}
           />
-        </div>
+        </SiriControlsWrap>
         <SiriStepsAccordion
           platform={config}
           hasTemplate={hasTemplate}
           openStep={openStep}
           onSelectStep={setOpenStep}
         />
-      </section>
+      </SiriCard>
     </ConnectShell>
   );
 }

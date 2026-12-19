@@ -1,3 +1,4 @@
+import { expectReply, replies } from './helpers/replies.js';
 import { accountReply } from '../src/server/use-cases/bot/account-commands.js';
 import assert from 'node:assert/strict';
 import type { Env } from '../src/server/core/types.js';
@@ -5,14 +6,7 @@ import {
   decideTelegramAuth,
   inspectTelegramAuth,
 } from '../src/server/use-cases/auth/telegram-approval.js';
-import {
-  cookie,
-  fixture,
-  passwordRequest,
-  type RequestOptions,
-  testJson,
-  tokenFrom,
-} from './support.js';
+import { cookie, fixture, passwordRequest, type RequestOptions, tokenFrom } from './support.js';
 const origin = 'https://ritm.test';
 
 export function createHarness() {
@@ -39,7 +33,7 @@ export function createHarness() {
   async function emailApproval(path: string, options: RequestOptions) {
     const start = await request(path, options);
     assert.equal(start.status, 202);
-    const info = await testJson(start);
+    const info = await expectReply(start, replies.approval, 202);
     assert.equal(info.status, 'approval_required');
     const code = emails.at(-1)?.text.match(/[a-f0-9]{10}$/)?.[0];
     assert.ok(code, 'old email must receive an approval code');
@@ -54,7 +48,7 @@ export function createHarness() {
   async function unlinkApproval(cookie: string, id: string) {
     const start = await request('/api/account/telegram', { method: 'DELETE', cookie });
     assert.equal(start.status, 202);
-    const { challenge } = await testJson(start);
+    const { challenge } = await expectReply(start, replies.challenge, 202);
     assert.equal((await inspectTelegramAuth(env, challenge, id)).purpose, 'unlink');
     assert.equal((await decideTelegramAuth(env, challenge, id, 'approve')).status, 'approved');
     return { 'Daymerit-Approval': challenge };
@@ -93,7 +87,7 @@ export function createHarness() {
     });
     assert.equal(completed.status, 200);
     const sessionCookie = cookie(completed);
-    const data = await testJson(completed);
+    const data = await expectReply(completed, replies.signedIn);
     return { sessionCookie, user: data.user };
   }
 
@@ -103,8 +97,8 @@ export function createHarness() {
       data: {},
     });
     assert.equal(started.status, 201);
-    const sessionCookie = cookie(started);
-    const startedData = await testJson(started);
+    let sessionCookie = cookie(started);
+    const startedData = await expectReply(started, replies.login, 201);
     const challenge = new URL(startedData.botUrl).searchParams.get('start')?.slice(5) ?? '';
     assert.ok(challenge);
     assert.equal((await inspectTelegramAuth(env, challenge, telegramId)).status, 'pending');
@@ -112,10 +106,12 @@ export function createHarness() {
       (await decideTelegramAuth(env, challenge, telegramId, 'approve')).status,
       'approved',
     );
-    let status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
+    const polled = await request('/api/auth/status', { cookie: sessionCookie });
+    let status = await expectReply(polled, replies.status);
     if (status.status === 'agreement') {
-      const { agreementId } = await testJson(
+      const { agreementId } = await expectReply(
         await request('/api/auth/options', { cookie: sessionCookie }),
+        replies.options,
       );
       const accepted = await rawPost(
         '/api/auth/telegram/agreement',
@@ -123,10 +119,16 @@ export function createHarness() {
         sessionCookie,
       );
       assert.equal(accepted.status, 200);
-      status = await testJson(await request('/api/auth/status', { cookie: sessionCookie }));
+      sessionCookie = cookie(accepted);
+      status = await expectReply(
+        await request('/api/auth/status', { cookie: sessionCookie }),
+        replies.signedIn,
+      );
+    } else {
+      sessionCookie = cookie(polled);
     }
     assert.equal(status.status, 'approved');
-    return { sessionCookie, user: status.user };
+    return { sessionCookie, user: replies.signedIn.parse(status).user };
   }
 
   async function linkTelegramToAccount(sessionCookie: string, telegramId: string) {
@@ -136,7 +138,7 @@ export function createHarness() {
       data: {},
     });
     assert.equal(started.status, 200);
-    const { challenge } = await testJson(started);
+    const { challenge } = await expectReply(started, replies.challenge);
     assert.equal((await inspectTelegramAuth(env, challenge, telegramId)).status, 'pending');
     assert.equal(
       (await decideTelegramAuth(env, challenge, telegramId, 'approve')).status,

@@ -49,5 +49,3 @@ export const landingMedia = {
     height: 640,
   },
 } as const;
-
-export const LANDING_IMAGES = Object.values(landingMedia).map((scene) => scene.poster);

@@ -5,6 +5,8 @@ import {
   RESET_CACHE,
   RESET_KEY,
   SHELL_STATUS,
+  SHELL_RECOVER,
+  privateFragment,
   SHELL_RESET_LOCK,
   cacheKey,
   canonicalPagePath,
@@ -89,6 +91,10 @@ async function resetWindow(client: WindowClient, failed = ''): Promise<boolean> 
   const current = new URL(client.url);
   if (!resettableWindow(client)) {
     return false;
+  }
+  if (privateFragment(current) || current.searchParams.has('email')) {
+    client.postMessage(SHELL_RECOVER);
+    return true;
   }
   return !!(await client.navigate(
     `/sw-update.html#next=${encodeURIComponent(current.pathname + current.search + current.hash)}&failed=${failed}`,
@@ -190,6 +196,14 @@ async function serve(event: FetchEvent, key: string) {
           {
             headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' },
           },
+        );
+      }
+      // The app may not have installed the message listener yet. Run the
+      // replacement in this window, where the original fragment is available.
+      if (key === '/app.js' && event.request.destination === 'script') {
+        return new Response(
+          `document.documentElement.dataset.failed=${JSON.stringify(error.failed)};import('/sw-update.js');`,
+          { headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' } },
         );
       }
       event.waitUntil(retireNavigation(event, error.failed));

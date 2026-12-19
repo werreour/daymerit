@@ -1,3 +1,7 @@
+import dashboard from '../../src/stats/server/routes.js';
+import type { StatsEnv } from '../../src/stats/server/env.js';
+import { recordSiteMetric } from '../../src/server/http/arrivals.js';
+import infoWorker from '../../src/site/worker.js';
 import { readFile } from 'node:fs/promises';
 // Isolated in-memory preview. Never load .env, send email, call AI, or connect to production.
 import '../node-crypto.js';
@@ -5,12 +9,11 @@ import { existsSync } from 'node:fs';
 import { extname } from 'node:path';
 import { serve } from '@hono/node-server';
 import { parse, serialize } from 'hono/utils/cookie';
-import { timestamp } from '../../src/server/core/clock.js';
 import { hash } from '../../src/server/core/crypto.js';
 import { randomSecret, wrapClientHash } from '../../src/server/core/passwords.js';
 import type { Env } from '../../src/server/core/types.js';
-import { insertApprovedSession } from '../../src/server/models/sessions.js';
-import { ensureUser } from '../../src/server/models/users.js';
+import { createApprovedSession } from '../../src/server/models/sessions.js';
+import { ensureUser } from '../helpers/accounts.js';
 import worker from '../../src/server/worker-handlers.js';
 import { isAppShellRoute } from '../../src/shared/app-routes.js';
 import { deriveClientHash } from '../../src/shared/password-kdf.js';
@@ -138,8 +141,6 @@ const demoActivities = [
 ] as const;
 
 const previewFiles: Record<string, string> = {
-  '/stats': 'stats.html',
-  '/stats.js': 'stats.js',
   ...Object.fromEntries(
     [...PUBLIC_SHELL_FILES, '/sw.js', '/version.json', '/sw-update.html', '/sw-update.js'].map(
       (path) => [path, path.slice(1)],
@@ -223,10 +224,9 @@ async function seedPreviewDatabase(
   await ensureUser(env, '123');
   sqlite.exec('UPDATE users SET terms_accepted=1');
   const previewSessionCookie = randomSecret();
-  await insertApprovedSession(env, {
+  await createApprovedSession(env, {
     cookieHash: await hash(previewSessionCookie),
-    requestHash: await hash(randomSecret()),
-    now: timestamp(),
+    now: Date.now(),
     userId: '123',
     authMethod: 'telegram',
   });
@@ -310,32 +310,40 @@ const env: Env = {
   ...rateLimits.bindings,
   PASSWORD_PEPPER: 'local-preview-only-pepper-never-use-in-production',
   PUBLIC_URL: origin,
+  INFO_URL: `http://127.0.0.1:${port + 1}`,
   EMAIL_PREVIEW: 'true',
   ASSETS: createPreviewAssets(assetHeaders),
 };
 const previewSessionCookie = await seedPreviewDatabase(env, sqlite);
 
 const statsDemo = process.env.DAYMERIT_STATS_PREVIEW === '1';
+const adminEnv: StatsEnv = { ...env, ASSETS: staticAssets('output/build/stats') };
+const statsIdentity = '124';
+adminEnv.STATS_ACCOUNT_ID = statsIdentity;
+await seedPreviewEmailAccount(
+  env,
+  sqlite,
+  statsIdentity,
+  'owner@daymerit.test',
+  await wrapClientHash(env, await deriveClientHash('Daymerit-preview-123', PREVIEW_SALT)),
+);
 if (statsDemo) {
-  seedStats(env, sqlite);
-  mockCloudflare(env);
+  seedStats(sqlite);
+  mockCloudflare(adminEnv);
 }
+const adminServer = serve({
+  hostname: '127.0.0.1',
+  port: port + 2,
+  async fetch(request: Request) {
+    const response = await dashboard.fetch(request, adminEnv);
+    if (statsDemo && new URL(request.url).pathname === '/api/stats' && response.ok) {
+      response.headers.set('X-Daymerit-Preview', 'sample');
+    }
+    return response;
+  },
+});
 
 async function handlePreviewRequest(request: Request): Promise<Response> {
-  if (statsDemo && request.method === 'GET' && request.url === `${origin}/__fixtures/stats`) {
-    return new Response(null, {
-      status: 303,
-      headers: {
-        Location: '/stats',
-        'Set-Cookie': serialize('ritm_browser', previewSessionCookie, {
-          path: '/api',
-          httpOnly: true,
-          sameSite: 'Strict',
-        }),
-        'Cache-Control': 'no-store',
-      },
-    });
-  }
   if (
     request.method === 'POST' &&
     ['recovery', 'verified'].includes(request.headers.get('x-preview-fixture') ?? '') &&
@@ -358,11 +366,7 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
   if (request.headers.get('x-preview-fixture') === 'true') {
     headers.set('Cookie', `ritm_browser=${previewSessionCookie}`);
   }
-  const url = new URL(request.url);
   const response = await worker.fetch(new Request(request, { headers }), env);
-  if (statsDemo && url.pathname === '/api/stats' && response.ok) {
-    response.headers.set('X-Daymerit-Preview', 'sample');
-  }
   return appendPreviewCookie(response, previewCookie);
 }
 
@@ -375,12 +379,50 @@ const server = serve(
   () => console.log(`Isolated Daymerit preview: ${origin}`),
 );
 
+function staticAssets(directory: string) {
+  return {
+    async fetch(request: Request) {
+      const url = new URL(request.url);
+      if (!['GET', 'HEAD'].includes(request.method) || !/^\/[A-Za-z0-9._/-]*$/.test(url.pathname)) {
+        return new Response(null, { status: 404 });
+      }
+      if (url.pathname.endsWith('.html') && url.pathname !== '/sw-update.html') {
+        return Response.redirect(
+          new URL(url.pathname === '/index.html' ? '/' : url.pathname.slice(0, -5), url),
+          308,
+        );
+      }
+      const file =
+        url.pathname === '/'
+          ? 'index.html'
+          : url.pathname.slice(1) + (url.pathname.includes('.') ? '' : '.html');
+      if (!existsSync(`${directory}/${file}`)) {
+        return new Response(null, { status: 404 });
+      }
+      return new Response(await readFile(`${directory}/${file}`), {
+        headers: { ...assetHeaders, 'Content-Type': contentTypeFor(file) },
+      });
+    },
+  };
+}
+const siteServer = serve({
+  hostname: '127.0.0.1',
+  port: port + 1,
+  fetch: (request) =>
+    infoWorker.fetch(request, {
+      ASSETS: staticAssets('output/build/site'),
+      RL_SITE_METRICS: { limit: async () => ({ success: true }) },
+      METRICS: { record: (ip, metric) => recordSiteMetric(env, ip, metric) },
+    }),
+});
 let closing = false;
 function shutdown(): void {
   if (closing) {
     return;
   }
   closing = true;
+  siteServer.close();
+  adminServer.close();
   server.close(() => {
     sqlite.close();
   });

@@ -1,7 +1,10 @@
+import { CopyButton } from '../ui/CopyButton.js';
+import { DESKTOP_MEDIA, NARROW_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 
 /* Assistant setup is one small, steady page, not a document. */
-export const assistantScreen = css`
+export const AssistantLayout = styled.section`
   grid-column: 1 / -1;
   min-height: 100dvh;
   display: flex;
@@ -10,16 +13,16 @@ export const assistantScreen = css`
   padding: 32px 24px 48px;
   background: var(--base);
 
-  @media (min-height: 850px) and (min-width: 761px) {
+  @media (min-height: 850px) and ${DESKTOP_MEDIA} {
     padding-top: 64px;
   }
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     padding: 20px 20px 32px;
   }
 `;
 
-export const assistantShell = css`
+export const AssistantShell = styled.div`
   &:lang(ja) {
     word-break: auto-phrase;
   }
@@ -28,7 +31,7 @@ export const assistantShell = css`
   margin: 0 auto;
 `;
 
-export const assistantHeader = css`
+export const AssistantHeader = styled.header`
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -36,22 +39,22 @@ export const assistantHeader = css`
   gap: 8px 16px;
   margin-bottom: 32px;
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     margin-bottom: 24px;
   }
 `;
 
-export const guideBack = css`
-  min-height: 44px;
+export const GuideBack = styled.button`
+  min-height: var(--control-size);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   border: 0;
   padding: 8px 0;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-label);
   cursor: pointer;
   transition:
     background 160ms ease,
@@ -76,111 +79,111 @@ export const guideBack = css`
   }
 `;
 
-export const assistantBrand = css`
+export const AssistantBrand = styled.span`
   font-size: 20px;
   font-weight: 750;
   letter-spacing: -0.05em;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-inline-end: auto;
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     font-size: 17px;
     gap: 5px;
   }
 `;
 
-export const assistantHeaderRight = css`
+export const AssistantHeaderRight = styled.div`
   display: inline-flex;
   align-items: center;
   margin-inline-start: auto;
-  gap: 12px;
+  gap: var(--space-3);
 
   @media (max-width: 560px) {
     width: 100%;
-    gap: 4px;
+    gap: var(--space-1);
   }
 `;
 
-export const guideError = css`
+export const GuideError = styled.p`
   margin: 0 0 18px;
   padding: 10px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--danger-soft);
-  color: var(--dark-negative, #a34632);
-  font-size: 13px;
+  color: var(--danger-text);
+  font-size: var(--text-small);
   line-height: 1.45;
 `;
 
-export const assistantTitle = css`
+export const AssistantTitle = styled.h1`
   font-size: 32px;
   letter-spacing: -0.045em;
   line-height: 1.15;
   margin: 0 0 10px;
   outline: none;
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     font-size: 29px;
   }
 `;
 
-export const assistantSubtitle = css`
+export const AssistantSubtitle = styled.p`
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-control);
   line-height: 1.55;
   margin-bottom: 24px;
 `;
 
-export const assistantCard = css`
-  border: 1px solid var(--dark-line, #e0e7dc);
+export const GuideCard = styled.section`
+  border: 1px solid var(--control-line);
   border-radius: 18px;
   padding: 24px;
   min-height: 422px;
   background: var(--surface);
   overflow: hidden;
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     padding: 20px;
   }
 `;
 
-export const guideUrlLabel = css`
+export const GuideUrlLabel = styled.label`
   display: block;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   margin-bottom: 8px;
 `;
 
-export const guideUrlRow = css`
+export const GuideUrlRow = styled.div`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 
   input {
     min-width: 0;
     width: 100%;
     padding: 11px 12px;
     border: 1px solid var(--dark-border, #e0e7dc);
-    border-radius: 9px;
+    border-radius: var(--radius-button);
     background: var(--dark-base, #fafbf8);
     color: var(--ink);
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-small);
   }
 `;
 
-export const guideCopy = css`
+export const GuideCopy = styled(CopyButton)`
   flex-shrink: 0;
   white-space: nowrap;
   cursor: pointer;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--dark-accent-soft, #edf3e6);
   padding: 10px 14px;
-  min-height: 44px;
+  min-height: var(--control-size);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-label);
   transition:
     background 160ms ease,
     transform 120ms ease;
@@ -204,20 +207,20 @@ export const guideCopy = css`
   }
 `;
 
-export const guideLocalNote = css`
-  font-size: 12px;
+export const GuideLocalNote = styled.p`
+  font-size: var(--text-caption);
   line-height: 1.6;
   color: var(--muted);
   margin-top: 12px;
   padding: 10px 12px;
-  background: var(--dark-paper, #f4f6ef);
-  border-radius: 8px;
+  background: var(--row-hover);
+  border-radius: var(--radius-small);
 `;
 
-export const guidePrerequisite = css`
+export const GuidePrerequisite = styled.p`
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--dark-muted, #425246);
@@ -225,7 +228,7 @@ export const guidePrerequisite = css`
   padding: 9px 12px;
   background: var(--dark-paper, #f6f9f2);
   border: 1px solid var(--dark-line, #e2eadc);
-  border-radius: 10px;
+  border-radius: var(--radius-input);
 
   svg {
     flex: 0 0 15px;
@@ -236,7 +239,7 @@ export const guidePrerequisite = css`
 
 export const assistantMore = css`
   margin-top: 18px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   line-height: 1.6;
   border-top: 1px solid var(--line);
@@ -256,20 +259,20 @@ export const assistantMore = css`
   }
 `;
 
-export const assistantReassurance = css`
+export const AssistantReassurance = styled.p`
   text-align: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
   line-height: 1.6;
   padding: 18px 12px;
 `;
 
-export const assistantFooterLink = css`
+export const AssistantFooterLink = styled.a`
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 44px;
-  font-size: 13px;
+  min-height: var(--control-size);
+  font-size: var(--text-small);
   color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 4px;

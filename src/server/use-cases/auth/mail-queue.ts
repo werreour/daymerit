@@ -11,7 +11,7 @@ import {
 } from '../../models/mail.js';
 import { isCurrentGeneration } from '../../models/preview.js';
 import { z } from 'zod';
-import { fail, failCode } from '../../../shared/errors.js';
+import { failCode } from '../../../shared/errors.js';
 import { publicOrigin } from '../../../shared/config.js';
 import { mailSecret } from '../../core/passwords.js';
 import { allowPreviewEmail, queueGeneration } from '../../core/preview.js';
@@ -22,13 +22,16 @@ import { sendIdentityMessage } from './mail.js';
 
 const envelope = z.object({ id: z.string().uuid(), generation: z.string() });
 
-async function deliverJob(env: Env, job: MailJob) {
-  const { email, kind, language, user_id: owner, id } = job;
-  if (!allowPreviewEmail(env, email)) {
-    return;
-  }
-  const request = new Request(publicOrigin(env.PUBLIC_URL));
-  if (kind === 'deleted' || kind === 'removed' || kind === 'changed') {
+async function deliverNotice(request: Request, env: Env, job: MailJob) {
+  const { kind, user_id: owner, email, id } = job;
+  if (kind === 'removed' || kind === 'changed') {
+    if (!owner) {
+      return;
+    }
+    const active = await accountExists(env, owner);
+    if (!active) {
+      return;
+    }
     await sendIdentityMessage(request, env, job, kind);
     return;
   }
@@ -44,44 +47,69 @@ async function deliverJob(env: Env, job: MailJob) {
     }
     return;
   }
-  const credentials = {
-    visit_digest: job.visit_digest,
-    token: await mailSecret(env, id, 'link'),
-    created_at: job.created_at,
-    source_email: job.source_email,
-  };
+}
+
+type ChallengeKind = Extract<MailJob['kind'], 'attach' | 'change_email' | 'reset' | 'register'>;
+async function challengePurpose(env: Env, job: MailJob, kind: ChallengeKind) {
+  const { user_id: owner, email } = job;
   const existing = await findEmailAccount(env, email);
   if (kind === 'attach' || kind === 'change_email') {
     if (!owner || existing) {
       return;
     }
     const validOwner = await accountExists(env, owner);
-    const current = await findAccountEmailByUserId(env, owner);
-    if (
-      !validOwner ||
-      (kind === 'attach' ? current : !current?.verified_at || current.email !== job.source_email)
-    ) {
+    if (!validOwner) {
       return;
     }
-    await deliver(request, env, email, kind, language, owner, credentials);
+    const current = await findAccountEmailByUserId(env, owner);
+    if (kind === 'attach') {
+      return current ? undefined : kind;
+    }
+    return current?.verified_at && current.email === job.source_email ? kind : undefined;
+  }
+  if (!existing) {
+    return !owner && kind === 'register' ? kind : undefined;
+  }
+  if (existing.user_id !== owner) {
     return;
   }
-  if (existing) {
-    const valid = await accountExists(env, existing.user_id);
-    if (valid && (kind === 'reset' || !existing.verified_at)) {
-      await deliver(
-        request,
-        env,
-        email,
-        kind === 'reset' ? 'reset' : 'verify',
-        language,
-        existing.user_id,
-        credentials,
-      );
-    }
-  } else if (kind === 'register') {
-    await deliver(request, env, email, kind, language, null, credentials);
+  const valid = await accountExists(env, existing.user_id);
+  if (!valid) {
+    return;
   }
+  if (kind === 'reset') {
+    return kind;
+  }
+  return existing.verified_at ? undefined : 'verify';
+}
+
+async function deliverJob(env: Env, job: MailJob) {
+  const { email, kind, language, user_id: owner, id } = job;
+  if (!allowPreviewEmail(env, email) || kind === 'deleted') {
+    return;
+  }
+  const request = new Request(publicOrigin(env.PUBLIC_URL));
+  if (
+    kind === 'removed' ||
+    kind === 'changed' ||
+    kind === 'approve_change' ||
+    kind === 'approve_removal'
+  ) {
+    return deliverNotice(request, env, job);
+  }
+  const purpose = await challengePurpose(env, job, kind);
+  if (!purpose) {
+    return;
+  }
+  const credentials = {
+    id,
+    attempt: job.attempts,
+    visit_digest: job.visit_digest,
+    token: await mailSecret(env, id, 'link'),
+    created_at: job.created_at,
+    source_email: job.source_email,
+  };
+  await deliver(request, env, email, purpose, language, owner, credentials);
 }
 
 export async function consumeMail(env: Env, body: unknown): Promise<void> {
@@ -115,7 +143,7 @@ async function dispatch(env: Env, id: string) {
     return;
   }
   if (!env.MAIL_QUEUE) {
-    fail('Email delivery is not configured.', 503);
+    failCode('MAIL_UNAVAILABLE', 503);
   }
   await env.MAIL_QUEUE.send(payload);
 }

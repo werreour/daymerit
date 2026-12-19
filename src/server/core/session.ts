@@ -1,27 +1,26 @@
 import { HttpError } from '../../shared/errors.js';
-import { timestamp } from './clock.js';
-import type { Session } from './types.js';
+import type { Session, AuthRequest } from './types.js';
 
-export const RECENT_AUTH_SECONDS = 900;
+export const RECENT_AUTH_MS = 900_000;
 
-export const sessionUserId = (session: Session | null): string | null | undefined =>
+export const sessionUserId = (session: Session | AuthRequest | null): string | null | undefined =>
   session?.user_id;
 
-export function sessionStatus(session: Session | null): string {
+export function sessionStatus(session: Session | AuthRequest | null): string {
   if (!session) {
     return 'expired';
   }
-  if (session.status === 'pending' && session.pending_until <= timestamp()) {
+  if (!('status' in session)) {
+    return 'approved';
+  }
+  if (session.status === 'pending' && session.pending_until <= Date.now()) {
     return 'expired';
   }
   // Telegram has approved this browser, but registration is still pending.
   if (
     session.status === 'pending' &&
     session.purpose === 'login' &&
-    (session.auth_method === 'telegram' ||
-      session.auth_method === 'whatsapp' ||
-      session.auth_method === 'discord') &&
-    session.telegram_user_id &&
+    session.sender_id &&
     session.approved_at !== null
   ) {
     return 'agreement';
@@ -29,38 +28,15 @@ export function sessionStatus(session: Session | null): string {
   return session.status;
 }
 
-export function isRecentSession(
-  session: Session | null,
-  userId: string | null | undefined,
-  method?: string,
-): boolean {
-  if (!session || !userId) {
-    return false;
-  }
-  if (sessionStatus(session) !== 'approved' || sessionUserId(session) !== userId) {
-    return false;
-  }
-  if (method && session.auth_method !== method) {
-    return false;
-  }
-  return (session.approved_at ?? 0) >= timestamp() - RECENT_AUTH_SECONDS;
-}
-
 export function requireRecentAccountSession(
-  session: Session | null,
+  session: Session | AuthRequest | null,
   userId: string,
   message = 'Sign in again before changing linked accounts.',
-  method?: 'telegram',
 ): asserts session is Session {
-  if (!session || session.status !== 'approved' || session.user_id !== userId) {
-    throw new HttpError(message, 401);
+  if (!session || 'status' in session || session.user_id !== userId) {
+    throw new HttpError(message, 401, undefined, 'SIGN_IN_REQUIRED');
   }
-  if (!isRecentSession(session, userId, method)) {
-    throw new HttpError(
-      message,
-      401,
-      undefined,
-      method ? 'TELEGRAM_AUTH_REQUIRED' : 'RECENT_AUTH_REQUIRED',
-    );
+  if (session.approved_at < Date.now() - RECENT_AUTH_MS) {
+    throw new HttpError(message, 401, undefined, 'RECENT_AUTH_REQUIRED');
   }
 }

@@ -1,11 +1,17 @@
 import { sessionStore } from '../stores/index.js';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { isValidTimeZone } from '../../shared/time-zone.js';
+import { formatUnixTimestamp } from './formatUnixTimestamp.js';
 import { type Profile } from '../api/account.js';
 import { deleteConnection, listConnections, type Connection } from '../api/connections.js';
-import { getLocale, t } from '../i18n/register.js';
+import { t } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime } from '../ui/useAbortLifetime.js';
-import * as styles from './SettingsMcpSection.styles.js';
+import {
+  ConnectionInfo,
+  EmbeddedSection,
+  emptyConnections,
+  LoadMoreButton,
+  TokenList,
+} from './SettingsMcpSection.styles.js';
 
 export interface SettingsMcpSectionProps {
   profile: Profile | null;
@@ -29,12 +35,7 @@ function formatConnectionMeta(connection: Connection, timeZone: string | null | 
   if (!connection.created_at) {
     return access;
   }
-  const tz = timeZone && isValidTimeZone(timeZone) ? timeZone : 'UTC';
-  const created = new Intl.DateTimeFormat(getLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: tz,
-  }).format(new Date(connection.created_at * 1000));
+  const created = formatUnixTimestamp(connection.created_at, timeZone);
   return `${access} · ${created}`;
 }
 
@@ -274,18 +275,18 @@ export function SettingsMcpSection({
     useConnectionsList(true, profile, onError, onHasConnectionsChange);
 
   return (
-    <section id="mcp-settings" class={styles.embeddedSection} hidden={!profile}>
+    <EmbeddedSection id="mcp-settings" hidden={!profile}>
       <h3>{t('Connected apps')}</h3>
-      <ul id="connection-list" class={styles.tokenList}>
+      <TokenList id="connection-list">
         {!connections.length ? (
-          <li class={styles.emptyConnections}>{t('No apps connected yet.')}</li>
+          <li class={emptyConnections}>{t('No apps connected yet.')}</li>
         ) : (
           connections.map((connection) => (
             <li key={connection.id} data-connection-id={connection.id}>
-              <div class={styles.connectionInfo}>
+              <ConnectionInfo>
                 <span>{connection.name}</span>
                 <small>{formatConnectionMeta(connection, profile?.time_zone)}</small>
-              </div>
+              </ConnectionInfo>
               <button
                 type="button"
                 disabled={disconnectingIds.has(connection.id)}
@@ -299,12 +300,11 @@ export function SettingsMcpSection({
             </li>
           ))
         )}
-      </ul>
+      </TokenList>
       {hasMore && (
-        <button
+        <LoadMoreButton
           type="button"
           id="load-more-connections"
-          class={styles.loadMoreButton}
           disabled={loading || loadingMore || disconnectingIds.size > 0}
           aria-busy={loadingMore ? 'true' : undefined}
           onClick={() => {
@@ -313,8 +313,8 @@ export function SettingsMcpSection({
           }}
         >
           {t('Load more')}
-        </button>
+        </LoadMoreButton>
       )}
-    </section>
+    </EmbeddedSection>
   );
 }

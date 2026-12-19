@@ -31,7 +31,7 @@ npm run docs:check
 npm run docs:build
 ```
 
-The build checks rendered internal links, heading anchors, assets and CSS references. It skips external URLs. The [documentation tests](https://github.com/werreour/daymerit/blob/main/tests/documentation.test.ts) check source references and sidebar coverage as part of the application suite.
+The build checks rendered internal links, heading anchors, assets and CSS references. It skips external URLs. The [documentation tests](https://github.com/werreour/daymerit/blob/main/tests/tooling/documentation.test.ts) check source references and sidebar coverage as part of the application suite.
 
 ## Confirm publication
 

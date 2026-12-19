@@ -87,7 +87,10 @@ test('one snapshot conflict retries pagination without showing the sign-in card'
     if (cursor === page1Cursor) {
       laterPages++;
       currentSnapshot = 2;
-      await route.fulfill({ status: 409, json: { error: 'Calendar changed.' } });
+      await route.fulfill({
+        status: 409,
+        json: { error: 'Calendar changed.', code: 'CALENDAR_CHANGED' },
+      });
       return;
     }
     firstPages++;
@@ -516,7 +519,7 @@ test('mid-flight account change between profile and calendar retries cleanly wit
     if (expected && expected !== currentId) {
       return route.fulfill({
         status: 409,
-        json: { error: 'Calendar changed. Refresh and try again.' },
+        json: { error: 'Calendar changed. Refresh and try again.', code: 'CALENDAR_CHANGED' },
       });
     }
     if (phase === 'a') {
@@ -546,7 +549,7 @@ test('mid-flight account change between profile and calendar retries cleanly wit
     if (expected && expected !== currentId) {
       return route.fulfill({
         status: 409,
-        json: { error: 'Calendar changed. Refresh and try again.' },
+        json: { error: 'Calendar changed. Refresh and try again.', code: 'CALENDAR_CHANGED' },
       });
     }
     return route.fulfill({
@@ -563,7 +566,7 @@ test('mid-flight account change between profile and calendar retries cleanly wit
     if (expected && expected !== currentId) {
       return route.fulfill({
         status: 409,
-        json: { error: 'Calendar changed. Refresh and try again.' },
+        json: { error: 'Calendar changed. Refresh and try again.', code: 'CALENDAR_CHANGED' },
       });
     }
     return route.fulfill({
@@ -869,7 +872,10 @@ test('sign-out disables button, ignores concurrent refreshes, and recovers after
     if (logoutCalls === 1) {
       markFirstLogoutStarted();
       await allowFirstLogout;
-      await route.fulfill({ status: 500, json: { error: 'Could not process the request.' } });
+      await route.fulfill({
+        status: 500,
+        json: { error: 'Could not process the request.', code: 'REQUEST_FAILED' },
+      });
       return;
     }
     signedOut = true;
@@ -959,7 +965,10 @@ test('OAuth consent closes locally if deny fails and ignores blank scope tokens'
       return;
     }
     denyCalls += 1;
-    await route.fulfill({ status: 500, json: { error: 'Could not process the request.' } });
+    await route.fulfill({
+      status: 500,
+      json: { error: 'Could not process the request.', code: 'REQUEST_FAILED' },
+    });
   });
 
   const oauth = encodeURIComponent(JSON.stringify({ client_id: 'test-client' }));

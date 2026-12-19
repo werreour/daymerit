@@ -1,7 +1,9 @@
+import { DESKTOP_MEDIA, MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { tapTransition } from '../styles/mixins/controls.js';
 
-export const spotlightOverlay = css`
+export const SpotlightOverlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -12,7 +14,7 @@ export const spotlightOverlay = css`
   }
 `;
 
-export const spotlightSvg = css`
+export const SpotlightSvg = styled.svg`
   position: fixed;
   inset: 0;
   width: 100%;
@@ -20,14 +22,14 @@ export const spotlightSvg = css`
   display: block;
 `;
 
-export const spotlightRing = css`
+export const SpotlightRing = styled.rect`
   fill: none;
   stroke: var(--dark-focus, #8bb452);
   stroke-width: 2.5;
   vector-effect: non-scaling-stroke;
 `;
 
-export const spotlightCard = css`
+export const SpotlightCard = styled.div`
   position: fixed;
   top: var(--card-top);
   z-index: 41;
@@ -36,19 +38,19 @@ export const spotlightCard = css`
   overflow: auto;
   padding: 16px 18px;
   border: 1px solid var(--dark-border, #d5e2ce);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow:
     0 18px 40px rgba(20, 31, 22, 0.2),
     0 2px 8px rgba(20, 31, 22, 0.08);
   display: grid;
-  gap: 12px;
+  gap: var(--space-3);
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     max-height: calc(100dvh - var(--card-top) - 16px);
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     left: 16px !important;
     right: 16px;
     top: auto !important;
@@ -57,26 +59,26 @@ export const spotlightCard = css`
     max-height: calc(100dvh - 65px - max(16px, env(safe-area-inset-bottom)));
   }
 
-  @media (max-width: 760px) and (max-height: 400px) {
+  @media ${MOBILE_MEDIA} and (max-height: 400px) {
     padding-block: 10px;
-    gap: 8px;
+    gap: var(--space-2);
   }
 `;
 
-export const stepCopy = css`
+export const StepCopy = styled.span`
   display: block;
   animation: tour-enter 200ms ease-out;
 `;
 
-export const spotlightTitleGroup = css`
+export const SpotlightTitleGroup = styled.div`
   animation: tour-enter 180ms ease-out;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 
   h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-body);
     font-weight: 700;
     line-height: 1.25;
     color: var(--ink);
@@ -84,18 +86,18 @@ export const spotlightTitleGroup = css`
   }
 `;
 
-export const spotlightStepBadge = css`
+export const SpotlightStepBadge = styled.span`
   justify-self: start;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  color: var(--dark-positive, #355a23);
+  color: var(--action-text);
   font-size: 11.5px;
   font-weight: 650;
   line-height: 1.3;
 `;
 
-export const spotlightBody = css`
+export const SpotlightBody = styled.p`
   margin: 0;
   font-size: 13.5px;
   line-height: 1.5;
@@ -107,7 +109,7 @@ export const spotlightBody = css`
   }
 `;
 
-export const exampleRail = css`
+export const ExampleRail = styled.div`
   animation: tour-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-direction: column;
@@ -121,25 +123,25 @@ export const exampleRail = css`
   max-height: max(410px, calc(100dvh - 132px));
   margin: 32px 0 20px;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     position: relative;
     top: auto;
     max-height: none;
-    gap: 12px;
+    gap: var(--space-3);
     margin: 0;
     padding-block: 12px;
   }
 `;
 
-export const exampleHint = css`
+export const ExampleHint = styled.aside`
   flex: none;
   padding: 14px 18px 16px;
   border: 1px solid var(--dark-border, #d5e2ce);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow: 0 14px 38px rgba(20, 31, 22, 0.23);
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     position: sticky;
     z-index: 6;
     top: max(8px, env(safe-area-inset-top));
@@ -148,15 +150,15 @@ export const exampleHint = css`
   }
 `;
 
-export const exampleHeading = css`
+export const ExampleHeading = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: 8px;
 
   h3 {
-    font-size: 16px;
+    font-size: var(--text-body);
     line-height: 1.5;
   }
 
@@ -171,7 +173,7 @@ export const exampleHeading = css`
   }
 `;
 
-export const exampleBody = css`
+export const ExampleContent = styled.section`
   animation: tour-enter 210ms 35ms ease-out backwards;
   min-height: 0;
   position: relative;
@@ -182,7 +184,7 @@ export const exampleBody = css`
   overflow: auto;
   overscroll-behavior: contain;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     width: min(460px, calc(100% - 32px));
     margin: 0 auto;
     overflow: visible;
@@ -193,25 +195,25 @@ export const exampleBody = css`
   }
 `;
 
-export const spotlightFooter = css`
+export const SpotlightFooter = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   padding-top: 4px;
 `;
 
-export const spotlightPreviewGroup = css`
+export const SpotlightPreviewGroup = styled.div`
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 `;
 
-export const spotlightNavGroup = css`
+export const SpotlightNavGroup = styled.div`
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin-left: auto;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -222,15 +224,15 @@ export const spotlightSecondaryButton = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 42px;
+    min-height: var(--icon-button-size);
     padding: 8px 12px;
     border: 1px solid var(--dark-border, #d5e0cf);
-    border-radius: 9px;
+    border-radius: var(--radius-button);
     background: var(--surface);
     color: var(--ink);
     text-decoration: none;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-small);
     font-weight: 600;
     cursor: pointer;
     ${tapTransition}
@@ -244,26 +246,24 @@ export const spotlightSecondaryButton = css`
   }
 `;
 
-export const spotlightPrimaryButton = css`
-  && {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 42px;
-    padding: 8px 14px;
-    border: 1px solid var(--dark-accent-border, #8eb15b);
-    border-radius: 9px;
-    background: var(--dark-lime, #dff0c4);
-    color: var(--dark-on-lime, #244016);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 650;
-    cursor: pointer;
-    ${tapTransition}
-  }
+export const SpotlightPrimaryButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--icon-button-size);
+  padding: 8px 14px;
+  border: 1px solid var(--dark-accent-border, #8eb15b);
+  border-radius: var(--radius-button);
+  background: var(--dark-lime, #dff0c4);
+  color: var(--dark-on-lime, #244016);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 650;
+  cursor: pointer;
+  ${tapTransition}
 
   @media (hover: hover) {
-    &&:hover {
+    &:hover {
       background: var(--dark-lime-hover, #d3e9b0);
       border-color: var(--dark-accent-border, #7ea349);
     }

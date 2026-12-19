@@ -1,7 +1,9 @@
+import { localSurfaces } from './surfaces.js';
 import { siteSettings } from './installation.js';
 import { runtimeValues } from './configuration.js';
 import { checkWorkerConfig, targetConfig, targetSchema } from './worker-config.js';
 
+localSurfaces();
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--config-only') {
   checkWorkerConfig();

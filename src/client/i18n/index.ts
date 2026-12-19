@@ -29,8 +29,8 @@ import {
   LANGUAGE_STORAGE_KEY,
   resolveInitialLanguage,
   type LanguagePreferences,
-} from './preferences.js';
-export type { LanguageStorage } from './preferences.js';
+} from '../../browser/i18n/preferences.js';
+export type { LanguageStorage } from '../../browser/i18n/preferences.js';
 
 export { languages };
 

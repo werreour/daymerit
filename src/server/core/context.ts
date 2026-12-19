@@ -11,6 +11,7 @@ export interface AppContext {
     session: Session;
     user: User;
     emailVerified: boolean;
+    replayScope: string;
     calendar: Calendar;
   };
 }

@@ -1,17 +1,16 @@
 import { z } from 'zod';
 import assert from 'node:assert/strict';
-import { timestamp } from '../src/server/core/clock.js';
 import { hash } from '../src/server/core/crypto.js';
 import { randomSecret } from '../src/server/core/passwords.js';
-import type { Activity, Env, Guide, Profile, User } from '../src/server/core/types.js';
+import type { Env, User } from '../src/server/core/types.js';
 import { BotStore } from '../src/server/models/bot.js';
-import { insertApprovedSession } from '../src/server/models/sessions.js';
-import { ensureUser, acceptBotRegistration } from '../src/server/models/users.js';
+import { createApprovedSession } from '../src/server/models/sessions.js';
+import { ensureUser } from './helpers/accounts.js';
+import { acceptBotRegistration } from '../src/server/models/users.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
 } from '../src/server/use-cases/auth/telegram-approval.js';
-import type { ModelItem } from '../src/server/use-cases/bot/ai-types.js';
 import type { TelegramBotServices } from '../src/server/use-cases/bot/runtime.js';
 import { createDirectBotService, type BotService } from '../src/server/use-cases/bot/service.js';
 import realWorker from '../src/server/worker-handlers.js';
@@ -37,74 +36,17 @@ export function mockResend(deliver?: (message: { to: string; text: string }) => 
   };
 }
 
-// Test transports describe expected response shapes; assertions verify the protocol behavior.
-export interface TestReply extends Profile, Guide {
-  agreementId?: string;
-  purpose?: string;
-  nextCursor: string | null;
-  snapshot: number;
-  month: string;
-  days: { date: string; points: number; count: number }[];
-  months: string[];
-  partial: boolean;
-  scanned: number;
-  searchedRange: { from: string | null; to: string | null };
-  status: string;
-  error: string;
-  expiresAt: number;
-  botUrl: string;
-  challenge: string;
-  name: string;
-  user: Profile;
-  event: Activity;
-  events: Activity[];
-  deleted: Activity;
-  previousDate: string;
-  version: number;
-  metadata: Record<string, string>;
-  createdAt: number;
-  turn: {
-    id: string;
-    state: ModelItem[];
-    routing: { language: string };
-    thread_id: string;
-    reply: string;
-    delivered: number;
-    memory_saved: number;
-  };
-  thread: { id: string; language: string; summary: string };
-  history: { user_text: string; reply: string }[];
-  rubric: Guide & { version: number };
-  result: {
-    tools: unknown[];
-    isError?: boolean;
-    content: { text: string }[];
-    structuredContent: TestReply;
-  };
-  threads: { id: string; summary: string }[];
-  ok: boolean;
-  token: string;
-  tokens: { id: string }[];
-  connections: { id: string }[];
-  client_id: string;
-  code_challenge_methods_supported: string[];
-  redirect: string;
-  access_token: string;
-  refresh_token: string;
-  scope: string;
-  salt: string;
+// Keep unparsed protocol bodies unknown until a test checks the response schema.
+interface TestResponse extends Response {
+  json(): Promise<unknown>;
 }
-export interface TestResponse extends Response {
-  json(): Promise<TestReply>;
-}
-export const worker = {
+const worker = {
   async fetch(request: Request, env: Env): Promise<TestResponse> {
     return await realWorker.fetch(request, env);
   },
 };
 export default worker;
-export function fixture() {
-  const { DB, sqlite } = database();
+export function fixture({ DB, sqlite } = database()) {
   const rateLimits = createMemoryRateLimits();
   const emails: { to: string; text: string }[] = [];
   const env: Env & { TELEGRAM_BOT_USERNAME: string } = {
@@ -155,11 +97,6 @@ export function sqlRow(value: unknown): Record<string, string | number | null> {
   }
   return value as Record<string, string | number | null>;
 }
-export async function testJson(response: Response): Promise<TestReply> {
-  const value: unknown = await response.json();
-  return value as TestReply;
-}
-
 // Emulate the browser transport, deriving proofs before calling the real Worker.
 export async function passwordRequest(env: Env, path: string, value: unknown): Promise<unknown> {
   if (
@@ -186,12 +123,14 @@ export async function passwordRequest(env: Env, path: string, value: unknown): P
     }),
     env,
   );
-  const result = await response.json();
+  const result = response.ok
+    ? z.object({ purpose: z.string().optional(), salt: z.string() }).parse(await response.json())
+    : null;
   const { password: _password, ...rest } = data;
   return {
-    ...(result.purpose === 'register' ? { termsAccepted: true } : {}),
+    ...(result?.purpose === 'register' ? { termsAccepted: true } : {}),
     ...rest,
-    clientHash: response.ok ? await deriveClientHash(value.password, result.salt) : '0'.repeat(64),
+    clientHash: result ? await deriveClientHash(value.password, result.salt) : '0'.repeat(64),
   };
 }
 
@@ -200,7 +139,7 @@ export async function issueTestMcpAccess(env: Env, userId: string, origin = 'htt
   await ensureUser(env, userId);
   const id = crypto.randomUUID();
   const token = `rat_${randomSecret()}`;
-  const now = Math.floor(Date.now() / 1000);
+  const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
       'INSERT INTO oauth_clients(id,name,redirect_uris,created_at) VALUES(?,?,?,?)',
@@ -210,7 +149,7 @@ export async function issueTestMcpAccess(env: Env, userId: string, origin = 'htt
     ).bind(id, userId, id, 'calendar:read calendar:write', `${origin}/mcp`, now),
     env.DB.prepare(
       "INSERT INTO oauth_tokens(hash,grant_id,kind,expires_at) VALUES(?,?,'access',?)",
-    ).bind(await hash(token), id, now + 3600),
+    ).bind(await hash(token), id, now + 3600_000),
   ]);
   return { id, token };
 }
@@ -223,10 +162,9 @@ export async function issueBrowserSession(
   await ensureUser(env, userId);
   await env.DB.prepare('UPDATE users SET terms_accepted=1 WHERE id=?').bind(userId).run();
   const secret = randomSecret();
-  await insertApprovedSession(env, {
+  await createApprovedSession(env, {
     cookieHash: await hash(secret),
-    requestHash: await hash(randomSecret()),
-    now: timestamp(),
+    now: Date.now(),
     userId,
     authMethod,
   });

@@ -1,19 +1,19 @@
-import { css } from '@linaria/core';
+import { styled } from '@linaria/react';
 import { tapTransition } from '../styles/mixins/controls.js';
 
-export const form = css`
+export const Form = styled.form`
   margin-top: 12px;
 `;
 
-export const preview = css`
+export const Preview = styled.div`
   display: grid;
   padding: 22px 18px;
   text-align: center;
   background: var(--accent-soft);
   color: var(--positive);
   font-weight: 500;
-  font-size: 14px;
-  border-radius: 16px;
+  font-size: var(--text-label);
+  border-radius: var(--radius-panel);
   gap: 5px;
   overflow-wrap: anywhere;
   strong {
@@ -25,7 +25,7 @@ export const preview = css`
   }
 `;
 
-export const fields = css`
+export const Fields = styled.fieldset`
   min-width: 0;
   padding: 0;
   margin: 16px 0 0;
@@ -48,25 +48,23 @@ export const fields = css`
   }
 `;
 
-export const preset = css`
-  && {
-    width: 100%;
-    padding: 12px 2px;
-    border-radius: 0;
-    text-align: left;
-    background: transparent;
-    color: var(--positive);
-    font-size: 14px;
-    font-weight: 550;
-    ${tapTransition}
-  }
+export const Preset = styled.button`
+  width: 100%;
+  padding: 12px 2px;
+  border-radius: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--positive);
+  font-size: var(--text-label);
+  font-weight: 550;
+  ${tapTransition}
   &:disabled {
     visibility: hidden;
   }
   small {
     display: block;
     margin-top: 3px;
-    font-size: 13px;
+    font-size: var(--text-small);
     font-weight: 450;
     line-height: 1.4;
     color: var(--muted);
@@ -74,7 +72,7 @@ export const preset = css`
   }
 `;
 
-export const actions = css`
+export const Actions = styled.div`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 14px 0 2px;
@@ -83,17 +81,17 @@ export const actions = css`
     visibility: hidden;
     opacity: 0;
   }
-  gap: 8px;
-  && button {
+  gap: var(--space-2);
+  & button {
     overflow-wrap: anywhere;
-    font-size: 14px;
+    font-size: var(--text-label);
     font-weight: 550;
     ${tapTransition}
   }
-  && button:first-child {
+  & button:first-child {
     background: var(--surface);
   }
-  && button[type='submit'] {
+  & button[type='submit'] {
     background: var(--lime);
     color: var(--on-lime);
   }

@@ -1,3 +1,5 @@
+import { buildTransition } from './transition/build.js';
+import { surfaces, writeSurfaces, surfaceConfig, releaseScope } from './surfaces.js';
 import { readFile } from 'node:fs/promises';
 import { ReleaseError, siteSettings } from './installation.js';
 import { execFileSync } from 'node:child_process';
@@ -8,8 +10,8 @@ import { z } from 'zod';
 import { type WorkerConfig, type Target, targetConfig } from './worker-config.js';
 
 export const artifact = 'output/release';
-export const configPath = 'output/release-wrangler.json';
-export const shaSchema = z.string().regex(/^[a-f0-9]{40}$/);
+const configPath = 'output/release-wrangler.json';
+const shaSchema = z.string().regex(/^[a-f0-9]{40}$/);
 
 export function releaseEnvironment(env: NodeJS.ProcessEnv) {
   return {
@@ -24,16 +26,11 @@ export function releaseEnvironment(env: NodeJS.ProcessEnv) {
   };
 }
 
-export function wrangler(args: string[], live = false) {
+export function wrangler(args: string[], live = false, config = 'release-wrangler.json') {
   const env = releaseEnvironment(process.env);
   execFileSync(
     process.execPath,
-    [
-      resolve('node_modules/wrangler/bin/wrangler.js'),
-      '--config',
-      'release-wrangler.json',
-      ...args,
-    ],
+    [resolve('node_modules/wrangler/bin/wrangler.js'), '--config', config, ...args],
     {
       cwd: 'output',
       env: live
@@ -48,13 +45,18 @@ export function wrangler(args: string[], live = false) {
   );
 }
 
-function writeConfig(config: WorkerConfig, packaged: boolean) {
+function writeConfig(config: WorkerConfig, packaged: boolean, transition: boolean) {
   const base = packaged ? 'release' : '..';
   const database = config.d1_databases[0];
+  const source = transition ? 'transition.ts' : `../${config.main}`;
   const mapped = {
     ...config,
-    main: packaged ? 'release/server/worker.mjs' : `../${config.main}`,
-    assets: { ...config.assets, directory: `${base}/dist` },
+    main: packaged ? 'release/server/worker.mjs' : source,
+    assets: {
+      ...config.assets,
+      ...(transition ? { run_worker_first: true } : {}),
+      directory: `${base}/dist`,
+    },
     d1_databases: [{ ...database, migrations_dir: `${base}/migrations` }],
   };
   writeFileSync(configPath, JSON.stringify(mapped));
@@ -112,6 +114,14 @@ async function manifest(
     .object({ buildId: z.string().regex(/^[a-f0-9]{64}$/) })
     .parse(JSON.parse(await readFile(join(root, 'dist/version.json'), 'utf8')));
   for (const path of [
+    'site/worker.mjs',
+    'site/dist/index.html',
+    'site/dist/terms.html',
+    'site/dist/privacy.html',
+    'site/dist/landing.js',
+    'stats/worker.mjs',
+    'stats/dist/index.html',
+    'stats/dist/stats.js',
     'dist/index.html',
     'dist/app.js',
     'dist/sw.js',
@@ -122,7 +132,22 @@ async function manifest(
       throw new ReleaseError('Missing release file');
     }
   }
-  return { sha: shaSchema.parse(sha), target, buildId: version.buildId, config, site };
+  const scope = releaseScope(target, process.env);
+  if (scope === 'transition') {
+    const oldVersion = z
+      .object({ buildId: z.string().regex(/^[a-f0-9]{64}$/) })
+      .parse(JSON.parse(await readFile(join(root, 'dist/previous/version.json'), 'utf8')));
+    version.buildId = oldVersion.buildId;
+  }
+  return {
+    sha: shaSchema.parse(sha),
+    target,
+    buildId: version.buildId,
+    config,
+    site,
+    workers: surfaces(config, site),
+    scope,
+  };
 }
 
 export async function verifyPackage(
@@ -139,7 +164,10 @@ export async function verifyPackage(
   }
   const files = readdirSync(root).sort().join(',');
   if (
-    files !== 'dist,manifest.json,migrations,server' ||
+    files !== 'dist,manifest.json,migrations,server,site,stats' ||
+    ['site', 'stats'].some(
+      (name) => readdirSync(join(root, name)).sort().join(',') !== 'dist,worker.mjs',
+    ) ||
     readdirSync(join(root, 'server')).length !== workerModules(join(root, 'server')).length + 1 ||
     readdirSync(join(root, 'migrations')).some((path) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(path))
   ) {
@@ -157,9 +185,28 @@ export async function preflightPackage(sha: string, target: Target, digest: stri
   const config = targetConfig(target, process.env);
   const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
   const metadata = await verifyPackage(artifact, sha, target, config, digest, site);
-  writeConfig(config, true);
+  writeConfig(config, true, metadata.scope === 'transition');
   wrangler(['deploy', '--dry-run', '--no-bundle']);
+  writeSurfaces(metadata.workers, true);
+  for (const name of ['site', 'stats'] as const) {
+    wrangler(['deploy', '--dry-run', '--no-bundle'], false, surfaceConfig(name));
+  }
   return metadata;
+}
+
+const roots = {
+  dist: 'dist',
+  'site/dist': 'output/build/site',
+  'stats/dist': 'output/build/stats',
+};
+function bundleSurfaces(config: WorkerConfig, site: ReturnType<typeof siteSettings>) {
+  writeSurfaces(surfaces(config, site), false);
+  for (const name of ['site', 'stats'] as const) {
+    const folder = `release-bundle/${name}`;
+    const entry = name === 'site' ? 'worker.js' : 'routes.js';
+    wrangler(['deploy', '--dry-run', '--outdir', folder], false, surfaceConfig(name));
+    cpSync(join('output', folder, entry), join(artifact, name, 'worker.mjs'));
+  }
 }
 
 // Build outside the secret-bearing job. Reject changes to tested bytes before packaging.
@@ -183,21 +230,36 @@ export async function checkAndBundle(sha: string, target: Target) {
   npm('check:commit');
   npm('test', true);
   npm('build');
-  writeConfig(config, false);
+  const transition = releaseScope(target, process.env) === 'transition';
+  if (transition) {
+    buildTransition(sha, env);
+  }
+  writeConfig(config, false, transition);
   wrangler(['deploy', '--dry-run', '--outdir', 'release-bundle']);
   for (const file of workerModules('output/release-bundle')) {
     cpSync(join('output/release-bundle', file), join(artifact, 'server', file));
   }
-  cpSync('output/release-bundle/worker.js', join(artifact, 'server/worker.mjs'));
+  cpSync(
+    transition ? 'output/release-bundle/transition.js' : 'output/release-bundle/worker.js',
+    join(artifact, 'server/worker.mjs'),
+  );
   cpSync('migrations', join(artifact, 'migrations'), { recursive: true });
-  const assets = await contentsDigest('dist');
+  bundleSurfaces(config, site);
+  const assets = await Promise.all(Object.values(roots).map(contentsDigest));
   npm('test:e2e', true);
-  npm('scan:publication');
-  cpSync('dist', join(artifact, 'dist'), { recursive: true });
-  const packaged = await contentsDigest(join(artifact, 'dist'));
-  if (assets !== packaged) {
-    throw new ReleaseError('Public files changed during release checks');
+  for (const [index, [dest, source]] of Object.entries(roots).entries()) {
+    const out = join(artifact, dest);
+    cpSync(source, out, { recursive: true });
+    const digest = await contentsDigest(out);
+    if (assets[index] !== digest) {
+      throw new ReleaseError('Public files changed during release checks');
+    }
   }
+  if (transition) {
+    cpSync('output/previous/dist', join(artifact, 'dist/previous'), { recursive: true });
+    rmSync(join(artifact, 'dist/previous/_headers'), { force: true });
+  }
+  npm('scan:publication');
   const metadata = await manifest(artifact, sha, target, config, site);
   writeFileSync(join(artifact, 'manifest.json'), JSON.stringify(metadata));
   return contentsDigest(artifact);

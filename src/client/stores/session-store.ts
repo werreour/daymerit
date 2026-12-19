@@ -1,27 +1,25 @@
+import { clearGuideStorage } from './guide-storage.js';
+import {
+  readEmailHash,
+  fetchSessionSnapshot,
+  type AuthenticatedSnapshot,
+} from './session-snapshot.js';
+import { TransientUi } from './transient-ui.js';
 import { matchAppPath } from '../../shared/app-routes.js';
 import { batch, computed, signal } from '@preact/signals';
-import { isSupportedLanguage } from '../../shared/i18n/languages.js';
-import type { Guide } from '../../shared/schemas.js';
 import { getProfile, updateProfile, type Profile } from '../api/account.js';
-import { pendingApproval } from '../api/approval.js';
+import { AccountScope, AccountChanged, syncOAuthProfile } from './account-scope.js';
 import { getAuthOptions, inspectEmailChallenge, logoutSession } from '../api/auth.js';
 import { CalendarChanged } from './calendar-snapshot.js';
 import { getScoringGuide } from '../api/guide.js';
-import {
-  ApiError,
-  errorMessage,
-  isConflictError,
-  isUnauthorizedError,
-  type ConditionalResult,
-} from '../api/transport.js';
-import { browserTimeZone, initialCalendarFormat, calendarFormat } from '../calendar/preferences.js';
+import { calendarFormat } from '../calendar/preferences.js';
 import { iso, setCalendarTimeZone, today } from '../calendar/model.js';
 import { getLanguage, setLanguage } from '../i18n/register.js';
 import type { CalendarStore } from './calendar-store.js';
 
 export type AppPhase = 'loading' | 'signed_out' | 'authenticated' | 'error';
 export type AuthMode = 'login' | 'register' | 'forgot' | 'complete' | 'waiting';
-export type ProfileUpdate = Profile | ((current: Profile) => Profile);
+type ProfileUpdate = Profile | ((current: Profile) => Profile);
 export type ProfileSetter = (update: ProfileUpdate) => void;
 
 export interface AuthBootstrap {
@@ -61,26 +59,6 @@ export interface SessionEnvironment {
   now: () => number;
 }
 
-class AccountChanged extends Error {}
-type ReadProfile = (
-  expected: string | null,
-  signal: AbortSignal,
-) => ReturnType<typeof persistCalendarDefaults>;
-
-interface AuthenticatedSnapshot {
-  kind: 'authenticated';
-  profile: Profile;
-  timeZone: string;
-  previewLanguage: string | null;
-  calendar: Awaited<ReturnType<CalendarStore['prepareSessionLoad']>>;
-  guideResult: ConditionalResult<Guide>;
-}
-
-type SessionLoadResult =
-  | { kind: 'signed_out'; bootstrap: AuthBootstrap }
-  | { kind: 'http_error'; copy: string }
-  | AuthenticatedSnapshot;
-
 const defaultApi: SessionApiDeps = {
   getProfile,
   updateProfile,
@@ -98,230 +76,15 @@ const defaultEnv: SessionEnvironment = {
   now: () => Date.now(),
 };
 
-function readEmailHash(hash: string): string | null {
-  return new URLSearchParams(hash.slice(1)).get('email');
-}
-
-function syncOAuthProfile(current: OAuthRequest | null, profile: Profile): OAuthRequest | null {
-  if (
-    !current ||
-    current.profile.id !== profile.id ||
-    (current.profile.emailVerified === profile.emailVerified &&
-      current.profile.email === profile.email)
-  ) {
-    return current;
-  }
-  return { raw: current.raw, profile };
-}
-
-async function loadSignedOutBootstrap(
-  hash: string,
-  api: SessionApiDeps,
-  signal: AbortSignal,
-): Promise<AuthBootstrap> {
-  const token = readEmailHash(hash);
-  let mode: AuthMode = 'login';
-  let purpose = 'register';
-  let proofSalt = '';
-  let settingPassword = true;
-  let requiresPassword = true;
-  let inspectError: string | null = null;
-  let language: string | undefined;
-
-  if (token === '') {
-    inspectError = 'This link is invalid or has expired.';
-  } else if (token) {
-    try {
-      const info = await api.inspectEmailChallenge({ token, signal });
-      proofSalt = info.salt;
-      settingPassword = info.settingPassword;
-      requiresPassword = info.requiresPassword !== false;
-      purpose = info.purpose;
-      language = info.language;
-      mode = 'complete';
-    } catch (error) {
-      if (signal.aborted) {
-        throw error;
-      }
-      inspectError = errorMessage(error);
-      mode = 'login';
-    }
-  }
-
-  let agreementId: string | undefined;
-  let telegramAvailable = false;
-  let discordAvailable = false;
-  let whatsappAvailable = false;
-  try {
-    const options = await api.getAuthOptions({ signal });
-    telegramAvailable = Boolean(options.telegram);
-    discordAvailable = Boolean(options.discord);
-    whatsappAvailable = Boolean(options.whatsapp);
-    agreementId = mode !== 'complete' ? options.agreementId : undefined;
-  } catch (error) {
-    if (signal.aborted) {
-      throw error;
-    }
-    /* Keep email login available if Telegram options cannot be loaded. */
-  }
-
-  return {
-    token,
-    mode,
-    purpose,
-    proofSalt,
-    settingPassword,
-    requiresPassword,
-    inspectError,
-    telegramAvailable,
-    ...(discordAvailable ? { discordAvailable } : {}),
-    ...(whatsappAvailable ? { whatsappAvailable } : {}),
-    ...(agreementId ? { agreementId } : {}),
-    language,
-  };
-}
-
-async function persistCalendarDefaults(
-  profile: Profile,
-  api: SessionApiDeps,
-  signal: AbortSignal,
-): Promise<{ profile: Profile; timeZone: string }> {
-  // UTC can render the grid on a browser without zone information. Never persist that guess.
-  const detectedZone = profile.time_zone ?? browserTimeZone();
-  const timeZone = detectedZone || 'UTC';
-  // An absent field indicates a server predating calendar preferences.
-  const initializeFormat = profile.calendar_format === null;
-  if ((profile.time_zone || !detectedZone) && !initializeFormat) {
-    return { profile, timeZone };
-  }
-  try {
-    const updated = await api.updateProfile({
-      ...(!profile.time_zone && detectedZone ? { timeZone } : {}),
-      ...(initializeFormat ? { calendarFormat: initialCalendarFormat() } : {}),
-      initializeCalendar: true,
-      expectedAccount: profile.id,
-      signal,
-    });
-    return { profile: updated, timeZone: updated.time_zone ?? timeZone };
-  } catch (error) {
-    if (signal.aborted) {
-      throw error;
-    }
-    return { profile, timeZone };
-  }
-}
-
-function resolvePreviewLanguage(url: URL): string | null {
-  const raw = url.searchParams.get('lang');
-  return raw && isSupportedLanguage(raw) ? raw : null;
-}
-
-async function loadAuthenticatedSnapshot(params: {
-  calendar: CalendarStore;
-  expectedUserId: string | null;
-  readProfile: ReadProfile;
-  guideTag: string | null;
-  isInitialBoot: boolean;
-  api: SessionApiDeps;
-  env: SessionEnvironment;
-  signal: AbortSignal;
-}): Promise<AuthenticatedSnapshot> {
-  const { profile, timeZone } = await params.readProfile(params.expectedUserId, params.signal);
-  const sameAccount = params.expectedUserId === profile.id;
-  const url = params.env.getUrl();
-  const [calendar, guideResult] = await Promise.all([
-    params.calendar.prepareSessionLoad({
-      url,
-      profileId: profile.id,
-      weekStart: profile.calendar_format?.weekStart,
-      timeZone,
-      nowMs: params.env.now(),
-      isInitialBoot: params.isInitialBoot,
-      signal: params.signal,
-    }),
-    params.api.getScoringGuide({
-      expectedAccount: profile.id,
-      etag: sameAccount ? params.guideTag : null,
-      signal: params.signal,
-    }),
-  ]);
-  const preview = resolvePreviewLanguage(url);
-  return {
-    kind: 'authenticated',
-    profile,
-    timeZone,
-    previewLanguage: preview,
-    calendar,
-    guideResult,
-  };
-}
-
-async function fetchSessionSnapshot(params: {
-  calendar: CalendarStore;
-  expectedUserId: string | null;
-  readProfile: ReadProfile;
-  guideTag: string | null;
-  isInitialBoot: boolean;
-  api: SessionApiDeps;
-  env: SessionEnvironment;
-  signal: AbortSignal;
-}): Promise<SessionLoadResult> {
-  const originalHash = params.env.getHash();
-  let emailBootstrap: AuthBootstrap | undefined;
-  if (readEmailHash(originalHash) !== null) {
-    const target = params.env.getUrl();
-    const fragment = new URLSearchParams(originalHash.slice(1));
-    fragment.delete('email');
-    target.hash = fragment.toString();
-    params.env.replaceUrl(`${target.pathname}${target.search}${target.hash}`);
-    emailBootstrap = await loadSignedOutBootstrap(originalHash, params.api, params.signal);
-    if (!emailBootstrap.inspectError) {
-      return { kind: 'signed_out', bootstrap: emailBootstrap };
-    }
-    emailBootstrap.token = null;
-  }
-  try {
-    return await loadAuthenticatedSnapshot(params);
-  } catch (error) {
-    if (isUnauthorizedError(error)) {
-      return {
-        kind: 'signed_out',
-        bootstrap: emailBootstrap ?? (await loadSignedOutBootstrap('', params.api, params.signal)),
-      };
-    }
-    if (isConflictError(error)) {
-      throw new AccountChanged();
-    }
-    if (error instanceof ApiError) {
-      return { kind: 'http_error', copy: 'Could not load activities.' };
-    }
-    throw error;
-  }
-}
-
 export class SessionStore {
   readonly phase = signal<AppPhase>('loading');
   readonly connectionError = signal('Loading your calendar…');
   readonly syncError = signal<string | null>(null);
-  // A background refresh cannot undo a failed preferences save.
-  readonly preferenceError = signal<string | null>(null);
-  readonly profile = signal<Profile | null>(null);
-  readonly scoringGuide = signal<Guide>({ notes: '', rules: [] });
-  readonly currentDay = signal(iso(today()));
   readonly authSessionKey = signal(0);
   readonly authBootstrap = signal<AuthBootstrap | null>(null);
-  readonly oauthRequest = signal<OAuthRequest | null>(null);
   readonly bootSettled = signal(false);
   readonly snapshotVersion = signal(0);
   readonly language = computed<string>(() => getLanguage());
-  readonly compact = signal<boolean>(
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 760px)').matches
-      : false,
-  );
-  readonly monthPickerOpen = signal(false);
-  readonly settingsOpen = signal(false);
-  readonly connectionsOpen = signal(false);
   readonly refreshing = signal(false);
   readonly signingOut = signal(false);
 
@@ -335,15 +98,25 @@ export class SessionStore {
     }
   };
 
-  private readonly calendar: CalendarStore;
+  private readonly ui = new TransientUi();
+  readonly compact = this.ui.compact;
+  readonly settingsOpen = this.ui.settingsOpen;
+  readonly monthPickerOpen = this.ui.monthPickerOpen;
+  private readonly account: AccountScope;
+  readonly profile: AccountScope['profile'];
+  readonly preferenceError: AccountScope['preferenceError'];
+  readonly currentDay: AccountScope['currentDay'];
+  readonly scoringGuide: AccountScope['scoringGuide'];
+  readonly oauthRequest: AccountScope['oauthRequest'];
+  readonly setProfile: ProfileSetter;
+  readonly saveProfile: AccountScope['saveProfile'];
+  readonly runProfileOperation: AccountScope['runProfileOperation'];
   private readonly api: SessionApiDeps;
   private readonly env: SessionEnvironment;
   private generation = 0;
   private controller: AbortController | null = null;
   private signOutController: AbortController | null = null;
   private signOutPromise: Promise<void> | null = null;
-  private guideTag: string | null = null;
-  private userId: string | null = null;
   private lastRefreshAt = 0;
   private oauthShown = false;
   private discordPolling = false;
@@ -353,7 +126,16 @@ export class SessionStore {
     api: SessionApiDeps = defaultApi,
     env: SessionEnvironment = defaultEnv,
   ) {
-    this.calendar = calendar;
+    const scope = new AccountScope(calendar, api, env.now, () => this.signingOut.peek());
+    this.account = scope;
+    this.profile = scope.profile;
+    this.preferenceError = scope.preferenceError;
+    this.currentDay = scope.currentDay;
+    this.scoringGuide = scope.scoringGuide;
+    this.oauthRequest = scope.oauthRequest;
+    this.setProfile = scope.setProfile;
+    this.saveProfile = scope.saveProfile;
+    this.runProfileOperation = scope.runProfileOperation;
     this.api = api;
     this.env = env;
   }
@@ -362,118 +144,15 @@ export class SessionStore {
     return this.refreshing.peek() || this.signingOut.peek();
   }
 
-  private profileScope = new AbortController();
-  private profileTail: Promise<void> | null = null;
-
-  private enqueueProfile<T>(task: () => Promise<T>): Promise<T> {
-    const scope = this.profileScope.signal;
-    const run = async () => {
-      scope.throwIfAborted();
-      const value = await task();
-      scope.throwIfAborted();
-      return value;
-    };
-    const result = this.profileTail ? this.profileTail.then(run) : run();
-    const tail = result.then(
-      () => {},
-      () => {},
-    );
-    this.profileTail = tail;
-    void tail.then(() => {
-      if (this.profileTail === tail) {
-        this.profileTail = null;
-      }
-    });
-    return result;
-  }
-
-  runProfileOperation = <T>(
-    accountId: string,
-    signal: AbortSignal | undefined,
-    task: (signal: AbortSignal) => Promise<T>,
-  ) => {
-    const scope = this.profileScope.signal;
-    return this.enqueueProfile(() => {
-      const active = signal ? AbortSignal.any([signal, scope]) : scope;
-      active.throwIfAborted();
-      if (this.userId !== accountId || this.signingOut.peek()) {
-        throw new DOMException('Session changed.', 'AbortError');
-      }
-      return task(active);
-    });
-  };
-
-  saveProfile = (params: Parameters<typeof updateProfile>[0]) =>
-    this.runProfileOperation(params.expectedAccount, params.signal, async (signal) => {
-      const updated = await this.api.updateProfile({ ...params, signal });
-      signal.throwIfAborted();
-      if (updated.id !== params.expectedAccount) {
-        throw new AccountChanged();
-      }
-      this.setProfile((current) => ({
-        ...current,
-        ...(params.target ? { target: updated.target } : {}),
-        ...(params.voiceLanguage !== undefined
-          ? { voice_language: updated.voice_language ?? null }
-          : {}),
-        ...(params.language ? { language: updated.language } : {}),
-        ...(params.theme ? { theme: updated.theme } : {}),
-        ...(params.calendarFormat ? { calendar_format: updated.calendar_format } : {}),
-        ...(params.timeZone ? { time_zone: updated.time_zone } : {}),
-      }));
-      if (params.language && getLanguage() !== updated.language) {
-        setLanguage(updated.language);
-      }
-    });
-
-  private readProfile: ReadProfile = (expected, signal) =>
-    this.enqueueProfile(async () => {
-      signal.throwIfAborted();
-      const fetched = await this.api.getProfile({ signal }).catch((error: unknown) => {
-        if (!signal.aborted && (isUnauthorizedError(error) || isConflictError(error))) {
-          this.resetProfileQueue();
-        }
-        throw error;
-      });
-      signal.throwIfAborted();
-      if (expected !== null && fetched.id !== expected) {
-        this.resetProfileQueue();
-        throw new AccountChanged();
-      }
-      const result = await persistCalendarDefaults(fetched, this.api, signal);
-      signal.throwIfAborted();
-      if (expected !== null) {
-        this.setProfile(result.profile);
-      }
-      return result;
-    });
-
-  private resetProfileQueue() {
-    this.preferenceError.value = null;
-    this.profileScope.abort();
-    this.profileScope = new AbortController();
-    this.profileTail = null;
-  }
-
   private clearSessionCache() {
-    pendingApproval.peek()?.cancel();
-    this.resetProfileQueue();
-    this.guideTag = null;
-    this.userId = null;
+    this.account.invalidate();
     this.oauthShown = false;
   }
 
   private clearPrivateState() {
-    this.calendar.reset();
-    this.profile.value = null;
-    calendarFormat.value = null;
-    setCalendarTimeZone(browserTimeZone() || 'UTC');
-    this.scoringGuide.value = { notes: '', rules: [] };
-    this.oauthRequest.value = null;
+    this.account.clear();
     this.authBootstrap.value = null;
-    this.settingsOpen.value = false;
-    this.connectionsOpen.value = false;
-    this.monthPickerOpen.value = false;
+    this.ui.reset();
   }
 
   expireAgreement(agreementId: string) {
@@ -509,6 +188,11 @@ export class SessionStore {
       }
       this.bootSettled.value = true;
       return;
+    }
+    // Opening an email confirmation also shows the signed-out screen, but
+    // the same account will return after confirmation.
+    if (!bootstrap.token) {
+      clearGuideStorage();
     }
     if (bootstrap.language !== undefined) {
       setLanguage(bootstrap.language);
@@ -554,7 +238,7 @@ export class SessionStore {
     // A queued mutation may already have committed while calendar data was loading.
     const currentProfile = this.profile.peek();
     const profile =
-      this.userId === result.profile.id && currentProfile ? currentProfile : result.profile;
+      this.account.userId === result.profile.id && currentProfile ? currentProfile : result.profile;
     const language = result.previewLanguage ?? profile.language;
     setCalendarTimeZone(profile.time_zone ?? result.timeZone);
     if (language !== getLanguage()) {
@@ -563,9 +247,9 @@ export class SessionStore {
     const wasAuthenticated = this.phase.peek() === 'authenticated';
     const switchedAccount = currentProfile !== null && currentProfile.id !== profile.id;
     if (result.guideResult.changed) {
-      this.guideTag = result.guideResult.etag;
+      this.account.guideTag = result.guideResult.etag;
     }
-    this.userId = profile.id;
+    this.account.userId = profile.id;
     this.lastRefreshAt = this.env.now();
 
     let nextOAuth = switchedAccount ? null : syncOAuthProfile(this.oauthRequest.peek(), profile);
@@ -593,6 +277,9 @@ export class SessionStore {
     }
 
     batch(() => {
+      if (!wasAuthenticated || switchedAccount) {
+        this.ui.reset();
+      }
       calendarFormat.value = profile.calendar_format ?? null;
       result.calendar.apply();
       this.phase.value = 'authenticated';
@@ -620,10 +307,10 @@ export class SessionStore {
   ): Promise<'done' | 'retry-account' | 'retry-snapshot'> {
     try {
       const result = await fetchSessionSnapshot({
-        calendar: this.calendar,
-        expectedUserId: this.userId,
-        readProfile: this.readProfile,
-        guideTag: this.guideTag,
+        calendar: this.account.calendar,
+        expectedUserId: this.account.userId,
+        readProfile: this.account.readProfile,
+        guideTag: this.account.guideTag,
         isInitialBoot: this.phase.peek() !== 'authenticated',
         api: this.api,
         env: this.env,
@@ -652,7 +339,6 @@ export class SessionStore {
       }
       if (error instanceof AccountChanged && attempt === 0) {
         this.clearSessionCache();
-        this.calendar.invalidateScope();
         return 'retry-account';
       }
       this.commitError(
@@ -672,7 +358,7 @@ export class SessionStore {
       return;
     }
     this.controller?.abort();
-    this.calendar.abortPending();
+    this.account.calendar.abortPending();
     const activeController = new AbortController();
     const currentGen = ++this.generation;
     this.controller = activeController;
@@ -716,6 +402,7 @@ export class SessionStore {
         this.phase.value = 'signed_out';
         this.syncError.value = null;
       });
+      clearGuideStorage();
       this.env.reloadPage();
     } finally {
       if (this.signOutController === activeController) {
@@ -734,39 +421,15 @@ export class SessionStore {
     this.controller?.abort();
     this.controller = null;
     this.refreshing.value = false;
-    this.calendar.abortPending();
     const activeController = new AbortController();
     this.signOutController = activeController;
-    this.resetProfileQueue();
+    this.account.abortPending();
     this.signingOut.value = true;
     const activePromise = this.performSignOut(currentGen, activeController);
     if (this.signOutController === activeController) {
       this.signOutPromise = activePromise;
     }
     return activePromise;
-  };
-
-  setProfile: ProfileSetter = (update) => {
-    const current = this.profile.peek();
-    if (!current) {
-      return;
-    }
-    const next = typeof update === 'function' ? update(current) : update;
-    if (current.id !== next.id) {
-      return;
-    }
-    const nextOAuth = syncOAuthProfile(this.oauthRequest.peek(), next);
-    batch(() => {
-      this.profile.value = next;
-      if (next.time_zone && next.time_zone !== current.time_zone) {
-        setCalendarTimeZone(next.time_zone);
-        this.currentDay.value = iso(today(new Date(this.env.now())));
-      }
-      calendarFormat.value = next.calendar_format ?? null;
-      if (nextOAuth !== this.oauthRequest.peek()) {
-        this.oauthRequest.value = nextOAuth;
-      }
-    });
   };
 
   // On return from OAuth the poller checks approval immediately. Let it choose the
@@ -810,14 +473,6 @@ export class SessionStore {
     this.settingsOpen.value = open;
   };
 
-  setConnectionsOpen = (open: boolean) => {
-    this.connectionsOpen.value = open;
-  };
-
-  bumpSnapshotVersion = () => {
-    this.snapshotVersion.value = this.snapshotVersion.peek() + 1;
-  };
-
   mountBrowserListeners = (): (() => void) => {
     void this.refresh();
     const refreshOnReturn = () => {
@@ -830,21 +485,17 @@ export class SessionStore {
         void this.refresh();
       }
     };
-    const query = window.matchMedia('(max-width: 760px)');
-    const onMediaChange = () => {
-      this.compact.value = query.matches;
-    };
+    const stopViewport = this.ui.observeViewport();
     window.addEventListener('focus', refreshOnReturn);
     document.addEventListener('visibilitychange', refreshOnReturn);
     window.addEventListener('hashchange', onHashChange);
-    query.addEventListener('change', onMediaChange);
     return () => {
       window.removeEventListener('focus', refreshOnReturn);
       document.removeEventListener('visibilitychange', refreshOnReturn);
       window.removeEventListener('hashchange', onHashChange);
-      query.removeEventListener('change', onMediaChange);
+      stopViewport();
       this.generation += 1;
-      this.resetProfileQueue();
+      this.account.abortPending();
       this.controller?.abort();
       this.controller = null;
       this.refreshing.value = false;
@@ -852,7 +503,6 @@ export class SessionStore {
       this.signOutController = null;
       this.signOutPromise = null;
       this.signingOut.value = false;
-      this.calendar.abortPending();
     };
   };
 }

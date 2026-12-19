@@ -1,10 +1,9 @@
 import { useRef } from 'preact/hooks';
-import { cx } from '@linaria/core';
 import { THEMES, type Theme } from '../../shared/theme.js';
 import { t } from '../i18n/register.js';
 import { icon, iconButton } from '../ui/controls.styles.js';
-import * as styles from './ThemeControls.styles.js';
-import { useTheme } from './useTheme.js';
+import { error, Settings, Toggle, ToggleButton } from './ThemeControls.styles.js';
+import { useTheme } from '../../browser/theme/useTheme.js';
 
 const labels = { system: 'System', light: 'Light', dark: 'Dark' };
 
@@ -25,7 +24,7 @@ function ThemeIcon({ mode }: { mode: Theme }) {
 
 function SaveError({ onDismiss }: { onDismiss?: (() => void) | undefined }) {
   return (
-    <span role="alert" class={styles.error}>
+    <span role="alert" class={error}>
       {t('Could not save your changes. Please try again.')}
       {onDismiss && (
         <button type="button" class={iconButton} aria-label={t('Close')} onClick={onDismiss}>
@@ -41,20 +40,20 @@ export function ThemeToggle({ location }: { location: 'calendar' | 'auth' | 'con
   const toggle = useRef<HTMLButtonElement>(null);
   const label = t('Dark mode');
   return (
-    <div class={styles.toggle} data-switch={location}>
-      <button
+    <Toggle data-switch={location}>
+      <ToggleButton
         type="button"
         id={`${location}-theme`}
         ref={toggle}
         aria-pressed={dark}
-        class={cx(iconButton, styles.toggleButton)}
+        class={iconButton}
         aria-label={label}
         title={label}
         aria-disabled={saving}
         onClick={() => choose(dark ? 'light' : 'dark')}
       >
         <ThemeIcon mode={dark ? 'light' : 'dark'} />
-      </button>
+      </ToggleButton>
       {failed && (
         <SaveError
           onDismiss={() => {
@@ -63,14 +62,14 @@ export function ThemeToggle({ location }: { location: 'calendar' | 'auth' | 'con
           }}
         />
       )}
-    </div>
+    </Toggle>
   );
 }
 
 export function ThemeSettings() {
   const { preference, choose, saving, failed } = useTheme('settings');
   return (
-    <fieldset id="settings-theme" class={styles.settings}>
+    <Settings id="settings-theme">
       <legend>{t('Theme')}</legend>
       <div>
         {THEMES.map((mode) => (
@@ -91,6 +90,6 @@ export function ThemeSettings() {
         ))}
       </div>
       {failed && <SaveError />}
-    </fieldset>
+    </Settings>
   );
 }

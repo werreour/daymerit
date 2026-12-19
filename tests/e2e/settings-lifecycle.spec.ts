@@ -239,7 +239,10 @@ test('passive account switch clears existing errors and cancels delayed MCP disc
   });
   await page.route('**/api/profile', async (route) => {
     if (route.request().method() === 'PATCH') {
-      await route.fulfill({ status: 500, json: { error: 'Account A error.' } });
+      await route.fulfill({
+        status: 500,
+        json: { code: 'ACCOUNT_CHANGED', error: 'Account A error.' },
+      });
       return;
     }
     await route.fallback();
@@ -262,7 +265,9 @@ test('passive account switch clears existing errors and cancels delayed MCP disc
   // Show an error on Account A, then start a delayed MCP disconnect.
   await page.locator('[data-connect-language-picker="true"] summary').click();
   await page.locator('[data-connect-language-picker="true"] button[lang="de"]').click();
-  await expect(page.locator('#connect-page-error')).toHaveText('Account A error.');
+  await expect(page.locator('#connect-page-error')).toHaveText(
+    'The signed-in account changed. Refresh and try again.',
+  );
   await page.locator('#connection-list button').click();
   await deleteStarted.promise;
 
@@ -338,7 +343,7 @@ test('data export cancels on Settings close and passive account switch without l
 
   await page.locator('#settings-close').click();
   await expect(page.locator('#settings-dialog')).not.toBeVisible();
-  expect(abortedExports).toBe(1);
+  await expect.poll(() => abortedExports).toBe(1);
   exportMayFinish.resolve();
 
   await page.locator('#settings-trigger').click();
@@ -360,7 +365,7 @@ test('data export cancels on Settings close and passive account switch without l
   await expect(page.locator('#account-email-value')).toContainText('b@example.test');
   await expect(page.locator('#download-data')).toBeEnabled();
   await expect(page.locator('#export-status')).toHaveText('');
-  expect(abortedExports).toBe(2);
+  await expect.poll(() => abortedExports).toBe(2);
 
   exportMayFinish.resolve();
   await page.clock.runFor(500);
@@ -810,7 +815,9 @@ test('settings sticky header stays pinned with zero top-padding shift while scro
   await page.locator('#settings-trigger').click();
   const dialog = page.locator('#settings-dialog');
   await expect(dialog).toBeVisible();
-  await page.waitForTimeout(420);
+  await dialog.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
 
   const metrics = await dialog.evaluate((element) => {
     const title = element.querySelector('#settings-title');

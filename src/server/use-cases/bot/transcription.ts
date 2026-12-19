@@ -2,7 +2,7 @@ import type { DiscordConfig, WhatsAppConfig } from '../../core/messenger.js';
 import { graph } from './whatsapp-client.js';
 import { z } from 'zod';
 import { isSupportedLanguage, supportedLanguageOrName } from '../../../shared/i18n/languages.js';
-import { readBoundedBytes } from '../../core/bytes.js';
+import { readBoundedBytes } from '../../../shared/bytes.js';
 
 const MAX_AUDIO_BYTES = 6 * 1024 * 1024;
 const MAX_AUDIO_SECONDS = 180;

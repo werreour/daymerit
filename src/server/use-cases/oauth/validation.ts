@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ApplicationCode } from '../../../shared/api-errors.js';
 import { HttpError } from '../../../shared/errors.js';
 import { parse } from '../../../shared/schemas.js';
 import type { Env } from '../../core/types.js';
@@ -18,8 +19,9 @@ export class OAuthError extends HttpError {
     public readonly code: OAuthErrorCode,
     message: string,
     status = 400,
+    applicationCode: ApplicationCode = 'CONNECTION_INVALID',
   ) {
-    super(message, status);
+    super(message, status, undefined, applicationCode);
     this.name = 'OAuthError';
   }
 }
@@ -76,7 +78,12 @@ export async function validateAuthorization(
   const client = await findOAuthClient(env, input.client_id || '');
   const allowedUris = client ? parse(z.array(z.string()), JSON.parse(client.redirect_uris)) : [];
   if (!client || !allowedUris.includes(input.redirect_uri || '')) {
-    oauthFail('invalid_request', 'Unknown app or invalid return URL.');
+    throw new OAuthError(
+      'invalid_request',
+      'Unknown app or invalid return URL.',
+      400,
+      'OAUTH_CLIENT_INVALID',
+    );
   }
   if (
     input.response_type !== 'code' ||
@@ -87,7 +94,7 @@ export async function validateAuthorization(
   }
   const selected = parseScopes(input.scope);
   if (selected.length === 0 || selected.some((scope) => !ALLOWED_SCOPES.includes(scope))) {
-    oauthFail('invalid_request', 'Unsupported permission.');
+    throw new OAuthError('invalid_request', 'Unsupported permission.', 400, 'OAUTH_SCOPE_INVALID');
   }
   const resource = `${origin}/mcp`;
   if (input.resource && input.resource !== resource) {

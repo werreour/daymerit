@@ -1,8 +1,8 @@
-import { iconLibrary } from './controls.styles.js';
+import { icon, Sprite } from './controls.styles.js';
 
 export function IconLibrary() {
   return (
-    <svg class={iconLibrary} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <Sprite xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <symbol id="icon-prev" viewBox="0 0 24 24">
         <path d="m15 6-6 6 6 6" />
       </symbol>
@@ -64,6 +64,29 @@ export function IconLibrary() {
       <symbol id="icon-down" viewBox="0 0 24 24">
         <path d="m6 9 6 6 6-6" />
       </symbol>
+    </Sprite>
+  );
+}
+
+type IconName =
+  | 'prev'
+  | 'next'
+  | 'settings-calendar'
+  | 'settings-target'
+  | 'replay'
+  | 'connections'
+  | 'settings'
+  | 'globe'
+  | 'telegram'
+  | 'whatsapp'
+  | 'discord'
+  | 'github'
+  | 'down';
+
+export function Icon({ name }: { name: IconName }) {
+  return (
+    <svg class={icon} aria-hidden="true">
+      <use href={`#icon-${name}`} />
     </svg>
   );
 }

@@ -1,23 +1,31 @@
-import { userFields } from './orm/user-fields.js';
-import { and, eq, isNull, lte, notExists } from 'drizzle-orm';
+import { asUser, userFields } from './orm/user-fields.js';
+import { and, eq, isNull, lte, notExists, gt, sql } from 'drizzle-orm';
 import {
   SHORTCUT_TOKEN_PREFIX,
   type ShortcutIssued,
   type ShortcutStatus,
 } from '../../shared/shortcut-api.js';
-import { timestamp } from '../core/clock.js';
 import { hash } from '../core/crypto.js';
 import { randomSecret } from '../core/passwords.js';
 import type { Env, User } from '../core/types.js';
 import { database } from './orm/client.js';
-import { accountEmails, requestLimits, shortcutTokens, users } from './orm/schema.js';
+import {
+  accountEmails,
+  requestLimits,
+  shortcutLeases,
+  shortcutTokens,
+  users,
+} from './orm/schema.js';
 
 export interface ShortcutPrincipal {
   user: User;
   tokenHash: string;
+  replayScope: string;
 }
 
-const INFLIGHT_KEY_PREFIX = 'shortcut-inflight:';
+export function legacyLeaseKey(userId: string) {
+  return `shortcut-inflight:${userId}`;
+}
 
 export async function issueShortcutToken(
   env: Pick<Env, 'DB'>,
@@ -25,7 +33,7 @@ export async function issueShortcutToken(
 ): Promise<ShortcutIssued> {
   const token = `${SHORTCUT_TOKEN_PREFIX}${randomSecret()}`;
   const tokenHash = await hash(token);
-  const createdAt = timestamp();
+  const createdAt = Date.now();
   await database(env)
     .insert(shortcutTokens)
     .values({
@@ -46,7 +54,7 @@ export async function issueShortcutToken(
   return {
     configured: true,
     token,
-    createdAt,
+    createdAt: Math.floor(createdAt / 1000),
     lastUsedAt: null,
   };
 }
@@ -71,6 +79,7 @@ export async function authenticateShortcutToken(
   const row = await db
     .select({
       user: userFields,
+      replayScope: users.replay_scope,
       last_used_at: shortcutTokens.last_used_at,
     })
     .from(shortcutTokens)
@@ -80,8 +89,8 @@ export async function authenticateShortcutToken(
   if (!row) {
     return null;
   }
-  const now = timestamp();
-  if (row.last_used_at === null || now - row.last_used_at >= 60) {
+  const now = Date.now();
+  if (row.last_used_at === null || now - row.last_used_at >= 60_000) {
     await db
       .update(shortcutTokens)
       .set({ last_used_at: now })
@@ -90,7 +99,8 @@ export async function authenticateShortcutToken(
   }
   return {
     tokenHash,
-    user: row.user,
+    replayScope: row.replayScope ?? row.user.id,
+    user: asUser(row.user),
   };
 }
 
@@ -110,25 +120,44 @@ export async function claimShortcutTurnLease(
   env: Pick<Env, 'DB'>,
   userId: string,
   leaseSeconds: number,
-): Promise<boolean> {
-  const now = timestamp();
-  const key = `${INFLIGHT_KEY_PREFIX}${userId}`;
-  const result = await database(env)
-    .insert(requestLimits)
-    .values({ key, count: 1, reset_at: now + leaseSeconds })
+): Promise<string | null> {
+  const db = database(env);
+  const now = Date.now();
+  const claimId = crypto.randomUUID();
+  const deadline = now + leaseSeconds * 1000;
+  const legacyLock = db
+    .select({ key: requestLimits.key })
+    .from(requestLimits)
+    .where(and(eq(requestLimits.key, legacyLeaseKey(userId)), gt(requestLimits.reset_at, now)));
+  const acquired = await db
+    .insert(shortcutLeases)
+    .select((qb) =>
+      qb
+        .select({
+          user_id: users.id,
+          claim_id: sql<string>`${claimId}`.as('claim_id'),
+          deadline: sql<number>`${deadline}`.as('deadline'),
+        })
+        .from(users)
+        .where(and(eq(users.id, userId), notExists(legacyLock))),
+    )
     .onConflictDoUpdate({
-      target: requestLimits.key,
-      set: { count: 1, reset_at: now + leaseSeconds },
-      where: lte(requestLimits.reset_at, now),
+      target: shortcutLeases.user_id,
+      set: { claim_id: claimId, deadline },
+      setWhere: lte(shortcutLeases.deadline, now),
     })
-    .run();
-  return (result.meta.changes ?? 0) > 0;
+    .returning({ id: shortcutLeases.claim_id })
+    .get();
+  return acquired?.id ?? null;
 }
 
 export async function releaseShortcutTurnLease(
   env: Pick<Env, 'DB'>,
   userId: string,
+  claimId: string,
 ): Promise<void> {
-  const key = `${INFLIGHT_KEY_PREFIX}${userId}`;
-  await database(env).delete(requestLimits).where(eq(requestLimits.key, key)).run();
+  await database(env)
+    .delete(shortcutLeases)
+    .where(and(eq(shortcutLeases.user_id, userId), eq(shortcutLeases.claim_id, claimId)))
+    .run();
 }

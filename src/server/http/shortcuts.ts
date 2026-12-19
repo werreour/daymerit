@@ -1,7 +1,7 @@
 import { recordCharge } from '../models/usage.js';
 import { reserveShortcutUsage } from './middlewares/rate-limit.js';
 import type { Context } from 'hono';
-import { fail } from '../../shared/errors.js';
+import { fail, HttpError } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
 import {
   SHORTCUT_IDEMPOTENCY_PATTERN,
@@ -44,16 +44,16 @@ export async function deleteShortcutToken(env: Env, userId: string): Promise<Res
   return json(status);
 }
 
-async function resolveTurnId(request: Request, userId: string): Promise<string> {
+async function resolveTurnId(request: Request, userId: string) {
   const key = request.headers.get('Idempotency-Key')?.trim();
   if (!key) {
-    return `shortcut-${crypto.randomUUID()}`;
+    return { id: `shortcut-${crypto.randomUUID()}`, keyed: false };
   }
   if (!SHORTCUT_IDEMPOTENCY_PATTERN.test(key)) {
     fail('Invalid Idempotency-Key header.', 400);
   }
   const digest = await hash(`${userId}:${key}`);
-  return `shortcut-${digest.slice(0, 32)}`;
+  return { id: `shortcut-${digest.slice(0, 32)}`, keyed: true };
 }
 
 async function resolveShortcutProfile(
@@ -68,22 +68,24 @@ async function resolveShortcutProfile(
   return { ...user, time_zone: timeZone };
 }
 
+async function verifyShortcut(env: Env, tokenHash: string) {
+  const active = await isShortcutTokenActive(env, tokenHash);
+  if (!active) {
+    fail('Invalid or revoked shortcut token.', 401);
+  }
+}
+
 async function runShortcutTurn(
   env: Env,
   profile: User,
   tokenHash: string,
-  turnId: string,
+  turn: { id: string; keyed: boolean },
   payload: ShortcutMessageRequest,
   xaiKey: string,
   waitUntil?: (task: Promise<void>) => void,
 ): Promise<ScoringMessageResult> {
-  const verifyToken = async (): Promise<void> => {
-    const active = await isShortcutTokenActive(env, tokenHash);
-    if (!active) {
-      fail('Invalid or revoked shortcut token.', 401);
-    }
-  };
-  const store = new BotStore(env, profile.id, 'shortcuts');
+  const verifyToken = () => verifyShortcut(env, tokenHash);
+  const store = new BotStore(env, profile.id, 'shortcuts', { keyed: turn.keyed });
   const ai = createXai({
     onResponse: (payload) => recordCharge(store.usage, payload),
     key: xaiKey,
@@ -94,7 +96,7 @@ async function runShortcutTurn(
   const bot = createDirectBotService(store, profile, verifyToken);
   try {
     return await processScoringMessage({
-      turnId,
+      turnId: turn.id,
       chatId: `shortcut:${profile.id}`,
       text: payload.text,
       bot,
@@ -105,6 +107,9 @@ async function runShortcutTurn(
     });
   } catch (error) {
     if (error instanceof PostDeliveryError && error.delivered) {
+      if (error.cause instanceof HttpError && error.cause.status === 401) {
+        throw error.cause;
+      }
       return error.delivered;
     }
     throw error;
@@ -128,7 +133,7 @@ export async function postShortcutMessage(
 ): Promise<Response> {
   const rawBody = await readBody(request, SHORTCUT_BODY_MAX_BYTES);
   const payload = parse(shortcutMessageRequestSchema, rawBody);
-  const turnId = await resolveTurnId(request, principal.user.id);
+  const turnId = await resolveTurnId(request, principal.replayScope);
   const xaiKey = env.XAI_API_KEY?.trim();
   if (!xaiKey) {
     fail('Assistant is not configured.', 503);
@@ -140,7 +145,7 @@ export async function postShortcutMessage(
   let leaseHandedOff = false;
   const releaseLease = async (): Promise<void> => {
     try {
-      await releaseShortcutTurnLease(env, principal.user.id);
+      await releaseShortcutTurnLease(env, principal.user.id, claimed);
     } catch (error) {
       console.error('Shortcut turn lease release failed', {
         kind: error instanceof Error ? error.name : 'UnknownError',
@@ -154,7 +159,7 @@ export async function postShortcutMessage(
       }
     : undefined;
   try {
-    await reserveShortcutUsage(env, principal.user.id);
+    await reserveShortcutUsage(env, principal.user.id, principal.replayScope);
     const profile = await resolveShortcutProfile(env, principal.user, payload.timeZone);
     const outcome = await runShortcutTurn(
       env,
@@ -165,6 +170,7 @@ export async function postShortcutMessage(
       xaiKey,
       deferWithLease,
     );
+    await verifyShortcut(env, principal.tokenHash);
     return json({ reply: outcome.reply, links: outcome.links });
   } finally {
     if (!leaseHandedOff) {

@@ -1,3 +1,5 @@
+import { insertWhen } from './orm/insert-when.js';
+import { accountCleanup } from './account-cleanup.js';
 import { previewConfigured, previewDomain } from '../core/preview.js';
 import {
   and,
@@ -15,34 +17,31 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { timestamp } from '../core/clock.js';
 import { hash } from '../core/crypto.js';
-import { discordConfig, whatsappConfig, messengerFor } from '../core/messenger.js';
+import {
+  discordConfig,
+  whatsappConfig,
+  messengerFor,
+  discordSender,
+  whatsappSender,
+} from '../core/messenger.js';
 import { randomSecret } from '../core/passwords.js';
-import type { Env, Session } from '../core/types.js';
+import type { Env, AuthRequest } from '../core/types.js';
 import { database } from './orm/client.js';
 import {
   accountEmails,
-  botOperations,
-  botThreads,
-  botTurns,
-  browserSessions as sessions,
+  browserSessions,
+  authRequests as requests,
   emailChallenges,
   events,
   linkedAccounts as links,
   legacyMcpTokens,
-  mailJobs,
   oauthCodes,
   oauthGrants,
   shortcutTokens,
   users,
-  userDailySummaries,
-  userMonthlySummaries,
-  userRevisions,
-  userRubrics,
-  userTargets,
 } from './orm/schema.js';
-import { PENDING_SECONDS } from './sessions.js';
+import { PENDING_MS } from './sessions.js';
 
 type Db = ReturnType<typeof database>;
 export type MergeChoice = 'keepWeb' | 'keepBot';
@@ -83,12 +82,12 @@ async function otherLogin(env: Env, db: Db, owner: string, sender: string) {
   const allowed = preview
     ? [
         env.TELEGRAM_ADMIN_USER_ID ?? '',
-        ...(discord ? [`dc:${await hash(`${discord.appId}:${env.DISCORD_ADMIN_USER_ID}`)}`] : []),
+        ...(discord && env.DISCORD_ADMIN_USER_ID
+          ? [await discordSender(discord.appId, env.DISCORD_ADMIN_USER_ID)]
+          : []),
         ...(whatsapp?.previewPhones
           ? await Promise.all(
-              whatsapp.previewPhones.map(
-                async (phone) => `wa:${await hash(`${whatsapp.businessId}:${phone}`)}`,
-              ),
+              whatsapp.previewPhones.map((phone) => whatsappSender(whatsapp.businessId, phone)),
             )
           : []),
       ]
@@ -103,7 +102,10 @@ async function otherLogin(env: Env, db: Db, owner: string, sender: string) {
             eq(accountEmails.user_id, owner),
             isNotNull(accountEmails.verified_at),
             preview
-              ? eq(sql`lower(substr(email,instr(email,'@')+1))`, previewDomain(env))
+              ? eq(
+                  sql`lower(substr(${accountEmails.email},instr(${accountEmails.email},'@')+1))`,
+                  previewDomain(env),
+                )
               : undefined,
           ),
         ),
@@ -163,31 +165,33 @@ export async function botLinkState(env: Env, owner: string, sender: string, web?
 
 function pendingLink(sender: string) {
   return and(
-    eq(sessions.telegram_user_id, sender),
-    isNull(sessions.user_id),
-    eq(sessions.auth_method, messengerFor(sender)),
-    eq(sessions.status, 'pending'),
-    eq(sessions.purpose, 'link'),
-    gt(sessions.pending_until, timestamp()),
+    eq(requests.sender_id, sender),
+    isNull(requests.user_id),
+    eq(requests.provider, messengerFor(sender)),
+    eq(requests.status, 'pending'),
+    eq(requests.purpose, 'link'),
+    gt(requests.pending_until, Date.now()),
   );
 }
 export async function recordLinkChoice(
   env: Env,
-  link: Session,
+  link: AuthRequest,
   owner: string,
   sender: string,
   choice: LinkChoice,
 ) {
   await database(env)
-    .update(sessions)
+    .update(requests)
     .set({
-      metadata: sql`json_set(json_remove(metadata,'$.mergeProof'),'$.mergeOwner',${owner},'$.choice',${choice})`,
+      proof: null,
+      choice,
+      merge_owner: owner,
     })
     .where(
       and(
         pendingLink(sender),
-        eq(sessions.request_hash, link.request_hash),
-        sql`(json_extract(metadata,'$.mergeOwner') IS NOT ${owner} OR json_extract(metadata,'$.choice') IS NOT ${choice})`,
+        eq(requests.request_hash, link.request_hash),
+        sql`(${requests.merge_owner} IS NOT ${owner} OR ${requests.choice} IS NOT ${choice})`,
       ),
     )
     .run();
@@ -197,39 +201,51 @@ export async function recordLinkChoice(
 // pending requests from every account. Limit the search to this sender first.
 function mergeRequest(db: Db, owner: string, sender: string, proof?: string) {
   return db
-    .select({ id: sql<string>`request_hash` })
-    .from(sql`${sessions} INDEXED BY browser_sessions_telegram_pending`)
+    .select({ id: sql<string>`${requests.request_hash}` })
+    .from(sql`${requests} INDEXED BY auth_requests_sender`)
     .where(
       and(
         pendingLink(sender),
-        sql`json_extract(metadata,'$.mergeOwner')=${owner}`,
-        proof ? sql`json_extract(metadata,'$.mergeProof')=${proof}` : undefined,
+        eq(requests.merge_owner, owner),
+        proof ? eq(requests.proof, proof) : undefined,
       ),
     )
-    .orderBy(desc(sessions.created_at), desc(sessions.request_hash))
+    .orderBy(desc(requests.created_at), desc(requests.request_hash))
     .limit(1);
 }
 export function pendingMerge(env: Env, owner: string, sender: string, proof?: string) {
   const db = database(env);
   return db
     .select()
-    .from(sessions)
-    .where(eq(sessions.request_hash, mergeRequest(db, owner, sender, proof)))
+    .from(requests)
+    .where(eq(requests.request_hash, mergeRequest(db, owner, sender, proof)))
     .get();
 }
 
-export async function prepareMerge(env: Env, link: Session, sender: string, proof: string) {
+export async function prepareMerge(env: Env, link: AuthRequest, sender: string, proof: string) {
   await database(env)
-    .update(sessions)
-    .set({ metadata: sql`json_set(metadata,'$.mergeProof',${proof})` })
+    .update(requests)
+    .set({ proof })
     .where(
       and(
         pendingLink(sender),
-        eq(sessions.metadata, link.metadata),
-        eq(sessions.request_hash, link.request_hash),
+        eq(requests.metadata, link.metadata),
+        sql`${requests.merge_owner} IS ${link.merge_owner} AND ${requests.choice} IS ${link.choice} AND ${requests.proof} IS ${link.proof}`,
+        eq(requests.request_hash, link.request_hash),
       ),
     )
     .run();
+}
+
+export function linkEmailMatches(db: Db, web: string) {
+  const currentEmail = db
+    .select({ email: accountEmails.email })
+    .from(accountEmails)
+    .where(eq(accountEmails.user_id, web));
+  return eq(
+    sql`coalesce(${currentEmail}, '')`,
+    sql`coalesce(json_extract(${requests.metadata},'$.targetEmail'), '')`,
+  );
 }
 
 // A confirmation is valid only for the direction shown, the same chat and the
@@ -242,18 +258,14 @@ export function mergeGuard(
   choice: MergeChoice,
   proof: string,
 ) {
-  const browser = alias(sessions, 'initiator');
-  const currentEmail = db
-    .select({ email: accountEmails.email })
-    .from(accountEmails)
-    .where(eq(accountEmails.user_id, web));
+  const browser = alias(browserSessions, 'initiator');
   return and(
     pendingLink(sender),
-    eq(sessions.target_user_id, web),
+    eq(requests.target_user_id, web),
     owns(db, owner, sender),
-    sql`json_extract(${sessions.metadata},'$.mergeOwner')=${owner}`,
-    sql`json_extract(${sessions.metadata},'$.choice')=${choice}`,
-    sql`json_extract(${sessions.metadata},'$.mergeProof')=${proof}`,
+    eq(requests.merge_owner, owner),
+    eq(requests.choice, choice),
+    eq(requests.proof, proof),
     exists(
       db
         .select(one)
@@ -261,13 +273,12 @@ export function mergeGuard(
         .where(
           and(
             eq(browser.user_id, web),
-            eq(browser.status, 'approved'),
-            eq(browser.cookie_hash, sql`json_extract(${sessions.metadata},'$.session')`),
-            gt(browser.expires_at, timestamp()),
+            eq(browser.cookie_hash, requests.session_hash),
+            gt(browser.expires_at, Date.now()),
           ),
         ),
     ),
-    eq(sql`coalesce(${currentEmail}, '')`, sql`json_extract(${sessions.metadata},'$.targetEmail')`),
+    linkEmailMatches(db, web),
     choice === 'keepBot'
       ? exists(
           db
@@ -281,35 +292,27 @@ export function mergeGuard(
 
 export async function startUnlink(env: Env, owner: string, sender: string, choice: UnlinkChoice) {
   const token = randomSecret();
-  const now = timestamp();
+  const now = Date.now();
   const db = database(env);
-  const cookie = await hash(randomSecret());
   const request = await hash(`unlink:${token}`);
-  const inserted = await db
-    .insert(sessions)
-    .select((qb) =>
-      qb
-        .select({
-          cookie_hash: sql<string>`${cookie}`.as('cookie_hash'),
-          request_hash: sql<string>`${request}`.as('request_hash'),
-          status: sql<string>`'pending'`.as('status'),
-          pending_until: sql<number>`${now + PENDING_SECONDS}`.as('pending_until'),
-          expires_at: sql<number>`${now + PENDING_SECONDS}`.as('expires_at'),
-          created_at: sql<number>`${now}`.as('created_at'),
-          approved_at: sql<null>`null`.as('approved_at'),
-          telegram_user_id: sql<string>`${sender}`.as('telegram_user_id'),
-          metadata: sql<string>`'{}'`.as('metadata'),
-          user_id: users.id,
-          purpose: sql<string>`${`bot-${choice}`}`.as('purpose'),
-          target_user_id: sql<null>`null`.as('target_user_id'),
-          auth_method: sql<string>`${messengerFor(sender)}`.as('auth_method'),
-        })
-        .from(users)
-        .where(and(eq(users.id, owner), owns(db, owner, sender))),
-    )
-    .returning(one)
-    .get();
-  return inserted ? token : null;
+  const inserted = await db.run(
+    insertWhen(
+      requests,
+      {
+        request_hash: request,
+        pending_until: now + PENDING_MS,
+        expires_at: now + PENDING_MS,
+        created_at: now,
+        sender_id: sender,
+        user_id: owner,
+        purpose: `bot-${choice}`,
+        provider: messengerFor(sender),
+      },
+      and(eq(users.id, owner), owns(db, owner, sender))!,
+      users,
+    ),
+  );
+  return inserted.meta.changes === 1 ? token : null;
 }
 async function unlinkGuard(
   env: Env,
@@ -320,13 +323,13 @@ async function unlinkGuard(
   action: UnlinkChoice,
 ) {
   return and(
-    eq(sessions.request_hash, proof),
-    eq(sessions.user_id, owner),
-    eq(sessions.telegram_user_id, sender),
-    eq(sessions.auth_method, messengerFor(sender)),
-    eq(sessions.purpose, `bot-${action}`),
-    eq(sessions.status, 'pending'),
-    gt(sessions.pending_until, timestamp()),
+    eq(requests.request_hash, proof),
+    eq(requests.user_id, owner),
+    eq(requests.sender_id, sender),
+    eq(requests.provider, messengerFor(sender)),
+    eq(requests.purpose, `bot-${action}`),
+    eq(requests.status, 'pending'),
+    gt(requests.pending_until, Date.now()),
     owns(db, owner, sender),
     action === 'detach' ? await otherLogin(env, db, owner, sender) : removable(db, owner, sender),
   )!;
@@ -336,7 +339,7 @@ export async function advanceRemoval(env: Env, owner: string, sender: string, pr
   const db = database(env);
   const token = randomSecret();
   const updated = await db
-    .update(sessions)
+    .update(requests)
     .set({ purpose: 'bot-erase', request_hash: await hash(`unlink:${token}`) })
     .where(await unlinkGuard(env, db, owner, sender, proof, 'remove'))
     .returning(one)
@@ -353,22 +356,22 @@ export async function cancelAction(
 ) {
   const db = database(env);
   const guard = merge
-    ? eq(sessions.request_hash, mergeRequest(db, owner, sender, proof))
+    ? eq(requests.request_hash, mergeRequest(db, owner, sender, proof))
     : and(
-        eq(sessions.user_id, owner),
-        eq(sessions.request_hash, proof),
-        inArray(sessions.purpose, ['bot-remove', 'bot-erase', 'bot-detach']),
+        eq(requests.user_id, owner),
+        eq(requests.request_hash, proof),
+        inArray(requests.purpose, ['bot-remove', 'bot-erase', 'bot-detach']),
       );
   const row = await db
-    .update(sessions)
+    .update(requests)
     .set({ status: 'denied' })
     .where(
       and(
         guard,
-        eq(sessions.status, 'pending'),
-        gt(sessions.pending_until, timestamp()),
-        eq(sessions.telegram_user_id, sender),
-        eq(sessions.auth_method, messengerFor(sender)),
+        eq(requests.status, 'pending'),
+        gt(requests.pending_until, Date.now()),
+        eq(requests.sender_id, sender),
+        eq(requests.provider, messengerFor(sender)),
       ),
     )
     .returning(one)
@@ -376,23 +379,31 @@ export async function cancelAction(
   return Boolean(row);
 }
 
-function clearEmptyCalendar(db: Db, owner: string, claimed: SQL) {
-  return [
-    db.delete(mailJobs).where(and(eq(mailJobs.user_id, owner), claimed)),
-    db.delete(emailChallenges).where(and(eq(emailChallenges.user_id, owner), claimed)),
-    db.delete(oauthCodes).where(and(eq(oauthCodes.user_id, owner), claimed)),
-    db.delete(userDailySummaries).where(and(eq(userDailySummaries.user_id, owner), claimed)),
-    db.delete(userMonthlySummaries).where(and(eq(userMonthlySummaries.user_id, owner), claimed)),
-    db.delete(userRubrics).where(and(eq(userRubrics.user_id, owner), claimed)),
-    db.delete(userRevisions).where(and(eq(userRevisions.user_id, owner), claimed)),
-    db.delete(userTargets).where(and(eq(userTargets.user_id, owner), claimed)),
-    db.delete(botOperations).where(and(sql`json_extract(arguments,'$.userId')=${owner}`, claimed)),
-    db.delete(botTurns).where(and(eq(botTurns.user_id, owner), claimed)),
-    db.delete(botThreads).where(and(eq(botThreads.user_id, owner), claimed)),
-    db.delete(users).where(and(eq(users.id, owner), claimed)),
-  ] as const;
+async function botActionGuard(
+  env: Env,
+  db: Db,
+  owner: string,
+  sender: string,
+  proof: string,
+  action: 'detach' | 'erase' | { web: string; linkHash: string },
+): Promise<SQL> {
+  const channel = messengerFor(sender);
+  if (typeof action === 'string') {
+    return unlinkGuard(env, db, owner, sender, proof, action);
+  }
+  return and(
+    eq(requests.request_hash, action.linkHash),
+    mergeGuard(db, owner, sender, action.web, 'keepWeb', proof),
+    ne(requests.target_user_id, owner),
+    removable(db, owner, sender),
+    notExists(
+      db
+        .select(one)
+        .from(links)
+        .where(and(eq(links.user_id, action.web), eq(links.provider, channel))),
+    ),
+  )!;
 }
-
 export async function finishBotAction(
   env: Env,
   owner: string,
@@ -403,29 +414,22 @@ export async function finishBotAction(
   const db = database(env);
   const channel = messengerFor(sender);
   const merge = typeof action === 'object' ? action : null;
-  const guard =
-    typeof action === 'string'
-      ? await unlinkGuard(env, db, owner, sender, proof, action)
-      : and(
-          eq(sessions.request_hash, action.linkHash),
-          mergeGuard(db, owner, sender, action.web, 'keepWeb', proof),
-          ne(sessions.target_user_id, owner),
-          removable(db, owner, sender),
-          notExists(
-            db
-              .select(one)
-              .from(links)
-              .where(and(eq(links.user_id, action.web), eq(links.provider, channel))),
-          ),
-        );
+  const guard = await botActionGuard(env, db, owner, sender, proof, action);
   // This fresh, server-only marker fences every statement in the D1 batch.
   // Never rely on changes() across cleanup statements which can affect zero rows.
   const marker = await hash(randomSecret());
-  const ticket = alias(sessions, 'ticket');
-  const claimed = exists(db.select(one).from(ticket).where(eq(ticket.cookie_hash, marker)));
-  const cleanup = action === 'detach' ? [] : clearEmptyCalendar(db, owner, claimed);
+  const ticket = alias(requests, 'ticket');
+  const claimed = exists(db.select(one).from(ticket).where(eq(ticket.claim_id, marker)));
+  const cleanup =
+    action === 'detach'
+      ? []
+      : [
+          db.delete(emailChallenges).where(and(eq(emailChallenges.user_id, owner), claimed)),
+          db.delete(oauthCodes).where(and(eq(oauthCodes.user_id, owner), claimed)),
+          ...(await accountCleanup(db, owner, claimed)),
+        ];
   const [result] = await db.batch([
-    db.update(sessions).set({ cookie_hash: marker }).where(guard).returning(one),
+    db.update(requests).set({ claim_id: marker }).where(guard).returning(one),
     db
       .delete(links)
       .where(
@@ -437,31 +441,41 @@ export async function finishBotAction(
         ),
       ),
     db
-      .delete(sessions)
+      .delete(requests)
       .where(
         and(
           claimed,
-          ne(sessions.cookie_hash, marker),
+          sql`${requests.claim_id} IS NOT ${marker}`,
           or(
             and(
-              eq(sessions.user_id, owner),
-              action === 'detach' ? eq(sessions.auth_method, channel) : undefined,
+              eq(requests.user_id, owner),
+              action === 'detach' ? eq(requests.provider, channel) : undefined,
             ),
             and(
-              eq(sessions.target_user_id, owner),
-              action === 'detach' ? eq(sessions.auth_method, channel) : undefined,
+              eq(requests.target_user_id, owner),
+              action === 'detach' ? eq(requests.provider, channel) : undefined,
             ),
-            and(isNull(sessions.user_id), eq(sessions.telegram_user_id, sender)),
+            and(isNull(requests.user_id), eq(requests.sender_id, sender)),
+            action === 'detach' ? undefined : eq(requests.merge_owner, owner),
           ),
+        ),
+      ),
+    db
+      .delete(browserSessions)
+      .where(
+        and(
+          claimed,
+          eq(browserSessions.user_id, owner),
+          action === 'detach' ? eq(browserSessions.auth_method, channel) : undefined,
         ),
       ),
     ...cleanup,
     ...(merge
       ? [
           db
-            .update(sessions)
-            .set({ user_id: merge.web, status: 'approved', approved_at: timestamp() })
-            .where(eq(sessions.cookie_hash, marker)),
+            .update(requests)
+            .set({ user_id: merge.web, status: 'approved', approved_at: Date.now() })
+            .where(eq(requests.claim_id, marker)),
           db.insert(links).select((qb) =>
             qb
               .select({
@@ -469,11 +483,15 @@ export async function finishBotAction(
                 provider_id: sql<string>`${sender}`.as('provider_id'),
                 user_id: sql<string>`${merge.web}`.as('user_id'),
               })
-              .from(sessions)
-              .where(eq(sessions.cookie_hash, marker)),
+              .from(requests)
+              .where(eq(requests.claim_id, marker)),
           ),
+          db
+            .update(requests)
+            .set({ claim_id: null, merge_owner: null, proof: null })
+            .where(eq(requests.claim_id, marker)),
         ]
-      : [db.delete(sessions).where(eq(sessions.cookie_hash, marker))]),
+      : [db.delete(requests).where(eq(requests.claim_id, marker))]),
   ]);
   return result.length === 1;
 }

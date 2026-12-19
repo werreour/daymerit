@@ -1,3 +1,5 @@
+import { DESKTOP_MEDIA, MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 
 export const eventTitle = css`
@@ -6,12 +8,12 @@ export const eventTitle = css`
   overflow-wrap: anywhere;
 `;
 
-export const eventList = css`
+export const EventList = styled.ul`
   list-style: none;
   padding: 0;
   margin-top: 8px;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     &:first-child {
       margin-top: 0;
     }
@@ -22,12 +24,12 @@ export const eventRow = css`
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   min-height: 54px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     /* Fit two lines in the reserved row while allowing longer titles to grow. */
     padding-block: 5px;
   }
@@ -39,7 +41,7 @@ export const eventRow = css`
 `;
 
 export const eventListNoTopBorder = css`
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: -10px;
 
     > li:first-child .${eventRow} {
@@ -48,18 +50,18 @@ export const eventListNoTopBorder = css`
   }
 `;
 
-export const eventTime = css`
+export const EventTime = styled.time`
   &[data-clock='12h'] {
     min-width: 8.5ch;
   }
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 `;
 
 export const eventPoints = css`
-  color: var(--dark-positive, #36551c);
+  color: var(--selected-text);
   font-weight: 740;
   font-variant-numeric: tabular-nums;
 `;
@@ -72,21 +74,21 @@ export const eventPointsNeutral = css`
   color: var(--muted);
 `;
 
-export const detailMeta = css`
+export const DetailMeta = styled.p`
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.4;
   color: var(--muted);
 `;
 
-export const detailPoints = css`
+export const DetailPoints = styled.span`
   display: inline-block;
   margin-top: 15px;
   padding: 3px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--dark-accent-soft, #eaf5d8);
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: 0;
   }
 `;
@@ -100,12 +102,12 @@ export const detailPointsNeutral = css`
   box-shadow: inset 0 0 0 1px currentColor;
 `;
 
-export const eventField = css`
+export const EventField = styled.section`
   margin-top: 23px;
 
   h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-body);
   }
 
   p {
@@ -115,12 +117,12 @@ export const eventField = css`
     overflow-wrap: anywhere;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: 20px;
   }
 `;
 
-export const score = css`
+export const Score = styled.p`
   margin-top: 16px;
   font-size: 50px;
   line-height: 1;
@@ -134,7 +136,7 @@ export const score = css`
     font-weight: 530;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: 0;
     font-size: 40px;
     letter-spacing: -0.04em;
@@ -144,40 +146,40 @@ export const score = css`
     }
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     font-size: 43px;
   }
 `;
 
-export const periodEventsTitle = css`
+export const PeriodEventsTitle = styled.h3`
   margin-top: 28px;
   font-size: 17px;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: 24px;
   }
 `;
 
-export const eventDate = css`
+export const EventDate = styled.h4`
   margin: 20px 0 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--muted);
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: 16px;
   }
 `;
 
-export const weekFigure = css`
+export const WeekFigure = styled.figure`
   margin: 26px 0 0;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin-top: 20px;
   }
 `;
 
-export const weekChart = css`
+export const Chart = styled.div`
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 7px;
@@ -193,12 +195,12 @@ export const chartDay = css`
   }
 `;
 
-export const chartPlot = css`
+export const ChartPlot = styled.span`
   display: block;
   position: relative;
   height: 128px;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     height: 104px;
   }
 
@@ -221,7 +223,7 @@ export const chartPlot = css`
   }
 `;
 
-export const chartBar = css`
+export const ChartBar = styled.span`
   position: absolute;
   width: 65%;
   left: 17.5%;
@@ -235,27 +237,27 @@ export const chartBarNegative = css`
   border-radius: 0 0 5px 5px;
 `;
 
-export const chartWeekday = css`
+export const ChartWeekday = styled.span`
   display: block;
   margin-top: 7px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 `;
 
-export const chartValue = css`
+export const ChartValue = styled.span`
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 650;
 `;
 
-export const chartCaption = css`
+export const ChartCaption = styled.figcaption`
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
   margin-top: 10px;
 `;
 
-export const panelError = css`
-  color: var(--dark-negative, #a34632);
+export const PanelError = styled.div`
+  color: var(--danger-text);
   margin-top: 15px;
 
   p {
@@ -263,11 +265,7 @@ export const panelError = css`
   }
 `;
 
-export const retryAction = css`
-  margin-top: 12px;
-`;
-
-export const activityLoading = css`
+export const LoadingPlaceholder = styled.div`
   > p {
     position: absolute;
     width: 1px;
@@ -289,7 +287,7 @@ export const activityLoading = css`
   }
 `;
 
-export const skeletonDate = css`
+export const SkeletonDate = styled.span`
   width: 84px;
   height: 10px;
   display: inline-block;
@@ -298,7 +296,7 @@ export const skeletonDate = css`
   background: var(--line);
 `;
 
-export const skeletonRow = css`
+export const SkeletonRow = styled.div`
   grid-template-columns: 34px minmax(0, 1fr) 22px;
 
   span {

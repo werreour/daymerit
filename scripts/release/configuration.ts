@@ -1,39 +1,46 @@
+import { discordId } from '../../src/shared/discord-auth.js';
+import { z } from 'zod';
+import {
+  discordCredentials,
+  whatsappCredentials,
+} from '../../src/server/core/messenger-credentials.js';
+import { infoOrigin } from '../../src/shared/config.js';
 import { statsAccountId } from '../../src/shared/stats.js';
 import { ReleaseError, required, targetOrigin } from './installation.js';
 import { mailSender } from '../../src/shared/mail-sender.js';
 import { previewWhatsAppPhones } from '../../src/shared/whatsapp-preview.js';
 import { type Target, type WorkerConfig } from './worker-config.js';
 
+const channels = [
+  {
+    credentials: discordCredentials,
+    admin: 'DISCORD_ADMIN_USER_ID',
+    pattern: discordId,
+    error: 'Invalid Discord application ID or public key.',
+  },
+  {
+    credentials: whatsappCredentials,
+    admin: 'WHATSAPP_ADMIN_PHONE',
+    pattern: z.string().regex(/^[1-9]\d{6,14}$/),
+    error: 'Invalid WhatsApp number, account ID or verification token.',
+  },
+];
+
 // Clear every field when a channel is disabled. Wrangler retains omitted secrets.
 function messengerSecrets(target: Target, env: NodeJS.ProcessEnv) {
   const values: Record<string, string> = {};
-  const channels = [
-    {
-      fields: ['DISCORD_APPLICATION_ID', 'DISCORD_BOT_TOKEN', 'DISCORD_PUBLIC_KEY'],
-      admin: 'DISCORD_ADMIN_USER_ID',
-      pattern: /^[1-9]\d{15,19}$/,
-    },
-    {
-      fields: [
-        'WHATSAPP_PHONE_NUMBER_ID',
-        'WHATSAPP_PHONE_NUMBER',
-        'WHATSAPP_BUSINESS_ACCOUNT_ID',
-        'WHATSAPP_ACCESS_TOKEN',
-        'WHATSAPP_APP_SECRET',
-        'WHATSAPP_VERIFY_TOKEN',
-      ],
-      admin: 'WHATSAPP_ADMIN_PHONE',
-      pattern: /^[1-9]\d{6,14}$/,
-    },
-  ];
-  for (const { fields, admin, pattern } of channels) {
+  for (const { credentials, admin, pattern, error } of channels) {
+    const fields = Object.keys(credentials.shape);
     const enabled = fields.some((key) => env[key]?.trim());
     for (const key of fields) {
       values[key] = enabled ? required(key, env) : 'disabled';
     }
+    if (enabled && !credentials.safeParse(values).success) {
+      throw new ReleaseError(error);
+    }
     if (target === 'preview') {
       values[admin] = enabled ? required(admin, env) : 'disabled';
-      if (enabled && !pattern.test(values[admin])) {
+      if (enabled && !pattern.safeParse(values[admin]).success) {
         throw new ReleaseError(`Invalid preview restriction: ${admin}`);
       }
     }
@@ -46,23 +53,27 @@ function messengerSecrets(target: Target, env: NodeJS.ProcessEnv) {
     }
     values.WHATSAPP_ADMIN_PHONE = phones.join(',');
   }
-  if (
-    env.DISCORD_APPLICATION_ID?.trim() &&
-    (!/^[1-9]\d{15,19}$/.test(values.DISCORD_APPLICATION_ID ?? '') ||
-      !/^[a-f0-9]{64}$/i.test(values.DISCORD_PUBLIC_KEY ?? ''))
-  ) {
-    throw new ReleaseError('Invalid Discord application ID or public key.');
-  }
-  if (
-    env.WHATSAPP_PHONE_NUMBER_ID?.trim() &&
-    (!/^\d+$/.test(values.WHATSAPP_PHONE_NUMBER_ID ?? '') ||
-      !/^\d+$/.test(values.WHATSAPP_BUSINESS_ACCOUNT_ID ?? '') ||
-      !/^\d{7,15}$/.test(values.WHATSAPP_PHONE_NUMBER ?? '') ||
-      (values.WHATSAPP_VERIFY_TOKEN ?? '').length < 32)
-  ) {
-    throw new ReleaseError('Invalid WhatsApp number, account ID or verification token.');
-  }
   return values;
+}
+
+function statsOwner(env: NodeJS.ProcessEnv) {
+  const id = env.STATS_ACCOUNT_ID?.trim();
+  if (id && !statsAccountId.safeParse(id).success) {
+    throw new ReleaseError('STATS_ACCOUNT_ID must be one Daymerit account ID.');
+  }
+  return id;
+}
+
+function previewSettings(env: NodeJS.ProcessEnv, username: string) {
+  const domain = required('PREVIEW_ALLOWED_EMAIL_DOMAIN', env).toLowerCase().replace(/^@/, '');
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)) {
+    throw new ReleaseError('Invalid preview restrictions.');
+  }
+  const liveUsername = required('PRODUCTION_TELEGRAM_BOT_USERNAME', env).replace(/^@/, '');
+  if (username.toLowerCase() === liveUsername.toLowerCase()) {
+    throw new ReleaseError('Preview requires a dedicated Telegram bot.');
+  }
+  return { PREVIEW_ALLOWED_EMAIL_DOMAIN: domain };
 }
 
 export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.ProcessEnv) {
@@ -88,43 +99,18 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
   if (adminId && !/^[1-9]\d{0,19}$/.test(adminId)) {
     throw new ReleaseError('TELEGRAM_ADMIN_USER_ID must be one positive numeric Telegram user ID.');
   }
-  const statsId = target === 'production' ? env.STATS_ACCOUNT_ID?.trim() : undefined;
-  if (statsId && !statsAccountId.safeParse(statsId).success) {
-    throw new ReleaseError('STATS_ACCOUNT_ID must be one Daymerit account ID.');
-  }
-  // Wrangler preserves omitted secrets. Overwrite a previously deployed token on removal.
-  const analytics: Record<string, string> =
-    target === 'production' ? { CF_ANALYTICS_API_TOKEN: 'disabled' } : {};
-  if (target === 'production' && statsId && env.CF_ANALYTICS_API_TOKEN?.trim()) {
-    const token = read('CF_ANALYTICS_API_TOKEN');
-    if (token === env.CLOUDFLARE_API_TOKEN?.trim()) {
-      throw new ReleaseError('Use a dedicated read-only CF_ANALYTICS_API_TOKEN.');
-    }
-    analytics.CF_ANALYTICS_API_TOKEN = token;
-    analytics.CF_ANALYTICS_ACCOUNT_ID = read('CLOUDFLARE_ACCOUNT_ID');
-    analytics.CF_ANALYTICS_WORKER = config.name;
-    analytics.CF_ANALYTICS_DATABASE_ID = config.d1_databases[0].database_id;
-  }
-  const preview: Record<string, string> = {};
-  if (target === 'preview') {
-    const domain = read('PREVIEW_ALLOWED_EMAIL_DOMAIN').toLowerCase().replace(/^@/, '');
-    if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)) {
-      throw new ReleaseError('Invalid preview restrictions.');
-    }
-    if (
-      username.toLowerCase() ===
-      read('PRODUCTION_TELEGRAM_BOT_USERNAME').replace(/^@/, '').toLowerCase()
-    ) {
-      throw new ReleaseError('Preview requires a dedicated Telegram bot.');
-    }
-    preview.PREVIEW_ALLOWED_EMAIL_DOMAIN = domain;
-  }
+  const statsId = target === 'production' ? statsOwner(env) : undefined;
   return {
-    ...preview,
+    ...(target === 'preview' ? previewSettings(env, username) : {}),
     ...messengerSecrets(target, env),
-    ...analytics,
-    // Explicitly replace any earlier owner when the environment secret is removed.
-    STATS_ACCOUNT_ID: statsId || 'disabled',
+    COLLECT_USAGE:
+      target === 'production' && (env.COLLECT_USAGE || String(Boolean(statsId))) === 'true'
+        ? 'true'
+        : 'false',
+    // Clear legacy production secrets on upgrade. Only the dashboard receives live values.
+    ...(target === 'production'
+      ? { CF_ANALYTICS_API_TOKEN: 'disabled', STATS_ACCOUNT_ID: 'disabled' }
+      : {}),
     DEPLOY_ENV: target,
     TELEGRAM_BOT_TOKEN: read('TELEGRAM_BOT_TOKEN'),
     TELEGRAM_BOT_USERNAME: username,
@@ -135,7 +121,33 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
     XAI_MODEL: env.XAI_MODEL || 'grok-4.7',
     XAI_ROUTER_MODEL: env.XAI_ROUTER_MODEL || 'grok-4.20-0309-non-reasoning',
     PUBLIC_URL: origin,
+    INFO_URL: infoOrigin(origin, target === 'preview' ? env.PREVIEW_INFO_URL : env.INFO_URL),
     EMAIL_FROM: sender,
     RESEND_API_KEY: read('RESEND_API_KEY'),
+  };
+}
+
+export function dashboardValues(config: WorkerConfig, env: NodeJS.ProcessEnv) {
+  const read = (key: string) => required(key, env);
+  const statsId = statsOwner(env);
+  // Wrangler preserves omitted secrets. Overwrite a previously deployed token on removal.
+  const analytics: Record<string, string> = { CF_ANALYTICS_API_TOKEN: 'disabled' };
+  if (statsId && env.CF_ANALYTICS_API_TOKEN?.trim()) {
+    const token = read('CF_ANALYTICS_API_TOKEN');
+    if (token === env.CLOUDFLARE_API_TOKEN?.trim()) {
+      throw new ReleaseError('Use a dedicated read-only CF_ANALYTICS_API_TOKEN.');
+    }
+    analytics.CF_ANALYTICS_API_TOKEN = token;
+    analytics.CF_ANALYTICS_ACCOUNT_ID = read('CLOUDFLARE_ACCOUNT_ID');
+    analytics.CF_ANALYTICS_WORKER = config.name;
+    analytics.CF_ANALYTICS_DATABASE_ID = config.d1_databases[0].database_id;
+  }
+
+  return {
+    ...analytics,
+    DEPLOY_ENV: 'production',
+    STATS_ACCOUNT_ID: statsId || 'disabled',
+    PASSWORD_PEPPER: statsId ? read('PASSWORD_PEPPER') : 'disabled',
+    TELEGRAM_BOT_USERNAME: read('TELEGRAM_BOT_USERNAME').replace(/^@/, ''),
   };
 }

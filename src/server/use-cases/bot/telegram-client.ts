@@ -12,7 +12,10 @@ function adaptTelegramFetch(fetcher: typeof fetch): GrammyFetch {
   // grammy/out/web.d.ts re-exports node-fetch's typeof fetch (with namespace statics),
   // whereas grammy/web calls fetch(url, init).then((res) => res.json()) via Web Fetch.
   const wrapped = (url: string | URL, init?: RequestInit) =>
-    fetcher(typeof url === 'string' || url instanceof URL ? url : String(url), init);
+    fetcher(typeof url === 'string' || url instanceof URL ? url : String(url), {
+      ...init,
+      redirect: 'manual',
+    });
   return wrapped as unknown as GrammyFetch;
 }
 
@@ -27,7 +30,7 @@ export function createTelegramClientOptions(config: TelegramClientConfig): ApiCl
     timeoutSeconds: config.timeoutSeconds,
     canUseWebhookReply: () => false,
     sensitiveLogs: false,
-    ...(config.fetcher ? { fetch: adaptTelegramFetch(config.fetcher) } : {}),
+    fetch: adaptTelegramFetch(config.fetcher ?? fetch),
   };
 }
 

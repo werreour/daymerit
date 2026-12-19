@@ -1,0 +1,19 @@
+{
+  "name": "daymerit-local-info",
+  "main": "src/site/worker.ts",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./output/build/site",
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/api/visit"],
+  },
+  "ratelimits": [
+    { "name": "RL_SITE_METRICS", "namespace_id": "2021", "simple": { "limit": 20, "period": 60 } },
+  ],
+  "services": [
+    { "binding": "METRICS", "service": "daymerit-local", "entrypoint": "PublicMetrics" },
+  ],
+  "routes": [{ "pattern": "info.local.invalid", "custom_domain": true }],
+}

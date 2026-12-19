@@ -1,3 +1,4 @@
+import { assistantPath } from '../../shared/app-routes.js';
 import { listQuery } from './list-query.js';
 import { z } from 'zod';
 import {
@@ -5,10 +6,9 @@ import {
   decodeConnectionCursor,
   type ConnectionCursorKey,
 } from '../../shared/connections-api.js';
-import { fail } from '../../shared/errors.js';
+import { failCode, fail } from '../../shared/errors.js';
 import { sliceSafe } from '../../shared/text.js';
 import { parse } from '../../shared/schemas.js';
-import { timestamp } from '../core/clock.js';
 import { hash } from '../core/crypto.js';
 import { randomSecret } from '../core/passwords.js';
 import { requireRecentAccountSession } from '../core/session.js';
@@ -46,7 +46,7 @@ export function protectedResourceMetadata(request: Request): Response {
     authorization_servers: [origin],
     scopes_supported: [OAUTH_READ_SCOPE, OAUTH_WRITE_SCOPE],
     bearer_methods_supported: ['header'],
-    resource_documentation: `${origin}/connect.html`,
+    resource_documentation: `${origin}${assistantPath()}`,
   });
 }
 
@@ -77,13 +77,13 @@ export async function registerClient(request: Request, env: Env): Promise<Respon
   const id = randomSecret();
   const trimmedName = typeof input.client_name === 'string' ? input.client_name.trim() : '';
   const name = trimmedName ? sliceSafe(trimmedName, 100) : 'AI assistant';
-  const createdAt = timestamp();
+  const createdAt = Date.now();
   await insertOAuthClient(env, { id, name, redirectUris: input.redirect_uris, createdAt });
   return json(
     {
       client_id: id,
       client_name: name,
-      client_id_issued_at: createdAt,
+      client_id_issued_at: Math.floor(createdAt / 1000),
       redirect_uris: input.redirect_uris,
       token_endpoint_auth_method: 'none',
       grant_types: ['authorization_code', 'refresh_token'],
@@ -152,7 +152,7 @@ async function exchangeAuthorizationCode(
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(input.code_verifier || '')) {
     oauthFail('invalid_grant', 'Invalid authorization grant.');
   }
-  const now = timestamp();
+  const now = Date.now();
   const codeHash = await hash(input.code || '');
   const code = await findAuthorizationCode(env, codeHash);
   const challenge = await pkceS256Challenge(input.code_verifier || '');
@@ -187,7 +187,7 @@ async function exchangeRefreshToken(
   origin: string,
   input: Record<string, string>,
 ): Promise<Response> {
-  const now = timestamp();
+  const now = Date.now();
   const tokenHash = await hash(input.refresh_token || '');
   const token = await findRefreshToken(env, tokenHash);
   if (
@@ -252,7 +252,7 @@ export async function issueToken(request: Request, env: Env): Promise<Response> 
 async function requireVerifiedForConnections(env: Env, userId: string): Promise<void> {
   const verified = await accountVerifiedForConnections(env, userId);
   if (!verified) {
-    fail('Verify your email before connecting an assistant.', 403);
+    failCode('CONNECTION_EMAIL_UNVERIFIED', 403);
   }
 }
 
@@ -287,7 +287,7 @@ export async function submitConsent(
     return json({ redirect: redirect.href });
   }
   if (input.decision !== 'approve') {
-    fail('Invalid decision.');
+    failCode('CONNECTION_INVALID', 400, undefined, 'Invalid decision.');
   }
   requireRecentAccountSession(session, userId);
   const code = randomSecret();
@@ -299,7 +299,7 @@ export async function submitConsent(
     challenge: input.code_challenge || '',
     scope: info.scope,
     resource: info.resource,
-    expiresAt: timestamp() + AUTH_CODE_SECONDS,
+    expiresAt: Date.now() + AUTH_CODE_SECONDS * 1000,
   });
   redirect.searchParams.set('code', code);
   return json({ redirect: redirect.href });
@@ -312,7 +312,7 @@ function parseConnectionsQuery(url: URL): {
   const query = parse(connectionsQuerySchema, listQuery(url));
   const cursor = query.cursor ? decodeConnectionCursor(query.cursor) : null;
   if (query.cursor && !cursor) {
-    fail('Invalid cursor.');
+    failCode('CALENDAR_CHANGED', 400, undefined, 'Invalid cursor.');
   }
   return { limit: query.limit, cursor: cursor ?? undefined };
 }

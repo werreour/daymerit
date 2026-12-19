@@ -8,11 +8,19 @@ import {
 } from '../../shared/targets.js';
 import { type Profile } from '../api/account.js';
 import { bounds } from '../calendar/model.js';
-import { decimalFormatter } from '../i18n/formatters.js';
+import { decimalFormatter } from '../../browser/i18n/formatters.js';
 import { getLanguage, t } from '../i18n/register.js';
 import { navigationStore, sessionStore } from '../stores/index.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
-import * as styles from './TargetSettings.styles.js';
+import {
+  ButtonLabels,
+  Periods,
+  Preview,
+  TargetFields,
+  TargetInput,
+  TargetNote,
+  TargetPanel,
+} from './TargetSettings.styles.js';
 
 const periods = ['day', 'week', 'month'] as const;
 const periodLabels = { day: 'Day', week: 'Week', month: 'Month' };
@@ -88,18 +96,17 @@ function TargetForm({
     ? navigationStore.navState.value.route.anchor
     : navigationStore.navState.peek().route.anchor;
   return (
-    <div class={styles.targetPanel}>
-      <p class={styles.targetNote}>
+    <TargetPanel>
+      <TargetNote>
         {t('Choose one period. The others scale proportionally with the number of days.')}
-      </p>
-      <form
-        class={styles.targetForm}
+      </TargetNote>
+      <TargetFields
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <div class={styles.periods} role="group" aria-label={t('Target period')}>
+        <Periods role="group" aria-label={t('Target period')}>
           {periods.map((option) => (
             <button
               key={option}
@@ -111,9 +118,9 @@ function TargetForm({
               {t(periodLabels[option])}
             </button>
           ))}
-        </div>
+        </Periods>
         <label for="target-points">{t('Points')}</label>
-        <div class={styles.targetInput}>
+        <TargetInput>
           <input
             id="target-points"
             type="number"
@@ -127,18 +134,18 @@ function TargetForm({
             onInput={(event) => setPoints(event.currentTarget.value)}
           />
           <button type="submit" disabled={saving || !parsed.success}>
-            <span class={styles.buttonLabels}>
+            <ButtonLabels>
               <span style={{ visibility: saving ? 'hidden' : 'visible' }} aria-hidden={saving}>
                 {t('Save target')}
               </span>
               <span style={{ visibility: saving ? 'visible' : 'hidden' }} aria-hidden={!saving}>
                 {t('Saving…')}
               </span>
-            </span>
+            </ButtonLabels>
           </button>
-        </div>
+        </TargetInput>
         {parsed.success && (
-          <dl class={styles.preview} aria-label={t('Proportional targets')}>
+          <Preview aria-label={t('Proportional targets')}>
             {periods.map((option) => {
               const [start, end] = bounds({
                 view: option,
@@ -151,10 +158,10 @@ function TargetForm({
                 </div>
               );
             })}
-          </dl>
+          </Preview>
         )}
-      </form>
-    </div>
+      </TargetFields>
+    </TargetPanel>
   );
 }
 

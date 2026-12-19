@@ -8,18 +8,19 @@ import { SettingsHeading } from './SettingsHeading.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { ConnectionList } from './ConnectionList.js';
-import * as styles from './SettingsDialog.styles.js';
+import { dialogSurface } from '../ui/Dialog.styles.js';
+import { stickyHeaderDialog } from './SettingsDialog.styles.js';
 
-export function ConnectionChoices({ profile }: { profile: Profile }) {
+export function ConnectionChoices({ profile, active }: { profile: Profile; active: boolean }) {
   const accountLifetime = useAbortLifetime();
   function openChannel(channel: ConnectChannel) {
     if (accountLifetime.isActive()) {
-      sessionStore.setConnectionsOpen(false);
       navigationStore.openConnectGuide(channel, { returnTo: 'connections' });
     }
   }
   return (
     <ConnectionList
+      active={active}
       telegramConnected={Boolean(profile.telegram)}
       discordConnected={Boolean(profile.discord?.linked)}
       whatsappConnected={Boolean(profile.whatsapp.linked)}
@@ -36,8 +37,7 @@ export function ConnectionsDialog() {
   const urlOpen =
     navigationStore.activeModal.value === 'connections' &&
     !navigationStore.connectionsFromSettings.value;
-  const connectionsOpen =
-    (urlOpen || sessionStore.connectionsOpen.value) && Boolean(profile) && !oauthRequest;
+  const connectionsOpen = urlOpen && Boolean(profile) && !oauthRequest;
   const handleClose = useCallback(() => {
     navigationStore.closeModal('connections');
   }, []);
@@ -49,13 +49,18 @@ export function ConnectionsDialog() {
       immediate={
         Boolean(oauthRequest) || !profile || isGuide || navigationStore.returningToConnections.value
       }
-      className={cx(styles.settingsDialog, styles.stickyHeaderDialog)}
+      className={cx(dialogSurface, stickyHeaderDialog)}
       ariaLabelledBy="connections-title"
       resetKey={profile?.id ?? 'signed-out'}
       onDismiss={handleClose}
     >
-      <SettingsHeading id="connections" title={t('Connections')} onClose={handleClose} />
-      {profile && <ConnectionChoices key={profile.id} profile={profile} />}
+      <SettingsHeading
+        active={connectionsOpen}
+        id="connections"
+        title={t('Connections')}
+        onClose={handleClose}
+      />
+      {profile && <ConnectionChoices active={connectionsOpen} key={profile.id} profile={profile} />}
     </ModalSheet>
   );
 }

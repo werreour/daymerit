@@ -1,21 +1,18 @@
 import type { WeekStart } from '../../shared/calendar-format.js';
 import { Usage } from '../models/usage.js';
-import { guideUpdate, eventInsert, eventUpdate, eventDelete } from '../models/calendar-writes.js';
-import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import {
-  CALENDAR_PAGE_DEFAULT_LIMIT,
-  calendarMonthRange,
-  decodeEventCursor,
-  encodeEventCursor,
-  type CalendarOverview,
-  type EventsPage,
-} from '../../shared/calendar-api.js';
-import { failCode, fail } from '../../shared/errors.js';
+  guideUpdate,
+  insertIfAbsent,
+  eventUpdate,
+  eventDelete,
+} from '../models/calendar-writes.js';
+import { eq } from 'drizzle-orm';
+import { failCode } from '../../shared/errors.js';
 import { validateDocument } from '../../shared/rubric.js';
-import { storedGuide, parse, type EventInput, type Guide } from '../../shared/schemas.js';
+import { guide, parse, type EventInput, type Guide } from '../../shared/schemas.js';
 import {
   activityFields,
-  calendarMonth,
+  prepareActivityEdit,
   validateActivity,
   type ActivityCreate,
   type ActivityEdit,
@@ -24,20 +21,17 @@ import {
   type GuideUpdate,
 } from '../core/calendar-input.js';
 import type { Activity, Env } from '../core/types.js';
-import { eventsKeysetWhere } from '../models/events-query.js';
-import { database, prepareSql } from '../models/orm/client.js';
+import { CalendarReader } from '../models/events-query.js';
+import { database } from '../models/orm/client.js';
+import {
+  calendarFields,
+  targetFields,
+  calendarFormat,
+  targetSettings,
+} from '../models/orm/user-fields.js';
 import { TargetStore } from '../models/targets.js';
 import type { PointTarget } from '../../shared/targets.js';
-import {
-  events,
-  userDailySummaries,
-  userMonthlySummaries,
-  userRevisions,
-  userRubrics,
-  users,
-} from '../models/orm/schema.js';
-
-export const ACTIVITY_PAGE_SIZE = CALENDAR_PAGE_DEFAULT_LIMIT;
+import { userRubrics, users } from '../models/orm/schema.js';
 
 // The authenticated account is bound once. Query and mutation methods cannot
 // accept an account selector from request bodies or model tool arguments.
@@ -46,22 +40,24 @@ export class Calendar {
   private readonly db: ReturnType<typeof database>;
 
   readonly usage: Usage;
+  private readonly reader: CalendarReader;
   constructor(
     env: Env,
-    private readonly userId: string,
+    readonly userId: string,
     channel: 'web' | 'mcp' = 'web',
   ) {
     this.usage = new Usage(env, userId, channel);
     this.env = env;
     this.db = database(env);
+    this.reader = new CalendarReader(this.db, userId);
   }
 
   async getGuide() {
     const stored = await this.storedGuide();
     if (!stored) {
-      fail('Guide not found.', 404);
+      failCode('CALENDAR_CHANGED', 404, undefined, 'Guide not found.');
     }
-    const document = parse(storedGuide, JSON.parse(stored.document));
+    const document = parse(guide, JSON.parse(stored.document));
     return { ...document, version: stored.version, updatedAt: stored.updated_at };
   }
   async getPreferences() {
@@ -69,15 +65,21 @@ export class Calendar {
       .select({
         language: users.language,
         timeZone: users.time_zone,
-        calendarFormat: users.calendar_format,
+        ...calendarFields,
+        ...targetFields,
       })
       .from(users)
       .where(eq(users.id, this.userId))
       .get();
     if (!user) {
-      fail('Account not found.', 404);
+      failCode('ACCOUNT_UNAVAILABLE', 404, undefined, 'Account not found.');
     }
-    return { ...user, target: await new TargetStore(this.env, this.userId).read() };
+    return {
+      language: user.language,
+      timeZone: user.timeZone,
+      calendarFormat: calendarFormat(user),
+      target: targetSettings(user),
+    };
   }
   async setPointTarget(input: PointTarget) {
     return new TargetStore(this.env, this.userId).save(input);
@@ -93,7 +95,7 @@ export class Calendar {
   }
 
   async getActivity(id: string): Promise<Activity> {
-    const activity = await this.storedActivity(id);
+    const activity = await this.reader.readActivity(id);
     if (!activity) {
       failCode('EVENT_MISSING', 404);
     }
@@ -107,24 +109,36 @@ export class Calendar {
     if (inserted) {
       return inserted;
     }
-    const saved = await this.storedActivity(id);
+    const saved = await this.reader.readActivity(id);
     if (!saved) {
       const account = await this.storedAccount();
       if (!account) {
         failCode('ACCOUNT_UNAVAILABLE', 403);
       }
-      fail('ID already belongs to a different activity.', 409);
+      failCode('CALENDAR_CHANGED', 409, undefined, 'ID already belongs to a different activity.');
     }
     if (activityFields.some((field) => saved[field] !== activity[field])) {
-      fail('ID already belongs to a different activity.', 409);
+      failCode('CALENDAR_CHANGED', 409, undefined, 'ID already belongs to a different activity.');
     }
     return saved;
   }
 
   async updateActivity(input: ActivityEdit): Promise<Activity> {
     const existing = await this.getActivity(input.id);
-    const activity = validateActivity({ ...existing, ...input.changes });
-    const updated = await this.writeActivity(input.id, input.version, activity);
+    if (existing.version !== input.version) {
+      failCode('EVENT_CHANGED', 409);
+    }
+    const activity = prepareActivityEdit(existing, input.changes);
+    const updated = await eventUpdate(
+      this.db,
+      this.userId,
+      input.id,
+      input.version,
+      activity,
+      existing,
+    )
+      .returning()
+      .get();
     if (!updated) {
       failCode('EVENT_CHANGED', 409);
     }
@@ -134,7 +148,7 @@ export class Calendar {
   async deleteActivity({ id, version }: ActivityVersion) {
     const existing = await this.getActivity(id);
     if (!Number.isInteger(version) || version < 1) {
-      fail('Current activity version required.');
+      failCode('CALENDAR_CHANGED', 400, undefined, 'Current activity version required.');
     }
     const deleted = await this.removeActivity(id, version);
     if (!deleted) {
@@ -143,120 +157,14 @@ export class Calendar {
     return { ok: true, date: existing.date };
   }
 
-  async readOverview(
-    requestedMonth: string,
-    weekStart: WeekStart = 'monday',
-  ): Promise<CalendarOverview> {
-    const month = calendarMonth(requestedMonth);
-    const range = calendarMonthRange(month, weekStart);
-    // Revision and summary rollups share one D1 batch for a consistent snapshot.
-    const [revisions, days, monthRows] = await this.db.batch([
-      this.db
-        .select({ version: userRevisions.version })
-        .from(userRevisions)
-        .where(eq(userRevisions.user_id, this.userId)),
-      this.db
-        .select({
-          date: userDailySummaries.date,
-          points: userDailySummaries.points,
-          count: userDailySummaries.count,
-        })
-        .from(userDailySummaries)
-        .where(
-          and(
-            eq(userDailySummaries.user_id, this.userId),
-            gte(userDailySummaries.date, range.from),
-            lte(userDailySummaries.date, range.to),
-          ),
-        )
-        .orderBy(asc(userDailySummaries.date)),
-      this.db
-        .select({ month: userMonthlySummaries.month })
-        .from(userMonthlySummaries)
-        .where(eq(userMonthlySummaries.user_id, this.userId))
-        .orderBy(asc(userMonthlySummaries.month)),
-    ]);
-    const snapshot = revisions[0]?.version;
-    if (snapshot === undefined) {
-      fail('Account is unavailable.', 404);
-    }
-    return {
-      month,
-      days,
-      months: monthRows.map((row) => row.month),
-      snapshot,
-    };
+  readOverview(month: string, weekStart: WeekStart = 'monday') {
+    return this.reader.readOverview(month, weekStart);
   }
-
-  async listActivities(query: ActivityListQuery): Promise<EventsPage> {
-    const cursorKey = query.cursor ? decodeEventCursor(query.cursor) : null;
-    if (query.cursor && !cursorKey) {
-      fail('Invalid cursor.');
-    }
-    if (query.cursor && query.snapshot === undefined) {
-      fail('Snapshot is required when using a cursor.');
-    }
-    // Revision and rows share one D1 batch for a consistent keyset snapshot.
-    const [revisions, rows] = await this.db.batch([
-      this.db
-        .select({ version: userRevisions.version })
-        .from(userRevisions)
-        .where(eq(userRevisions.user_id, this.userId)),
-      this.db
-        .select()
-        .from(events)
-        .where(
-          eventsKeysetWhere(this.userId, {
-            from: query.from,
-            to: query.to,
-            cursor: cursorKey ?? undefined,
-          }),
-        )
-        .orderBy(desc(events.date), desc(events.time), desc(events.id))
-        .limit(query.limit + 1),
-    ]);
-    const snapshot = revisions[0]?.version;
-    if (snapshot === undefined) {
-      fail('Account is unavailable.', 404);
-    }
-    if (query.snapshot !== undefined && query.snapshot !== snapshot) {
-      failCode('CALENDAR_CHANGED', 409);
-    }
-    const pageEvents = rows.slice(0, query.limit);
-    const last = pageEvents.at(-1);
-    return {
-      events: pageEvents,
-      nextCursor: rows.length > query.limit && last ? encodeEventCursor(last) : null,
-      snapshot,
-    };
+  listActivities(query: ActivityListQuery) {
+    return this.reader.listActivities(query);
   }
-
-  guideCacheTag(version: number): string {
-    return JSON.stringify(`rubric-${this.userId}-${version}`);
-  }
-
-  overviewCacheTag(month: string, revision: number, weekStart: WeekStart = 'monday'): string {
-    return JSON.stringify(`calendar-${this.userId}-${month}-${weekStart}-${revision}`);
-  }
-
-  eventsCacheTag(params: {
-    from?: string | undefined;
-    to?: string | undefined;
-    limit: number;
-    revision: number;
-  }): string {
-    return JSON.stringify(
-      `events-${this.userId}-${params.from ?? ''}-${params.to ?? ''}-${params.limit}-${params.revision}`,
-    );
-  }
-
-  async readRevision(): Promise<number | undefined> {
-    const revision = await this.db
-      .select({ version: userRevisions.version })
-      .from(userRevisions)
-      .where(eq(userRevisions.user_id, this.userId))
-      .get();
-    return revision?.version;
+  readRevision() {
+    return this.reader.readRevision();
   }
 
   private storedGuide() {
@@ -272,28 +180,18 @@ export class Calendar {
     return this.db.select({ id: users.id }).from(users).where(eq(users.id, this.userId)).get();
   }
 
-  private storedActivity(id: string) {
-    return this.db.select().from(events).where(this.ownedActivity(id)).get();
-  }
-
   private async insertActivity(id: string, activity: EventInput): Promise<Activity | undefined> {
     // Gate insertion on an existing users row so an adopted/deleted account cannot receive ghost events.
-    const insert = prepareSql(this.env, eventInsert(this.userId, id, activity));
+    const insert = insertIfAbsent(this.db, this.userId, id, activity);
     const additions = this.usage.additions();
     if (!additions.length) {
-      return (await insert.first<Activity>()) ?? undefined;
+      return insert.get();
     }
-    const [result] = await this.env.DB.batch<Activity>([insert, ...additions]);
-    return result?.results[0];
-  }
-  private writeActivity(id: string, version: number, activity: EventInput) {
-    return eventUpdate(this.db, this.userId, id, version, activity).returning().get();
+    const [result] = await this.db.batch([insert, ...additions]);
+    return result[0];
   }
   private async removeActivity(id: string, version: number) {
     const result = await eventDelete(this.db, this.userId, id, version).run();
     return result.meta.changes > 0;
-  }
-  private ownedActivity(id: string) {
-    return and(eq(events.user_id, this.userId), eq(events.id, id));
   }
 }

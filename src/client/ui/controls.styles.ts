@@ -1,7 +1,9 @@
+import { MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { tapTransition } from '../styles/mixins/controls.js';
 
-export const iconLibrary = css`
+export const Sprite = styled.svg`
   position: absolute;
   width: 0;
   height: 0;
@@ -22,11 +24,11 @@ export const iconButton = css`
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 42px;
-  height: 42px;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: transparent;
   ${tapTransition}
 
@@ -44,7 +46,7 @@ export const iconButton = css`
 export const sheetHandle = css`
   display: none;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     display: flex;
     justify-content: center;
     padding: 0 0 10px;
@@ -55,7 +57,7 @@ export const sheetHandle = css`
       content: '';
       width: 38px;
       height: 4px;
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
       background: var(--dark-border, #d2dcd0);
     }
   }
@@ -64,14 +66,14 @@ export const sheetHandle = css`
 export const wordmark = css`
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding-block: 4px;
   font-size: 21px;
   font-weight: 760;
   letter-spacing: -0.055em;
 `;
 
-export const brandMark = css`
+export const BrandMark = styled.img`
   display: block;
   flex-shrink: 0;
   width: 23px;
@@ -79,18 +81,18 @@ export const brandMark = css`
   object-fit: contain;
 `;
 
-export const dialogActions = css`
+export const DialogActions = styled.div`
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
   margin-top: 24px;
 
   button {
     padding: 9px 16px;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius-button);
     background: var(--soft);
-    font-size: 14px;
+    font-size: var(--text-label);
     font-weight: 650;
   }
 
@@ -100,18 +102,18 @@ export const dialogActions = css`
   }
 `;
 
-export const actionButton = css`
+export const PrimaryButton = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
+  min-height: var(--control-size);
   padding: 10px 16px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--lime);
   color: var(--on-lime);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-label);
   font-weight: 650;
   white-space: nowrap;
   flex-shrink: 0;
@@ -125,7 +127,7 @@ export const actionButton = css`
   }
 `;
 
-export const inlineLink = css`
+export const InlineLink = styled.a`
   display: inline-block;
   padding: 10px 0;
   color: var(--positive);
@@ -136,11 +138,11 @@ export const inlineLink = css`
 export const sourceLink = css`
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-top: 24px;
   color: var(--muted, #58675e);
   text-decoration: none;
-  font-size: 14px;
+  font-size: var(--text-label);
 
   &:hover {
     color: var(--ink);
@@ -152,20 +154,38 @@ export const sourceLink = css`
   }
 `;
 
-export const legalLinks = css`
+export const LegalNav = styled.nav`
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
 
   a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--control-size);
     text-underline-offset: 4px;
     &:hover {
       color: var(--ink);
     }
+  }
+`;
+
+export const RetryButton = styled(PrimaryButton)`
+  white-space: normal;
+  flex-shrink: 1;
+  margin-top: 12px;
+`;
+
+export const CloseButton = styled.button`
+  && {
+    width: var(--control-size);
+    height: var(--control-size);
+    margin-right: -10px;
+    font-size: 28px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--muted);
   }
 `;

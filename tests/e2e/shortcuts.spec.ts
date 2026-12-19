@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APPLE_SHORTCUT_URL } from '../../src/client/site.js';
+import { APPLE_SHORTCUT_URL } from '../../src/browser/site.js';
 import { SHORTCUT_TOKEN_PATTERN } from '../../src/shared/shortcut-api.js';
 import { signup } from './support/email-auth.js';
 
@@ -71,6 +71,29 @@ test('Apple Shortcuts & Siri page creates, regenerates, and revokes a token', as
   expect(secondToken).toMatch(SHORTCUT_TOKEN_PATTERN);
   expect(secondToken).not.toBe(firstToken);
 
+  // The old clipboard request can settle after the next token is displayed.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve) => {
+            window.addEventListener('finish-copy', () => resolve(), { once: true });
+          }),
+      },
+    });
+  });
+  const copy = section.locator('#copy-shortcut-token');
+  await copy.click();
+  await section.locator('#shortcut-issue-button').click();
+  await section.locator('#shortcut-confirm-button').click();
+  await expect(section.locator('#shortcut-token-value')).not.toHaveText(secondToken);
+  await expect(copy).toBeVisible();
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event('finish-copy'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await expect(copy).toHaveText('Copy');
+
   // Revoking also requires inline confirmation, then clears the token.
   await section.locator('#shortcut-revoke-button').click();
   await expect(section.locator('#shortcut-confirm')).toBeVisible();
@@ -93,6 +116,13 @@ test('switching platforms in a directly opened guide keeps the tabs in place', a
   await mac.click();
   await expect(mac).toHaveAttribute('aria-selected', 'true');
   expect(await page.evaluate(() => window.scrollY)).toBe(156);
+  await mac.press('ArrowRight');
+  const ios = page.locator('#siri-tab-ios');
+  await expect(ios).toBeFocused();
+  await expect(ios).toHaveAttribute('aria-selected', 'true');
+  await ios.press('End');
+  await expect(mac).toBeFocused();
+  await expect(mac).toHaveAttribute('aria-selected', 'true');
 });
 
 test('iPhone walkthrough chapters open the matching setup steps and stay off the Mac tab', async ({

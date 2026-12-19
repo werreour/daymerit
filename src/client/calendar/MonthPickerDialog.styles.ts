@@ -1,3 +1,5 @@
+import { MOBILE_MEDIA, NARROW_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { icon } from '../ui/controls.styles.js';
 
@@ -5,10 +7,10 @@ export const monthPickerDialog = css`
   overflow: visible;
   width: min(374px, calc(100% - 38px));
   padding: 0 25px 25px;
-  border-radius: 20px;
+  border-radius: var(--radius-sheet);
   box-shadow: 0 18px 70px #1c302128;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     width: 100%;
     max-width: 100%;
     border-radius: 22px 22px 0 0;
@@ -17,33 +19,33 @@ export const monthPickerDialog = css`
     padding: 0 22px max(24px, env(safe-area-inset-bottom));
   }
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     padding: 0 20px max(24px, env(safe-area-inset-bottom));
   }
 `;
 
-export const monthPickerHeading = css`
+export const MonthPickerHeading = styled.div`
   margin: 0 -25px;
   padding: 20px 25px 14px;
   border-bottom: 1px solid var(--dark-line, #eef1eb);
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     margin: 0 -22px;
     padding: 12px 22px 12px;
   }
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     margin: 0 -20px;
     padding: 12px 20px 12px;
   }
 `;
 
-export const monthPickerHeadingRow = css`
+export const MonthPickerHeadingRow = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 44px;
+  gap: var(--space-3);
+  min-height: var(--control-size);
 
   h2 {
     margin: 0;
@@ -54,43 +56,31 @@ export const monthPickerHeadingRow = css`
   }
 `;
 
-export const monthPickerClose = css`
-  && {
-    width: 44px;
-    height: 44px;
-    margin-right: -10px;
-    font-size: 28px;
-    font-weight: 400;
-    line-height: 1;
-    color: var(--muted);
-  }
-`;
-
-export const monthFields = css`
+export const MonthFields = styled.div`
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
   margin-top: 20px;
 `;
 
-export const selectField = css`
+export const SelectField = styled.div`
   position: relative;
   min-width: 0;
 
   label {
     display: block;
-    font-size: 13px;
+    font-size: var(--text-small);
     font-weight: 600;
     color: var(--muted);
     margin-bottom: 6px;
   }
 `;
 
-export const selectTrigger = css`
+export const SelectTrigger = styled.button`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   min-height: 48px;
   height: auto;
@@ -98,9 +88,9 @@ export const selectTrigger = css`
   padding: 10px 12px;
   border: 1px solid var(--border);
   background: var(--dark-paper, #fafbf9);
-  border-radius: 10px;
+  border-radius: var(--radius-input);
   text-align: left;
-  font-size: 15px;
+  font-size: var(--text-control);
   font-weight: 550;
   color: var(--ink);
 
@@ -124,7 +114,7 @@ export const optionHighlighted = css`
   background: var(--dark-soft, #e7efdc);
 `;
 
-export const selectOptions = css`
+export const SelectOptions = styled.div`
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
@@ -135,8 +125,8 @@ export const selectOptions = css`
   overscroll-behavior: contain;
   padding: 5px;
   background: var(--surface);
-  border: 1px solid var(--dark-line, #e0e7dc);
-  border-radius: 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-card);
   box-shadow:
     0 6px 12px #20332110,
     0 18px 36px #20332112;
@@ -145,7 +135,7 @@ export const selectOptions = css`
     padding: 8px 10px;
     min-height: 36px;
     border-radius: 7px;
-    font-size: 14px;
+    font-size: var(--text-label);
     cursor: pointer;
     display: flex;
     justify-content: space-between;
@@ -158,7 +148,7 @@ export const selectOptions = css`
 
     &::after {
       content: '✓';
-      font-size: 13px;
+      font-size: var(--text-small);
       color: var(--dark-positive, #4a6b30);
     }
   }

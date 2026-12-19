@@ -1,5 +1,11 @@
+import { CalendarLoader, type CalendarApiDeps } from './calendar-loader.js';
 import { calendarFormat } from '../calendar/preferences.js';
-import { CalendarChanged, prepareCalendar, type CalendarLoad } from './calendar-snapshot.js';
+import {
+  resolveEventRoute,
+  CalendarChanged,
+  prepareCalendar,
+  type CalendarLoad,
+} from './calendar-snapshot.js';
 import { batch, computed, signal } from '@preact/signals';
 import {
   getCalendarOverview,
@@ -30,16 +36,11 @@ export interface EventWindowState {
   error: string | null;
 }
 
-export interface CalendarApiDeps {
-  getCalendarOverview: typeof getCalendarOverview;
-  getEventsPage: typeof getEventsPage;
-  getEventById: typeof getEventById;
-}
+export type { CalendarApiDeps } from './calendar-loader.js';
 
 export interface CalendarSessionBridge {
   reloadSession: () => void;
   setSyncError: (copy: string | null) => void;
-  onEventResolved: () => void;
   isSessionBusy?: () => boolean;
 }
 
@@ -137,7 +138,6 @@ const defaultApi: CalendarApiDeps = { getCalendarOverview, getEventsPage, getEve
 const defaultBridge: CalendarSessionBridge = {
   reloadSession: () => {},
   setSyncError: () => {},
-  onEventResolved: () => {},
   isSessionBusy: () => false,
 };
 
@@ -158,10 +158,32 @@ export class CalendarStore {
   readonly eventsLoadingMore = computed(() => this.eventWindow.value.loadingMore);
   readonly eventsError = computed(() => this.eventWindow.value.error);
   readonly eventsById = computed(() =>
-    buildEventsIndex(this.events.value, this.resolvedEvents.value),
+    buildEventsIndex(
+      this.eventWindow.value.snapshot === this.overviewSnapshot.value ? this.events.value : [],
+      this.resolvedEvents.value,
+    ),
   );
 
-  private readonly api: CalendarApiDeps;
+  eventFor(route: Route) {
+    if (route.screen !== 'event' || !route.eventId) {
+      return undefined;
+    }
+    const event = this.eventsById.value.get(route.eventId);
+    return event?.user_id === this.accountId ? event : undefined;
+  }
+
+  resolveRoute(route: Route): Route {
+    if (route.screen !== 'event' || !route.eventId) {
+      return route;
+    }
+    return resolveEventRoute(
+      route,
+      this.eventFor(route),
+      this.missingEventIds.value.has(route.eventId),
+    );
+  }
+
+  private readonly loader: CalendarLoader;
   private bridge: CalendarSessionBridge = defaultBridge;
   private accountId: string | null = null;
   private scopeGeneration = 0;
@@ -175,7 +197,7 @@ export class CalendarStore {
   private activeRoute: Route | null = null;
 
   constructor(api: CalendarApiDeps = defaultApi) {
-    this.api = api;
+    this.loader = new CalendarLoader(api);
   }
 
   connectSession(bridge: CalendarSessionBridge) {
@@ -185,7 +207,7 @@ export class CalendarStore {
   async prepareSessionLoad(load: CalendarLoad) {
     const commit = await prepareCalendar(
       load,
-      this.api,
+      this.loader,
       this.getCacheSnapshot(),
       this.accountId === load.profileId,
     ).catch((error: unknown) => {
@@ -432,12 +454,12 @@ export class CalendarStore {
       run.isActive() && scopeGen === this.scopeGeneration && this.accountId === accountId;
 
     try {
-      const result = await this.api.getCalendarOverview({
-        weekStart: calendarFormat.peek()?.weekStart,
+      const result = await this.loader.overview(
+        accountId,
+        run.signal,
         month,
-        expectedAccount: accountId,
-        signal: run.signal,
-      });
+        calendarFormat.peek()?.weekStart,
+      );
       if (!isCurrent() || !result.changed) {
         return;
       }
@@ -468,12 +490,12 @@ export class CalendarStore {
       return true;
     }
     const targetMonth = this.activeRoute ? visibleMonthForRoute(this.activeRoute) : visibleMonth;
-    const fresh = await this.api.getCalendarOverview({
-      weekStart: calendarFormat.peek()?.weekStart,
-      month: targetMonth,
-      expectedAccount: accountId,
+    const fresh = await this.loader.overview(
+      accountId,
       signal,
-    });
+      targetMonth,
+      calendarFormat.peek()?.weekStart,
+    );
     if (!isCurrent() || !fresh.changed) {
       return true;
     }
@@ -507,12 +529,7 @@ export class CalendarStore {
 
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const result = await this.api.getEventsPage({
-          from: win.from,
-          to: win.to,
-          expectedAccount: accountId,
-          signal: run.signal,
-        });
+        const result = await this.loader.page(accountId, run.signal, win);
         if (!isCurrent() || !result.changed) {
           return;
         }
@@ -588,14 +605,7 @@ export class CalendarStore {
     this.eventWindow.value = { ...win, loadingMore: true, error: null };
 
     try {
-      const result = await this.api.getEventsPage({
-        from: win.from,
-        to: win.to,
-        cursor,
-        snapshot,
-        expectedAccount: accountId,
-        signal: run.signal,
-      });
+      const result = await this.loader.page(accountId, run.signal, win, { cursor, snapshot });
       if (!isCurrent() || !result.changed) {
         return;
       }
@@ -648,18 +658,13 @@ export class CalendarStore {
       run.isActive() && scopeGen === this.scopeGeneration && this.accountId === accountId;
 
     try {
-      const event = await this.api.getEventById({
-        id: eventId,
-        expectedAccount: accountId,
-        signal: run.signal,
-      });
+      const event = await this.loader.event(accountId, run.signal, eventId);
       if (!isCurrent()) {
         return;
       }
       batch(() => {
         this.detailError.value = null;
         this.commitDetail(event, event ? null : eventId);
-        this.bridge.onEventResolved();
       });
     } catch (error) {
       if (!isCurrent()) {
@@ -675,8 +680,11 @@ export class CalendarStore {
     }
   }
 
-  private syncEventWindow(route: Route, targetMonth: string, accountId: string) {
-    const targetWindow = eventWindowForRoute(route);
+  private syncEventWindow(
+    targetWindow: EventWindow | null,
+    targetMonth: string,
+    accountId: string,
+  ) {
     if (!targetWindow) {
       this.abortEvents();
       return;
@@ -702,18 +710,20 @@ export class CalendarStore {
     if (!accountId || this.accountId !== accountId || this.bridge.isSessionBusy?.()) {
       return;
     }
-    const { event: _event, ...context } = route;
-    this.activeRoute = context;
-    const targetMonth = visibleMonthForRoute(route);
+    this.activeRoute = route;
+    const {
+      month: targetMonth,
+      eventWindow,
+      detailId: missingId,
+    } = this.loader.targets(route, calendarFormat.peek()?.weekStart);
     if (this.overviewMonth.peek() === targetMonth) {
       this.monthLane.abort();
     } else if (this.monthLane.pending !== targetMonth) {
       void this.loadMonth(targetMonth, accountId);
     }
 
-    this.syncEventWindow(route, targetMonth, accountId);
+    this.syncEventWindow(eventWindow, targetMonth, accountId);
 
-    const missingId = route.screen === 'event' && !route.event ? (route.eventId ?? null) : null;
     const currentDetailError = this.detailError.peek();
     if (!missingId) {
       this.detailLane.abort();

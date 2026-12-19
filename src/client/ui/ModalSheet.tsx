@@ -1,7 +1,7 @@
 import { cx } from '@linaria/core';
 import type { ComponentChildren, RefObject } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { blurTouchControl, isTouchInputMode } from './interactions.js';
+import { blurTouchControl, isTouchInputMode } from '../../browser/ui/interactions.js';
 import {
   ownsSheetBackdrop,
   isTopModalSheet,
@@ -10,7 +10,7 @@ import {
   unregisterModalSheet,
   updateModalSheetEscape,
 } from './modal-stack.js';
-import * as styles from './ModalSheet.styles.js';
+import { ModalBackdrop, modalRoot, modalRootTop, ModalSurface } from './ModalSheet.styles.js';
 import { useSheetSwipeDismiss } from './useSheetSwipeDismiss.js';
 
 const REDUCED_MOTION_MEDIA = '(prefers-reduced-motion: reduce)';
@@ -206,6 +206,10 @@ function useMountedSheetEffects({
       };
     }
 
+    // Clearing an ID via a JSX property leaves id="" in the DOM. An exiting
+    // sheet must surrender those identifiers before another sheet can open.
+    sheet?.removeAttribute('id');
+    sheet?.querySelectorAll('[id=""]').forEach((node) => node.removeAttribute('id'));
     const prev = previousFocusRef.current;
     previousFocusRef.current = null;
     unregisterModalSheet(id);
@@ -321,7 +325,7 @@ function MountedModalSheet({
 
   return (
     <div
-      class={cx(styles.modalRoot, layer === 'top' && styles.modalRootTop)}
+      class={cx(modalRoot, layer === 'top' && modalRootTop)}
       data-modal-root="true"
       data-shown={shown ? 'true' : 'false'}
       data-sheet-closing={open ? 'false' : 'true'}
@@ -329,8 +333,7 @@ function MountedModalSheet({
       data-backdrop-instant={backdropInstant ? 'true' : 'false'}
       inert={!open || !isTop}
     >
-      <div
-        class={styles.modalBackdrop}
+      <ModalBackdrop
         aria-hidden="true"
         onPointerDown={() => {
           backdropDownRef.current = dismissible;
@@ -343,19 +346,19 @@ function MountedModalSheet({
           }
         }}
       />
-      <div
+      <ModalSurface
         ref={resolvedRef}
-        id={id}
+        id={open ? id : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
+        aria-labelledby={open ? ariaLabelledBy : undefined}
         tabIndex={-1}
-        class={cx(styles.modalSurface, className, !open && 'closing')}
+        class={cx(className, !open && 'closing')}
         data-sheet-open={open ? 'true' : 'false'}
       >
         {children}
-      </div>
+      </ModalSurface>
     </div>
   );
 }

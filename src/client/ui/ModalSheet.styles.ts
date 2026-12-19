@@ -1,3 +1,5 @@
+import { DESKTOP_MEDIA, MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 
 export const modalRoot = css`
@@ -12,7 +14,7 @@ export const modalRoot = css`
     pointer-events: none;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -24,7 +26,7 @@ export const modalRootTop = css`
   z-index: 60;
 `;
 
-export const modalBackdrop = css`
+export const ModalBackdrop = styled.div`
   position: fixed;
   inset: 0;
   background: var(--dark-scrim, rgba(22, 37, 25, 0.34));
@@ -47,13 +49,13 @@ export const modalBackdrop = css`
     transition: none;
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     .${modalRoot}[data-sheet-closing='true'] & {
       transition: opacity 150ms ease-in;
     }
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     transition: opacity 260ms ease;
   }
 
@@ -62,7 +64,7 @@ export const modalBackdrop = css`
   }
 `;
 
-export const modalSurface = css`
+export const ModalSurface = styled.div`
   position: relative;
   z-index: 1;
   outline: none;
@@ -88,7 +90,7 @@ export const modalSurface = css`
     pointer-events: none;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     opacity: 1;
     transform: translate3d(0, 100%, 0);
     transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);

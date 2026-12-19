@@ -18,6 +18,7 @@ export function failCode(
   code: ApplicationCode,
   status = 400,
   headers?: Record<string, string>,
+  diagnostic: string = applicationErrors[code],
 ): never {
-  throw new HttpError(applicationErrors[code], status, headers, code);
+  throw new HttpError(diagnostic, status, headers, code);
 }

@@ -1,7 +1,8 @@
+import { allowPreviewEmail } from '../../core/preview.js';
 import { mailSender } from '../../../shared/mail-sender.js';
 import { z } from 'zod';
-import { failCode, fail } from '../../../shared/errors.js';
-import { timestamp } from '../../core/clock.js';
+import { failCode } from '../../../shared/errors.js';
+import { mailSecret } from '../../core/passwords.js';
 import { hash } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
 import { saveLocalEmailPreview } from '../../models/email-preview.js';
@@ -30,7 +31,7 @@ export async function sendAccountEmail(
   to: string,
   language: string,
   link: string,
-  kind: boolean | EmailCopyKind,
+  kind: EmailCopyKind,
 ): Promise<void> {
   const copy = emailCopy(language, kind);
   const text = `${copy.intro}\n\n${link}\n\n${copy.footer}`;
@@ -48,20 +49,27 @@ export async function sendAccountEmail(
 export async function sendIdentityMessage(
   request: Request,
   env: Env,
-  job: MailJob,
+  job: Pick<MailJob, 'language' | 'source_email' | 'email' | 'id'>,
   kind: 'approve_change' | 'approve_removal' | 'changed' | 'removed' | 'deleted',
   code?: string,
 ) {
   const copy = identityCopy(job.language, kind);
   const target = job.source_email ? `\n${job.source_email}` : '';
-  const text = code ? `${copy}${target}\n\n${code}` : copy;
+  const link =
+    kind === 'approve_change'
+      ? new URL(`/#change=${job.id}.${await mailSecret(env, job.id, 'change')}`, request.url).href
+      : null;
+  const text = code ? [copy + target, link, code].filter(Boolean).join('\n\n') : copy;
   const escaped = text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('\n', '<br>');
   const subject = code ? identityCopy(job.language, 'approval_subject') : copy;
-  await sendMessage(request, env, job.email, subject, text, `<p>${escaped}</p>`, job.id);
+  const html = link
+    ? escaped.replace(link, `<a href="${link}">${identityCopy(job.language, 'approve')}</a>`)
+    : escaped;
+  await sendMessage(request, env, job.email, subject, text, `<p>${html}</p>`, job.id);
 }
 
 async function sendMessage(
@@ -79,13 +87,13 @@ async function sendMessage(
       recipient: to,
       subject,
       text,
-      createdAt: timestamp(),
+      createdAt: Date.now(),
     });
     return;
   }
   const from = mailSender(env.EMAIL_FROM ?? '');
   if (!env.RESEND_API_KEY || !from) {
-    fail('Email delivery is not configured.', 503);
+    failCode('MAIL_UNAVAILABLE', 503);
   }
   const message: AccountMessage = {
     from,
@@ -126,4 +134,25 @@ async function sendWithResend(
     throw new Error('Email provider rejected the request.');
   }
   z.object({ id: z.string().uuid() }).parse(await response.json());
+}
+
+// Deletion has already committed. Never write the recipient to the outbox or preview.
+export async function confirmAccountDeletion(
+  request: Request,
+  env: Env,
+  recipient: { email: string; language: string } | undefined,
+) {
+  if (!recipient || localMail(request, env) || !allowPreviewEmail(env, recipient.email)) {
+    return;
+  }
+  try {
+    await sendIdentityMessage(
+      request,
+      env,
+      { ...recipient, id: crypto.randomUUID(), source_email: null },
+      'deleted',
+    );
+  } catch {
+    console.warn('Account deletion confirmation failed');
+  }
 }

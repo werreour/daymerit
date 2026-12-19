@@ -1,107 +1,71 @@
 import { cx } from '@linaria/core';
 import type { ComponentChildren, RefObject } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 import { LocalizedText, t } from '../i18n/register.js';
 import type { AgentConfig, AssistantId } from './agents.js';
 import { Disclosure } from './Disclosure.js';
-import { guideCopy } from './guide.styles.js';
-import * as styles from './GuideSteps.styles.js';
+import {
+  assistantOpen,
+  GuideCodeBlock,
+  GuideCodeCopy,
+  GuideCodeHeader,
+  GuideFieldCopy,
+  GuideFields,
+  GuideFieldValue,
+  GuideMenu,
+  GuidePrompt,
+  guideStep,
+  guideStepContent,
+  StepsContainer,
+  stepNumber,
+} from './GuideSteps.styles.js';
 
 export interface GuideStepsProps {
   id: AssistantId;
   agent: AgentConfig;
   serverUrl: string;
   openIndex: number;
-  stepCopied: boolean;
+  urlInputRef: RefObject<HTMLInputElement | null>;
   stepsRef: RefObject<HTMLDivElement | null>;
   onSelectStep: (index: number) => void;
-  onCopyUrl: () => void;
 }
 
-type StepContentProps = Pick<
-  GuideStepsProps,
-  'id' | 'agent' | 'serverUrl' | 'stepCopied' | 'onCopyUrl'
->;
+type StepContentProps = Pick<GuideStepsProps, 'id' | 'agent' | 'serverUrl' | 'urlInputRef'>;
 
 function CopyableCode({ label, code }: { label: string; code: string }) {
-  const [copied, setCopied] = useState(false);
   const codeRef = useRef<HTMLElement>(null);
-  const generationRef = useRef(0);
-
-  useLayoutEffect(() => {
-    generationRef.current += 1;
-    setCopied(false);
-  }, [code]);
-
-  useEffect(
-    () => () => {
-      generationRef.current += 1;
-    },
-    [],
-  );
-
-  const copyCode = async () => {
-    const generation = generationRef.current;
-    try {
-      await navigator.clipboard.writeText(code);
-      if (generation === generationRef.current) {
-        setCopied(true);
-      }
-    } catch {
-      if (generation === generationRef.current && codeRef.current) {
-        const selection = window.getSelection();
-        if (selection) {
-          const range = document.createRange();
-          range.selectNodeContents(codeRef.current);
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
-      }
-    }
-  };
 
   return (
-    <div class={styles.guideCodeBlock}>
-      <div class={styles.guideCodeHeader}>
+    <GuideCodeBlock>
+      <GuideCodeHeader>
         <span>{label}</span>
-        <button
-          type="button"
-          class={cx(guideCopy, styles.guideCodeCopy)}
-          aria-label={t('Copy: {label}', { label })}
-          onClick={() => {
-            void copyCode();
-          }}
-        >
-          {copied ? t('Copied') : t('Copy')}
-        </button>
-      </div>
+        <GuideCodeCopy text={code} fallbackRef={codeRef} label={label} />
+      </GuideCodeHeader>
       <pre>
         <code ref={codeRef}>{code}</code>
       </pre>
-    </div>
+    </GuideCodeBlock>
   );
 }
 
-function ConnectionFields({ id, agent, serverUrl, stepCopied, onCopyUrl }: StepContentProps) {
+function ConnectionFields({ id, agent, serverUrl, urlInputRef }: StepContentProps) {
   const showAuth = id !== 'grok';
   const showTransport = id === 'other';
   return (
     <>
-      <dl class={styles.guideFields}>
+      <GuideFields>
         <dt>Name</dt>
         <dd>Daymerit</dd>
         <dt>Server URL</dt>
-        <dd class={styles.guideFieldValue}>
+        <GuideFieldValue>
           <span>{serverUrl}</span>
-          <button
-            type="button"
-            class={cx(guideCopy, styles.guideFieldCopy)}
-            aria-label={t('Copy: {label}', { label: t('Connection URL') })}
-            onClick={onCopyUrl}
-          >
-            {stepCopied ? t('Copied') : t('Copy')}
-          </button>
-        </dd>
+          <GuideFieldCopy
+            text={serverUrl}
+            fallbackRef={urlInputRef}
+            scope={id}
+            label={t('Connection URL')}
+          />
+        </GuideFieldValue>
         {showTransport && (
           <>
             <dt>{t('Transport')}</dt>
@@ -114,7 +78,7 @@ function ConnectionFields({ id, agent, serverUrl, stepCopied, onCopyUrl }: StepC
             <dd>OAuth</dd>
           </>
         )}
-      </dl>
+      </GuideFields>
       {showAuth && <p>{t('If asked, choose Automatic registration (DCR).')}</p>}
       <p>{t('No API key, client ID or client secret is needed.')}</p>
       {agent.create && (
@@ -134,9 +98,7 @@ function TestStepBody({ enable, combinedLead }: { enable: string; combinedLead?:
     <>
       <p>{t(enable)}</p>
       {!combinedLead && <p>{t('Start a new chat and try:')}</p>}
-      <blockquote class={styles.guidePrompt}>
-        {t('Use Daymerit to show my events for today.')}
-      </blockquote>
+      <GuidePrompt>{t('Use Daymerit to show my events for today.')}</GuidePrompt>
       <p>
         {t(
           'The assistant should show your events, or say there are none. Manage or disconnect it in Connections → AI connections.',
@@ -268,10 +230,10 @@ function webStepEntries(content: StepContentProps): [string, ComponentChildren][
       'Add Daymerit',
       <>
         <p>{t('On the web, open this menu:')}</p>
-        {agent.menu && <p class={styles.guideMenu}>{agent.menu}</p>}
+        {agent.menu && <GuideMenu>{agent.menu}</GuideMenu>}
         {agent.url && (
           <a
-            class={cx(styles.assistantOpen, 'assistant-open')}
+            class={cx(assistantOpen, 'assistant-open')}
             href={agent.url}
             target="_blank"
             rel="noopener noreferrer"
@@ -299,17 +261,17 @@ function stepEntries(content: StepContentProps): [string, ComponentChildren][] {
 
 export function GuideSteps({ openIndex, stepsRef, onSelectStep, ...content }: GuideStepsProps) {
   return (
-    <div ref={stepsRef} class={styles.guideSteps}>
+    <StepsContainer ref={stepsRef}>
       {stepEntries(content).map(([title, body], index) => (
         <Disclosure
           key={`${content.id}-${index}`}
-          className={cx(styles.guideStep, 'guide-step')}
-          contentClassName={styles.guideStepContent}
+          className={cx(guideStep, 'guide-step')}
+          contentClassName={guideStepContent}
           open={openIndex === index}
           onToggle={(open) => onSelectStep(open ? index : -1)}
           summary={
             <>
-              <span class={styles.stepNumber} aria-hidden="true">
+              <span class={stepNumber} aria-hidden="true">
                 {index + 1}
               </span>
               <span>{t(title)}</span>
@@ -319,6 +281,6 @@ export function GuideSteps({ openIndex, stepsRef, onSelectStep, ...content }: Gu
           {body}
         </Disclosure>
       ))}
-    </div>
+    </StepsContainer>
   );
 }

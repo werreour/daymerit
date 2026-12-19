@@ -1,3 +1,4 @@
+import { INFO } from './support/origins.js';
 import { expect, test } from '@playwright/test';
 import { deriveClientHash } from '../../src/shared/password-kdf.js';
 import { z } from 'zod';
@@ -51,18 +52,21 @@ test('preview adapter keeps immutable redirects and bounds streamed request bodi
   request,
   baseURL,
 }) => {
-  const redirect = await request.get('/connect.html', { maxRedirects: 0 });
+  for (const path of [
+    '/connect',
+    '/connect.html',
+    '/connect-page.js',
+    '/landing',
+    '/landing.js',
+    '/landing.html',
+  ]) {
+    const retired = await request.get(path, { maxRedirects: 0 });
+    expect(retired.status(), path).toBe(404);
+  }
+  const redirect = await request.get(`${INFO}/terms.html`, { maxRedirects: 0 });
   expect(redirect.status()).toBe(308);
-  expect(redirect.headers().location).toBe(`${baseURL}/connect`);
-  expect(
-    redirect
-      .headersArray()
-      .some(
-        (header) =>
-          header.name.toLowerCase() === 'set-cookie' &&
-          header.value.startsWith('daymerit_preview='),
-      ),
-  ).toBe(true);
+  expect(redirect.headers().location).toBe(`${INFO}/terms`);
+  expect(redirect.headers()['set-cookie']).toBeUndefined();
   const oversized = await request.post('/api/auth/password-init', {
     headers: { Origin: baseURL! },
     data: { email: `${'a'.repeat(200_000)}@example.test` },

@@ -1,21 +1,7 @@
-import { signupStatements } from '../../models/campaign.js';
-import { userBrowserSessionsWhere } from '../../models/sessions.js';
+import { userRequestsWhere } from '../../models/sessions.js';
 import { allowPreviewEmail } from '../../core/preview.js';
 import { notificationStatement } from '../../models/mail.js';
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
+import { and, eq, exists, gt, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import {
   EMAIL_CHALLENGE_PURPOSES,
   type EmailChallengePurpose,
@@ -23,30 +9,29 @@ import {
 import { publicOrigin } from '../../../shared/config.js';
 import { failCode } from '../../../shared/errors.js';
 import { text } from '../../../shared/schemas.js';
-import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
 import { passwordSalt, randomSecret } from '../../core/passwords.js';
 import type { EmailAccount, Env } from '../../core/types.js';
 import { listLocalEmailPreview } from '../../models/email-preview.js';
-import { findTelegramIdForUser } from '../../models/linking.js';
 import { database, prepareSql } from '../../models/orm/client.js';
 import {
   accountEmails,
   browserSessions,
+  authRequests,
   emailChallenges,
+  mailJobs,
   oauthCodes,
   oauthGrants,
   shortcutTokens,
   users,
 } from '../../models/orm/schema.js';
-import { emptyGuide } from '../../models/users.js';
+import { newAccountStatements } from '../../models/users.js';
 import { localMail, sendAccountEmail } from './mail.js';
 
 export { listLocalEmailPreview };
 
 const RESET_CHALLENGE_SECONDS = 1800;
 const VERIFY_CHALLENGE_SECONDS = 86400;
-const PRUNE_BATCH_SIZE = 100;
 
 export interface Challenge {
   visit_digest?: string | null;
@@ -131,17 +116,6 @@ export function emailValue(value: unknown, env?: Env): string {
   return email;
 }
 
-// Synchronous builder using covering email_challenges_expiry index + rowid delete.
-export function buildPruneExpiredChallengesQuery(db: ReturnType<typeof database>, now: number) {
-  const expired = db
-    .select({ rowid: sql`rowid` })
-    .from(emailChallenges)
-    .where(lte(emailChallenges.expires_at, now))
-    .orderBy(asc(emailChallenges.expires_at))
-    .limit(PRUNE_BATCH_SIZE);
-  return db.delete(emailChallenges).where(inArray(sql`rowid`, expired));
-}
-
 export async function deliver(
   request: Request,
   env: Env,
@@ -150,6 +124,8 @@ export async function deliver(
   language: string,
   userId: string | null,
   job?: {
+    id: string;
+    attempt: number;
     visit_digest?: string | null;
     token: string;
     created_at: number;
@@ -157,28 +133,50 @@ export async function deliver(
   },
 ): Promise<void> {
   const token = job?.token ?? randomSecret();
-  const now = timestamp();
+  const now = Date.now();
   const digest = await hash(token);
   const ttl = purpose === 'reset' ? RESET_CHALLENGE_SECONDS : VERIFY_CHALLENGE_SECONDS;
   const db = database(env);
-  await db.batch([
-    buildPruneExpiredChallengesQuery(db, now),
-    db
-      .insert(emailChallenges)
-      .values({
-        hash: digest,
-        visit_digest: purpose === 'register' ? (job?.visit_digest ?? null) : null,
-        source_email: job?.source_email ?? null,
-        purpose,
-        email,
-        user_id: userId,
-        language,
-        expires_at: (job?.created_at ?? now) + ttl,
-        created_at: now,
-        password_salt: passwordSalt(),
-      })
-      .onConflictDoNothing(),
-  ]);
+  const values = {
+    hash: digest,
+    visit_digest: purpose === 'register' ? (job?.visit_digest ?? null) : null,
+    source_email: job?.source_email ?? null,
+    purpose,
+    email,
+    user_id: userId,
+    language,
+    expires_at: (job?.created_at ?? now) + ttl * 1000,
+    created_at: now,
+    password_salt: passwordSalt(),
+  };
+  // Recheck the claimed envelope in the same statement that stores its secret.
+  const insert = job
+    ? db.insert(emailChallenges).select((qb) =>
+        qb
+          .select({
+            visit_digest: sql<string | null>`${values.visit_digest}`.as('visit_digest'),
+            source_email: mailJobs.source_email,
+            hash: sql<string>`${digest}`.as('hash'),
+            purpose: sql<string>`${purpose}`.as('purpose'),
+            email: mailJobs.email,
+            user_id: mailJobs.user_id,
+            language: mailJobs.language,
+            expires_at: sql<number>`${values.expires_at}`.as('expires_at'),
+            created_at: sql<number>`${now}`.as('created_at'),
+            used_at: sql<null>`NULL`.as('used_at'),
+            password_salt: sql<string>`${values.password_salt}`.as('password_salt'),
+          })
+          .from(mailJobs)
+          .where(
+            and(
+              eq(mailJobs.id, job.id),
+              eq(mailJobs.attempts, job.attempt),
+              gt(mailJobs.expires_at, now),
+            ),
+          ),
+      )
+    : db.insert(emailChallenges).values(values);
+  await insert.onConflictDoNothing().run();
   if (job) {
     const active = await findActiveChallenge(env, token);
     if (
@@ -213,7 +211,7 @@ export async function findActiveChallenge(env: Env, token: string): Promise<Chal
       and(
         eq(emailChallenges.hash, digest),
         isNull(emailChallenges.used_at),
-        gt(emailChallenges.expires_at, timestamp()),
+        gt(emailChallenges.expires_at, Date.now()),
       ),
     )
     .get();
@@ -255,11 +253,6 @@ export async function findAccountEmailByUserId(
   return row ?? null;
 }
 
-export async function hasLinkedTelegram(env: Env, userId: string): Promise<boolean> {
-  const telegramId = await findTelegramIdForUser(env, userId);
-  return Boolean(telegramId);
-}
-
 export function registrationStatements(
   env: Env,
   challenge: Challenge,
@@ -270,20 +263,7 @@ export function registrationStatements(
 ): D1PreparedStatement[] {
   const active = activeChallengeGuard(database(env), challenge.hash, now);
   return [
-    prepareSql(
-      env,
-      sql`INSERT INTO users(id, language,terms_accepted) SELECT ${userId}, ${challenge.language},1 WHERE ${active}`,
-    ),
-    ...signupStatements(env, challenge.visit_digest),
-    prepareSql(env, sql`INSERT INTO user_revisions(user_id) SELECT ${userId} WHERE ${active}`),
-    prepareSql(
-      env,
-      sql`
-        INSERT INTO user_rubrics(user_id, document)
-        SELECT ${userId}, ${JSON.stringify(emptyGuide)}
-        WHERE ${active}
-      `,
-    ),
+    ...newAccountStatements(env, userId, challenge.language, challenge.visit_digest, active),
     ...attachmentStatements(env, challenge, userId, digest, salt, now),
   ];
 }
@@ -358,7 +338,6 @@ export function recoveryStatements(
   digest: string,
   salt: string,
   now: number,
-  legacyOnly = false,
 ): D1PreparedStatement[] {
   const db = database(env);
   const active = activeChallengeGuard(db, challenge.hash, now);
@@ -370,9 +349,6 @@ export function recoveryStatements(
     userExists,
     active,
   ];
-  if (legacyOnly) {
-    emailFilters.push(eq(accountEmails.password_scheme, 'legacy-scrypt'));
-  }
   return [
     prepareSql(
       env,
@@ -388,9 +364,13 @@ export function recoveryStatements(
     ),
     prepareSql(
       env,
+      db.delete(authRequests).where(and(userRequestsWhere(db, userId), userExists, owned, active)),
+    ),
+    prepareSql(
+      env,
       db
         .delete(browserSessions)
-        .where(and(userBrowserSessionsWhere(db, userId), userExists, owned, active)),
+        .where(and(eq(browserSessions.user_id, userId), userExists, owned, active)),
     ),
     prepareSql(
       env,
@@ -449,48 +429,28 @@ export function changeEmailStatements(
   digest: string,
   salt: string,
   now: number,
-  preservePassword: boolean,
+
   noticeId: string,
 ): D1PreparedStatement[] {
   const db = database(env);
   const active = activeChallengeGuard(db, challenge.hash, now);
   const userExists = userExistsGuard(db, userId);
   const owned = ownedAccountProofGuard(db, userId, challenge.email, digest, salt);
-  const update = preservePassword
-    ? db
-        .update(accountEmails)
-        .set({ email: challenge.email, verified_at: now })
-        .where(
-          and(
-            eq(accountEmails.user_id, userId),
-            eq(accountEmails.email, currentEmail.email),
-            isNotNull(accountEmails.verified_at),
-            eq(accountEmails.password_scheme, 'pbkdf2-hmac-v1'),
-            eq(accountEmails.password_hash, digest),
-            eq(accountEmails.salt, salt),
-            userExists,
-            active,
-          ),
-        )
-    : db
-        .update(accountEmails)
-        .set({
-          email: challenge.email,
-          password_hash: digest,
-          salt,
-          verified_at: now,
-          password_scheme: 'pbkdf2-hmac-v1',
-        })
-        .where(
-          and(
-            eq(accountEmails.user_id, userId),
-            eq(accountEmails.email, currentEmail.email),
-            isNotNull(accountEmails.verified_at),
-            eq(accountEmails.password_scheme, 'legacy-scrypt'),
-            userExists,
-            active,
-          ),
-        );
+  const update = db
+    .update(accountEmails)
+    .set({ email: challenge.email, verified_at: now })
+    .where(
+      and(
+        eq(accountEmails.user_id, userId),
+        eq(accountEmails.email, currentEmail.email),
+        isNotNull(accountEmails.verified_at),
+        eq(accountEmails.password_scheme, 'pbkdf2-hmac-v1'),
+        eq(accountEmails.password_hash, digest),
+        eq(accountEmails.salt, salt),
+        userExists,
+        active,
+      ),
+    );
   return [
     prepareSql(env, update),
     notificationStatement(
@@ -521,6 +481,7 @@ export function changeEmailStatements(
 
 export function consumeChallengeStatement(
   env: Env,
+  userId: string,
   challengeHash: string,
   now: number,
 ): D1PreparedStatement {
@@ -528,7 +489,7 @@ export function consumeChallengeStatement(
     env,
     database(env)
       .update(emailChallenges)
-      .set({ used_at: now, visit_digest: null })
+      .set({ used_at: now, user_id: userId, visit_digest: null })
       .where(
         and(
           eq(emailChallenges.hash, challengeHash),

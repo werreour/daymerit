@@ -1,19 +1,23 @@
-import { sql } from 'drizzle-orm';
+import { admitMetric } from './metric-limits.js';
+import { insertWhen } from './orm/insert-when.js';
+import { databaseNow } from './orm/dates.js';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { campaignVisit } from '../../shared/campaign.js';
 import { hash } from '../core/crypto.js';
 import type { Env } from '../core/types.js';
-import { statsOwner } from './usage.js';
-import { prepareSql } from './orm/client.js';
+import { collectUsage } from './usage.js';
+import { dailyCampaigns as campaigns, campaignVisits as visits } from './orm/schema.js';
+import { database, prepareSql } from './orm/client.js';
 
 export async function visitDigest(env: Env, input: unknown) {
   const parsed = campaignVisit.safeParse(input);
-  if (!statsOwner(env) || !parsed.success) {
+  if (!collectUsage(env) || !parsed.success) {
     return null;
   }
   return hash(`visit:${parsed.data.tag}:${parsed.data.visit}`);
 }
 
-export async function countVisit(env: Env, input: unknown) {
+export async function countVisit(env: Env, input: unknown, ip?: string) {
   const visit = campaignVisit.safeParse(input);
   if (!visit.success) {
     return;
@@ -23,33 +27,56 @@ export async function countVisit(env: Env, input: unknown) {
     return;
   }
   const { tag } = visit.data;
+  if (ip) {
+    const allowed = await admitMetric(env, 'campaign', tag, ip);
+    if (!allowed) {
+      return;
+    }
+  }
   // At most 100 label rows per UTC day. Stay below the daily receipt cleanup capacity.
-  await prepareSql(
-    env,
-    sql`
- INSERT INTO campaign_visits(digest,tag,expires_at)
- SELECT ${digest},${tag},unixepoch()+86400
- WHERE (SELECT coalesce(sum(views),0)<100000 AND (count(*)<100 OR max(tag=${tag})=1)
-        FROM daily_campaigns WHERE day=CURRENT_DATE)
- ON CONFLICT(digest) DO NOTHING`,
-  ).run();
+  const db = database(env);
+  const available = db
+    .select({
+      allowed: sql`coalesce(sum(${campaigns.views}),0)<100000 AND (count(*)<100 OR max(${campaigns.tag}=${tag})=1)`,
+    })
+    .from(campaigns)
+    .where(eq(campaigns.day, sql`CURRENT_DATE`));
+  const insert = insertWhen(
+    visits,
+    { digest, tag, expires_at: sql`${databaseNow}+86400000` },
+    sql`${available}`,
+  );
+  await db.run(sql`${insert} ON CONFLICT(digest) DO NOTHING`);
 }
 
 // Only consume a visit after a newly inserted user, in that same transaction.
 // Expired, replayed and fabricated references cannot create conversions.
 export function signupStatements(env: Env, digest?: string | null) {
-  if (!digest || !statsOwner(env)) {
+  if (!digest || !collectUsage(env)) {
     return [];
   }
+  const db = database(env);
+  const visit = db
+    .select({ day: visits.day, tag: visits.tag })
+    .from(visits)
+    .where(
+      and(eq(visits.digest, digest), eq(visits.converted, 0), gt(visits.expires_at, databaseNow)),
+    );
+  const changed = sql`changes()=1`;
   return [
     prepareSql(
       env,
-      sql`UPDATE daily_campaigns SET signups=signups+1
- WHERE changes()=1 AND (day,tag)=(SELECT day,tag FROM campaign_visits WHERE digest=${digest} AND converted=0 AND expires_at>unixepoch())`,
+      db
+        .update(campaigns)
+        .set({ signups: sql`${campaigns.signups}+1` })
+        .where(and(changed, sql`(${campaigns.day},${campaigns.tag})=${visit}`)),
     ),
     prepareSql(
       env,
-      sql`UPDATE campaign_visits SET converted=1 WHERE digest=${digest} AND changes()=1`,
+      db
+        .update(visits)
+        .set({ converted: 1 })
+        .where(and(eq(visits.digest, digest), changed)),
     ),
   ];
 }

@@ -1,11 +1,21 @@
-import { cx } from '@linaria/core';
+import { Icon } from '../ui/IconLibrary.js';
+import { SheetHandle, SheetClose } from '../ui/SheetControls.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getLanguage, t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore } from '../stores/index.js';
-import { dialogActions, icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
+import { DialogActions } from '../ui/controls.styles.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { capitalize, format, iso } from './model.js';
-import * as styles from './MonthPickerDialog.styles.js';
+import {
+  MonthFields,
+  monthPickerDialog,
+  MonthPickerHeading,
+  MonthPickerHeadingRow,
+  optionHighlighted,
+  SelectField,
+  SelectOptions,
+  SelectTrigger,
+} from './MonthPickerDialog.styles.js';
 
 interface MonthOption {
   value: string;
@@ -85,9 +95,8 @@ function MonthOptionsList({
   }, [listOpen, highlighted]);
 
   return (
-    <div
+    <SelectOptions
       ref={listRef}
-      class={styles.selectOptions}
       id="month-options"
       role="listbox"
       aria-labelledby="month-label"
@@ -99,7 +108,7 @@ function MonthOptionsList({
           id={`month-option-${index}`}
           role="option"
           aria-selected={option.value === selectedValue ? 'true' : 'false'}
-          class={index === highlighted ? styles.optionHighlighted : undefined}
+          class={index === highlighted ? optionHighlighted : undefined}
           onPointerDown={(event) => {
             if (event.pointerType === 'mouse' && event.button === 0) {
               event.preventDefault();
@@ -110,7 +119,7 @@ function MonthOptionsList({
           {option.label}
         </div>
       ))}
-    </div>
+    </SelectOptions>
   );
 }
 
@@ -158,15 +167,14 @@ function MonthSelectField({
     options.find(({ value }) => value === selectedValue)?.label ?? t('No entries yet');
 
   return (
-    <div ref={selectRef} class={styles.selectField} id="month-select">
+    <SelectField ref={selectRef} id="month-select">
       <label id="month-label" htmlFor="month-trigger">
         {t('Month and year')}
       </label>
       <input id="month-input" type="hidden" value={selectedValue} />
-      <button
+      <SelectTrigger
         ref={triggerRef}
         type="button"
-        class={styles.selectTrigger}
         id="month-trigger"
         role="combobox"
         aria-labelledby="month-label"
@@ -191,10 +199,8 @@ function MonthSelectField({
         }
       >
         <span id="month-value">{selectedLabel}</span>
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-down" />
-        </svg>
-      </button>
+        <Icon name="down" />
+      </SelectTrigger>
       <MonthOptionsList
         options={options}
         selectedValue={selectedValue}
@@ -202,7 +208,7 @@ function MonthSelectField({
         highlighted={highlighted}
         onChoose={chooseAndFocus}
       />
-    </div>
+    </SelectField>
   );
 }
 
@@ -306,24 +312,16 @@ function MonthPickerForm({
 }) {
   return (
     <form method="dialog" id="month-form" onSubmit={onSubmit}>
-      <div class={styles.monthPickerHeading} data-sheet-handle="">
-        <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
-        <div class={styles.monthPickerHeadingRow}>
+      <MonthPickerHeading data-sheet-handle="">
+        <SheetHandle />
+        <MonthPickerHeadingRow>
           <h2 id="month-picker-title" data-sheet-handle="">
             {t('Choose a month')}
           </h2>
-          <button
-            type="button"
-            id="month-picker-close"
-            class={cx(iconButton, styles.monthPickerClose)}
-            aria-label={t('Close')}
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-      </div>
-      <div class={styles.monthFields}>
+          <SheetClose id="month-picker-close" onClose={onClose} />
+        </MonthPickerHeadingRow>
+      </MonthPickerHeading>
+      <MonthFields>
         <MonthSelectField
           options={options}
           selectedValue={selectedValue}
@@ -334,15 +332,15 @@ function MonthPickerForm({
           onHighlight={onHighlight}
           onChoose={onChoose}
         />
-      </div>
-      <div class={dialogActions}>
+      </MonthFields>
+      <DialogActions>
         <button type="submit" value="cancel" formNoValidate>
           {t('Cancel')}
         </button>
         <button type="submit" value="apply" disabled={!options.length}>
           {t('Open')}
         </button>
-      </div>
+      </DialogActions>
     </form>
   );
 }
@@ -424,7 +422,7 @@ export function MonthPickerDialog() {
       immediate={Boolean(oauthRequest)}
       swipeEnabled={!listOpen}
       useCloseWatcher
-      className={styles.monthPickerDialog}
+      className={monthPickerDialog}
       ariaLabelledBy="month-picker-title"
       resetKey={accountId ?? 'signed-out'}
       onDismiss={handleClose}

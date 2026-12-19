@@ -1,16 +1,34 @@
+import { DISMISSED_STORAGE_KEY, TOUR_SEEN_STORAGE_KEY } from '../stores/guide-storage.js';
+import { Icon } from '../ui/IconLibrary.js';
 import { cx } from '@linaria/core';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Profile } from '../api/account.js';
 import { t } from '../i18n/register.js';
-import { icon } from '../ui/controls.styles.js';
 import { ExampleButtons, type TourExample } from './FirstDayExamples.js';
-import * as styles from './FirstDayGuide.styles.js';
+import {
+  ConnectorButton,
+  ConnectorButtonCopy,
+  ConnectorList,
+  DismissButton,
+  Eyebrow,
+  GuideAside,
+  HeaderCopy,
+  HeaderRow,
+  HighlightActions,
+  HighlightCard,
+  HighlightChip,
+  highlightChipActive,
+  HighlightTabs,
+  Intro,
+  previewLink,
+  Section,
+  SectionLabel,
+  Title,
+} from './FirstDayGuide.styles.js';
 import type { ConnectChannel } from './model.js';
 
 export type OnboardingHighlight = 'review' | 'rubric' | 'connections' | 'finish';
 
-const DISMISSED_STORAGE_KEY = 'ritm-first-day-dismissed';
-const TOUR_SEEN_STORAGE_KEY = 'ritm-first-day-tour-seen';
 const MAX_STORED_ACCOUNTS = 20;
 
 function readStoredAccounts(key: string): string[] {
@@ -237,32 +255,29 @@ function ConnectorStep({
   connectedMessengers,
 }: Pick<FirstDayGuideProps, 'onOpenChannel' | 'connectedMessengers'>) {
   return (
-    <div id="first-day-connectors" class={styles.section}>
-      <p class={styles.sectionLabel}>{t('1. Connect a channel')}</p>
-      <div class={styles.connectorList}>
+    <Section id="first-day-connectors">
+      <SectionLabel>{t('1. Connect a channel')}</SectionLabel>
+      <ConnectorList>
         {CONNECTOR_OPTIONS.map((option) => (
-          <button
+          <ConnectorButton
             key={option.id}
             type="button"
             id={option.buttonId}
-            class={styles.connectorButton}
             onClick={() => onOpenChannel(option.id)}
           >
-            <span class={styles.connectorButtonCopy}>
+            <ConnectorButtonCopy>
               <strong>{t(option.title)}</strong>
               <small>
                 {connectedMessengers && option.id === 'messengers'
                   ? `${connectedMessengers} · ${t('Connected')}`
                   : option.subtitle}
               </small>
-            </span>
-            <svg class={icon} aria-hidden="true">
-              <use href="#icon-next" />
-            </svg>
-          </button>
+            </ConnectorButtonCopy>
+            <Icon name="next" />
+          </ConnectorButton>
         ))}
-      </div>
-    </div>
+      </ConnectorList>
+    </Section>
   );
 }
 
@@ -276,39 +291,39 @@ function FeatureTourStep({
   const current =
     HIGHLIGHT_OPTIONS.find((item) => item.id === activeHighlight) ?? HIGHLIGHT_OPTIONS[0];
   return (
-    <div id="first-day-highlights" class={styles.section}>
-      <p class={styles.sectionLabel}>{t('2. Explore key views')}</p>
-      <div class={styles.highlightTabs}>
+    <Section id="first-day-highlights">
+      <SectionLabel>{t('2. Explore key views')}</SectionLabel>
+      <HighlightTabs>
         {HIGHLIGHT_OPTIONS.map((option) => {
           const active = option.id === activeHighlight;
           return (
-            <button
+            <HighlightChip
               key={option.id}
               type="button"
               id={`first-day-highlight-${option.id}`}
-              class={cx(styles.highlightChip, active && styles.highlightChipActive)}
+              class={cx(active && highlightChipActive)}
               aria-pressed={active ? 'true' : 'false'}
               onClick={() => onSelectHighlight(option.id)}
             >
               {t(option.label)}
-            </button>
+            </HighlightChip>
           );
         })}
-      </div>
+      </HighlightTabs>
       {current && (
-        <div class={styles.highlightCard}>
+        <HighlightCard>
           <p>{t(current.body)}</p>
-          <div class={styles.highlightActions}>
+          <HighlightActions>
             <ExampleButtons
               inGuide
               examples={current.examples}
-              buttonClass={styles.previewLink}
+              buttonClass={previewLink}
               onSelect={(example) => onSelectHighlight(current.id, example)}
             />
-          </div>
-        </div>
+          </HighlightActions>
+        </HighlightCard>
       )}
-    </div>
+    </Section>
   );
 }
 
@@ -328,34 +343,31 @@ export function FirstDayGuide({
   onDismiss,
 }: FirstDayGuideProps) {
   return (
-    <aside id="first-day-guide" class={styles.guideAside} aria-labelledby="first-day-title">
-      <div class={styles.headerRow}>
-        <div class={styles.headerCopy}>
-          <span class={styles.eyebrow}>{t('First day')}</span>
-          <h2 id="first-day-title" class={styles.title}>
-            {t('Nothing logged yet')}
-          </h2>
-        </div>
+    <GuideAside id="first-day-guide" aria-labelledby="first-day-title">
+      <HeaderRow>
+        <HeaderCopy>
+          <Eyebrow>{t('First day')}</Eyebrow>
+          <Title id="first-day-title">{t('Nothing logged yet')}</Title>
+        </HeaderCopy>
         {onDismiss && (
-          <button
+          <DismissButton
             id="first-day-dismiss"
             type="button"
-            class={styles.dismissButton}
             aria-label={t('Close')}
             title={t('Close')}
             onClick={onDismiss}
           >
             ×
-          </button>
+          </DismissButton>
         )}
-      </div>
-      <p class={styles.intro}>
+      </HeaderRow>
+      <Intro>
         {t(
           'Log activities in a messenger, with Siri, or in your AI assistant — Daymerit scores and adds them to your calendar.',
         )}
-      </p>
+      </Intro>
       <ConnectorStep onOpenChannel={onOpenChannel} connectedMessengers={connectedMessengers} />
       <FeatureTourStep activeHighlight={activeHighlight} onSelectHighlight={onSelectHighlight} />
-    </aside>
+    </GuideAside>
   );
 }

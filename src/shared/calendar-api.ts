@@ -1,12 +1,11 @@
 import { addDays, startOfWeek, clippedCivilIso, isCivilMonth, monthBounds } from './civil-date.js';
 import type { WeekStart } from './calendar-format.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import { encodeCursor, decodeCursor, MAX_CURSOR_LENGTH } from './cursor.js';
 import { eventFields, eventInput } from './schemas.js';
 
 export const CALENDAR_PAGE_DEFAULT_LIMIT = 50;
 export const CALENDAR_PAGE_MAX_LIMIT = 100;
-export const MAX_EVENT_CURSOR_LENGTH = MAX_CURSOR_LENGTH;
 
 export const isoDateSchema = eventFields.date;
 export const calendarMonthSchema = z.string().refine(isCivilMonth, 'Invalid month.');
@@ -36,7 +35,7 @@ export function decodeEventCursor(value: string): EventCursorKey | null {
 export const eventCursorSchema = z
   .string()
   .min(1)
-  .max(MAX_EVENT_CURSOR_LENGTH)
+  .max(MAX_CURSOR_LENGTH)
   .refine((value) => decodeEventCursor(value) !== null, { message: 'Invalid cursor.' });
 
 export const activityRecordSchema = eventInput.extend({
@@ -47,7 +46,7 @@ export const activityRecordSchema = eventInput.extend({
   updated_at: z.string(),
 });
 
-export const calendarDaySummarySchema = z.object({
+const calendarDaySummarySchema = z.object({
   date: isoDateSchema,
   points: z.int(),
   count: z.int().positive(),

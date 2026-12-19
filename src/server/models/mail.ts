@@ -1,42 +1,58 @@
-import { and, eq, gt, inArray, lte, lt, sql, type SQL } from 'drizzle-orm';
-import { timestamp } from '../core/clock.js';
+import { insertWhen } from './orm/insert-when.js';
+import { and, eq, exists, gt, gte, isNotNull, inArray, lte, lt, sql, type SQL } from 'drizzle-orm';
+import { RECENT_AUTH_MS } from '../core/session.js';
 import { queueGeneration } from '../core/preview.js';
 import type { Env } from '../core/types.js';
 import { database, prepareSql } from './orm/client.js';
-import { identityApprovals, mailJobs } from './orm/schema.js';
+import {
+  accountEmails,
+  browserSessions,
+  identityApprovals,
+  mailJobs,
+  users,
+} from './orm/schema.js';
 
 export type MailJob = typeof mailJobs.$inferSelect;
-const NOTICE_TTL = 48 * 3600;
+const NOTICE_TTL = 48 * 3_600_000;
 // Delays of 5, 10, 20, ... minutes capped at 4 hours put attempt 17 at ~45 hours.
 const NOTICE_ATTEMPTS = 17;
 const REQUEST_ATTEMPTS = 3;
-const noticeKinds: MailJob['kind'][] = ['changed', 'removed', 'deleted'];
+const noticeKinds: MailJob['kind'][] = ['changed', 'removed'];
 const isNotice = inArray(mailJobs.kind, noticeKinds);
 const withinBudget = lt(
   mailJobs.attempts,
   sql`CASE WHEN ${isNotice} THEN ${NOTICE_ATTEMPTS} ELSE ${REQUEST_ATTEMPTS} END`,
 );
 
-// Called within the corresponding account mutation batch. No user ID or session
-// reference survives deletion, only the one-use delivery envelope.
+// Keep ordinary notices retryable and owned even after an email is removed.
 export function notificationStatement(
   env: Env,
   id: string,
   userId: string,
-  notice: 'removed' | 'deleted' | { changedFrom: string },
+  notice: 'removed' | { changedFrom: string },
   guard: SQL = sql`1`,
 ) {
-  const now = timestamp();
-  // The change batch has already replaced a.email by the time this insert runs.
-  const kind = typeof notice === 'string' ? notice : 'changed';
-  const recipient = typeof notice === 'string' ? sql`a.email` : notice.changedFrom;
+  const now = Date.now();
+  // The change batch has already replaced the address when this runs.
+  const removal = typeof notice === 'string';
+  const source = sql`${users} JOIN ${accountEmails} ON ${eq(accountEmails.user_id, users.id)}`;
   return prepareSql(
     env,
-    sql`
-  INSERT INTO mail_jobs(id,kind,email,language,generation,created_at,expires_at)
-  SELECT ${id},${kind},${recipient},u.language,${queueGeneration(env)},${now},${now + NOTICE_TTL}
-  FROM users u JOIN account_emails a ON a.user_id=u.id
-  WHERE u.id=${userId} AND ${guard}`,
+    insertWhen(
+      mailJobs,
+      {
+        id,
+        kind: removal ? notice : 'changed',
+        email: removal ? sql`${accountEmails.email}` : notice.changedFrom,
+        language: sql`${users.language}`,
+        user_id: userId,
+        generation: queueGeneration(env),
+        created_at: now,
+        expires_at: now + NOTICE_TTL,
+      },
+      and(eq(users.id, userId), guard)!,
+      source,
+    ),
   );
 }
 
@@ -44,15 +60,15 @@ export function activeMailApproval(env: Env, id: string) {
   return database(env)
     .select()
     .from(identityApprovals)
-    .where(and(eq(identityApprovals.id, id), gt(identityApprovals.expires_at, timestamp())))
+    .where(and(eq(identityApprovals.id, id), gt(identityApprovals.expires_at, Date.now())))
     .get();
 }
 export async function claimMailJob(env: Env, id: string, generation: string) {
   const db = database(env);
-  const now = timestamp();
+  const now = Date.now();
   const job = await db
     .update(mailJobs)
-    .set({ attempts: sql`attempts + 1`, lease_until: now + 30 })
+    .set({ attempts: sql`${mailJobs.attempts} + 1`, lease_until: now + 30_000 })
     .where(
       and(
         eq(mailJobs.id, id),
@@ -96,7 +112,7 @@ export async function settleMailJob(env: Env, job: MailJob, failed: boolean) {
   );
   if (failed && noticeKinds.includes(job.kind)) {
     const delay = Math.min(300 * 2 ** (job.attempts - 1), 4 * 3600);
-    const retryAt = timestamp() + delay;
+    const retryAt = Date.now() + delay * 1000;
     if (job.attempts < NOTICE_ATTEMPTS && retryAt < job.expires_at) {
       await db.update(mailJobs).set({ dispatched: 0, lease_until: retryAt }).where(owned);
       return 'deferred';
@@ -113,17 +129,22 @@ export async function insertMailJob(
     Partial<Pick<MailJob, 'id' | 'source_email' | 'user_id' | 'visit_digest'>>,
 ) {
   const id = input.id ?? crypto.randomUUID();
-  const now = timestamp();
-  await database(env)
-    .insert(mailJobs)
-    .values({
-      ...input,
-      dispatched: 1,
-      id,
-      generation: queueGeneration(env),
-      created_at: now,
-      expires_at: now + 600,
-    });
+  const now = Date.now();
+  const db = database(env);
+  const owner = db
+    .select({ id: accountEmails.user_id })
+    .from(accountEmails)
+    .where(eq(accountEmails.email, input.email));
+  await db.insert(mailJobs).values({
+    ...input,
+    user_id:
+      input.kind === 'register' || input.kind === 'reset' ? sql`${owner}` : (input.user_id ?? null),
+    dispatched: 1,
+    id,
+    generation: queueGeneration(env),
+    created_at: now,
+    expires_at: now + 600_000,
+  });
   return id;
 }
 export function cancelMailJob(env: Env, id: string) {
@@ -152,49 +173,70 @@ export async function recordApprovedChange(
   },
 ) {
   const id = crypto.randomUUID();
-  const now = timestamp();
+  const now = Date.now();
 
-  const consume = env.DB.prepare(
-    `DELETE FROM identity_approvals WHERE id=? AND cookie_hash=? AND user_id=? AND email=? AND target=?
-    AND expires_at>? AND EXISTS(SELECT 1 FROM account_emails WHERE user_id=? AND email=?)`,
-  ).bind(
-    change.challenge,
-    change.cookieHash,
-    change.userId,
-    change.source,
-    change.email,
-    now,
-    change.userId,
-    change.source,
+  const db = database(env);
+  const a = identityApprovals;
+  const source = db
+    .select({ one: sql`1` })
+    .from(accountEmails)
+    .where(
+      and(
+        eq(accountEmails.user_id, change.userId),
+        eq(accountEmails.email, change.source),
+        isNotNull(accountEmails.verified_at),
+      ),
+    );
+  const recent = db
+    .select({ one: sql`1` })
+    .from(browserSessions)
+    .where(
+      and(
+        eq(browserSessions.cookie_hash, change.cookieHash),
+        eq(browserSessions.user_id, change.userId),
+        gt(browserSessions.expires_at, now),
+        gte(browserSessions.approved_at, now - RECENT_AUTH_MS),
+      ),
+    );
+  const consume = prepareSql(
+    env,
+    db
+      .delete(a)
+      .where(
+        and(
+          eq(a.id, change.challenge),
+          eq(a.cookie_hash, change.cookieHash),
+          eq(a.user_id, change.userId),
+          eq(a.email, change.source),
+          eq(a.target, change.email),
+          gt(a.expires_at, now),
+          exists(source),
+          exists(recent),
+        ),
+      ),
   );
-  const record = env.DB.prepare(
-    `
-    INSERT INTO mail_jobs(id,kind,email,language,user_id,source_email,generation,created_at,expires_at)
-    SELECT ?,'change_email',?,?,?,?,?,?,? WHERE changes()=1 RETURNING id`,
-  ).bind(
-    id,
-    change.email,
-    change.language,
-    change.userId,
-    change.source,
-    queueGeneration(env),
-    now,
-    now + 600,
+  const job = insertWhen(
+    mailJobs,
+    {
+      id,
+      kind: 'change_email',
+      email: change.email,
+      language: change.language,
+      user_id: change.userId,
+      source_email: change.source,
+      generation: queueGeneration(env),
+      created_at: now,
+      expires_at: now + 600_000,
+    },
+    sql`changes()=1`,
   );
+  const record = prepareSql(env, sql`${job} RETURNING id`);
   const [, inserted] = await env.DB.batch([consume, record]);
   return inserted?.results.length ? id : null;
 }
 export async function pendingMailJobs(env: Env) {
   const db = database(env);
-  const now = timestamp();
-  await env.DB.batch([
-    env.DB.prepare(
-      'DELETE FROM identity_approvals WHERE id IN (SELECT id FROM identity_approvals WHERE expires_at<=? ORDER BY expires_at LIMIT 500)',
-    ).bind(now),
-    env.DB.prepare(
-      'DELETE FROM mail_jobs WHERE id IN (SELECT id FROM mail_jobs WHERE expires_at<=? ORDER BY expires_at LIMIT 500)',
-    ).bind(now),
-  ]);
+  const now = Date.now();
   return db
     .select({ id: mailJobs.id })
     .from(mailJobs)

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_DOCS_SITE_URL } from '../../src/shared/config.js';
+import { DEFAULT_DOCS_SITE_URL, infoOrigin } from '../../src/shared/config.js';
 import type { Target } from './worker-config.js';
 
 // Only fixed operator guidance belongs here. Keep service responses and secret values private.
@@ -90,12 +90,37 @@ export function siteSettings(env: NodeJS.ProcessEnv, target: Target, origin: str
   if (
     target === 'preview' &&
     env[shortcut] &&
-    env[shortcut]?.trim().toLowerCase() === env.APPLE_SHORTCUT_URL?.trim().toLowerCase()
+    env[shortcut].trim().toLowerCase() === env.APPLE_SHORTCUT_URL?.trim().toLowerCase()
   ) {
     throw new ReleaseError('Preview cannot reuse the production Apple Shortcut.');
   }
+  const production = env.PUBLIC_URL || origin;
+  const info = infoOrigin(origin, target === 'preview' ? env.PREVIEW_INFO_URL : env.INFO_URL);
+  const stats = env.STATS_URL
+    ? setting(httpsOrigin, 'STATS_URL', env)
+    : `https://stats.${new URL(production).hostname}`;
+  if (origin.startsWith('https://') && !new URL(production).hostname.startsWith('preview.')) {
+    const preview = targetOrigin('preview', { PUBLIC_URL: production });
+    const domains = [
+      production,
+      preview,
+      stats,
+      infoOrigin(production, env.INFO_URL),
+      infoOrigin(preview, env.PREVIEW_INFO_URL),
+    ];
+    if (
+      domains.some((domain) => !httpsOrigin.safeParse(domain).success) ||
+      new Set(domains).size !== domains.length
+    ) {
+      throw new ReleaseError(
+        'Use distinct HTTPS origins for the app, site, preview and dashboard.',
+      );
+    }
+  }
   return {
     PUBLIC_URL: origin,
+    INFO_URL: info,
+    STATS_URL: stats,
     SUPPORT_EMAIL: setting(z.email(), 'SUPPORT_EMAIL', env),
     DOCS_SITE_URL: env.DOCS_SITE_URL
       ? setting(httpsOrigin, 'DOCS_SITE_URL', env)

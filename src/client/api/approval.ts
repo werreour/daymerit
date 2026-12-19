@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { z } from 'zod';
+import * as z from 'zod';
 import { validDiscordUrl } from '../../shared/discord-auth.js';
 import { validWhatsAppUrl } from '../../shared/whatsapp-auth.js';
 
@@ -11,6 +11,7 @@ export const promptSchema = z.discriminatedUnion('channel', [
   }),
   z.object({
     channel: z.literal('email'),
+    change: z.boolean().optional(),
     account: z.string(),
     challenge: z.string().uuid(),
     expiresAt: z.number().optional(),
@@ -48,42 +49,54 @@ export interface Approval {
   signal: AbortSignal;
 }
 
-export const pendingApproval = signal<Approval | null>(null);
+export class ApprovalCoordinator {
+  readonly pending = signal<Approval | null>(null);
+  private lifetime = new AbortController();
 
-export function promptForApproval(
-  challenge: Challenge,
-  parent?: AbortSignal,
-  verifyEmail?: VerifyEmail,
-): Promise<void> {
-  parent?.throwIfAborted();
-  pendingApproval.peek()?.cancel();
-  return new Promise((resolve, reject) => {
-    const controller = new AbortController();
-    const clear = () => {
-      parent?.removeEventListener('abort', cancel);
-      controller.abort();
-      pendingApproval.value = null;
-    };
-    const cancel = () => {
-      if (controller.signal.aborted) {
-        return;
-      }
-      clear();
-      reject(new DOMException('Action cancelled.', 'AbortError'));
-    };
-    parent?.addEventListener('abort', cancel, { once: true });
-    pendingApproval.value = {
-      challenge,
-      signal: controller.signal,
-      cancel,
-      verifyEmail,
-      complete() {
+  reset() {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+  }
+
+  scope(signal?: AbortSignal) {
+    return signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+  }
+
+  prompt(challenge: Challenge, parent?: AbortSignal, verifyEmail?: VerifyEmail): Promise<void> {
+    parent = this.scope(parent);
+    parent.throwIfAborted();
+    this.pending.peek()?.cancel();
+    return new Promise((resolve, reject) => {
+      const controller = new AbortController();
+      const clear = () => {
+        parent.removeEventListener('abort', cancel);
+        controller.abort();
+        this.pending.value = null;
+      };
+      const cancel = () => {
         if (controller.signal.aborted) {
           return;
         }
         clear();
-        resolve();
-      },
-    };
-  });
+        reject(new DOMException('Action cancelled.', 'AbortError'));
+      };
+      parent.addEventListener('abort', cancel, { once: true });
+      this.pending.value = {
+        challenge,
+        signal: controller.signal,
+        cancel,
+        verifyEmail,
+        complete() {
+          if (controller.signal.aborted) {
+            return;
+          }
+          clear();
+          resolve();
+        },
+      };
+    });
+  }
 }
+
+export const accountApprovals = new ApprovalCoordinator();
+export const pendingApproval = accountApprovals.pending;

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import deleteConfirmationPhrases from './i18n/account-delete-phrases.json' with { type: 'json' };
 import { SUPPORTED_LANGUAGES, normalizeLanguage, type LanguageCode } from './i18n/languages.js';
 
@@ -15,13 +15,9 @@ export type EmailChallengePurpose = (typeof EMAIL_CHALLENGE_PURPOSES)[number];
 export const ACCOUNT_DELETE_CONFIRMATION_PHRASES: Readonly<Record<LanguageCode, string>> =
   Object.freeze(deleteConfirmationPhrases);
 
-const normalizedDeletePhrases: ReadonlySet<string> = new Set([
-  ...SUPPORTED_LANGUAGES.map((code) =>
-    ACCOUNT_DELETE_CONFIRMATION_PHRASES[code].trim().toLowerCase(),
-  ),
-  // An open tab may still show the previous Portuguese phrase during a release.
-  'eliminar a minha conta',
-]);
+const normalizedDeletePhrases: ReadonlySet<string> = new Set(
+  SUPPORTED_LANGUAGES.map((code) => ACCOUNT_DELETE_CONFIRMATION_PHRASES[code].trim().toLowerCase()),
+);
 
 export function accountDeleteConfirmationPhrase(language: unknown = 'en'): string {
   return ACCOUNT_DELETE_CONFIRMATION_PHRASES[normalizeLanguage(language)];
@@ -30,6 +26,12 @@ export function accountDeleteConfirmationPhrase(language: unknown = 'en'): strin
 export function isValidAccountDeleteConfirmation(value: string): boolean {
   return normalizedDeletePhrases.has(value.trim().toLowerCase());
 }
+
+export const pendingChangeRequestSchema = z.strictObject({ challenge: z.uuid() });
+export const pendingChangeSchema = z.object({
+  target: z.string().min(1).max(254),
+  expiresAt: z.int(),
+});
 
 export const emailChangeRequestSchema = z.strictObject({
   email: z.string().max(254),
@@ -53,7 +55,4 @@ export const deleteAccountResponseSchema = z.object({
   ok: z.literal(true),
 });
 
-export type EmailChangeRequest = z.infer<typeof emailChangeRequestSchema>;
-export type DeleteAccountRequest = z.infer<typeof deleteAccountRequestSchema>;
-export type EmailInspectResponse = z.infer<typeof emailInspectResponseSchema>;
 export type DeleteAccountResponse = z.infer<typeof deleteAccountResponseSchema>;

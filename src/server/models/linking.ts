@@ -1,4 +1,6 @@
-import { mergeGuard } from './bot-links.js';
+import { accountCleanup } from './account-cleanup.js';
+import { RECENT_AUTH_MS } from '../core/session.js';
+import { linkEmailMatches, mergeGuard } from './bot-links.js';
 import { messengerFor, type Messenger } from '../core/messenger.js';
 import { notificationStatement } from './mail.js';
 import {
@@ -6,44 +8,44 @@ import {
   eq,
   exists,
   gt,
+  gte,
+  inArray,
   isNotNull,
   isNull,
-  lte,
   ne,
   notExists,
   or,
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { unionAll } from 'drizzle-orm/sqlite-core';
 import { database, prepareSql } from './orm/client.js';
 import {
   accountEmails,
   botThreads,
   botTurns,
   browserSessions,
+  authRequests,
   emailChallenges,
   events,
+  legacyMcpTokens,
+  identityApprovals,
   linkedAccounts,
   oauthCodes,
   oauthGrants,
-  userRevisions,
   userRubrics,
   users,
-  userTargets,
   shortcutTokens,
 } from './orm/schema.js';
-import { timestamp } from '../core/clock.js';
 import type { Env } from '../core/types.js';
 
 function approvedLinkWhere(requestHash: string, telegramId: string, userId: string) {
   return and(
-    eq(browserSessions.request_hash, requestHash),
-    eq(browserSessions.purpose, 'link'),
-    eq(browserSessions.telegram_user_id, telegramId),
-    eq(browserSessions.auth_method, messengerFor(telegramId)),
-    eq(browserSessions.status, 'approved'),
-    eq(browserSessions.user_id, userId),
+    eq(authRequests.request_hash, requestHash),
+    eq(authRequests.purpose, 'link'),
+    eq(authRequests.sender_id, telegramId),
+    eq(authRequests.provider, messengerFor(telegramId)),
+    eq(authRequests.status, 'approved'),
+    eq(authRequests.user_id, userId),
   );
 }
 
@@ -57,11 +59,11 @@ function approvedAdoptionGuard(
   return exists(
     db
       .select({ one: sql`1` })
-      .from(browserSessions)
+      .from(authRequests)
       .where(
         and(
           approvedLinkWhere(requestHash, telegramId, telegramOwnerId),
-          eq(browserSessions.target_user_id, emptyTargetUserId),
+          eq(authRequests.target_user_id, emptyTargetUserId),
         ),
       ),
   );
@@ -104,7 +106,7 @@ function insertTelegramLinkQuery(
           provider_id: sql<string>`${telegramId}`.as('provider_id'),
           user_id: sql<string>`${userId}`.as('user_id'),
         })
-        .from(browserSessions)
+        .from(authRequests)
         .where(approvedLinkWhere(requestHash, telegramId, userId)),
     )
     .onConflictDoNothing({ target: [linkedAccounts.provider, linkedAccounts.provider_id] });
@@ -115,15 +117,6 @@ export async function hasAccountEmail(env: Env, userId: string): Promise<boolean
     .select({ user_id: accountEmails.user_id })
     .from(accountEmails)
     .where(eq(accountEmails.user_id, userId))
-    .get();
-  return Boolean(row);
-}
-
-export async function isEmailTaken(env: Env, email: string): Promise<boolean> {
-  const row = await database(env)
-    .select({ user_id: accountEmails.user_id })
-    .from(accountEmails)
-    .where(eq(accountEmails.email, email))
     .get();
   return Boolean(row);
 }
@@ -145,19 +138,46 @@ export async function deleteTelegramLink(
   channel: Messenger = 'telegram',
 ): Promise<boolean> {
   const db = database(env);
-  const now = timestamp();
-  const proof = sql`EXISTS(SELECT 1 FROM browser_sessions p
-    JOIN linked_accounts l ON l.provider=${channel} AND p.auth_method=l.provider AND l.provider_id=p.telegram_user_id AND l.user_id=p.user_id
-    JOIN account_emails a ON a.user_id=p.user_id
-    JOIN browser_sessions b ON b.cookie_hash=${session} AND b.user_id=p.user_id
-    WHERE p.request_hash=${challenge} AND p.purpose='unlink' AND p.status='approved'
-    AND p.user_id=${userId} AND p.pending_until>${now} AND json_extract(p.metadata,'$.session')=${session}
-    AND a.verified_at IS NOT NULL AND b.status='approved' AND b.expires_at>${now})`;
-  const [unlinked] = await db.batch([
+  const now = Date.now();
+  const proof = exists(
     db
-      .delete(linkedAccounts)
-      .where(and(eq(linkedAccounts.provider, channel), eq(linkedAccounts.user_id, userId), proof))
-      .returning({ id: linkedAccounts.provider_id }),
+      .select({ one: sql`1` })
+      .from(authRequests)
+      .innerJoin(
+        linkedAccounts,
+        and(
+          eq(linkedAccounts.provider, channel),
+          eq(authRequests.provider, linkedAccounts.provider),
+          eq(linkedAccounts.provider_id, authRequests.sender_id),
+          eq(linkedAccounts.user_id, authRequests.user_id),
+        ),
+      )
+      .innerJoin(accountEmails, eq(accountEmails.user_id, authRequests.user_id))
+      .innerJoin(
+        browserSessions,
+        and(
+          eq(browserSessions.cookie_hash, session),
+          eq(browserSessions.user_id, authRequests.user_id),
+        ),
+      )
+      .where(
+        and(
+          eq(authRequests.request_hash, challenge),
+          eq(authRequests.purpose, 'unlink'),
+          eq(authRequests.status, 'approved'),
+          eq(authRequests.user_id, userId),
+          gt(authRequests.pending_until, now),
+          eq(authRequests.session_hash, session),
+          isNotNull(accountEmails.verified_at),
+          eq(browserSessions.application, 'app'),
+          gte(browserSessions.approved_at, now - RECENT_AUTH_MS),
+          gt(browserSessions.expires_at, now),
+        ),
+      ),
+  );
+  const link = and(eq(linkedAccounts.provider, channel), eq(linkedAccounts.user_id, userId));
+  const [unlinked] = await db.batch([
+    db.delete(linkedAccounts).where(and(link, proof)).returning({ id: linkedAccounts.provider_id }),
     db
       .delete(browserSessions)
       .where(
@@ -167,15 +187,18 @@ export async function deleteTelegramLink(
           sql`changes() = 1`,
         ),
       ),
-    db
-      .delete(browserSessions)
-      .where(
-        and(
-          eq(browserSessions.target_user_id, userId),
-          sql`purpose IN ('reauth','unlink')`,
-          sql`NOT EXISTS(SELECT 1 FROM linked_accounts WHERE user_id=${userId} AND provider=${channel})`,
+    db.delete(authRequests).where(
+      and(
+        eq(authRequests.target_user_id, userId),
+        inArray(authRequests.purpose, ['reauth', 'unlink']),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(linkedAccounts)
+            .where(link),
         ),
       ),
+    ),
   ]);
   return unlinked.length > 0;
 }
@@ -189,13 +212,41 @@ export async function deleteAccountEmail(
 ): Promise<boolean> {
   const db = database(env);
   // Deleting the address consumes the approval through the removal trigger.
-  const now = timestamp();
-  const guard = sql`EXISTS (SELECT 1 FROM account_emails e
-    JOIN identity_approvals p ON p.user_id=e.user_id AND p.email=e.email AND p.target IS NULL
-      AND p.id=${challenge} AND p.cookie_hash=${currentSessionCookieHash} AND p.expires_at>${now}
-    JOIN linked_accounts l ON l.user_id=e.user_id AND l.provider=${channel}
-    JOIN browser_sessions b ON b.user_id=e.user_id AND b.cookie_hash=${currentSessionCookieHash}
-    WHERE e.user_id=${userId} AND e.email=${email} AND b.status='approved' AND b.expires_at>${now})`;
+  const now = Date.now();
+  const a = identityApprovals;
+  const guard = exists(
+    db
+      .select({ one: sql`1` })
+      .from(accountEmails)
+      .innerJoin(a, and(eq(a.user_id, accountEmails.user_id), eq(a.email, accountEmails.email)))
+      .innerJoin(
+        linkedAccounts,
+        and(
+          eq(linkedAccounts.user_id, accountEmails.user_id),
+          eq(linkedAccounts.provider, channel),
+        ),
+      )
+      .innerJoin(
+        browserSessions,
+        and(
+          eq(browserSessions.user_id, accountEmails.user_id),
+          eq(browserSessions.cookie_hash, currentSessionCookieHash),
+        ),
+      )
+      .where(
+        and(
+          eq(accountEmails.user_id, userId),
+          eq(accountEmails.email, email),
+          isNull(a.target),
+          eq(a.id, challenge),
+          eq(a.cookie_hash, currentSessionCookieHash),
+          gt(a.expires_at, now),
+          eq(browserSessions.application, 'app'),
+          gte(browserSessions.approved_at, now - RECENT_AUTH_MS),
+          gt(browserSessions.expires_at, now),
+        ),
+      ),
+  );
   const results = await env.DB.batch([
     notificationStatement(env, noticeId, userId, 'removed', guard),
     prepareSql(
@@ -276,63 +327,12 @@ export async function canAdoptEmptyAccount(
   telegramOwnerId: string,
 ): Promise<boolean> {
   const db = database(env);
-  const [userEvents, userTurns, userThreads, activeGrants, settingsOrLinks, ownerEmails] =
-    await db.batch([
-      db.select({ id: events.id }).from(events).where(eq(events.user_id, emptyUserId)).limit(1),
-      db
-        .select({ id: botTurns.id })
-        .from(botTurns)
-        .where(eq(botTurns.user_id, emptyUserId))
-        .limit(1),
-      db
-        .select({ id: botThreads.id })
-        .from(botThreads)
-        .where(eq(botThreads.user_id, emptyUserId))
-        .limit(1),
-      db
-        .select({ id: oauthGrants.id })
-        .from(oauthGrants)
-        .where(and(eq(oauthGrants.user_id, emptyUserId), eq(oauthGrants.revoked, 0)))
-        .limit(1),
-      // D1 allows five terms per compound SELECT. Add future checks to the batch.
-      unionAll(
-        db
-          .select({ user_id: users.id })
-          .from(users)
-          .where(and(eq(users.id, emptyUserId), eq(users.service, true))),
-        db
-          .select({ user_id: linkedAccounts.user_id })
-          .from(linkedAccounts)
-          .where(eq(linkedAccounts.user_id, emptyUserId)),
-        db
-          .select({ user_id: shortcutTokens.user_id })
-          .from(shortcutTokens)
-          .where(eq(shortcutTokens.user_id, emptyUserId)),
-        db
-          .select({ user_id: userRubrics.user_id })
-          .from(userRubrics)
-          .where(and(eq(userRubrics.user_id, emptyUserId), gt(userRubrics.version, 1))),
-        db
-          .select({ user_id: userTargets.user_id })
-          .from(userTargets)
-          .where(eq(userTargets.user_id, emptyUserId)),
-      ),
-      db
-        .select({ user_id: accountEmails.user_id })
-        .from(accountEmails)
-        .where(eq(accountEmails.user_id, telegramOwnerId))
-        .limit(1),
-    ]);
-  if (
-    userEvents.length > 0 ||
-    userTurns.length > 0 ||
-    userThreads.length > 0 ||
-    activeGrants.length > 0 ||
-    settingsOrLinks.length > 0
-  ) {
-    return false;
-  }
-  return ownerEmails.length === 0;
+  const eligible = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, emptyUserId), webAccountAdoptable(db, emptyUserId, telegramOwnerId)))
+    .get();
+  return Boolean(eligible);
 }
 
 export async function approveDirectTelegramLink(
@@ -342,37 +342,61 @@ export async function approveDirectTelegramLink(
   telegramId: string,
 ): Promise<void> {
   const db = database(env);
-  const now = timestamp();
+  const now = Date.now();
   const noConflict = noConflictingTelegramLink(db, telegramId, targetUserId);
   await db.batch([
     db
-      .update(browserSessions)
+      .update(authRequests)
       .set({ status: 'approved', approved_at: now, user_id: targetUserId })
       .where(
         and(
-          eq(browserSessions.request_hash, requestHash),
-          eq(browserSessions.purpose, 'link'),
-          eq(browserSessions.target_user_id, targetUserId),
-          eq(browserSessions.telegram_user_id, telegramId),
-          eq(browserSessions.auth_method, messengerFor(telegramId)),
-          eq(browserSessions.status, 'pending'),
-          gt(browserSessions.pending_until, now),
+          eq(authRequests.request_hash, requestHash),
+          eq(authRequests.purpose, 'link'),
+          eq(authRequests.target_user_id, targetUserId),
+          eq(authRequests.sender_id, telegramId),
+          eq(authRequests.provider, messengerFor(telegramId)),
+          eq(authRequests.status, 'pending'),
+          gt(authRequests.pending_until, now),
           noConflict,
-          sql`json_extract(metadata,'$.mergeOwner') IS NULL`,
+          linkEmailMatches(db, targetUserId),
+          isNull(authRequests.merge_owner),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(browserSessions)
+              .where(
+                and(
+                  eq(browserSessions.cookie_hash, authRequests.session_hash),
+                  eq(browserSessions.user_id, targetUserId),
+                  eq(browserSessions.application, 'app'),
+                  gt(browserSessions.expires_at, now),
+                ),
+              ),
+          ),
         ),
       ),
     insertTelegramLinkQuery(db, requestHash, telegramId, targetUserId),
   ]);
 }
 
-function emptyTargetAccountGuards(db: ReturnType<typeof database>, telegramOwnerId: string) {
+function webAccountAdoptable(
+  db: ReturnType<typeof database>,
+  target: string,
+  telegramOwnerId: string,
+) {
   return and(
-    ne(browserSessions.target_user_id, telegramOwnerId),
+    sql`${target}<>${telegramOwnerId}`,
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(users)
+        .where(and(eq(users.id, target), eq(users.service, false), isNull(users.target_period))),
+    ),
     notExists(
       db
         .select({ one: sql`1` })
         .from(linkedAccounts)
-        .where(and(eq(linkedAccounts.user_id, browserSessions.target_user_id))),
+        .where(and(eq(linkedAccounts.user_id, target))),
     ),
     notExists(
       db
@@ -384,47 +408,37 @@ function emptyTargetAccountGuards(db: ReturnType<typeof database>, telegramOwner
       db
         .select({ one: sql`1` })
         .from(shortcutTokens)
-        .where(eq(shortcutTokens.user_id, browserSessions.target_user_id)),
+        .where(eq(shortcutTokens.user_id, target)),
     ),
     notExists(
       db
         .select({ one: sql`1` })
         .from(events)
-        .where(eq(events.user_id, browserSessions.target_user_id)),
+        .where(eq(events.user_id, target)),
     ),
     notExists(
       db
         .select({ one: sql`1` })
         .from(botTurns)
-        .where(eq(botTurns.user_id, browserSessions.target_user_id)),
+        .where(eq(botTurns.user_id, target)),
     ),
     notExists(
       db
         .select({ one: sql`1` })
         .from(botThreads)
-        .where(eq(botThreads.user_id, browserSessions.target_user_id)),
+        .where(eq(botThreads.user_id, target)),
     ),
     notExists(
       db
         .select({ one: sql`1` })
         .from(oauthGrants)
-        .where(
-          and(eq(oauthGrants.user_id, browserSessions.target_user_id), eq(oauthGrants.revoked, 0)),
-        ),
+        .where(and(eq(oauthGrants.user_id, target), eq(oauthGrants.revoked, 0))),
     ),
     notExists(
       db
         .select({ one: sql`1` })
         .from(userRubrics)
-        .where(
-          and(eq(userRubrics.user_id, browserSessions.target_user_id), gt(userRubrics.version, 1)),
-        ),
-    ),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(userTargets)
-        .where(eq(userTargets.user_id, browserSessions.target_user_id)),
+        .where(and(eq(userRubrics.user_id, target), gt(userRubrics.version, 1))),
     ),
   );
 }
@@ -490,70 +504,43 @@ function orphanAccountRemovableGuard(
     notExists(
       db
         .select({ one: sql`1` })
-        .from(userTargets)
-        .where(eq(userTargets.user_id, emptyTargetUserId)),
+        .from(users)
+        .where(and(eq(users.id, emptyTargetUserId), isNotNull(users.target_period))),
     ),
-    sql`NOT EXISTS (SELECT 1 FROM mcp_tokens WHERE user_id = ${emptyTargetUserId})`,
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(legacyMcpTokens)
+        .where(eq(legacyMcpTokens.user_id, emptyTargetUserId)),
+    ),
   );
 }
 
-// Synchronous helper: returns un-awaited Drizzle builders for a single atomic db.batch().
-function buildAdoptionCleanupQueries(
+async function buildAdoptionCleanupQueries(
   db: ReturnType<typeof database>,
   requestHash: string,
   emptyTargetUserId: string,
   telegramOwnerId: string,
-  now: number,
   approved: SQL,
 ) {
   const removable = orphanAccountRemovableGuard(db, emptyTargetUserId, telegramOwnerId, approved);
-  const noRubric = notExists(
-    db
-      .select({ one: sql`1` })
-      .from(userRubrics)
-      .where(eq(userRubrics.user_id, emptyTargetUserId)),
-  );
-  const noRevision = notExists(
-    db
-      .select({ one: sql`1` })
-      .from(userRevisions)
-      .where(eq(userRevisions.user_id, emptyTargetUserId)),
-  );
   return [
+    // Even when a revoked grant keeps the old account row, its pending
+    // credentials must never survive a successful transfer.
+    db.delete(oauthCodes).where(and(eq(oauthCodes.user_id, emptyTargetUserId), approved)),
+    db.delete(emailChallenges).where(and(eq(emailChallenges.user_id, emptyTargetUserId), approved)),
     db
-      .update(oauthCodes)
-      .set({ used: 1 })
-      .where(and(eq(oauthCodes.user_id, emptyTargetUserId), eq(oauthCodes.used, 0), approved)),
-    db
-      .update(emailChallenges)
-      .set({ used_at: now })
+      .delete(authRequests)
       .where(
         and(
-          eq(emailChallenges.user_id, emptyTargetUserId),
-          isNull(emailChallenges.used_at),
+          eq(authRequests.target_user_id, emptyTargetUserId),
+          eq(authRequests.purpose, 'link'),
+          eq(authRequests.status, 'pending'),
+          ne(authRequests.request_hash, requestHash),
           approved,
         ),
       ),
-    db
-      .delete(browserSessions)
-      .where(
-        and(
-          eq(browserSessions.target_user_id, emptyTargetUserId),
-          eq(browserSessions.purpose, 'link'),
-          eq(browserSessions.status, 'pending'),
-          ne(browserSessions.request_hash, requestHash),
-          approved,
-        ),
-      ),
-    db
-      .delete(userRubrics)
-      .where(
-        and(eq(userRubrics.user_id, emptyTargetUserId), lte(userRubrics.version, 1), removable),
-      ),
-    db
-      .delete(userRevisions)
-      .where(and(eq(userRevisions.user_id, emptyTargetUserId), noRubric, removable)),
-    db.delete(users).where(and(eq(users.id, emptyTargetUserId), noRubric, noRevision, removable)),
+    ...(await accountCleanup(db, emptyTargetUserId, removable!)),
   ] as const;
 }
 
@@ -569,7 +556,7 @@ export async function approveEmptyAccountAdoption(
     return;
   }
   const db = database(env);
-  const now = timestamp();
+  const now = Date.now();
   const noConflict = noConflictingTelegramLink(db, telegramId, telegramOwnerId);
   const approved = approvedAdoptionGuard(
     db,
@@ -578,29 +565,28 @@ export async function approveEmptyAccountAdoption(
     telegramOwnerId,
     emptyTargetUserId,
   );
-  const cleanup = buildAdoptionCleanupQueries(
+  const cleanup = await buildAdoptionCleanupQueries(
     db,
     requestHash,
     emptyTargetUserId,
     telegramOwnerId,
-    now,
     approved,
   );
   await db.batch([
     db
-      .update(browserSessions)
+      .update(authRequests)
       .set({ status: 'approved', approved_at: now, user_id: telegramOwnerId })
       .where(
         and(
-          eq(browserSessions.request_hash, requestHash),
-          eq(browserSessions.purpose, 'link'),
-          eq(browserSessions.target_user_id, emptyTargetUserId),
-          eq(browserSessions.telegram_user_id, telegramId),
-          eq(browserSessions.auth_method, messengerFor(telegramId)),
-          eq(browserSessions.status, 'pending'),
-          gt(browserSessions.pending_until, now),
+          eq(authRequests.request_hash, requestHash),
+          eq(authRequests.purpose, 'link'),
+          eq(authRequests.target_user_id, emptyTargetUserId),
+          eq(authRequests.sender_id, telegramId),
+          eq(authRequests.provider, messengerFor(telegramId)),
+          eq(authRequests.status, 'pending'),
+          gt(authRequests.pending_until, now),
           mergeGuard(db, telegramOwnerId, telegramId, emptyTargetUserId, 'keepBot', proof),
-          emptyTargetAccountGuards(db, telegramOwnerId),
+          webAccountAdoptable(db, emptyTargetUserId, telegramOwnerId),
           noConflict,
         ),
       ),
@@ -624,24 +610,24 @@ export async function isTelegramLinkApproved(
   canonicalUserId: string,
 ): Promise<boolean> {
   const row = await database(env)
-    .select({ user_id: browserSessions.user_id })
-    .from(browserSessions)
+    .select({ user_id: authRequests.user_id })
+    .from(authRequests)
     .innerJoin(
       linkedAccounts,
       and(
         eq(linkedAccounts.provider, messengerFor(telegramId)),
         eq(linkedAccounts.provider_id, telegramId),
-        eq(linkedAccounts.user_id, browserSessions.user_id),
+        eq(linkedAccounts.user_id, authRequests.user_id),
       ),
     )
     .where(
       and(
-        eq(browserSessions.request_hash, requestHash),
-        eq(browserSessions.purpose, 'link'),
-        eq(browserSessions.telegram_user_id, telegramId),
-        eq(browserSessions.auth_method, messengerFor(telegramId)),
-        eq(browserSessions.status, 'approved'),
-        eq(browserSessions.user_id, canonicalUserId),
+        eq(authRequests.request_hash, requestHash),
+        eq(authRequests.purpose, 'link'),
+        eq(authRequests.sender_id, telegramId),
+        eq(authRequests.provider, messengerFor(telegramId)),
+        eq(authRequests.status, 'approved'),
+        eq(authRequests.user_id, canonicalUserId),
       ),
     )
     .get();

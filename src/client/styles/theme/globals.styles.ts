@@ -1,3 +1,4 @@
+import { DESKTOP_MEDIA, MOBILE_MEDIA } from '../../../browser/styles/breakpoints.js';
 import { css } from '@linaria/core';
 
 export const globals = css`
@@ -103,7 +104,7 @@ export const globals = css`
       box-shadow: var(--card-shadow);
     }
 
-    @media (max-width: 760px) {
+    @media ${MOBILE_MEDIA} {
       [data-sheet-handle] {
         touch-action: none;
         user-select: none;
@@ -156,7 +157,7 @@ export const globals = css`
       animation: route-out 130ms ease-in both;
     }
 
-    @media (min-width: 761px) {
+    @media ${DESKTOP_MEDIA} {
       html {
         scrollbar-gutter: stable;
       }

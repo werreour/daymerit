@@ -1,3 +1,5 @@
+import { LegalLinks } from '../ui/LegalLinks.js';
+import { infoLink } from '../info-link.js';
 import { revealApp } from '../boot.js';
 import { isConflictError } from '../api/transport.js';
 import { submitTelegramAgreement } from '../api/auth.js';
@@ -5,12 +7,35 @@ import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { cx } from '@linaria/core';
 import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 import { ThemeToggle } from '../theme/ThemeControls.js';
-import { SOURCE_URL } from '../../shared/config.js';
+import { Brand, SourceLink } from '../ui/Brand.js';
 import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
 import { sessionStore, type AuthMode } from '../stores/index.js';
-import { brandMark, icon, iconButton, legalLinks, wordmark } from '../ui/controls.styles.js';
+import { icon, RetryButton, wordmark } from '../ui/controls.styles.js';
 import { headingCopyKey, passwordLabelCopyKey, submitCopyKey } from './auth-helpers.js';
-import * as styles from './AuthScreen.styles.js';
+import {
+  AuthActionRow,
+  AuthBrand,
+  AuthCard,
+  AuthDivider,
+  AuthFeedback,
+  AuthForm,
+  AuthToolbar,
+  AuthHeaderActions,
+  AuthHelp,
+  authLegal,
+  authSecondary,
+  AuthTargetEmail,
+  AuthTextButton,
+  ConnectionState,
+  LanguageChevron,
+  LanguageGlobe,
+  LoginLanguage,
+  Messengers,
+  passwordHelp,
+  registrationAgreement,
+  TelegramLogin,
+  telegramWaiting,
+} from './AuthScreen.styles.js';
 import {
   useEmailAuth,
   usePasswordStrength,
@@ -28,52 +53,30 @@ function AuthHeader({
 }) {
   const activeName = languages[language]?.[0] ?? '';
   return (
-    <div class={styles.authHeader}>
-      <a class={cx(wordmark, styles.authBrand)} href="/">
-        <img
-          class={brandMark}
-          src="/favicon.svg"
-          width={23}
-          height={23}
-          alt=""
-          aria-hidden="true"
-        />
-        Daymerit
-      </a>
-      <div class={styles.authHeaderActions}>
-        <a
-          id="auth-source-link"
-          class={iconButton}
-          href={SOURCE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t('Source code')}
-          title={t('Source code')}
-        >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-github" />
-          </svg>
-        </a>
+    <AuthToolbar>
+      <AuthBrand class={wordmark} href="/">
+        <Brand />
+      </AuthBrand>
+      <AuthHeaderActions>
+        <SourceLink id="auth-source-link" />
         <ThemeToggle location="auth" />
-        <button
+        <LoginLanguage
           type="button"
-          class={styles.loginLanguage}
           id="login-language"
           aria-label={t('Language: {language}', { language: activeName })}
           aria-haspopup="dialog"
           onClick={onOpenSettings}
         >
-          <svg class={cx(icon, styles.languageGlobe)} viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z" />
-          </svg>
+          <LanguageGlobe class={icon} aria-hidden="true">
+            <use href="#icon-globe" />
+          </LanguageGlobe>
           <span id="login-language-value">{activeName}</span>
-          <svg class={cx(icon, styles.languageChevron)} aria-hidden="true">
+          <LanguageChevron class={icon} aria-hidden="true">
             <use href="#icon-down" />
-          </svg>
-        </button>
-      </div>
-    </div>
+          </LanguageChevron>
+        </LoginLanguage>
+      </AuthHeaderActions>
+    </AuthToolbar>
   );
 }
 
@@ -106,7 +109,7 @@ function RegistrationAgreement(
   return (
     <label
       id={props.telegram ? 'telegram-agreement-row' : 'registration-agreement-row'}
-      class={styles.registrationAgreement}
+      class={registrationAgreement}
     >
       <input
         ref={props.agreementRef}
@@ -121,12 +124,12 @@ function RegistrationAgreement(
           message="I agree to the {terms} and have read the {privacy}."
           slots={{
             terms: (
-              <a href="/terms" target="_blank" rel="noopener noreferrer">
+              <a href={infoLink('/terms')} target="_blank" rel="noopener noreferrer">
                 {t('Terms of use')}
               </a>
             ),
             privacy: (
-              <a href="/privacy" target="_blank" rel="noopener noreferrer">
+              <a href={infoLink('/privacy')} target="_blank" rel="noopener noreferrer">
                 {t('Privacy notice')}
               </a>
             ),
@@ -139,12 +142,7 @@ function RegistrationAgreement(
 
 function EmailAuthForm(props: EmailFormProps) {
   return (
-    <form
-      id="email-auth-form"
-      class={styles.authForm}
-      hidden={!props.showForm}
-      onSubmit={props.onSubmit}
-    >
+    <AuthForm id="email-auth-form" hidden={!props.showForm} onSubmit={props.onSubmit}>
       <label htmlFor="auth-email" hidden={props.emailHidden}>
         {t('Email')}
       </label>
@@ -176,9 +174,9 @@ function EmailAuthForm(props: EmailFormProps) {
         value={props.password}
         onInput={(event) => props.onPasswordInput(event.currentTarget.value)}
       />
-      <p
+      <AuthHelp
         id="password-help"
-        class={cx(styles.authHelp, styles.passwordHelp)}
+        class={passwordHelp}
         role="status"
         hidden={!props.choosing}
         data-strength={
@@ -186,7 +184,7 @@ function EmailAuthForm(props: EmailFormProps) {
         }
       >
         {props.strengthHint.text}
-      </p>
+      </AuthHelp>
       {props.registering && (
         <RegistrationAgreement
           agreementRef={props.agreementRef}
@@ -197,7 +195,7 @@ function EmailAuthForm(props: EmailFormProps) {
       <button id="email-auth-submit" type="submit" disabled={props.submitting}>
         {t(submitCopyKey(props.mode, props.purpose))}
       </button>
-    </form>
+    </AuthForm>
   );
 }
 
@@ -217,36 +215,28 @@ function AuthActions({
   onToggleMode: () => void;
 }) {
   return (
-    <div class={styles.authActions}>
-      <button
+    <AuthActionRow>
+      <AuthTextButton
         id="auth-forgot"
         type="button"
-        class={styles.authTextButton}
         hidden={!signedOut || mode !== 'login'}
         onClick={onForgot}
       >
         {t('Forgot password?')}
-      </button>
-      <button
+      </AuthTextButton>
+      <AuthTextButton
         id="auth-resend"
         type="button"
-        class={styles.authTextButton}
         hidden={!signedOut || mode !== 'waiting'}
         disabled={resending}
         onClick={onResend}
       >
         {t('Resend email')}
-      </button>
-      <button
-        id="auth-mode"
-        type="button"
-        class={styles.authTextButton}
-        hidden={!signedOut}
-        onClick={onToggleMode}
-      >
+      </AuthTextButton>
+      <AuthTextButton id="auth-mode" type="button" hidden={!signedOut} onClick={onToggleMode}>
         {t(mode === 'login' ? 'Create an account' : 'Back to sign in')}
-      </button>
-    </div>
+      </AuthTextButton>
+    </AuthActionRow>
   );
 }
 
@@ -275,16 +265,16 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
   const available = messengers.filter(({ channel }) => props[`${channel}Available`]);
   return (
     <>
-      <div class={styles.authDivider} id="auth-divider" hidden={!available.length}>
+      <AuthDivider id="auth-divider" hidden={!available.length}>
         <span>{t('or')}</span>
-      </div>
-      <div class={styles.messengers} hidden={!available.length || Boolean(props.waitingBotUrl)}>
+      </AuthDivider>
+      <Messengers hidden={!available.length || Boolean(props.waitingBotUrl)}>
         {available.map(({ channel, brand, label }) => (
           <button
             key={channel}
             type="button"
             id={`${channel}-start`}
-            class={styles.authSecondary}
+            class={authSecondary}
             aria-label={t(label)}
             disabled={props.telegramStarting}
             onClick={(event) =>
@@ -297,15 +287,11 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
             {available.length === 1 ? t(label) : brand}
           </button>
         ))}
-      </div>
-      <a
+      </Messengers>
+      <TelegramLogin
         ref={props.telegramLinkRef}
         id="telegram-login"
-        class={cx(
-          styles.authSecondary,
-          styles.telegramLogin,
-          Boolean(props.waitingBotUrl) && styles.telegramWaiting,
-        )}
+        class={cx(authSecondary, Boolean(props.waitingBotUrl) && telegramWaiting)}
         href={props.waitingBotUrl ?? '#'}
         target="_blank"
         rel="noopener noreferrer"
@@ -320,8 +306,8 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
                 ? 'Open Telegram'
                 : 'Continue with Telegram',
         )}
-      </a>
-      <div class={styles.authFeedback} hidden={!showFeedback}>
+      </TelegramLogin>
+      <AuthFeedback hidden={!showFeedback}>
         <p
           id="connection-message"
           role={props.feedbackTone === 'error' ? 'alert' : 'status'}
@@ -329,21 +315,16 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
         >
           {props.displayedFeedback}
         </p>
-        <button
+        <RetryButton
           type="button"
           id="retry-connection"
-          class={styles.retryButton}
           hidden={!props.showRetryButton}
           onClick={props.onRetry}
         >
           {t('Try again')}
-        </button>
-      </div>
-      <nav class={cx(legalLinks, styles.authLegal, 'auth-legal')} aria-label="Daymerit">
-        <a href="/landing">{t('About Daymerit')}</a>
-        <a href="/terms">{t('Terms of use')}</a>
-        <a href="/privacy">{t('Privacy')}</a>
-      </nav>
+        </RetryButton>
+      </AuthFeedback>
+      <LegalLinks className={cx(authLegal, 'auth-legal')} />
     </>
   );
 }
@@ -459,19 +440,19 @@ function AuthCardContent() {
   } = useAuthCardController();
 
   return (
-    <div class={styles.authCard}>
+    <AuthCard>
       <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
       <h1 id="auth-heading">{t(headingCopyKey(form.mode, form.purpose))}</h1>
       {signedOut &&
         form.mode === 'complete' &&
         form.purpose === 'change_email' &&
         form.targetEmail && (
-          <p id="auth-target-email" class={styles.authTargetEmail}>
+          <AuthTargetEmail id="auth-target-email">
             <LocalizedText
               message="New email: {email}"
               slots={{ email: <strong>{form.targetEmail}</strong> }}
             />
-          </p>
+          </AuthTargetEmail>
         )}
       <EmailAuthForm
         showForm={signedOut && form.mode !== 'waiting'}
@@ -519,7 +500,7 @@ function AuthCardContent() {
         telegramLinkRef={telegramLinkRef}
         onRetry={() => void sessionStore.refresh()}
       />
-    </div>
+    </AuthCard>
   );
 }
 
@@ -565,14 +546,13 @@ function TelegramAgreement({ agreementId }: { agreementId: string }) {
     }
   };
   return (
-    <div class={styles.authCard}>
+    <AuthCard>
       <AuthHeader
         language={getLanguage()}
         onOpenSettings={() => sessionStore.setSettingsOpen(true)}
       />
       <h1 id="auth-heading">{t('Create your account')}</h1>
-      <form
-        class={styles.authForm}
+      <AuthForm
         onSubmit={(event) => {
           event.preventDefault();
           void finish(true);
@@ -587,25 +567,20 @@ function TelegramAgreement({ agreementId }: { agreementId: string }) {
         <button type="submit" disabled={!checked || busy}>
           {t('Create an account')}
         </button>
-      </form>
-      <div class={styles.authActions}>
-        <button
-          type="button"
-          class={styles.authTextButton}
-          disabled={busy}
-          onClick={() => void finish(false)}
-        >
+      </AuthForm>
+      <AuthActionRow>
+        <AuthTextButton type="button" disabled={busy} onClick={() => void finish(false)}>
           {t('Cancel')}
-        </button>
-      </div>
+        </AuthTextButton>
+      </AuthActionRow>
       {error && (
-        <div class={styles.authFeedback}>
+        <AuthFeedback>
           <p role="alert" data-tone="error">
             {t(error)}
           </p>
-        </div>
+        </AuthFeedback>
       )}
-    </div>
+    </AuthCard>
   );
 }
 
@@ -620,17 +595,12 @@ export function AuthScreen() {
   }, [agreementId]);
   const phase = sessionStore.phase.value;
   return (
-    <section
-      id="connection-state"
-      class={styles.connectionState}
-      aria-live="polite"
-      hidden={phase === 'authenticated'}
-    >
+    <ConnectionState id="connection-state" aria-live="polite" hidden={phase === 'authenticated'}>
       {phase === 'signed_out' && agreementId ? (
         <TelegramAgreement key={agreementId} agreementId={agreementId} />
       ) : (
         <AuthCardContent />
       )}
-    </section>
+    </ConnectionState>
   );
 }

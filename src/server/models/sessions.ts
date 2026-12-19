@@ -1,191 +1,107 @@
-import { messengerFor, type Messenger } from '../core/messenger.js';
-import { userFields } from './orm/user-fields.js';
-import { and, exists, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { type Messenger } from '../core/messenger.js';
+import { asUser, userFields } from './orm/user-fields.js';
+import { and, eq, exists, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { database } from './orm/client.js';
-import { accountEmails, browserSessions, linkedAccounts, users } from './orm/schema.js';
-import type { Env, Session, User } from '../core/types.js';
+import {
+  accountEmails,
+  browserSessions,
+  authRequests,
+  linkedAccounts,
+  users,
+} from './orm/schema.js';
+import type { Env, Session, User, BrowserState } from '../core/types.js';
 
 export interface ApprovedAccountSession {
   session: Session;
   user: User | null;
   emailVerified: boolean;
+  replayScope: string;
 }
 
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
-export const PENDING_SECONDS = 10 * 60;
-export const SESSION_CLEANUP_BATCH = 100;
-export const SESSION_CLEANUP_PROBABILITY = 0.1;
-
-type CleanupSampler = () => boolean;
-
-const defaultCleanupSampler: CleanupSampler = () => Math.random() < SESSION_CLEANUP_PROBABILITY;
-let cleanupSampler: CleanupSampler = defaultCleanupSampler;
-
-export function setSessionCleanupSamplerForTest(sampler: CleanupSampler | null): void {
-  cleanupSampler = sampler ?? defaultCleanupSampler;
+export function sessionSeconds(env: Env) {
+  return env.dashboard ? 12 * 60 * 60 : SESSION_SECONDS;
 }
 
-function shouldRunCleanup(override?: boolean): boolean {
-  return override !== undefined ? override : cleanupSampler();
+// The login_handoff trigger creates a short-lived row with a distinct key.
+// Only the polling browser can exchange it for an ordinary browser session.
+export function isHandoff(key: string | null) {
+  return key?.startsWith('p.') ?? false;
 }
 
-// Synchronous query builders using covering expiry indexes + rowid deletes.
-function buildPruneSessionsQuery(
-  db: ReturnType<typeof database>,
-  condition: SQL | undefined,
-  orderColumn: typeof browserSessions.expires_at | typeof browserSessions.pending_until,
-) {
-  const expired = db
-    .select({ rowid: sql`rowid` })
-    .from(browserSessions)
-    .where(condition)
-    .orderBy(asc(orderColumn))
-    .limit(SESSION_CLEANUP_BATCH);
-  return db.delete(browserSessions).where(inArray(sql`rowid`, expired));
-}
-
-export function buildPruneExpiredSessionsQuery(db: ReturnType<typeof database>, now: number) {
-  return buildPruneSessionsQuery(
-    db,
-    lte(browserSessions.expires_at, now),
-    browserSessions.expires_at,
+export async function claimHandoff(env: Env, key: string, next: string, now: number) {
+  const db = database(env);
+  const approved = and(
+    eq(authRequests.cookie_hash, key),
+    eq(authRequests.application, application(env)),
+    eq(authRequests.purpose, 'login'),
+    eq(authRequests.status, 'approved'),
+    gt(authRequests.pending_until, now),
   );
+  const [rows] = await db.batch([
+    db
+      .update(browserSessions)
+      .set({ cookie_hash: next, expires_at: now + sessionSeconds(env) * 1000 })
+      .where(
+        and(
+          eq(browserSessions.cookie_hash, key),
+          eq(browserSessions.application, application(env)),
+          gt(browserSessions.expires_at, now),
+          exists(db.select({ id: authRequests.request_hash }).from(authRequests).where(approved)),
+        ),
+      )
+      .returning(),
+    // Retain the short-lived decision for idempotent messenger callbacks.
+    db
+      .update(authRequests)
+      .set({ cookie_hash: next })
+      .where(and(approved, sql`changes()=1`)),
+  ]);
+  return rows[0] ?? null;
 }
 
-export function buildPruneExpiredPendingSessionsQuery(
-  db: ReturnType<typeof database>,
-  now: number,
-) {
-  return buildPruneSessionsQuery(
-    db,
-    and(eq(browserSessions.status, 'pending'), lte(browserSessions.pending_until, now)),
-    browserSessions.pending_until,
-  );
-}
-
-export async function pruneExpiredSessions(env: Env, now: number): Promise<void> {
-  await buildPruneExpiredSessionsQuery(database(env), now).run();
-}
-
-export async function pruneExpiredPendingSessions(env: Env, now: number): Promise<void> {
-  await buildPruneExpiredPendingSessionsQuery(database(env), now).run();
-}
-
-function buildPendingLoginInsert(
-  db: ReturnType<typeof database>,
-  record: {
-    cookieHash: string;
-    requestHash: string;
-    now: number;
-    metadata: string;
-    channel?: Messenger;
-  },
-) {
-  return db.insert(browserSessions).values({
-    cookie_hash: record.cookieHash,
-    request_hash: record.requestHash,
-    pending_until: record.now + PENDING_SECONDS,
-    expires_at: record.now + SESSION_SECONDS,
-    created_at: record.now,
-    metadata: record.metadata,
-    auth_method: record.channel ?? 'telegram',
-  });
-}
-
-function buildApprovedSessionInsert(
-  db: ReturnType<typeof database>,
-  record: {
-    cookieHash: string;
-    requestHash: string;
-    now: number;
-    approvedAt?: number | undefined;
-    userId: string;
-    authMethod: string;
-  },
-) {
-  return db.insert(browserSessions).values({
-    cookie_hash: record.cookieHash,
-    request_hash: record.requestHash,
-    status: 'approved',
-    pending_until: record.now,
-    expires_at: record.now + SESSION_SECONDS,
-    created_at: record.now,
-    approved_at: record.approvedAt ?? record.now,
-    metadata: '{}',
-    user_id: record.userId,
-    auth_method: record.authMethod,
-  });
-}
-
-export function userBrowserSessionsWhere(
-  db: ReturnType<typeof database>,
-  userId: string,
-  cookieHash?: string,
-): SQL {
-  const linkedTelegramIds = db
-    .select({ provider_id: linkedAccounts.provider_id })
+export const PENDING_MS = 10 * 60_000;
+type Db = ReturnType<typeof database>;
+export function userRequestsWhere(db: Db, userId: string) {
+  const ids = db
+    .select({ id: linkedAccounts.provider_id })
     .from(linkedAccounts)
     .where(eq(linkedAccounts.user_id, userId));
-  const branches: SQL[] = [
-    eq(browserSessions.user_id, userId),
-    eq(browserSessions.target_user_id, userId),
-    and(
-      isNull(browserSessions.user_id),
-      inArray(browserSessions.telegram_user_id, linkedTelegramIds),
-    )!,
-  ];
-  if (cookieHash) {
-    branches.unshift(eq(browserSessions.cookie_hash, cookieHash));
-  }
-  return or(...branches)!;
+  return or(
+    eq(authRequests.user_id, userId),
+    eq(authRequests.target_user_id, userId),
+    eq(authRequests.merge_owner, userId),
+    and(isNull(authRequests.user_id), inArray(authRequests.sender_id, ids)),
+  );
 }
 
-type SessionInsertQuery = ReturnType<typeof buildPendingLoginInsert>;
-
-async function runSessionCreateBatch(
-  db: ReturnType<typeof database>,
-  insertQuery: SessionInsertQuery,
-  now: number,
-  options?: {
-    replaceCookieHash?: string | undefined;
-    revokeOtherSessionsForUser?: string | undefined;
-    keepCookieHash?: string | undefined;
-    cleanup?: boolean | undefined;
-  },
-): Promise<void> {
-  const statements: [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]] = [insertQuery];
-  if (options?.revokeOtherSessionsForUser && options.keepCookieHash) {
-    statements.push(
-      db
-        .delete(browserSessions)
-        .where(
-          and(
-            ne(browserSessions.cookie_hash, options.keepCookieHash),
-            userBrowserSessionsWhere(
-              db,
-              options.revokeOtherSessionsForUser,
-              options.replaceCookieHash,
-            ),
-          ),
+function application(env: Env) {
+  return env.dashboard ? 'stats' : 'app';
+}
+function removeCookie(
+  env: Env,
+  db: Db,
+  cookieHash: string,
+): [BatchItem<'sqlite'>, BatchItem<'sqlite'>] {
+  return [
+    db
+      .delete(authRequests)
+      .where(
+        and(
+          eq(authRequests.cookie_hash, cookieHash),
+          eq(authRequests.application, application(env)),
         ),
-    );
-  } else if (options?.replaceCookieHash) {
-    statements.push(
-      db.delete(browserSessions).where(eq(browserSessions.cookie_hash, options.replaceCookieHash)),
-    );
-  }
-  if (shouldRunCleanup(options?.cleanup)) {
-    statements.push(
-      buildPruneExpiredSessionsQuery(db, now),
-      buildPruneExpiredPendingSessionsQuery(db, now),
-    );
-  }
-  if (statements.length === 1) {
-    await insertQuery.run();
-    return;
-  }
-  await db.batch(statements);
+      ),
+    db
+      .delete(browserSessions)
+      .where(
+        and(
+          eq(browserSessions.cookie_hash, cookieHash),
+          eq(browserSessions.application, application(env)),
+        ),
+      ),
+  ];
 }
 
 export async function createPendingLoginSession(
@@ -196,18 +112,35 @@ export async function createPendingLoginSession(
     now: number;
     metadata: string;
     channel?: Messenger;
+    visit?: string | null | undefined;
   },
-  options?: { replaceCookieHash?: string | undefined; cleanup?: boolean | undefined },
-): Promise<void> {
+  options?: { replaceCookieHash?: string | undefined },
+) {
   const db = database(env);
-  await runSessionCreateBatch(db, buildPendingLoginInsert(db, record), record.now, options);
+  const deadline = record.now + PENDING_MS;
+  const insert = db.insert(authRequests).values({
+    application: application(env),
+    target_user_id: env.dashboard?.owner ?? null,
+    cookie_hash: record.cookieHash,
+    request_hash: record.requestHash,
+    pending_until: deadline,
+    expires_at: deadline,
+    created_at: record.now,
+    metadata: record.metadata,
+    provider: record.channel ?? 'telegram',
+    visit_digest: record.visit ?? null,
+  });
+  if (!options?.replaceCookieHash) {
+    await insert.run();
+    return;
+  }
+  await db.batch([insert, ...removeCookie(env, db, options.replaceCookieHash)]);
 }
 
 export async function createApprovedSession(
   env: Env,
   record: {
     cookieHash: string;
-    requestHash: string;
     now: number;
     approvedAt?: number | undefined;
     userId: string;
@@ -216,254 +149,113 @@ export async function createApprovedSession(
   options?: {
     replaceCookieHash?: string | undefined;
     revokeOtherSessionsForUser?: string | undefined;
-    cleanup?: boolean | undefined;
   },
-): Promise<void> {
+) {
   const db = database(env);
-  await runSessionCreateBatch(db, buildApprovedSessionInsert(db, record), record.now, {
-    ...options,
-    keepCookieHash: record.cookieHash,
+  const insert = db.insert(browserSessions).values({
+    application: application(env),
+    cookie_hash: record.cookieHash,
+    user_id: record.userId,
+    auth_method: record.authMethod,
+    created_at: record.now,
+    approved_at: record.approvedAt ?? record.now,
+    expires_at: record.now + sessionSeconds(env) * 1000,
   });
-}
-
-export async function insertPendingLoginSession(
-  env: Env,
-  record: {
-    cookieHash: string;
-    requestHash: string;
-    now: number;
-    metadata: string;
-    channel?: Messenger;
-  },
-): Promise<void> {
-  await buildPendingLoginInsert(database(env), record).run();
-}
-
-export async function insertPendingLinkSession(
-  env: Env,
-  record: {
-    cookieHash: string;
-    requestHash: string;
-    now: number;
-    metadata: string;
-    targetUserId: string;
-    channel?: Messenger;
-  },
-): Promise<void> {
-  await database(env)
-    .insert(browserSessions)
-    .values({
-      cookie_hash: record.cookieHash,
-      request_hash: record.requestHash,
-      pending_until: record.now + PENDING_SECONDS,
-      expires_at: record.now + PENDING_SECONDS,
-      created_at: record.now,
-      metadata: record.metadata,
-      auth_method: record.channel ?? 'telegram',
-      purpose: 'link',
-      target_user_id: record.targetUserId,
-    })
-    .run();
-}
-
-export async function insertApprovedSession(
-  env: Env,
-  record: {
-    cookieHash: string;
-    requestHash: string;
-    now: number;
-    userId: string;
-    authMethod: string;
-  },
-): Promise<void> {
-  await buildApprovedSessionInsert(database(env), record).run();
+  const revoke = options?.revokeOtherSessionsForUser;
+  const old = options?.replaceCookieHash;
+  if (!revoke && !old) {
+    await insert.run();
+    return;
+  }
+  const statements: [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]] = [insert];
+  if (revoke) {
+    statements.push(
+      db
+        .delete(authRequests)
+        .where(
+          or(userRequestsWhere(db, revoke), old ? eq(authRequests.cookie_hash, old) : undefined),
+        ),
+      db
+        .delete(browserSessions)
+        .where(
+          and(
+            or(
+              eq(browserSessions.user_id, revoke),
+              old ? eq(browserSessions.cookie_hash, old) : undefined,
+            ),
+            ne(browserSessions.cookie_hash, record.cookieHash),
+          ),
+        ),
+    );
+  } else if (old) {
+    statements.push(...removeCookie(env, db, old));
+  }
+  await db.batch(statements);
 }
 
 export async function deleteSessionByCookieHash(env: Env, cookieHash: string): Promise<void> {
-  await database(env)
-    .delete(browserSessions)
-    .where(eq(browserSessions.cookie_hash, cookieHash))
-    .run();
-}
-
-export async function deleteAllSessionsForUser(
-  env: Env,
-  userId: string,
-  cookieHash: string,
-): Promise<void> {
   const db = database(env);
-  await db
-    .delete(browserSessions)
-    .where(userBrowserSessionsWhere(db, userId, cookieHash))
-    .run();
+  await db.batch(removeCookie(env, db, cookieHash));
 }
 
-export async function findSessionByRequestHash(
-  env: Env,
-  requestHash: string,
-): Promise<Session | null> {
-  const session = await database(env)
-    .select()
-    .from(browserSessions)
-    .where(eq(browserSessions.request_hash, requestHash))
-    .get();
-  return session ?? null;
-}
-
-export async function findLinkSessionStatus(
-  env: Env,
-  requestHash: string,
-  userId: string,
-  channel: Messenger = 'telegram',
-): Promise<{
-  status: string;
-  pending_until: number;
-  choice: string | null;
-  calendarConflict: number | null;
-} | null> {
-  const session = await database(env)
-    .select({
-      status: browserSessions.status,
-      choice: sql<string | null>`json_extract(metadata,'$.choice')`,
-      calendarConflict: sql<number | null>`json_extract(metadata,'$.calendarConflict')`,
-      pending_until: browserSessions.pending_until,
-    })
-    .from(browserSessions)
-    .where(
-      and(
-        eq(browserSessions.request_hash, requestHash),
-        eq(browserSessions.purpose, 'link'),
-        eq(browserSessions.auth_method, channel),
-        or(eq(browserSessions.target_user_id, userId), eq(browserSessions.user_id, userId)),
-      ),
-    )
-    .get();
-  return session ?? null;
-}
-
-export async function claimPendingSessionForTelegram(
-  env: Env,
-  requestHash: string,
-  telegramUserId: string,
-): Promise<void> {
-  await database(env)
-    .update(browserSessions)
-    .set({ telegram_user_id: telegramUserId })
-    .where(
-      and(
-        eq(browserSessions.request_hash, requestHash),
-        eq(browserSessions.auth_method, messengerFor(telegramUserId)),
-        eq(browserSessions.status, 'pending'),
-        or(
-          isNull(browserSessions.telegram_user_id),
-          eq(browserSessions.telegram_user_id, telegramUserId),
-        ),
-      ),
-    )
-    .run();
-}
-
-export function hasTelegramRegistration(
-  db: ReturnType<typeof database>,
-  sender: string,
-  accountId: string,
-  accepted: boolean,
-) {
-  return exists(
+export async function deleteAllSessionsForUser(env: Env, userId: string, cookieHash: string) {
+  const db = database(env);
+  await db.batch([
+    db.delete(authRequests).where(userRequestsWhere(db, userId)),
     db
-      .select({ one: sql`1` })
-      .from(linkedAccounts)
-      .innerJoin(users, eq(users.id, linkedAccounts.user_id))
+      .delete(browserSessions)
       .where(
-        and(
-          eq(linkedAccounts.provider, messengerFor(sender)),
-          eq(linkedAccounts.provider_id, sender),
-          eq(users.id, accountId),
-          eq(users.terms_accepted, accepted),
+        or(
+          eq(browserSessions.user_id, userId),
+          and(
+            eq(browserSessions.cookie_hash, cookieHash),
+            eq(browserSessions.application, application(env)),
+          ),
         ),
       ),
-  );
-}
-
-export function pendingAgreement(cookieHash: string, sender: string) {
-  return and(
-    eq(browserSessions.cookie_hash, cookieHash),
-    eq(browserSessions.purpose, 'login'),
-    eq(browserSessions.auth_method, messengerFor(sender)),
-    eq(browserSessions.telegram_user_id, sender),
-    eq(browserSessions.status, 'pending'),
-    sql`${browserSessions.approved_at} IS NOT NULL`,
-    gt(browserSessions.pending_until, sql`unixepoch()`),
-    gt(browserSessions.expires_at, sql`unixepoch()`),
-  );
-}
-
-export async function cancelTelegramRegistration(env: Env, session: Session) {
-  if (session.telegram_user_id) {
-    await database(env)
-      .delete(browserSessions)
-      .where(pendingAgreement(session.cookie_hash, session.telegram_user_id))
-      .run();
-  }
-}
-
-export async function recordLoginDecision(
-  env: Env,
-  record: {
-    requestHash: string;
-    telegramUserId: string;
-    status: 'approved' | 'denied' | 'pending';
-    approvedAt: number | null;
-    expiresAt: number;
-    userId: string | null;
-    now: number;
-  },
-): Promise<void> {
-  const db = database(env);
-  await db
-    .update(browserSessions)
-    .set({
-      status: record.status,
-      metadata:
-        record.status === 'pending'
-          ? browserSessions.metadata
-          : sql`json_remove(metadata,'$.visit')`,
-      approved_at: record.approvedAt,
-      expires_at: record.expiresAt,
-      user_id: record.userId,
-    })
-    .where(
-      and(
-        eq(browserSessions.request_hash, record.requestHash),
-        eq(browserSessions.auth_method, messengerFor(record.telegramUserId)),
-        eq(browserSessions.telegram_user_id, record.telegramUserId),
-        eq(browserSessions.status, 'pending'),
-        gt(browserSessions.pending_until, record.now),
-        isNull(browserSessions.approved_at),
-        record.userId
-          ? hasTelegramRegistration(
-              db,
-              record.telegramUserId,
-              record.userId,
-              record.status === 'approved',
-            )
-          : undefined,
-      ),
-    )
-    .run();
+  ]);
 }
 
 export async function findActiveSessionByCookieHash(
   env: Env,
   cookieHash: string,
   now: number,
-): Promise<Session | null> {
-  const session = await database(env)
+): Promise<BrowserState | null> {
+  const db = database(env);
+  const readActive = () =>
+    db
+      .select()
+      .from(browserSessions)
+      .where(
+        and(
+          eq(browserSessions.cookie_hash, cookieHash),
+          eq(browserSessions.application, application(env)),
+          gt(browserSessions.expires_at, now),
+        ),
+      )
+      .get();
+  const active = await readActive();
+  if (active) {
+    return active;
+  }
+  const pending = await db
     .select()
-    .from(browserSessions)
-    .where(and(eq(browserSessions.cookie_hash, cookieHash), gt(browserSessions.expires_at, now)))
+    .from(authRequests)
+    .where(
+      and(
+        eq(authRequests.cookie_hash, cookieHash),
+        eq(authRequests.application, application(env)),
+        eq(authRequests.purpose, 'login'),
+        gt(authRequests.expires_at, now),
+      ),
+    )
     .get();
-  return session ?? null;
+  // The approval can commit between these two indexed reads. Recheck the
+  // signed-in cookie on that edge. A polling result alone grants no access.
+  if (pending?.status === 'approved') {
+    return (await readActive()) ?? null;
+  }
+  return pending ? { ...pending, cookie_hash: cookieHash } : null;
 }
 
 export async function findApprovedAccountSessionByCookieHash(
@@ -475,6 +267,7 @@ export async function findApprovedAccountSessionByCookieHash(
     .select({
       session: browserSessions,
       user: userFields,
+      replayScope: users.replay_scope,
       emailVerifiedAt: accountEmails.verified_at,
     })
     .from(browserSessions)
@@ -483,7 +276,7 @@ export async function findApprovedAccountSessionByCookieHash(
     .where(
       and(
         eq(browserSessions.cookie_hash, cookieHash),
-        eq(browserSessions.status, 'approved'),
+        eq(browserSessions.application, application(env)),
         or(
           eq(browserSessions.auth_method, 'email'),
           isNull(users.id),
@@ -498,26 +291,8 @@ export async function findApprovedAccountSessionByCookieHash(
   }
   return {
     session: row.session,
-    user: row.user,
+    replayScope: row.replayScope ?? row.session.user_id,
+    user: row.user ? asUser(row.user) : null,
     emailVerified: row.emailVerifiedAt !== null,
   };
-}
-
-export async function denyDiscordRequest(env: Env, requestHash: string, conflict = false) {
-  await database(env)
-    .update(browserSessions)
-    // The callback closes before the initiating browser can read the failure.
-    .set({
-      status: 'denied',
-      ...(conflict ? { metadata: sql`json_set(metadata,'$.calendarConflict',1)` } : {}),
-    })
-    .where(
-      and(
-        eq(browserSessions.request_hash, requestHash),
-        eq(browserSessions.auth_method, 'discord'),
-        eq(browserSessions.status, 'pending'),
-        isNull(browserSessions.approved_at),
-      ),
-    )
-    .run();
 }

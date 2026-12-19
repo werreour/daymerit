@@ -1,10 +1,8 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { fail } from './errors.js';
 import { jsonUtf8Bytes } from './text.js';
-import { isValidTimeZone, timeZoneSchema } from './time-zone.js';
 
-export { isValidTimeZone, timeZoneSchema };
-export const rule = z.strictObject({
+const rule = z.strictObject({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
   title: z.string().trim().min(1).max(2000),
   unit: z.string().trim().min(1).max(2000),
@@ -34,8 +32,6 @@ const baseGuide = z
     rules: z.array(rule).max(200),
   })
   .refine((v) => new Set(v.rules.map((r) => r.id)).size === v.rules.length);
-// Existing stored rows may predate the UTF-8 byte cap; reads accept the legacy UTF-16 limit.
-export const storedGuide = baseGuide.refine((v) => JSON.stringify(v).length <= 60000);
 export const guide = baseGuide.refine((v) => jsonUtf8Bytes(v) <= 60000);
 export const eventFields = {
   date: z.iso.date().refine((v) => !v.startsWith('0000')),

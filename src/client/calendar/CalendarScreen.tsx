@@ -1,14 +1,33 @@
+import { Icon } from '../ui/IconLibrary.js';
 import { messengerNames } from '../settings/ConnectionList.js';
 import { cx } from '@linaria/core';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { ThemeToggle } from '../theme/ThemeControls.js';
-import { SOURCE_URL } from '../../shared/config.js';
+import { Brand, SourceLink } from '../ui/Brand.js';
 import { t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore } from '../stores/index.js';
-import { actionButton, brandMark, icon, iconButton, wordmark } from '../ui/controls.styles.js';
+import { PrimaryButton, icon, iconButton, wordmark } from '../ui/controls.styles.js';
 import { RouteLink } from '../ui/RouteLink.js';
-import * as styles from './CalendarScreen.styles.js';
+import {
+  calendarArea,
+  CalendarToolbar,
+  CalendarLayout,
+  CalendarShape,
+  calendarWidget,
+  Dates,
+  Navigator,
+  PickerChevron,
+  plannerBookmark,
+  PlannerBookmarks,
+  PreviewCalendar,
+  RangeLabel,
+  RangePicker,
+  rangeYear,
+  SyncStatus,
+  topbar,
+  TopbarActions,
+} from './CalendarScreen.styles.js';
 import { exampleCalendar, ExamplePanel, type TourExample } from './FirstDayExamples.js';
 import { FirstDayGuide, qualifiesForFirstDay, useFirstDayState } from './FirstDayGuide.js';
 import { spotlightTarget } from './FirstDayGuide.styles.js';
@@ -39,9 +58,7 @@ function FirstDayReplayButton({ onFinish }: { onFinish: (() => void) | undefined
       aria-label={label}
       onClick={onFinish ?? navigationStore.restartFirstDay}
     >
-      <svg class={icon} aria-hidden="true">
-        <use href="#icon-replay" />
-      </svg>
+      <Icon name="replay" />
     </button>
   );
 }
@@ -62,35 +79,15 @@ function CalendarTopbar({
   onOpenSettings: () => void;
 }) {
   return (
-    <header class={styles.topbar}>
+    <header class={topbar}>
       <RouteLink
         route={{ view: 'month', anchor: today(), screen: 'calendar' }}
         className={wordmark}
       >
-        <img
-          class={brandMark}
-          src="/favicon.svg"
-          width={23}
-          height={23}
-          alt=""
-          aria-hidden="true"
-        />
-        Daymerit
+        <Brand />
       </RouteLink>
-      <div class={styles.topbarActions}>
-        <a
-          id="calendar-source-link"
-          class={iconButton}
-          href={SOURCE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t('Source code')}
-          title={t('Source code')}
-        >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-github" />
-          </svg>
-        </a>
+      <TopbarActions>
+        <SourceLink id="calendar-source-link" />
         {replayButton}
         <ThemeToggle location="calendar" />
         <LanguageMenu />
@@ -102,9 +99,7 @@ function CalendarTopbar({
           title={t('Connections')}
           onClick={onOpenConnections}
         >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-connections" />
-          </svg>
+          <Icon name="connections" />
         </button>
         <button
           type="button"
@@ -114,9 +109,7 @@ function CalendarTopbar({
           title={t('Settings')}
           onClick={onOpenSettings}
         >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-settings" />
-          </svg>
+          <Icon name="settings" />
         </button>
         <RouteLink
           id="rubric-link"
@@ -129,7 +122,7 @@ function CalendarTopbar({
             <path d="M5 4h13v16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 0v12h13M8 8h6M8 11h4" />
           </svg>
         </RouteLink>
-      </div>
+      </TopbarActions>
     </header>
   );
 }
@@ -144,34 +137,33 @@ function CalendarHead({
   onChangeMonth: (step: number) => void;
 }) {
   return (
-    <div class={cx(styles.calendarHead, 'calendar-head')}>
+    <CalendarToolbar class="calendar-head">
       <h1>
-        <button
+        <RangePicker
           type="button"
-          class={styles.rangePicker}
           id="pick-month"
           aria-label={t('Choose month and year')}
           title={t('Choose month and year')}
           aria-haspopup="dialog"
           onClick={onOpenPicker}
         >
-          <span id="calendar-month-label" class={styles.rangeLabel}>
+          <RangeLabel id="calendar-month-label">
             {monthYearParts(monthStart).map((part, index) => (
               <span
                 key={`${part.type}-${index}`}
                 id={part.type === 'month' ? 'range' : 'range-year'}
-                class={part.type === 'year' ? styles.rangeYear : undefined}
+                class={part.type === 'year' ? rangeYear : undefined}
               >
                 {part.value}
               </span>
             ))}
-          </span>
-          <svg class={cx(icon, styles.pickerChevron)} aria-hidden="true">
+          </RangeLabel>
+          <PickerChevron class={icon} aria-hidden="true">
             <use href="#icon-down" />
-          </svg>
-        </button>
+          </PickerChevron>
+        </RangePicker>
       </h1>
-      <div class={styles.navigator}>
+      <Navigator>
         <button
           type="button"
           class={iconButton}
@@ -179,9 +171,7 @@ function CalendarHead({
           aria-label={t('Previous month')}
           onClick={() => onChangeMonth(-1)}
         >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-prev" />
-          </svg>
+          <Icon name="prev" />
         </button>
         <button
           type="button"
@@ -190,12 +180,10 @@ function CalendarHead({
           aria-label={t('Next month')}
           onClick={() => onChangeMonth(1)}
         >
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-next" />
-          </svg>
+          <Icon name="next" />
         </button>
-      </div>
-    </div>
+      </Navigator>
+    </CalendarToolbar>
   );
 }
 
@@ -203,12 +191,12 @@ function CalendarSyncBanner({ syncError }: { syncError: string | null }) {
   const saveError = sessionStore.preferenceError.value;
   const message = saveError ?? syncError;
   return (
-    <div id="sync-status" class={styles.syncStatus} role="status" hidden={!message}>
+    <SyncStatus id="sync-status" role="status" hidden={!message}>
       <span id="sync-message">{message ? t(message) : ''}</span>
-      <button
+      <PrimaryButton
         id={saveError ? 'dismiss-save-error' : 'retry-sync'}
         type="button"
-        class={actionButton}
+
         onClick={() => {
           if (saveError) {
             sessionStore.preferenceError.value = null;
@@ -218,8 +206,8 @@ function CalendarSyncBanner({ syncError }: { syncError: string | null }) {
         }}
       >
         {t(saveError ? 'Close' : 'Try again')}
-      </button>
-    </div>
+      </PrimaryButton>
+    </SyncStatus>
   );
 }
 
@@ -255,36 +243,32 @@ function CalendarCard({
   useCalendarShape(widgetRef, svgRef, pathRef, visible, `${iso(monthStart)}:${language}`);
 
   return (
-    <main class={styles.calendarArea}>
+    <main class={calendarArea}>
       <section
         ref={widgetRef}
-        class={styles.calendarWidget}
+        class={calendarWidget}
         id="calendar-widget"
         aria-labelledby="calendar-month-label"
       >
-        <svg ref={svgRef} class={cx(styles.calendarShape, 'calendar-shape')} aria-hidden="true">
+        <CalendarShape ref={svgRef} class="calendar-shape" aria-hidden="true">
           <path ref={pathRef} />
-        </svg>
-        <nav class={styles.plannerBookmarks} aria-label={t('Calendar sections')}>
+        </CalendarShape>
+        <PlannerBookmarks aria-label={t('Calendar sections')}>
           <RouteLink
             id="month-link"
-            className={cx(
-              styles.plannerBookmark,
-              'planner-bookmark',
-              highlightReview && spotlightTarget,
-            )}
+            className={cx(plannerBookmark, 'planner-bookmark', highlightReview && spotlightTarget)}
             route={monthReviewRoute}
             ariaCurrent={isMonthPeriod ? 'page' : undefined}
           >
             {t('Month')}
           </RouteLink>
-        </nav>
+        </PlannerBookmarks>
         <CalendarHead
           monthStart={monthStart}
           onOpenPicker={() => sessionStore.setMonthPickerOpen(true)}
           onChangeMonth={navigationStore.changeMonth}
         />
-        <div id="dates" class={styles.dates}>
+        <Dates id="dates">
           <MonthGrid
             route={route}
             monthStart={monthStart}
@@ -293,7 +277,7 @@ function CalendarCard({
             totals={totals}
             spotlightWeekIso={spotlightWeekIso}
           />
-        </div>
+        </Dates>
       </section>
     </main>
   );
@@ -402,8 +386,6 @@ function useCalendarOnboarding(visible: boolean, panelOpen: boolean) {
   const availableMonths = calendarStore.availableMonths.value;
   const anyModalOpen =
     navigationStore.activeModal.value !== null ||
-    sessionStore.settingsOpen.value ||
-    sessionStore.connectionsOpen.value ||
     sessionStore.monthPickerOpen.value ||
     Boolean(sessionStore.oauthRequest.value);
   const eligible = overviewMonth !== null && qualifiesForFirstDay(profile, availableMonths.length);
@@ -436,7 +418,7 @@ function CalendarPreview({
   const [monthStart, monthEnd] = bounds(monthReviewRoute);
   return (
     <>
-      <div inert class={styles.previewCalendar} data-preview={example}>
+      <PreviewCalendar inert data-preview={example}>
         <CalendarTopbar
           route={route}
           highlightConnections={false}
@@ -457,7 +439,7 @@ function CalendarPreview({
           visible
           language={language}
         />
-      </div>
+      </PreviewCalendar>
       <ExamplePanel example={example} calendar={calendar} onReturn={onReturn} />
     </>
   );
@@ -487,7 +469,7 @@ export function CalendarScreen() {
   const spotlightWeekIso = effectiveHighlight === 'review' ? iso(weekStart(monthStart)) : null;
   const monthReviewRoute: Route = { ...month, screen: 'period' };
   return (
-    <div id="calendar-screen" class={styles.calendarScreen} hidden={!visible}>
+    <CalendarLayout id="calendar-screen" hidden={!visible}>
       {example ? (
         <CalendarPreview
           example={example}
@@ -534,6 +516,6 @@ export function CalendarScreen() {
           spotlightWeekIso={spotlightWeekIso}
         />
       )}
-    </div>
+    </CalendarLayout>
   );
 }

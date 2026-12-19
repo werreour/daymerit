@@ -1,6 +1,5 @@
 import { requireRequestOrigin } from './same-origin.js';
 import type { MiddlewareHandler } from 'hono';
-import { timestamp } from '../../core/clock.js';
 import type { AppContext } from '../../core/context.js';
 import { hash } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
@@ -21,14 +20,14 @@ export const mcpOAuth: MiddlewareHandler<AppContext> = async (c, next) => {
   await next();
 };
 
-export async function oauthAccess(request: Request, env: Env): Promise<OAuthAccessRow | null> {
+async function oauthAccess(request: Request, env: Env): Promise<OAuthAccessRow | null> {
   const token = request.headers.get('Authorization')?.match(/^Bearer (rat_[\w-]{43})$/)?.[1];
   if (!token) {
     return null;
   }
   const tokenHash = await hash(token);
   const resource = new URL('/mcp', request.url).href;
-  const grant = await findAccessTokenGrant(env, tokenHash, timestamp(), resource);
+  const grant = await findAccessTokenGrant(env, tokenHash, Date.now(), resource);
   if (!grant) {
     return null;
   }

@@ -1,7 +1,7 @@
-import { render, type ComponentChildren, type RefObject } from 'preact';
+import { type ComponentChildren, type RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../i18n/register.js';
-import { inlineLink } from '../ui/controls.styles.js';
+import { InlineLink } from '../ui/controls.styles.js';
 import {
   agents,
   assistantIds,
@@ -10,20 +10,24 @@ import {
   type AssistantId,
 } from './agents.js';
 import { AssistantTabs } from './AssistantTabs.js';
-import { ConnectShell } from './ConnectShell.js';
+import { ConnectShell, type GuideControls } from './ConnectShell.js';
 import { Disclosure } from './Disclosure.js';
-import * as styles from './guide.styles.js';
+import {
+  GuideCard,
+  assistantMore,
+  GuideCopy,
+  GuideLocalNote,
+  GuidePrerequisite,
+  GuideUrlLabel,
+  GuideUrlRow,
+} from './guide.styles.js';
 import { GuideSteps } from './GuideSteps.js';
 import { WalkthroughPlayer } from './WalkthroughPlayer.js';
 
 export interface AssistantGuideOptions {
   selected?: string | undefined;
-  onSelect?: ((id: string) => void) | undefined;
-  onSelectLanguage?: ((code: string) => void | Promise<void>) | undefined;
-  languageSaving?: boolean | undefined;
-  languageError?: string | null | undefined;
-  onBack?: (() => void) | undefined;
-  backLabel?: string | undefined;
+  onSelect: (id: AssistantId) => void;
+  controls: GuideControls;
   connectedApps?: ComponentChildren | undefined;
 }
 
@@ -123,46 +127,27 @@ function useTabSwitchTransition(
   }, [id, cardRef, stepsRef]);
 }
 
-function useCopyUrl(
-  id: AssistantId,
-  serverUrl: string,
-  urlInputRef: RefObject<HTMLInputElement | null>,
-) {
-  const [copied, setCopied] = useState({ tab: id, top: false, step: false });
-  const copyGenerationRef = useRef(0);
-
-  useLayoutEffect(() => {
-    copyGenerationRef.current += 1;
-  }, [id]);
-
-  useEffect(
-    () => () => {
-      copyGenerationRef.current += 1;
-    },
-    [],
+function Prerequisite({ agent }: { agent: AgentConfig }) {
+  return (
+    <GuidePrerequisite>
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 16v-4" />
+        <path d="M12 8h.01" />
+      </svg>
+      <span>{t(agent.prerequisite)}</span>
+    </GuidePrerequisite>
   );
-
-  const copyUrl = async (target: 'top' | 'step') => {
-    const generation = copyGenerationRef.current;
-    const copyTab = id;
-    try {
-      await navigator.clipboard.writeText(serverUrl);
-      if (generation !== copyGenerationRef.current) {
-        return;
-      }
-      setCopied((current) => ({
-        tab: copyTab,
-        top: target === 'top' || (current.tab === copyTab && current.top),
-        step: target === 'step' || (current.tab === copyTab && current.step),
-      }));
-    } catch {
-      if (generation === copyGenerationRef.current) {
-        urlInputRef.current?.select();
-      }
-    }
-  };
-
-  return { copied, copyUrl };
 }
 
 function AssistantCard({ id, agent }: { id: AssistantId; agent: AgentConfig }) {
@@ -176,13 +161,11 @@ function AssistantCard({ id, agent }: { id: AssistantId; agent: AgentConfig }) {
 
   const serverUrl = `${location.origin}/mcp`;
   const isLocalPreview = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const { copied, copyUrl } = useCopyUrl(id, serverUrl, urlInputRef);
 
   return (
-    <section
+    <GuideCard
       ref={cardRef}
       id="assistant-steps"
-      class={styles.assistantCard}
       role="tabpanel"
       aria-labelledby={`assistant-tab-${id}`}
     >
@@ -193,84 +176,49 @@ function AssistantCard({ id, agent }: { id: AssistantId; agent: AgentConfig }) {
           onSelectStep={setOpenStep}
         />
       )}
-      <label class={styles.guideUrlLabel} htmlFor="guide-url">
-        {t('Connection URL')}
-      </label>
-      <div class={styles.guideUrlRow}>
+      <GuideUrlLabel htmlFor="guide-url">{t('Connection URL')}</GuideUrlLabel>
+      <GuideUrlRow>
         <input ref={urlInputRef} id="guide-url" readOnly value={serverUrl} />
-        <button
-          type="button"
-          class={styles.guideCopy}
-          onClick={() => {
-            void copyUrl('top');
-          }}
-        >
-          {copied.tab === id && copied.top ? t('Copied') : t('Copy')}
-        </button>
-      </div>
+        <GuideCopy text={serverUrl} scope={id} fallbackRef={urlInputRef} />
+      </GuideUrlRow>
       {isLocalPreview && (
-        <p class={styles.guideLocalNote}>
+        <GuideLocalNote>
           {t('Cloud assistants need the deployed HTTPS address. This is a local preview.')}
-        </p>
+        </GuideLocalNote>
       )}
-      <p class={styles.guidePrerequisite}>
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 16v-4" />
-          <path d="M12 8h.01" />
-        </svg>
-        <span>{t(agent.prerequisite)}</span>
-      </p>
+      <Prerequisite agent={agent} />
       <GuideSteps
         id={id}
         agent={agent}
         serverUrl={serverUrl}
         openIndex={openStep}
-        stepCopied={copied.tab === id && copied.step}
+        urlInputRef={urlInputRef}
         stepsRef={stepsRef}
         onSelectStep={setOpenStep}
-        onCopyUrl={() => {
-          void copyUrl('step');
-        }}
       />
       <Disclosure
-        className={styles.assistantMore}
+        className={assistantMore}
         contentClassName=""
         open={moreOpen}
         onToggle={setMoreOpen}
         summary={t('More help')}
       >
         <p>{t('Your workspace may need an administrator to add this connection.')}</p>
-        <a class={inlineLink} href={agent.help} target="_blank" rel="noopener noreferrer">
+        <InlineLink href={agent.help} target="_blank" rel="noopener noreferrer">
           {t('Official instructions')}
-        </a>
+        </InlineLink>
       </Disclosure>
-    </section>
+    </GuideCard>
   );
 }
 
 export function AssistantGuide({
   selected,
   onSelect,
-  onSelectLanguage,
-  languageSaving = false,
-  languageError = null,
-  onBack,
-  backLabel = 'Back to Connections',
+  controls,
   connectedApps,
 }: AssistantGuideOptions) {
-  const id: AssistantId =
-    selected && Object.hasOwn(agents, selected) ? (selected as AssistantId) : 'chatgpt';
+  const id: AssistantId = assistantIds.find((key) => key === selected) ?? 'chatgpt';
 
   return (
     <ConnectShell
@@ -278,19 +226,11 @@ export function AssistantGuide({
       dataAssistant={id}
       title="Connect your assistant"
       subtitle="Choose an assistant. We’ll take it from here."
-      backLabel={backLabel}
-      onBack={onBack}
-      onSelectLanguage={onSelectLanguage}
-      languageSaving={languageSaving}
-      errorText={languageError}
+      {...controls}
     >
       <AssistantTabs selectedId={id} onSelect={onSelect} />
       <AssistantCard id={id} agent={agents[id]} />
       {connectedApps}
     </ConnectShell>
   );
-}
-
-export function renderAssistantGuide(container: HTMLElement, options: AssistantGuideOptions = {}) {
-  render(<AssistantGuide {...options} />, container);
 }

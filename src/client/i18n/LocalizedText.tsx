@@ -3,9 +3,9 @@ import { t } from './index.js';
 
 const PLACEHOLDER_PATTERN = /\{(\w+)\}/g;
 
-export type LocalizedSlots = Readonly<Record<string, ComponentChildren>>;
+type LocalizedSlots = Readonly<Record<string, ComponentChildren>>;
 
-export interface LocalizedTextProps {
+interface LocalizedTextProps {
   message: string;
   slots: LocalizedSlots;
   translate?: ((key: string) => string) | undefined;

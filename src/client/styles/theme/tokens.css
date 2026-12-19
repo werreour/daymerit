@@ -24,6 +24,23 @@
   --on-lime: #1d2722;
   --focus: #486b40;
   --scrim: rgba(20, 31, 22, 0.48);
+  --action-text: var(--dark-positive, #355a23);
+  --control-line: var(--dark-line, #e0e7dc);
+  --control-bg: var(--dark-soft, #edf2e8);
+  --danger-text: var(--dark-negative, #a34632);
+  --action-bg: var(--dark-accent-soft, #e6efd9);
+  --danger-bg: var(--dark-danger-soft, #fdf8f7);
+  --selected-text: var(--dark-positive, #36551c);
+  --panel-bg: var(--dark-paper, #fafbf8);
+  --row-bg: var(--dark-paper, #f5f8f2);
+  --row-hover: var(--dark-paper, #f4f6ef);
+  --panel-line: var(--dark-line, #e2e8de);
+  --field-line: var(--dark-line, #d9e2d5);
+  --warning-line: var(--dark-danger-line, #ecd5cf);
+  --inset-bg: var(--dark-base, #f5f7f2);
+  --action-line: var(--dark-accent-border, #cedcc0);
+  --guide-text: var(--dark-positive, #2b4e1c);
+  --guide-ring: var(--dark-positive, #7fa44a);
   --widget-width: 332px;
   --card-shadow: 0 2px 3px #2138250b;
   font:

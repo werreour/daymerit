@@ -1,9 +1,16 @@
 import { isCivilMonth, parseCivilDate } from './civil-date.js';
 
 export const APP_ASSISTANTS = ['chatgpt', 'grok', 'claude', 'agents', 'other'] as const;
-export const APP_SIRI_PLATFORMS = ['ios', 'mac'] as const;
 
-export const MAX_EVENT_ID_LENGTH = 100;
+export type AssistantId = (typeof APP_ASSISTANTS)[number];
+export function assistantPath(assistant?: string): string {
+  if (assistant === undefined) {
+    return '/connections/mcp';
+  }
+  return `/connections/mcp/${APP_ASSISTANTS.find((key) => key === assistant) ?? 'chatgpt'}`;
+}
+
+const MAX_EVENT_ID_LENGTH = 100;
 const MAX_ENCODED_EVENT_SEGMENT = MAX_EVENT_ID_LENGTH * 12;
 
 function decodeEventSegment(raw: string | undefined): string | null {
@@ -54,7 +61,7 @@ export type AppPathMatch =
   | { kind: 'connections' }
   | { kind: 'connect'; channel: 'messengers' }
   | { kind: 'connect'; channel: 'siri'; platform: 'ios' | 'mac' }
-  | { kind: 'connect'; channel: 'mcp'; assistant: string };
+  | { kind: 'connect'; channel: 'mcp'; assistant: AssistantId };
 
 function matchMonthPath(parts: readonly string[]): AppPathMatch | null {
   const month = parts[1];
@@ -141,8 +148,8 @@ function matchConnectionsPath(parts: readonly string[]): AppPathMatch | null {
     if (parts.length === 2) {
       return { kind: 'connect', channel: 'mcp', assistant: 'chatgpt' };
     }
-    const agent = parts[2];
-    if (parts.length === 3 && agent && (APP_ASSISTANTS as readonly string[]).includes(agent)) {
+    const agent = APP_ASSISTANTS.find((key) => key === parts[2]);
+    if (parts.length === 3 && agent) {
       return { kind: 'connect', channel: 'mcp', assistant: agent };
     }
     return null;

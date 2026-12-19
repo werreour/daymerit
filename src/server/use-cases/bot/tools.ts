@@ -3,11 +3,10 @@ import { fail } from '../../../shared/errors.js';
 import type { Guide } from '../../../shared/schemas.js';
 import { scoreForRule } from '../../../shared/rubric.js';
 import { formatDateTimeInZone } from '../../../shared/time-zone.js';
-import { validateActivity } from '../../core/calendar-input.js';
+import { validateActivity, prepareActivityEdit } from '../../core/calendar-input.js';
 import { hash } from '../../core/crypto.js';
 import type { Activity } from '../../core/types.js';
 import type { BotStore, WritePlan } from '../../models/bot.js';
-import { jsonUtf8Bytes, MAX_RUBRIC_TOOL_OUTPUT_BYTES } from './state-budget.js';
 import type { BotToolCall } from './tool-definitions.js';
 
 type WriteToolCall = Exclude<BotToolCall, { name: 'read_rubric' | 'find_events' | 'period_stats' }>;
@@ -17,7 +16,7 @@ async function requireOwnedActivity(
   id: string,
   version: number,
 ): Promise<Activity> {
-  const existing = await store.readActivity(id);
+  const existing = await store.calendar.readActivity(id);
   if (!existing) {
     fail('Event not found.', 404);
   }
@@ -109,9 +108,9 @@ async function planEditEvent(
   args: Extract<BotToolCall, { name: 'edit_event' }>['args'],
 ): Promise<WritePlan> {
   const existing = await requireOwnedActivity(store, args.id, args.version);
-  const data = validateActivity({ ...existing, ...args.changes });
+  const data = prepareActivityEdit(existing, args.changes);
   return {
-    mutation: store.updateActivityStatement(args.id, args.version, data),
+    mutation: store.updateActivityStatement(args.id, args.version, data, existing),
     result: {
       event: {
         id: existing.id,
@@ -185,32 +184,22 @@ export async function executeBotTool(store: BotStore, call: BotToolCall): Promis
     fail('Request is already complete or was not found.', 409);
   }
   if (call.name === 'read_rubric') {
-    const document = await store.readGuide();
-    if (jsonUtf8Bytes(document) > MAX_RUBRIC_TOOL_OUTPUT_BYTES) {
-      fail(
-        'Scoring guide is too large for Telegram tools. Review it in the web app and shorten it via MCP before editing it here.',
-        413,
-      );
-    }
-    return document;
+    return store.readGuide();
   }
   if (call.name === 'find_events' || call.name === 'period_stats') {
     const result =
       call.name === 'find_events'
-        ? await store.findActivities(call.args)
+        ? await store.calendar.findActivities(call.args)
         : await periodStats(store, call.args.period, call.args.date);
     await store.usage.record('read');
     return result;
   }
   const operationId = await hash(`${call.turnId}:${call.callId}`);
-  const argumentsText = store.operationArguments(call.name, call.args);
-  const previous = await store.readOperation(operationId);
+  const key = { id: operationId, turnId: call.turnId, name: call.name, args: call.args };
+  const previous = await store.readOperation(key);
   if (previous) {
-    if (previous.arguments !== argumentsText) {
-      fail('Conflicting repeated tool call.', 409);
-    }
-    return JSON.parse(previous.result) as unknown;
+    return previous.result;
   }
   const plan = await buildWritePlan(store, call, operationId);
-  return store.commitOperation(operationId, argumentsText, plan, call.turnId);
+  return store.commitOperation(key, plan);
 }

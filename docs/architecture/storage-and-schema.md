@@ -1,149 +1,235 @@
 ---
 title: Storage and Schema
-description: Cloudflare D1 schema, Drizzle models, rollup and revision triggers, keyset pagination, and migrations 0018–0034.
+description: D1 account ownership, calendar indexes, sign-in requests, delivery receipts, retention and upgrade rules.
 ---
 
-Daymerit stores account records in a Cloudflare D1 (SQLite) database bound as `DB`. Schema evolution is defined by the ordered SQL files in [migrations/](https://github.com/werreour/daymerit/tree/main/migrations) (`0001_events.sql` through `0034_discord.sql`). The SQL files are authoritative. Some tables, including `scoring_work`, `expired_shortcut_keys` and `preview_release`, use direct SQL. Other tables have Drizzle definitions in [src/server/models/orm/schema.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/schema.ts).
+Both the calendar and owner dashboard bind the same Cloudflare D1 database as `DB`. The information site has no database binding. The ordered [SQL migrations](https://github.com/werreour/daymerit/tree/main/migrations) define the physical schema and triggers. The [Drizzle mappings](https://github.com/werreour/daymerit/tree/main/src/server/models/orm) give application queries typed columns and references. The current schema ends at `0051_session_applications.sql`.
 
-## Core Tables
+## Data conventions
 
-### Accounts, Sessions, and Auth
+- **INTEGER/DATE** stores an instant as signed epoch milliseconds, the same unit as JavaScript `Date.now()`. Checks enforce the JavaScript date range. Calendar days, months and local times are civil strings. A day stays on the day the user chose even across a time-zone change. Convert units explicitly at API and provider boundaries.
+- **INTEGER/BOOLEAN** stores exactly `0` or `1`. Column checks reject other values. Optional settings use SQL `NULL` to mean unset.
+- An account ID is `acct_<uuid>`. Provider identities live in `linked_accounts`. The server binds the owner before it calls a model or tool. Only migrated accounts may have a private `replay_scope` to match older hashed quotas and idempotency keys.
+- Use Drizzle builders for ordinary reads and writes, including conditional changes, upserts and batches. Keep explicit SQL for migrations, triggers and operations that need a specific atomic statement or indexed query plan. Document the reason and test the resulting plan.
 
-| Table                    | Primary Key                                             | Purpose                                                                                                                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users`                  | `id`                                                    | Canonical account ID (numeric Telegram ID or `acct_<uuid>`), UI `language` (default `'en'`), nullable `theme`, nullable IANA `time_zone`, `calendar_format` JSON and `voice_language`, `created_at`, internal `service` flag and `terms_accepted` (0/1). |
-| `account_emails`         | `user_id` (`email` unique)                              | Email login credentials: peppered `password_hash`, `salt`, `verified_at`, `password_scheme` (`'pbkdf2-hmac-v1'` or `'legacy-scrypt'`).                                                                                                                   |
-| `whatsapp_messages`      | Shared delivery sequence                                | Deduplicates WhatsApp and Discord deliveries.                                                                                                                                                                                                            |
-| `whatsapp_introductions` | Account                                                 | WhatsApp introduction and pending confirmation.                                                                                                                                                                                                          |
-| `discord_introductions`  | Account                                                 | Discord introduction and pending confirmation.                                                                                                                                                                                                           |
-| `linked_accounts`        | `(provider, provider_id)` + `UNIQUE(user_id, provider)` | Maps Telegram IDs and hashed WhatsApp and Discord identities to `users.id`.                                                                                                                                                                              |
-| `browser_sessions`       | `cookie_hash` (`request_hash` unique)                   | Browser sessions and messenger proofs with `purpose` (`'login'`, `'link'`, `'reauth'`, `'unlink'`, `'bot-detach'`, `'bot-remove'`, `'bot-erase'`), `auth_method`, `pending_until`, `expires_at`, and client metadata.                                    |
-| `email_challenges`       | `hash`                                                  | Single-use hashed verification/attach/reset/`change_email` tokens with `purpose`, `expires_at`, `used_at`, and `password_salt`.                                                                                                                          |
-| `shortcut_tokens`        | `user_id` (`ON DELETE CASCADE`, `token_hash` unique)    | One hashed personal Apple Shortcuts & Siri bearer token per account (`created_at`, nullable `last_used_at`). Added in `migrations/0021_shortcut_tokens.sql`.                                                                                             |
-| `identity_approvals`     | `id`                                                    | Current email approval, bound to the session, account and target with a ten-minute expiry and a failed-attempt counter.                                                                                                                                  |
-| `mail_jobs`              | `id`                                                    | Queue work and pending notification envelopes with bounded claims and expiry. Queue payloads carry only ID and generation.                                                                                                                               |
-| `local_email_preview`    | `id`                                                    | Development-only outbox table (capped at 20 rows when `EMAIL_PREVIEW=true` on localhost).                                                                                                                                                                |
+### Choosing a query builder
 
-### Calendar Data and Materialized Rollups
+Use a Drizzle `insert`, `update` or `delete` with a subquery when a write depends on other rows. A separate read followed by a write adds a round trip and lets the state change in between. When a batch uses SQLite's `changes()`, keep the dependent write immediately after the statement it checks.
 
-| Table                    | Primary Key                          | Purpose                                                                                                                                                                                                                                                                    |
-| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `events`                 | `(user_id, id)`                      | User activities: `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `title`, signed `points` (`CHECK (points BETWEEN -999 AND 999)`), `context`, `description`, optimistic `version`, timestamps.                                                                                    |
-| `user_rubrics`           | `user_id`                            | Scoring guide JSON (`document`), optimistic `version`, `updated_at`. New guides start blank (`notes: ""`, `rules: []`) and follow the account's preferred language when populated; existing guides preserve their current language unless explicitly instructed otherwise. |
-| `user_targets`           | `user_id` (`ON DELETE CASCADE`)      | Optional explicit point target (`period` in `'day'` \| `'week'` \| `'month'`, `points` `REAL` `0.01..100000`). Added in `migrations/0019_point_targets.sql` with no backfill; absent rows default to `20/day` (`usesDefaultTarget: true`).                                 |
-| `user_revisions`         | `user_id`                            | Monotonic per-user event revision counter (`version`) used for snapshot consistency and `ETag` tags.                                                                                                                                                                       |
-| `user_daily_summaries`   | `(user_id, date)` (`WITHOUT ROWID`)  | Materialized daily `points` sum and `count > 0` maintained by SQLite triggers.                                                                                                                                                                                             |
-| `user_monthly_summaries` | `(user_id, month)` (`WITHOUT ROWID`) | Materialized monthly `points` sum and `count > 0` (`month` = `YYYY-MM`) powering month overview and month picker.                                                                                                                                                          |
+The [conditional insert helper](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/insert-when.ts) handles one gap in Drizzle's SQLite builder. Its `insert().select()` requires all destination columns in schema order. Use `insertWhen` for a guarded insert that must omit columns so SQLite supplies their defaults. For example, a new bot turn supplies the message and owner while SQLite assigns its sequence and creation time. The helper uses Drizzle column names and encoders. Ordinary inserts still use `.values()`.
 
-### OAuth, Rate Limits, and Telegram Bot
+## Reading the schema
 
-| Table                    | Primary Key                                                                                                       | Purpose                                                                                                                                                                                                                                                                                                           |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oauth_clients`          | `id`                                                                                                              | Dynamically registered public OAuth clients (`name`, `redirect_uris` JSON).                                                                                                                                                                                                                                       |
-| `oauth_codes`            | `hash`                                                                                                            | Single-use PKCE authorization codes (`used`, `expires_at`, `scope`, `resource`).                                                                                                                                                                                                                                  |
-| `oauth_grants`           | `id`                                                                                                              | Active/revoked assistant grants per user (`revoked`, `scope`, `resource`, `created_at`).                                                                                                                                                                                                                          |
-| `oauth_tokens`           | `hash`                                                                                                            | Hashed `access` and `refresh` tokens referencing `grant_id`, `used`, `expires_at`.                                                                                                                                                                                                                                |
-| `request_limits`         | `key`                                                                                                             | Hashed D1 fixed-window rate-limit counters (`count`, `reset_at`) plus the unhashed per-user Apple Shortcuts concurrency lease `shortcut-inflight:<userId>` (`count = 1`, `reset_at = now + 95`, acquired via conditional upsert `WHERE reset_at <= now` and deleted on completion).                               |
-| `telegram_deliveries`    | `update_id`                                                                                                       | Webhook delivery leases (`status`: `processing`/`done`/`failed`, `attempts`, `lease_until`, `rate_admitted`, `updated_at`).                                                                                                                                                                                       |
-| `scoring_work`           | `sequence`                                                                                                        | Ordered work with a unique delivery ID, deployment generation, sender, account, pending payload, recovery time and completion time. Pending payloads can contain a Telegram file ID and caption, WhatsApp delivery address and media ID, or Discord channel and attachment URL. The audio bytes are never stored. |
-| `expired_shortcut_keys`  | `id`                                                                                                              | Account-scoped keyed turn digest that prevents an expired replay from repeating a write.                                                                                                                                                                                                                          |
-| `preview_release`        | `id` (always 1)                                                                                                   | Active preview generation, set by the verified deployment reset.                                                                                                                                                                                                                                                  |
-| `telegram_introductions` | `user_id`                                                                                                         | First request and answer IDs plus the decision. No message content.                                                                                                                                                                                                                                               |
-| `bot_threads`            | `id`                                                                                                              | Per-user/chat conversation threads with English `summary` and `language` (Telegram chat ID, hashed WhatsApp or Discord sender ID, or `shortcut:<userId>`).                                                                                                                                                        |
-| `bot_turns`              | `id` (`telegram-<update_id>`, `whatsapp-<sequence>`, `discord-<sequence>`, `shortcut-<32hex>`, `shortcut-<uuid>`) | Checkpointed model `state` JSON, `routing`, `reply`, `delivered`, and `memory_saved` flags. The retention clock starts at `completed_at` for settled turns.                                                                                                                                                       |
-| `bot_operations`         | `id` (`SHA-256(turnId:callId)`)                                                                                   | Durable idempotency receipts storing serialized `arguments` and `result`. New receipts reference the turn through `turn_id`.                                                                                                                                                                                      |
+Start with the operation you want to understand. The arrows below describe data flow. The [deletion rules](#expiry-and-account-deletion) distinguish foreign keys from links maintained by the application.
 
-Legacy tables `scoring_rubric` (migration `0003`), `event_revision` (migration `0007`), `mcp_tokens` (migration `0008`), `auth_attempts` (migration `0009`), and `migration_state` (migration `0008`) remain in the schema for historical compatibility; `linking.ts` and `bot-links.ts` check `mcp_tokens` before removing an empty account.
+```text
+provider + sender ── linked_accounts ──┐
+verified email ───── account_emails ───┴── users
+                                           ├── events → user_daily_summaries → calendar_months
+                                           ├── user_rubrics
+                                           ├── browser_sessions → identity_approvals
+                                           ├── oauth_grants → oauth_tokens
+                                           ├── daily_usage
+                                           └── bot_threads ← bot_turns → bot_operations
+                                                                ↑
+messenger_deliveries ──────────── scoring_work ─────────────────┘
+```
 
-## Triggers and Atomic Consistency
+An account can have many events and sessions, at most one scoring guide and one email address, and at most one linked identity per provider. A session, turn or event ID in a request does not confer access. Resolve the authenticated owner first and keep it in the lookup and any resulting mutation.
 
-SQLite triggers keep calendar metadata synchronized inside the same transaction as every `events` write ([migrations/0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql)):
+## Core tables
 
-- **Revision triggers** (`events_revision_insert`, `events_revision_update`, `events_revision_delete`): Increment `user_revisions.version` on every insert, update, or delete (and on both old and new `user_id` if an event changes owner).
-- **Rollup triggers** (`events_summary_insert`, `events_summary_delete`, `events_daily_summary_update_points`, `events_daily_summary_update_move`, `events_monthly_summary_update_points`, `events_monthly_summary_update_move`): Maintain `user_daily_summaries` and `user_monthly_summaries` incrementally, deleting rollup rows automatically when `count` drops to zero.
-- `invalidate_email_approvals_after_change` and `invalidate_email_approvals_after_removal` invalidate pending approvals and account mail and clear registration and reset jobs for the former address.
-- `cancel_unlinked_scoring` and `cancel_moved_scoring` clear the payload and identity of outstanding work tied to the old Telegram link. `abandoned_scoring` fails any still-processing delivery when its work ends.
-- `delivered_turn_expiry` and `failed_turn_expiry` timestamp settled turns. `expire_turn_receipts` deletes linked receipts when a turn is removed and retains keyed Shortcuts replay markers. `remove_expired_keys` clears the markers on account deletion.
-- **Link protection trigger** (`protect_telegram_link` in migration `0009`, recreated in `0022`): Aborts approving a `browser_sessions` link row if `telegram_user_id` is already linked to a different `user_id`.
+### Identity and access
 
-## Keyset Pagination and Indexed Query Plans
+| Table                 | What it stores and how it is used                                                                                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `users`               | One account with language, time zone, theme, terms acceptance, service flag, voice language, calendar preferences, point target and revision. Date format, time format and first weekday must be set together. Target period and integer hundredths must also be set together. |
+| `account_emails`      | One unique address per account, verification time, salt, hash and the current `pbkdf2-hmac-v1` scheme.                                                                                                                                                                         |
+| `linked_accounts`     | Maps a provider and sender identity to one owner. A unique owner and provider pair prevents duplicate links.                                                                                                                                                                   |
+| `auth_requests`       | Temporary login, linking and renewal state keyed by request hash. Stores the initiating application, target, sender, expiry and any required parent session.                                                                                                                   |
+| `browser_sessions`    | Approved sessions keyed by cookie hash, with an owner, application, approval method, approval time and expiry. The `login_handoff` trigger creates a temporary row for approved messenger sign-ins.                                                                            |
+| `identity_approvals`  | Single-use proof for sensitive actions bound to the initiating browser, account and current identity. The email change link and code share an attempt budget.                                                                                                                  |
+| `email_challenges`    | Hashed registration, verification, attachment, address change and reset credentials, including expiry and consumption state.                                                                                                                                                   |
+| `mail_jobs`           | Email work with a delivery lease, expiry and owner when applicable. Account deletion removes queued account mail.                                                                                                                                                              |
+| `local_email_preview` | Local-only test inbox for development mail.                                                                                                                                                                                                                                    |
+| `oauth_clients`       | Registered MCP client metadata and redirect URIs.                                                                                                                                                                                                                              |
+| `oauth_codes`         | Short-lived authorization codes tied to the account, client, redirect and PKCE challenge.                                                                                                                                                                                      |
+| `oauth_grants`        | Account authorizations for connected clients. The connections list uses an owner, revocation, creation time and ID index.                                                                                                                                                      |
+| `oauth_tokens`        | Hashed access and refresh credentials. Grant deletion cascades to its tokens.                                                                                                                                                                                                  |
+| `mcp_tokens`          | Historical token ownership still considered during account cleanup and adoption.                                                                                                                                                                                               |
+| `shortcut_tokens`     | One hashed, revocable Shortcuts credential per account.                                                                                                                                                                                                                        |
+| `shortcut_leases`     | One fenced turn lease per owner. The lease holder must match before release, so a delayed cleanup cannot release a replacement lease.                                                                                                                                          |
+| `request_limits`      | Keyed rate counters with an indexed reset time.                                                                                                                                                                                                                                |
 
-Daymerit forbids offset pagination (`offset` query parameters return `400`) and full-history scans. Every list query uses a covering or ordered index with an opaque base64url cursor ([src/shared/cursor.ts](https://github.com/werreour/daymerit/blob/main/src/shared/cursor.ts)):
+### Calendar and scoring guide
 
-- **Events** (`events_user_date_time_id` on `(user_id, date DESC, time DESC, id DESC)`): [src/server/models/events-query.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/events-query.ts) builds row-value predicates `(date, time, id) < (?, ?, ?)` and reads `user_revisions` + `events` in **one D1 batch** so callers detect concurrent changes via `snapshot` (`409` on mismatch).
-- **OAuth connections** (`oauth_grants_user_revoked_created_id` on `(user_id, revoked, created_at DESC, id DESC)`): Keyset-paginated by `(created_at, id)` and also serves the `LIMIT 1` `hasMcpConnection` existence check in `profileForUser()` as a covering index scan.
-- **Bot threads** (`bot_threads_user_chat_order` on `(user_id, chat_id, updated_at DESC, id DESC)`): `readLatestRecentThread` reads the single latest thread updated within the last 24 hours (`LIMIT 1`, range on `updated_at` against `datetime('now', '-1 day')`, matching the `CURRENT_TIMESTAMP` format) without temp B-tree sorting.
-- **Bounded expiry cleanup**: Expired `browser_sessions`, `oauth_tokens`, `oauth_codes`, `request_limits`, `email_challenges`, and 30-day-old settled `telegram_deliveries` are pruned in batches of `100`. Email-challenge and Telegram-link creation prune on every call; other cleanup paths are probabilistic. The daily 03:00 UTC job also retires stale scoring work and prunes eligible bot history in batches of up to 100 after 14 days. The five-minute recovery job removes up to 500 expired mail jobs and 500 expired approvals per sweep. Cleanup uses dedicated expiry indexes (`email_challenges_expiry`, `request_limits_expiry`, `oauth_tokens_expiry`, `oauth_codes_expiry`, `browser_sessions_pending`, `browser_sessions_expiry`, `telegram_deliveries_settled_expiry`).
+| Table                  | What it stores and how it is used                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events`               | Activities keyed by `(user_id, id)`, with civil date and time, title, integer points, context, description, timestamps and optimistic version.  |
+| `user_rubrics`         | One versioned scoring guide document per account. Its independent revision prevents a stale edit from overwriting a newer guide.                |
+| `user_daily_summaries` | Trigger-maintained point sum and entry count keyed by owner and day. Used to render a month and calculate totals without loading activity text. |
+| `calendar_months`      | One owner and month pair for each nonempty month. Day insertion and deletion triggers maintain membership for the month picker.                 |
 
-## Drizzle vs Explicit SQL
+A guide is a JSON object with Markdown notes and up to 200 rules. Rule IDs are unique. The [shared validator](https://github.com/werreour/daymerit/blob/main/src/shared/schemas.ts) accepts fixed integer points or an inclusive range, with endpoints from −999 to 999. Both reads and writes enforce the 60,000-byte UTF-8 limit.
 
-Ordinary CRUD and queries use Drizzle ORM (`database(env)` in [src/server/models/orm/client.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/orm/client.ts)). Explicit SQL via `prepareSql()` is used where SQLite semantics require it:
+```json
+{
+  "notes": "Score completed activities.",
+  "rules": [
+    {
+      "id": "walk",
+      "title": "Walk",
+      "unit": "one walk",
+      "criteria": "Use the upper bound for an hour or more.",
+      "points": { "min": 1, "max": 3 }
+    }
+  ]
+}
+```
 
-- `INSERT ... SELECT ... WHERE changes() > 0` inside atomic `env.DB.batch([...])` transactions (OAuth token issuance, idempotent `bot_operations` receipts).
-- Materialized CTEs in `reserveD1Limits()` so multi-window rate limits either reserve all sibling keys together or none.
-- `INSERT INTO events ... SELECT ... FROM users WHERE id = ? ON CONFLICT(user_id, id) DO NOTHING RETURNING *` to gate writes on an existing user row. (Fenced `user_targets` upserts in `src/server/models/targets.ts` are built with Drizzle `insert().select(...).onConflictDoUpdate()` and passed through `prepareSql()` when batched with `bot_operations`.)
+The version and update time are separate columns. The application reads and replaces the guide as a unit, so rules do not need individual lookups or a join. An empty guide is `{"notes":"","rules":[]}`. The validator rejects unknown fields, duplicate IDs and reversed ranges. Notes allow 20,000 characters. Each rule requires an ID of 1–80 letters from the ASCII alphabet, digits, underscores or hyphens, plus nonempty `title`, `unit` and Markdown `criteria` of up to 2,000 characters each. Use `"points": 2` for a fixed award. The byte limit applies to the whole serialized object, including non-ASCII text.
 
-## Migration `0018` Compatibility Warning
+### Messaging and reporting
 
-Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `(id)` to `(user_id, id)` and recreates all indexes and triggers.
+| Table                     | What it stores and how it is used                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `messenger_introductions` | First-turn and answer IDs with a decision per owner and messenger. Keeps the introduction from repeating.                                                                                        |
+| `messenger_deliveries`    | Internal delivery ID, provider, external deduplication key, status, lease, attempts and admission state. Old settled digests without a known provider can expire or be identified on redelivery. |
+| `scoring_work`            | Queued work ordered by sequence and tied to a delivery. An indexed pending queue preserves account order. Unlink and move triggers cancel affected work and clear the sender, payload and owner. |
+| `bot_threads`             | Conversation summary by owner and chat. The empty marker supports indexed cleanup.                                                                                                               |
+| `bot_turns`               | Ordered model and delivery checkpoints with a stable turn ID, explicit channel, owner and optional thread or delivery.                                                                           |
+| `bot_operations`          | Mutation receipts bound to the exact turn and owner. Replay checks the call and arguments. Removing the turn cascades to its receipts.                                                           |
+| `expired_shortcut_keys`   | Account-scoped digests reject duplicate writes after the original keyed turn expires. Removed with the account.                                                                                  |
+| `daily_usage`             | Account, UTC day and channel aggregates for reads, additions and reported AI cost.                                                                                                               |
+| `campaign_visits`         | Temporary campaign receipt used to count one signup within 24 hours.                                                                                                                             |
+| `daily_campaigns`         | Aggregate views and signups per UTC day and campaign.                                                                                                                                            |
+| `daily_referrers`         | Aggregate counts per UTC day and referral source.                                                                                                                                                |
+| `preview_release`         | Active generation marker used to isolate the deployed preview from old work.                                                                                                                     |
 
-Because SQLite requires `ON CONFLICT(...)` targets to match an existing unique constraint or primary key, **older Worker builds that write `ON CONFLICT(id)` are incompatible with a database after migration `0018`** (and newer builds using `ON CONFLICT(user_id, id)` require `0018` to be applied). Upgrading a production instance across `0018` requires a D1 Time Travel check, synthetic rehearsal and an intermediate Worker compatible with both keys. See [D1 recovery and upgrades](../operations/backups-and-upgrades.md).
+## How one calendar edit reaches every view
 
-## Migration `0019` (`user_targets`, Additive)
+`events` is the source of truth. A row has an account-local ID, a `YYYY-MM-DD` date, `HH:mm` time, title, signed points, context, description, version and creation/update instants. The shared input schema validates the civil date and time, trims titles to 1–300 characters and limits context and description to 50,000 characters each. D1 checks integer points from −999 through 999 and a positive integer version. The version protects an individual edit. The account revision protects a sequence of reads across many events.
 
-Migration [0019_point_targets.sql](https://github.com/werreour/daymerit/blob/main/migrations/0019_point_targets.sql) is strictly additive: it creates `user_targets` with `ON DELETE CASCADE` to `users(id)` and `CHECK` constraints on `period` and `points`, with **no backfill**. Existing accounts without a `user_targets` row read the default `20/day` (`usesDefaultTarget: true`) until an explicit target is saved. Presence of a `user_targets` row also marks an account non-empty and prevents empty-account adoption during Telegram linking.
+Suppose the only event in June is a walk worth 3 points. July 1 already has two events worth 5 points in total. Move the walk from June 30 to July 1 and change its score to 4 in the same update.
 
-## Migration `0020` (`email_challenges`, In-Place Rebuild and Lifecycle Indexes)
+| Step                | Rows affected                                              | Reason                                                                                                                                                                                                                                |
+| ------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Check the write     | One `events` row matched by owner, ID and expected version | A stale editor cannot replace a newer event.                                                                                                                                                                                          |
+| Add the destination | July 1 changes from `(points=5, count=2)` to `(9, 3)`      | `events_daily_summary_update_move` uses the new score. The separate points trigger only runs when owner and date stay the same.                                                                                                       |
+| Remove the source   | The June 30 summary disappears                             | The trigger deletes a last entry's summary. With other entries it would subtract the old 3 points and decrement the count.                                                                                                            |
+| Update the picker   | June disappears and July stays                             | `month_close` probes the same owner's June date range for any remaining summary. `month_open` creates membership on the first new summary. Adding the destination first avoids closing and reopening a month during an in-month move. |
+| Invalidate pages    | The owner's `calendar_revision` advances                   | A client holding an earlier snapshot must restart pagination.                                                                                                                                                                         |
 
-Migration [0020_email_change_challenge.sql](https://github.com/werreour/daymerit/blob/main/migrations/0020_email_change_challenge.sql) rebuilds `email_challenges` in place to expand `CHECK(purpose IN ('register','verify','attach','reset','change_email'))` for verified email changes. It copies all existing rows verbatim without changing columns or defaults, preserves `email_challenges_expiry` and `email_challenges_user_active`, and adds four indexes so email removal and account deletion stay bounded without full-table scans: `email_challenges_email`, `email_challenges_user`, `oauth_tokens_grant`, and `bot_operations_user` (expression index on `json_extract(arguments, '$.userId')`).
+A zero-point day can still have events. A missing summary means no events. These triggers run in the event statement, including when a bot writes the event. Writing a second rollup from the Worker would double count. The extra writes trade a little work on edits for a much smaller read on every calendar load.
 
-## Migration `0021` (`shortcut_tokens`, Additive)
+The user's calendar format has three nullable columns. Set all three together (`dmy`, `mdy` or `ymd`, `12h` or `24h`, and `monday` or `sunday`) or clear all three. A target uses `target_period` (`day`, `week` or `month`) and `target_hundredths`. For example, 12.50 points per week is `('week', 1250)`. The range is 1–10,000,000 hundredths. A missing pair selects the default.
 
-Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/main/migrations/0021_shortcut_tokens.sql) is strictly additive: it creates `shortcut_tokens` with `user_id` as primary key (`REFERENCES users(id) ON DELETE CASCADE`), unique `token_hash`, `created_at`, and nullable `last_used_at`, with **no backfill** and no table rebuild. `profileForUser()` batches five reads in one D1 round trip—four primary-key lookups (`account_emails`, `linked_accounts`, `user_targets`, and `shortcut_tokens`) plus a `LIMIT 1` existence check on `oauth_grants` (`user_id = ? AND revoked = 0`) served by the existing covering index `oauth_grants_user_revoked_created_id` (requiring no new migration). Migration `0021` must be applied before deploying the updated Worker.
+## Keyset pagination and indexed query plans
 
-## Atomic Account Purge (`deleteAccount`)
+[CalendarReader](https://github.com/werreour/daymerit/blob/main/src/server/models/events-query.ts) reads the revision, visible days (including adjacent dates in the grid) and the account's nonempty months in one D1 batch. The last query grows with the number of distinct months. None of these queries loads an event description.
 
-Self-service account deletion (`deleteAccount()` in [src/server/models/users.ts](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts)) executes a single `env.DB.batch` removing all rows owned by the account across tenant-scoped tables: `events` first (before `user_daily_summaries`, `user_monthly_summaries`, and `user_revisions` so event-delete triggers cannot recreate rollup or revision rows), followed by `user_rubrics`, `user_targets`, `shortcut_tokens`, `oauth_tokens`, `oauth_grants`, `oauth_codes`, `mcp_tokens`, `email_challenges`, `browser_sessions`, `account_emails`, `linked_accounts`, `bot_operations` (matched via `json_extract(arguments, '$.userId')`), `bot_turns`, `bot_threads`, and `users`.
+```sql
+SELECT calendar_revision FROM users WHERE id = ?;
+SELECT date, points, count FROM user_daily_summaries
+WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY date;
+SELECT month FROM calendar_months WHERE user_id = ? ORDER BY month;
+```
 
-The same batch creates a localized delivery record for the former email address when one exists. Account-bound approvals and pending messages are removed. A notification retains its own minimal delivery envelope without an account reference.
+The last two tables use `WITHOUT ROWID` with primary keys `(user_id, date)` and `(user_id, month)`. SQLite can walk each owner's range in order. A month full of activity still returns one summary per nonempty date in the grid.
+
+For an activity list, request one extra row to determine whether there is another page. The next cursor is the last **returned** row. The unique ID breaks ties when two events have the same date and time. Here is a shortened projection of a subsequent page, with the cursor inside the requested dates.
+
+```sql
+SELECT id, date, time, title, points
+FROM events
+WHERE user_id = ? AND date >= ?
+  AND (date, time, id) < (?, ?, ?)
+ORDER BY date DESC, time DESC, id DESC
+LIMIT ?;
+```
+
+| Input                                            | Upper bound on the ordered index                        |
+| ------------------------------------------------ | ------------------------------------------------------- |
+| First page with an end date                      | `date <= to`                                            |
+| Cursor later than the end date                   | `date <= to` already excludes the cursor and later rows |
+| Cursor at or before the end date, or no end date | The strict tuple comparison shown above                 |
+| Neither cursor nor end date                      | None, the owner and page size still apply               |
+
+`events_user_date_time_id` starts with the owner and follows the exact descending order. An extra upper date predicate on a deep page can cause SQLite to start at the top of the date range and filter rows until it reaches the cursor. A small `LIMIT` alone does not bound that work. The snapshot is required with a cursor. The reader checks it against the revision in the same batch and returns HTTP 409 if the calendar changed.
+
+The bots use `find_events` to answer questions like “When did I last go swimming?” or locate an entry before editing it. The web calendar has no event search box. With a text filter, the [bot query](https://github.com/werreour/daymerit/blob/main/src/server/models/events-query.ts) checks for a literal substring in the title, context or description. It reads up to 200 candidates per call in the account’s date range, newest first. The index narrows the range but cannot find a substring inside the text. A page with no matches can still have a continuation cursor. The [search logic](https://github.com/werreour/daymerit/blob/main/src/server/models/activity-search.ts) reports the searched range, partial results and number scanned. Text previews are truncated. Fetch a specific event with both owner and ID for its complete text.
+
+OAuth connections use a similar cursor on creation time and ID. Recent conversation selection uses `bot_threads_user_chat_order` with the account, chat, a 24-hour lower bound and `LIMIT 1`. The cleanup and calendar tests in [tests/data](https://github.com/werreour/daymerit/tree/main/tests/data) inspect query plans against synthetic databases. Recheck query plans and D1 rows read whenever a filter, index or projection changes.
+
+## Sign-in, sessions and credentials
+
+1. A Telegram sign-in starts a pending `auth_requests` row. The request hash identifies the approval. A distinct cookie hash identifies the browser. The `metadata` JSON provides context for the approval prompt, including `uiLanguage`, `ip`, `country`, `region`, `city`, `browser` and `os`. A dashboard request adds `dashboard` and a linking request can include `targetEmail`. Treat this as private, temporary data.
+2. When a messenger login becomes approved, `login_handoff` inserts a temporary `browser_sessions` row in the same transaction. Both the cookie and its stored hash have a `p.` prefix. The row expires at `pending_until`. Ordinary account queries only accept the final cookie format. The polling browser exchanges the temporary key for a new random one in a D1 batch. The update checks the original key, application, approval and deadline before returning the row. It sets the session lifetime to 30 days for the app or 12 hours for stats. The matching request keeps the new hash until the original request deadline so repeated messenger callbacks see the same decision.
+3. Session lookup uses the unique cookie hash, checks expiry and matches `application`. The dashboard accepts email or Telegram sessions for the configured owner. A dashboard Telegram request must target an account and can only be approved for that account. The same D1 binding supports both applications without a shared cookie.
+4. Deleting a session invalidates dependent requests and cascades to its identity approvals. Replacing or removing an email invalidates old approvals and obsolete queued messages. The change link and code both prove access to the current address. Neither starts an unrelated session.
+
+The partial `auth_requests_user`, `auth_requests_target`, `auth_requests_merge`, `auth_requests_sender` and `auth_requests_session` indexes cover distinct ways a pending operation can refer to an identity. The hash alone cannot find all pending work for a deleted account. Likewise, `email_challenges_user_active` narrows the lookup for an unused challenge while `email_challenges_user` includes consumed challenges for cleanup.
+
+OAuth clients may have many registrations across accounts through grants. `oauth_clients.redirect_uris` is a JSON array of registered URI strings. A code is bound to the exact redirect URI, PKCE challenge, scope and resource. The `oauth_grants_user_revoked_created_id` index lists active connections in creation order. `oauth_tokens_grant` finds the access and refresh credentials to revoke with a grant. See [MCP and OAuth](./mcp-and-oauth.md) for the protocol.
+
+## What happens when a message is retried
+
+A webhook, a queue item, a model turn and a tool mutation have different retry boundaries. Consider a provider delivering the same activity twice after a network interruption.
+
+| Boundary     | Lookup and state                                                                                                  | What protects the write                                                                                                                                                                                                                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook      | `messenger_deliveries` has a unique `(provider, external_key)` and an internal `id`. Status starts at `received`. | [Admission](https://github.com/werreour/daymerit/blob/main/src/server/models/scoring-work.ts) checks the current link, terms and delivery state before charging a quota. A redelivery cannot enqueue a second row with the same `delivery_id`.                                      |
+| Queue        | `scoring_work` holds the pending owner, sender, generation and JSON update (`update_id` and optional `message`).  | `scoring_pending` orders unfinished rows by `(user_id, sequence)`. `scoring_recovery` finds overdue wakes for the active generation with fewer than three recoveries.                                                                                                               |
+| Conversation | `bot_turns` has a unique turn ID and an optional unique delivery reference. `sequence` orders history.            | The owner and chat must match before a thread can be attached. `bot_turns_user_thread` fetches recent turns in descending sequence. A turn can exist without a thread.                                                                                                              |
+| Mutation     | `bot_operations` stores an operation ID, owner, turn, name, serialized `{userId, name, args}` and JSON result.    | The [bot store](https://github.com/werreour/daymerit/blob/main/src/server/models/bot.ts) checks the owner, turn, operation and arguments before returning a stored result. A conflicting repeat fails with HTTP 409. A composite foreign key ties the receipt to that owner's turn. |
+
+`bot_turns.state` starts as `[]`. It holds a sequence of [model items](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/ai-types.ts), such as a message with `role` and `content`, a tool call with `call_id`, `name` and `arguments`, or a tool result with `call_id` and `output`. A bound turn's `routing` records `inScope`, `threadId`, `language`, `productHelp` and `calendarLookup`. The reply, delivery flag and memory checkpoint survive retries separately. A failure to send the answer does not undo an already saved event.
+
+Completing or cancelling work sets `completed_at` and clears the owner, sender and payload together. A D1 check rejects a half-cleared row. Unlinking or moving a messenger account cancels matching pending work using `scoring_sender` and expires an unanswered introduction. Shortcuts use a per-account lease and claim ID instead of a provider delivery. When a keyed Shortcuts turn expires, a digest in `expired_shortcut_keys` prevents replay without keeping the original conversation.
+
+## Reporting costs
+
+[Dashboard queries](https://github.com/werreour/daymerit/blob/main/src/stats/server/reports.ts) start with UTC reporting days. A calendar date and a usage day can differ. The primary key of `daily_usage` is `(day, user_id, channel)`. One row records a read flag, additions and integer USD ticks (10 billion per dollar). Reads set a flag, so refreshing the same view does not count as another reader. Active counts deduplicate people across channels and exclude service accounts. `daily_usage_user` gives deletion a direct path by owner.
+
+The information site checks a separate 20-per-minute limit per client address and metric type before sending a metric to the app. A failed metrics call leaves page delivery unaffected. The app looks up the current UTC day and label using the daily table's primary key. Only an unknown label needs a reservation in `request_limits`. Each address bucket can introduce five campaign tags and five referral domains per UTC day. Additional unknown domains count toward `Other`. Additional unknown campaign tags receive no visit receipt. Established labels remain countable. The database stores a hash of the limit key, and the window expires after 24 hours.
+
+The dashboard still has real read costs. Its account total considers all accounts with an identity. Period reports group usage and rank spend across the selected days. A top list limits returned rows, while aggregation still visits eligible rows. Campaigns and referrers have day-first keys for the same reason. Inserting a campaign visit increments the daily view total via `campaign_view`. A converted flag prevents repeat signup credit.
+
+## Expiry and account deletion
+
+Every five minutes [expiry sweeps](https://github.com/werreour/daymerit/blob/main/src/server/models/expiry.ts) delete indexed batches of 500 expired records, up to 20 passes per category. Full batches continue. Quiet tables drop out. Settled delivery receipts have a 30-day window and remain while referenced. A cursor advances past those receipts using the timestamp, status and row ID. One extra covering-index read in the same batch prevents a referenced page from blocking later deletions. Every five minutes and at 03:00 UTC, the [history cleanup](https://github.com/werreour/daymerit/blob/main/src/server/models/retention.ts) removes unlinked turns and empty threads after seven days and completed linked turns after 14 days. Live work and leases remain protected. Reads also check age.
+
+Account deletion uses a single ordered batch, including bot history, approvals, credentials, counters, replay markers and pending mail. A final message to a verified address is attempted only after success. No retry job survives the account. [Cleanup tests](https://github.com/werreour/daymerit/blob/main/tests/data/account-cleanup.test.ts) classify each table and verify that a second account remains intact.
+
+### What survives cleanup
+
+| Data                           | Eligibility and access path                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unlinked turns                 | Seven days from `coalesce(completed_at, created_at)`. `unlinked_age` only contains rows with no thread.                                                                                                                   |
+| Linked turns                   | Fourteen days after completion. `bot_turns_expiry` orders by completion with sequence as the tie-breaker. An unfinished linked turn has no completion time.                                                               |
+| Empty threads                  | Seven days since `updated_at` with `is_empty = 1`. Turn triggers maintain this flag. The delete checks again for turns belonging to that owner.                                                                           |
+| Scoring and delivery           | Pending scoring has a one-day lifetime. Completed work is eligible after seven days. The 30-day receipt sweep uses `messenger_deliveries_settled_expiry`. Live delivery leases and active work protect in-progress turns. |
+| Sign-in and delivery deadlines | Expiry indexes on request, session, approval, challenge, mail, OAuth and quota tables allow small ordered batches. Local preview mail expires after a day.                                                                |
+
+Each history cleanup run examines up to eight 90-key pages per turn category, then up to eight batches of 100 per maintenance operation. Expiry is an eligibility threshold. A backlog can delay physical deletion, so the [turn lifetime predicate](https://github.com/werreour/daymerit/blob/main/src/server/models/turn-lifetime.ts) also guards reads and updates.
+
+### Deleting an account
+
+The [account handler](https://github.com/werreour/daymerit/blob/main/src/server/models/users.ts) and [shared cleanup statements](https://github.com/werreour/daymerit/blob/main/src/server/models/account-cleanup.ts) perform both explicit deletes and D1 cascades. Deleting just the `users` row is insufficient.
+
+1. Revoke Shortcuts, OAuth and historical MCP credentials. Remove pending challenges, requests, sessions, addresses and links. Delete dependent approvals via their session and account foreign keys.
+2. Remove account rate keys and mail jobs. Mark unfinished scoring complete with its private fields cleared. Delete turns before threads. Each turn deletion cascades to its operation receipts.
+3. Delete events while the owner still exists for revision and summary triggers. Explicitly delete remaining summaries and the guide. Delete the owner last. D1 cascades remove month membership, introductions, daily usage, remaining shortcut keys and leases.
+4. Aggregate campaign and referrer counts have no account column. Detached delivery receipts and cleared work may remain until their own expiry. They do not retain the turn text. Account deletion does not wait for the ordinary history sweep.
+
+### Verifying a change locally
+
+Use the repository's synthetic fixtures. Run `npx vitest run tests/data` from the repository root. In particular, [calendar query tests](https://github.com/werreour/daymerit/blob/main/tests/data/calendar-query-plans.test.ts) compare summaries with event totals and check the SQL planner. [Technical retention tests](https://github.com/werreour/daymerit/blob/main/tests/data/technical-retention.test.ts) cover cleanup boundaries. Check `PRAGMA foreign_key_check` as well as application-owned links. SQLite cannot detect an orphan in a column without a declared foreign key.
+
+The [maintenance plan tests](https://github.com/werreour/daymerit/blob/main/tests/data/maintenance-plans.test.ts) exercise the queries that the scheduler actually prepares. In particular, `delivery_abandoned` indexes only receipts whose status is `received` or `processing`. SQLite can use it when the two fixed statuses appear literally in the predicate. Binding the list as parameters caused a full scan and a temporary sort in the local plan. The cutoff and page size remain bound. The daily reporting tables use composite primary keys, so a batch of 500 can stop partway through a busy day.
+
+For a new hot path, inspect `EXPLAIN QUERY PLAN` on the SQL emitted by Drizzle. Look for an owner or date range search on the intended index, and investigate a full scan or temporary sort on a paged read. Include equal timestamps, a deep cursor, a different owner and a large out-of-range history in the fixture. The plan explains the access path. Measure rows read and written separately, including secondary indexes and trigger work.
 
 ## Migrations `0022` and `0023` for account identity
 
-Migration `0022_session_ownership.sql` recreates `browser_sessions` empty. All browsers must sign in again, including browsers awaiting Telegram confirmation. The replacement table requires an existing owner and approval timestamp for approved rows. Owner deletion cascades to sessions. Indexes and the link-protection trigger are restored. Calendars, guides and account records are preserved.
-
-Migration `0023_identity_approvals_and_mail.sql` introduces the approval and outbox tables, records the source address of email changes and invalidates outstanding single-address change links. Email changes and removals retire approvals and stale queued delivery requests. Prepare compatible approval handlers and queue consumers before migrating. Check Time Travel metadata and rehearse each stage with synthetic fixtures. Earlier Workers can bypass the new confirmation protocol.
-
-## Migrations `0024` through `0026` for delivery, preview and retention
-
-Migration `0024_scoring_work_and_retention.sql` adds ordered scoring work, cancellation triggers, completion times, indexed cleanup and replay markers. Already delivered turns start their 14-day retention period at migration time. See [delivery and retention](telegram-and-ai.md#delivery-and-retention).
-
-Migration `0025_preview_release.sql` creates the active generation marker. Preview consumers compare it with both the worker configuration and queue envelope. Production ignores the marker.
-
-Migration `0026_abandoned_shortcuts.sql` indexes incomplete Shortcuts turns by creation time and extends the receipt cleanup trigger. Deleting a keyed turn retains an account-bound replay marker even if the request failed after committing a write. Install this migration before deploying the Worker that reads the new index.
-
-## Migration `0027` for appearance
-
-`0027_user_theme.sql` adds a nullable `users.theme` column. Existing accounts start with `NULL` and can use a local browser preference. An explicit `system` choice tells every device to follow its own system appearance. The other allowed values are `light` and `dark`. GitHub Deploy applies the migration before publishing the Worker. Session, Telegram and Shortcuts account lookups also select this column. If authorized recovery returns D1 to a point before 0027, keep traffic paused until the running Worker and schema are compatible. The previous Worker can ignore the new column. This migration alone requires no session reset or write pause.
-
-## Migration `0028` for usage and campaign counters
-
-Migrations `0032_whatsapp.sql` and `0034_discord.sql` each replace the daily usage table to extend its channel constraint, preserving earlier counters. Discord and WhatsApp use separate introduction tables and share an opaque delivery sequence in `whatsapp_messages`. Their negative delivery IDs stay distinct from positive Telegram IDs. The Discord Durable Object keeps active DM sessions and a Gateway resume checkpoint until the last session expires.
-
-GitHub Deploy applies `0028_daily_usage.sql` before the new Worker. It creates the reporting tables and a trigger and adds nullable visit digests to mail jobs and email challenges. The previous Worker can ignore these additions. No write pause or session reset is required. Recovery to an earlier schema requires a compatible Worker before traffic resumes.
-
-- `users.service` is a manually managed reporting flag. All existing and new accounts default to `0`. Set it to `1` for service accounts. This grants no permissions and the field is omitted from profiles. Accounts without either an email or a linked messenger identity are excluded from both counts, usage and AI rankings.
-- `daily_usage` contains a read flag, addition count and reported AI cost in USD ticks per account, UTC day and channel. The report excludes currently marked service accounts, including their earlier activity. Deleting the account cascades to its counters. No event history is scanned or backfilled.
-- `campaign_visits` receipts expire after 24 hours. Pending mail jobs, email challenges and Telegram login sessions may also hold a digest until completion or expiry. An insert increments `daily_campaigns` through a trigger. The registration batch consumes a live digest once after a successful account insert. The conversion belongs to the visit date. Campaign totals are independent of later account classification or deletion.
-- Five-minute maintenance removes expired visits and rows outside the 30-day reporting window in bounded batches.
-
-## Migration `0029` for landing and app referrers
-
-GitHub Deploy adds `daily_referrers` before publishing the Worker. Older Workers ignore this standalone table. No write pause or session reset is needed. The primary key is UTC day and source. An atomic upsert limits distinct external domains to 100 per day and counts additional domains together. The report uses every request in the selected window for percentages, including the long tail outside the top five. Maintenance removes data older than the rolling 30 days in bounded batches.
-
-## Migration `0030` for registration
-
-`users.terms_accepted` is an internal boolean. The migration sets it to 1 for every existing account to preserve access. This backfill records no historical acceptance time. The default for future inserts is 0. Email registration, Telegram browser registration and private bot registration set it to 1 after the agreement step. It is independent of `users.service` and report access.
-
-## Migration `0031` for the Telegram introduction
-
-`0031_telegram_introductions.sql` adds an initially empty table. Existing and new accounts receive the introduction on their next ordinary Telegram request. Deleting the account cascades to its marker. Triggers expire pending confirmations on unlink or account transfer. Apply the migration before switching Workers. Older Workers ignore the table and writes can continue during the upgrade.
+Migration 0022 invalidated the previous session layout and 0023 added identity approvals and the mail outbox. These are historical steps. Migration 0048 splits pending requests from signed-in sessions and 0051 binds both to their issuing application. See [production upgrades](../deployment/production.md) before upgrading an existing deployment. Never edit an applied migration or seed a test from a live database.

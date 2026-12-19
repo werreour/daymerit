@@ -1,85 +1,26 @@
+import { Icon } from '../ui/IconLibrary.js';
+import { LanguageOptions, useMenuDismiss } from '../../browser/ui/LanguageOptions.js';
 import { cx } from '@linaria/core';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { errorMessage } from '../api/transport.js';
-import { languages, t } from '../i18n/register.js';
+import { t } from '../i18n/register.js';
 import { useLanguagePersistence } from '../i18n/useLanguagePersistence.js';
 import { sessionStore } from '../stores/index.js';
-import { icon, iconButton } from '../ui/controls.styles.js';
-import { languageListMotion } from '../ui/LanguagePickerMenu.styles.js';
+import { iconButton } from '../ui/controls.styles.js';
+import { languageListMotion } from '../../browser/ui/LanguagePickerMenu.styles.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
-import * as styles from './LanguageMenu.styles.js';
+import {
+  ErrorBanner,
+  ErrorDismiss,
+  ErrorText,
+  Menu,
+  LanguageOptionsContainer,
+  MenuAnchor,
+  MenuPopover,
+  triggerOpen,
+} from './LanguageMenu.styles.js';
 
 const SAVE_ERROR = 'Could not save your changes. Please try again.';
-
-function clearLangQuery(): void {
-  const url = new URL(location.href);
-  if (!url.searchParams.has('lang')) {
-    return;
-  }
-  url.searchParams.delete('lang');
-  history.replaceState(history.state, '', url);
-}
-
-function focusOptionAt(container: HTMLDivElement | null, index: number): void {
-  if (!container) {
-    return;
-  }
-  const buttons = container.querySelectorAll<HTMLButtonElement>('button[role="radio"]');
-  const target = buttons[index];
-  target?.focus();
-}
-
-function nextOptionIndex(key: string, current: number, count: number): number | null {
-  if (key === 'ArrowRight' || key === 'ArrowDown') {
-    return (current + 1) % count;
-  }
-  if (key === 'ArrowLeft' || key === 'ArrowUp') {
-    return (current - 1 + count) % count;
-  }
-  if (key === 'Home') {
-    return 0;
-  }
-  if (key === 'End') {
-    return count - 1;
-  }
-  return null;
-}
-
-function useMenuDismiss(
-  open: boolean,
-  containerRef: { current: HTMLDivElement | null },
-  triggerRef: { current: HTMLButtonElement | null },
-  onClose: () => void,
-): void {
-  useLayoutEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
-        onClose();
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Escape' &&
-        !event.isComposing &&
-        !event.defaultPrevented &&
-        !containerRef.current?.closest('[inert]')
-      ) {
-        event.preventDefault();
-        onClose();
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [open, containerRef, triggerRef, onClose]);
-}
 
 function LanguageErrorBanner({
   errorKey,
@@ -89,60 +30,12 @@ function LanguageErrorBanner({
   onDismiss: () => void;
 }) {
   return (
-    <div id="calendar-language-error" class={styles.errorBanner} role="alert" hidden={!errorKey}>
-      <p class={styles.errorText}>{errorKey ? t(errorKey) : ''}</p>
-      <button type="button" class={styles.errorDismiss} aria-label={t('Close')} onClick={onDismiss}>
+    <ErrorBanner id="calendar-language-error" role="alert" hidden={!errorKey}>
+      <ErrorText>{errorKey ? t(errorKey) : ''}</ErrorText>
+      <ErrorDismiss type="button" aria-label={t('Close')} onClick={onDismiss}>
         ×
-      </button>
-    </div>
-  );
-}
-
-function LanguageOptionsList({
-  optionsRef,
-  language,
-  saving,
-  onSelect,
-}: {
-  optionsRef: { current: HTMLDivElement | null };
-  language: string;
-  saving: boolean;
-  onSelect: (code: string) => void;
-}) {
-  const entries = Object.entries(languages);
-  const handleKeyDown = (event: KeyboardEvent, index: number) => {
-    const next = nextOptionIndex(event.key, index, entries.length);
-    if (next === null) {
-      return;
-    }
-    event.preventDefault();
-    focusOptionAt(optionsRef.current, next);
-  };
-
-  return (
-    <div
-      ref={optionsRef}
-      id="calendar-language-options"
-      class={styles.languageOptions}
-      role="radiogroup"
-      aria-label={t('Calendar language')}
-    >
-      {entries.map(([code, [name]], index) => (
-        <button
-          key={code}
-          type="button"
-          role="radio"
-          lang={code}
-          tabIndex={code === language ? 0 : -1}
-          aria-checked={code === language ? 'true' : 'false'}
-          disabled={saving}
-          onClick={() => onSelect(code)}
-          onKeyDown={(event) => handleKeyDown(event, index)}
-        >
-          {name}
-        </button>
-      ))}
-    </div>
+      </ErrorDismiss>
+    </ErrorBanner>
   );
 }
 
@@ -162,7 +55,7 @@ function LanguageTriggerButton({
       ref={triggerRef}
       type="button"
       id="calendar-language"
-      class={cx(iconButton, open && styles.triggerOpen)}
+      class={cx(iconButton, open && triggerOpen)}
       aria-label={t('Language')}
       title={t('Language')}
       aria-expanded={open ? 'true' : 'false'}
@@ -176,9 +69,7 @@ function LanguageTriggerButton({
         }
       }}
     >
-      <svg class={icon} aria-hidden="true">
-        <use href="#icon-globe" />
-      </svg>
+      <Icon name="globe" />
     </button>
   );
 }
@@ -229,16 +120,14 @@ export function LanguageMenu() {
   }, [open]);
 
   const handleSelect = (code: string) => {
-    clearLangQuery();
     setOpen(false);
     triggerRef.current?.focus();
     void selectLanguage(code);
   };
 
   return (
-    <div
+    <Menu
       ref={containerRef}
-      class={styles.languageMenu}
       onFocusOut={(event) => {
         if (
           open &&
@@ -258,21 +147,19 @@ export function LanguageMenu() {
           setOpen(true);
         }}
       />
-      <div class={styles.menuAnchor} hidden={!open && !errorKey}>
+      <MenuAnchor hidden={!open && !errorKey}>
         <LanguageErrorBanner errorKey={errorKey} onDismiss={clearError} />
-        <div
-          id="calendar-language-menu"
-          class={cx(styles.menuPopover, languageListMotion)}
-          hidden={!open}
-        >
-          <LanguageOptionsList
-            optionsRef={optionsRef}
-            language={language}
-            saving={languageSaving}
-            onSelect={handleSelect}
-          />
-        </div>
-      </div>
-    </div>
+        <MenuPopover id="calendar-language-menu" class={languageListMotion} hidden={!open}>
+          <LanguageOptionsContainer
+            ref={optionsRef}
+            id="calendar-language-options"
+            role="radiogroup"
+            aria-label={t('Calendar language')}
+          >
+            <LanguageOptions current={language} saving={languageSaving} onSelect={handleSelect} />
+          </LanguageOptionsContainer>
+        </MenuPopover>
+      </MenuAnchor>
+    </Menu>
   );
 }

@@ -1,12 +1,12 @@
 import type { MessageEntity } from 'grammy/types';
 import { sliceSafe } from '../../../shared/text.js';
 import { formatDateTimeInZone, isValidTimeZone } from '../../../shared/time-zone.js';
-import { timestamp } from '../../core/clock.js';
-import type { User } from '../../core/types.js';
+import type { User, TurnRow } from '../../core/types.js';
 import type { BotStore } from '../../models/bot.js';
 import type { IntroductionAi } from './ai-types.js';
 import { telegramIntroductionCopy } from './language.js';
-import { checkpointTelegramDelivery, telegramReply } from './telegram-reply.js';
+import { checkpointDelivery } from '../messaging/reply-progress.js';
+import { telegramReply } from './telegram-reply.js';
 
 export interface TelegramRequest {
   id: string;
@@ -41,14 +41,14 @@ export function introductionMessage(language: string, text?: string) {
 }
 
 function expired(sent: number | null, zone: string | null) {
-  if (!sent || timestamp() - sent >= 3600) {
+  if (!sent || Date.now() - sent >= 3_600_000) {
     return true;
   }
   if (!isValidTimeZone(zone)) {
     return false;
   }
   return (
-    formatDateTimeInZone(new Date(sent * 1000), zone).slice(0, 10) !==
+    formatDateTimeInZone(new Date(sent), zone).slice(0, 10) !==
     formatDateTimeInZone(new Date(), zone).slice(0, 10)
   );
 }
@@ -71,7 +71,7 @@ async function replyOnce(
       }
       throw error;
     }
-    await checkpointTelegramDelivery(() =>
+    await checkpointDelivery(() =>
       store.updateTurnState({
         id,
         reply: reply.text,
@@ -95,6 +95,99 @@ async function openingTask(
   const thread = await store.readLatestRecentThread(chatId);
   const previous = thread && (await store.readRecentReplies(thread.id, id, 1));
   return ai.hasIntroductionTask(text, previous?.[0]?.reply);
+}
+
+type Message = {
+  store: BotStore;
+  request: TelegramRequest;
+  profile: User;
+  ai: IntroductionAi;
+  renew: () => Promise<void>;
+  text: string;
+};
+
+type Introduction = Awaited<ReturnType<BotStore['introductions']['claim']>>;
+type Intent = Awaited<ReturnType<IntroductionAi['classifyIntroduction']>>;
+
+async function findOrStart(message: Message, intro: Introduction | undefined) {
+  const { store, request, ai, renew, text } = message;
+  const { id, chatId } = request;
+  if (intro) {
+    const original = await store.readTurn(intro.turn_id);
+    if (!original?.completed_at || original.delivered || intro.answer_id) {
+      return { intro, original };
+    }
+    await store.introductions.release(intro.turn_id);
+  }
+  await store.createOrReadTurn(id, chatId, text);
+  request.startTyping();
+  const pending = await openingTask(store, ai, id, chatId, text);
+  await renew();
+  const claimed = await store.introductions.claim(id, pending);
+  return { intro: claimed, original: await store.readTurn(claimed.turn_id) };
+}
+
+function answerChoice(intent: Intent, original: TurnRow | null, chatId: string, text: string) {
+  if (intent === 'replace' || intent === 'cancel') {
+    return intent;
+  }
+  if (!original) {
+    return 'expired';
+  }
+  const combined = intent === 'amend' ? `${original.user_text}\n\n${text}` : original.user_text;
+  if (!combined || combined.length > 4000) {
+    return 'expired';
+  }
+  return { chatId, text: combined };
+}
+
+async function answerIntroduction(
+  message: Message,
+  intro: Introduction,
+  original: TurnRow | null,
+  retry: boolean,
+) {
+  const { store, request, profile, ai, renew, text } = message;
+  const { id, chatId } = request;
+  const copy = telegramIntroductionCopy(profile.language);
+  if (intro.turn_id === id) {
+    const message = introductionMessage(profile.language, intro.answer_id ? undefined : text);
+    return replyOnce(store, request, text, message, intro.answer_id === id);
+  }
+  if (original && !original.delivered) {
+    throw Error('Telegram introduction is still being delivered.');
+  }
+  const respond = (message: string) => replyOnce(store, request, text, { text: message });
+  if (intro.decision) {
+    return intro.decision === 'replace'
+      ? text
+      : respond(intro.decision === 'cancel' ? copy.cancelled : copy.expired);
+  }
+  request.startTyping();
+  // Only a clarification creates an answer turn while the choice is still
+  // pending. A retry must not turn that question into permission to write.
+  const intent = retry ? 'clarify' : await ai.classifyIntroduction(text);
+  await renew();
+  const valid =
+    original && original.chat_id === chatId && !expired(original.completed_at, profile.time_zone);
+  if (intent === 'clarify' && valid) {
+    return respond(copy.clarify);
+  }
+  const decision = answerChoice(intent, valid ? original : null, chatId, text);
+  const saved = await store.introductions.decide(intro.turn_id, id, decision);
+  if (saved?.answer_id !== id) {
+    return respond(copy.expired);
+  }
+  if (saved.decision === 'replace') {
+    return text;
+  }
+  if (saved.decision === 'confirm') {
+    const confirmed = await store.readTurn(id);
+    if (confirmed?.chat_id === chatId) {
+      return confirmed.user_text;
+    }
+  }
+  return respond(saved.decision === 'cancel' ? copy.cancelled : copy.expired);
 }
 
 // Neither classifier can rewrite the request or invoke tools. Only the
@@ -124,7 +217,7 @@ export async function prepareTelegramMessage(
     await request.reply(copy.audioFailed);
     return null;
   }
-  let intro = await store.introductions.read();
+  const intro = await store.introductions.read();
   if (intro?.answer_id && intro.answer_id !== id) {
     return text;
   }
@@ -132,62 +225,7 @@ export async function prepareTelegramMessage(
     // Older versions could persist a decision without its amended text.
     return existing?.user_text ?? replyOnce(store, request, text, { text: copy.expired });
   }
-  let original = intro && (await store.readTurn(intro.turn_id));
-  if (intro && original?.completed_at && !original.delivered && !intro.answer_id) {
-    await store.introductions.release(intro.turn_id);
-    intro = undefined;
-  }
-  if (!intro) {
-    await store.createOrReadTurn(id, chatId, text);
-    request.startTyping();
-    const pending = await openingTask(store, ai, id, chatId, text);
-    await renew();
-    intro = await store.introductions.claim(id, pending);
-    original = await store.readTurn(intro.turn_id);
-  }
-  if (intro.turn_id === id) {
-    const message = introductionMessage(profile.language, intro.answer_id ? undefined : text);
-    return replyOnce(store, request, text, message, intro.answer_id === id);
-  }
-  if (original && !original.delivered) {
-    throw Error('Telegram introduction is still being delivered.');
-  }
-  const respond = (message: string) => replyOnce(store, request, text, { text: message });
-  if (intro.decision) {
-    return intro.decision === 'replace'
-      ? text
-      : respond(intro.decision === 'cancel' ? copy.cancelled : copy.expired);
-  }
-  request.startTyping();
-  // Only a clarification creates an answer turn while the choice is still
-  // pending. A retry must not turn that question into permission to write.
-  const intent = existing ? 'clarify' : await ai.classifyIntroduction(text);
-  await renew();
-  const valid =
-    original && original.chat_id === chatId && !expired(original.completed_at, profile.time_zone);
-  if (intent === 'clarify' && valid) {
-    return respond(copy.clarify);
-  }
-  const combined =
-    intent === 'amend' ? `${original?.user_text ?? ''}\n\n${text}` : original?.user_text;
-  const decision =
-    intent === 'replace' || intent === 'cancel'
-      ? intent
-      : valid && combined && combined.length <= 4000
-        ? { chatId, text: combined }
-        : 'expired';
-  const saved = await store.introductions.decide(intro.turn_id, id, decision);
-  if (saved?.answer_id !== id) {
-    return respond(copy.expired);
-  }
-  if (saved.decision === 'replace') {
-    return text;
-  }
-  if (saved.decision === 'confirm') {
-    const confirmed = await store.readTurn(id);
-    if (confirmed?.chat_id === chatId) {
-      return confirmed.user_text;
-    }
-  }
-  return respond(saved.decision === 'cancel' ? copy.cancelled : copy.expired);
+  const message = { store, profile, request, ai, renew, text };
+  const pending = await findOrStart(message, intro);
+  return answerIntroduction(message, pending.intro, pending.original, Boolean(existing));
 }

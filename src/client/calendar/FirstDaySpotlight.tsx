@@ -1,3 +1,4 @@
+import { MOBILE_WIDTH } from '../../browser/styles/breakpoints.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../i18n/register.js';
 import {
@@ -8,7 +9,21 @@ import {
 } from '../ui/modal-stack.js';
 import { ExampleButtons, type TourExample } from './FirstDayExamples.js';
 import { HIGHLIGHT_OPTIONS, type OnboardingHighlight } from './FirstDayGuide.js';
-import * as styles from './FirstDaySpotlight.styles.js';
+import {
+  SpotlightBody,
+  SpotlightCard,
+  SpotlightFooter,
+  SpotlightNavGroup,
+  SpotlightOverlay,
+  SpotlightPreviewGroup,
+  SpotlightPrimaryButton,
+  SpotlightRing,
+  spotlightSecondaryButton,
+  SpotlightStepBadge,
+  SpotlightSvg,
+  SpotlightTitleGroup,
+  StepCopy,
+} from './FirstDaySpotlight.styles.js';
 
 interface SpotlightRect {
   x: number;
@@ -125,7 +140,7 @@ function useSpotlightTracking(
       }
       const top = first.top - VIEWPORT_MARGIN;
       const bottom = targets.at(-1)?.getBoundingClientRect().bottom ?? first.bottom;
-      const available = window.innerWidth <= 760 ? card.offsetTop : window.innerHeight;
+      const available = window.innerWidth <= MOBILE_WIDTH ? card.offsetTop : window.innerHeight;
       const overflow = bottom + VIEWPORT_MARGIN - available;
       if (top < 0 || overflow > 0) {
         window.scrollBy({ top: Math.min(top, Math.max(0, overflow)), behavior: 'instant' });
@@ -174,7 +189,7 @@ function useSpotlightTracking(
 
 function SpotlightMask({ rects }: { rects: readonly SpotlightRect[] }) {
   return (
-    <svg class={styles.spotlightSvg} aria-hidden="true">
+    <SpotlightSvg aria-hidden="true">
       <defs>
         <mask id="first-day-spotlight-mask">
           <rect width="100%" height="100%" fill="white" />
@@ -194,7 +209,7 @@ function SpotlightMask({ rects }: { rects: readonly SpotlightRect[] }) {
       </defs>
       <rect width="100%" height="100%" fill="var(--scrim)" mask="url(#first-day-spotlight-mask)" />
       {rects.map((rect, index) => (
-        <rect
+        <SpotlightRing
           key={index}
           x={rect.x}
           y={rect.y}
@@ -202,10 +217,9 @@ function SpotlightMask({ rects }: { rects: readonly SpotlightRect[] }) {
           height={rect.height}
           rx="12"
           ry="12"
-          class={styles.spotlightRing}
         />
       ))}
-    </svg>
+    </SpotlightSvg>
   );
 }
 
@@ -328,28 +342,27 @@ function SpotlightNavButtons({
   onDone: (() => void) | undefined;
 }) {
   return (
-    <div class={styles.spotlightNavGroup}>
+    <SpotlightNavGroup>
       {prevStep && (
         <button
           id="first-day-spotlight-prev"
           type="button"
-          class={styles.spotlightSecondaryButton}
+          class={spotlightSecondaryButton}
           onClick={() => onSelectHighlight(prevStep.id)}
         >
           {t('Back')}
         </button>
       )}
       {(nextStep || onDone) && (
-        <button
+        <SpotlightPrimaryButton
           id="first-day-spotlight-next"
           type="button"
-          class={styles.spotlightPrimaryButton}
           onClick={nextStep ? () => onSelectHighlight(nextStep.id) : onDone}
         >
           {nextStep ? t('Next') : t('Done')}
-        </button>
+        </SpotlightPrimaryButton>
       )}
-    </div>
+    </SpotlightNavGroup>
   );
 }
 
@@ -593,17 +606,15 @@ export function FirstDaySpotlight({
   const pos = computeCardPosition(rects, activeHighlight);
 
   return (
-    <div
+    <SpotlightOverlay
       ref={overlayRef}
       id="first-day-spotlight-overlay"
-      class={styles.spotlightOverlay}
       data-closing={!open ? 'true' : undefined}
     >
       <SpotlightMask rects={rects} />
-      <div
+      <SpotlightCard
         ref={cardRef}
         id="first-day-spotlight-card"
-        class={styles.spotlightCard}
         role="dialog"
         aria-modal="true"
         aria-owns={finishWithIcon ? 'first-day-replay' : undefined}
@@ -612,38 +623,31 @@ export function FirstDaySpotlight({
         tabIndex={-1}
         style={{ left: `${pos.left}px`, '--card-top': `${pos.top}px` }}
       >
-        <div key={current.id} class={styles.spotlightTitleGroup}>
-          <span class={styles.spotlightStepBadge}>
+        <SpotlightTitleGroup key={current.id}>
+          <SpotlightStepBadge>
             {stepIndex + 1} / {steps.length}
-          </span>
+          </SpotlightStepBadge>
           <h3 id="first-day-spotlight-title">{t(current.label)}</h3>
-        </div>
-        <p
-          id="first-day-spotlight-description"
-          class={styles.spotlightBody}
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <span key={current.id} class={styles.stepCopy}>
-            {t(current.body)}
-          </span>
-        </p>
-        <div class={styles.spotlightFooter}>
-          <div class={styles.spotlightPreviewGroup}>
+        </SpotlightTitleGroup>
+        <SpotlightBody id="first-day-spotlight-description" aria-live="polite" aria-atomic="true">
+          <StepCopy key={current.id}>{t(current.body)}</StepCopy>
+        </SpotlightBody>
+        <SpotlightFooter>
+          <SpotlightPreviewGroup>
             <ExampleButtons
               examples={current.examples}
-              buttonClass={styles.spotlightSecondaryButton}
+              buttonClass={spotlightSecondaryButton}
               onSelect={onExample}
             />
-          </div>
+          </SpotlightPreviewGroup>
           <SpotlightNavButtons
             prevStep={prevStep}
             nextStep={nextStep}
             onSelectHighlight={onSelectHighlight}
             onDone={finishWithIcon ? undefined : onDone}
           />
-        </div>
-      </div>
-    </div>
+        </SpotlightFooter>
+      </SpotlightCard>
+    </SpotlightOverlay>
   );
 }

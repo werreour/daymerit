@@ -1,3 +1,5 @@
+import { DESKTOP_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { tapTransition } from '../styles/mixins/controls.js';
 
@@ -5,10 +7,10 @@ export const spotlightTarget = css`
   && {
     z-index: 4;
     background: var(--accent-soft);
-    color: var(--dark-positive, #2b4e1c);
-    border-radius: 9px;
+    color: var(--guide-text);
+    border-radius: var(--radius-button);
     box-shadow:
-      0 0 0 2px var(--dark-positive, #7fa44a),
+      0 0 0 2px var(--guide-ring),
       0 0 0 5px rgba(181, 215, 129, 0.36);
     animation: firstDaySpotlight 1.9s ease-in-out infinite;
   }
@@ -23,7 +25,7 @@ export const spotlightTarget = css`
     0%,
     100% {
       box-shadow:
-        0 0 0 2px var(--dark-positive, #7fa44a),
+        0 0 0 2px var(--guide-ring),
         0 0 0 5px rgba(181, 215, 129, 0.34);
     }
     50% {
@@ -40,7 +42,7 @@ export const spotlightTarget = css`
   }
 `;
 
-export const guideAside = css`
+export const GuideAside = styled.aside`
   animation: tour-enter 190ms ease-out;
 
   /* The return transition already moves the entire calendar, including this menu. */
@@ -52,13 +54,13 @@ export const guideAside = css`
   margin: 0 auto 48px;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   display: grid;
   gap: 18px;
   min-width: 0;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     grid-area: rail;
     align-self: start;
     width: 100%;
@@ -75,34 +77,34 @@ export const guideAside = css`
   }
 `;
 
-export const headerRow = css`
+export const HeaderRow = styled.div`
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 `;
 
-export const headerCopy = css`
+export const HeaderCopy = styled.div`
   display: grid;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
 `;
 
-export const eyebrow = css`
+export const Eyebrow = styled.span`
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   justify-self: start;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  color: var(--dark-positive, #355a23);
-  font-size: 12px;
+  color: var(--action-text);
+  font-size: var(--text-caption);
   font-weight: 650;
   line-height: 1.2;
 `;
 
-export const title = css`
+export const Title = styled.h2`
   margin: 0;
   font-size: 22px;
   font-weight: 750;
@@ -112,7 +114,7 @@ export const title = css`
   text-wrap: balance;
 `;
 
-export const intro = css`
+export const Intro = styled.p`
   &:lang(ja) {
     word-break: auto-phrase;
   }
@@ -124,40 +126,38 @@ export const intro = css`
   text-wrap: pretty;
 `;
 
-export const dismissButton = css`
-  && {
-    flex: none;
-    width: 42px;
-    height: 42px;
-    margin: -6px -8px 0 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 26px;
-    line-height: 1;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    ${tapTransition}
-  }
+export const DismissButton = styled.button`
+  flex: none;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  margin: -6px -8px 0 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: 26px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  ${tapTransition}
 
   @media (hover: hover) {
-    &&:hover {
+    &:hover {
       background: var(--paper);
       color: var(--ink);
     }
   }
 `;
 
-export const section = css`
+export const Section = styled.div`
   display: grid;
-  gap: 10px;
+  gap: var(--space-2-5);
   padding-top: 14px;
   border-top: 1px solid var(--line);
 `;
 
-export const sectionLabel = css`
+export const SectionLabel = styled.p`
   margin: 0;
   font-size: 12.5px;
   font-weight: 650;
@@ -165,39 +165,37 @@ export const sectionLabel = css`
   letter-spacing: 0.01em;
 `;
 
-export const connectorList = css`
+export const ConnectorList = styled.div`
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 `;
 
-export const connectorButton = css`
-  && {
-    width: 100%;
-    min-height: 44px;
-    padding: 10px 12px;
-    border: 1px solid var(--dark-border, #d7e2d1);
-    border-radius: 11px;
-    background: var(--dark-paper, #f8fbf5);
-    color: var(--ink);
-    font: inherit;
-    text-align: left;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    cursor: pointer;
-    ${tapTransition}
-  }
+export const ConnectorButton = styled.button`
+  width: 100%;
+  min-height: var(--control-size);
+  padding: 10px 12px;
+  border: 1px solid var(--dark-border, #d7e2d1);
+  border-radius: 11px;
+  background: var(--dark-paper, #f8fbf5);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2-5);
+  cursor: pointer;
+  ${tapTransition}
 
   @media (hover: hover) {
-    &&:hover {
+    &:hover {
       background: var(--dark-soft, #eef5e6);
       border-color: var(--dark-focus, #b8cca9);
     }
   }
 `;
 
-export const connectorButtonCopy = css`
+export const ConnectorButtonCopy = styled.span`
   display: grid;
   gap: 2px;
   min-width: 0;
@@ -210,35 +208,33 @@ export const connectorButtonCopy = css`
   }
 
   small {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--muted);
     line-height: 1.3;
   }
 `;
 
-export const highlightTabs = css`
+export const HighlightTabs = styled.div`
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 `;
 
-export const highlightChip = css`
-  && {
-    min-height: 36px;
-    padding: 6px 11px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--muted);
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    ${tapTransition}
-  }
+export const HighlightChip = styled.button`
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  ${tapTransition}
 
   @media (hover: hover) {
-    &&:hover {
+    &:hover {
       border-color: var(--dark-focus, #b7cbab);
       color: var(--ink);
     }
@@ -246,24 +242,22 @@ export const highlightChip = css`
 `;
 
 export const highlightChipActive = css`
-  && {
-    border-color: var(--dark-accent-border, #88ae55);
-    background: var(--accent-soft);
-    color: var(--dark-positive, #2b4e1c);
-  }
+  border-color: var(--dark-accent-border, #88ae55);
+  background: var(--accent-soft);
+  color: var(--guide-text);
 `;
 
-export const highlightCard = css`
+export const HighlightCard = styled.div`
   display: grid;
-  gap: 10px;
+  gap: var(--space-2-5);
   padding: 12px 14px;
   border: 1px solid var(--dark-line, #e1e8dc);
-  border-radius: 12px;
-  background: var(--dark-paper, #fafbf8);
+  border-radius: var(--radius-card);
+  background: var(--panel-bg);
 
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-small);
     line-height: 1.5;
     color: var(--ink);
     text-wrap: pretty;
@@ -271,32 +265,30 @@ export const highlightCard = css`
   }
 `;
 
-export const highlightActions = css`
+export const HighlightActions = styled.div`
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 `;
 
 export const previewLink = css`
-  && {
-    display: inline-flex;
-    align-items: center;
-    min-height: 34px;
-    padding: 5px 11px;
-    border: 1px solid var(--dark-border, #d5e0cf);
-    border-radius: 8px;
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    text-decoration: none;
-    cursor: pointer;
-    ${tapTransition}
-  }
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 1px solid var(--dark-border, #d5e0cf);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  ${tapTransition}
 
   @media (hover: hover) {
-    &&:hover {
+    &:hover {
       background: var(--dark-soft, #eef5e6);
       border-color: var(--dark-focus, #b7cbab);
     }

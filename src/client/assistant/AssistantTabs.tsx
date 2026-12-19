@@ -1,31 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getLanguage, t } from '../i18n/register.js';
 import { agents, assistantIds, type AssistantId } from './agents.js';
-import * as styles from './AssistantTabs.styles.js';
+import { AssistantTab, AssistantTabIndicator, TabList } from './AssistantTabs.styles.js';
 
 export interface AssistantTabsProps {
   selectedId: AssistantId;
-  onSelect?: ((id: string) => void) | undefined;
+  onSelect: (id: AssistantId) => void;
 }
 
-const orderedIds = assistantIds as AssistantId[];
-
-function nextTabId(currentKey: AssistantId, keyName: string): AssistantId | null {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(keyName)) {
-    return null;
+function nextTabId<K extends string>(ids: readonly K[], current: K, key: string) {
+  switch (key) {
+    case 'Home':
+      return ids[0];
+    case 'End':
+      return ids.at(-1);
+    case 'ArrowLeft':
+      return ids.at(ids.indexOf(current) - 1);
+    case 'ArrowRight':
+      return ids[(ids.indexOf(current) + 1) % ids.length];
   }
-  const count = orderedIds.length;
-  if (keyName === 'Home') {
-    return orderedIds[0] ?? 'chatgpt';
-  }
-  if (keyName === 'End') {
-    return orderedIds[count - 1] ?? 'chatgpt';
-  }
-  const step = keyName === 'ArrowRight' ? 1 : count - 1;
-  return orderedIds[(orderedIds.indexOf(currentKey) + step) % count] ?? 'chatgpt';
 }
 
-export function useTabIndicator<K extends string>(
+function useTabIndicator<K extends string>(
   listRef: { current: HTMLDivElement | null },
   tabRefs: { current: Partial<Record<K, HTMLButtonElement | null>> },
   ids: readonly K[],
@@ -79,12 +75,32 @@ export function useTabIndicator<K extends string>(
   return indicator;
 }
 
-export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
+interface GuideTabsProps<K extends string> {
+  ids: readonly K[];
+  selectedId: K;
+  label: string;
+  labelFor: (id: K) => string;
+  prefix: string;
+  panel: string;
+  tabClass?: string;
+  onSelect: (id: K) => void;
+}
+
+export function GuideTabs<K extends string>({
+  ids,
+  selectedId,
+  label,
+  labelFor,
+  prefix,
+  panel,
+  tabClass,
+  onSelect,
+}: GuideTabsProps<K>) {
   const listRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<Partial<Record<AssistantId, HTMLButtonElement | null>>>({});
-  const pendingFocusRef = useRef<{ id: AssistantId; preventScroll: boolean } | null>(null);
+  const tabRefs = useRef<Partial<Record<K, HTMLButtonElement | null>>>({});
+  const pendingFocusRef = useRef<{ id: K; preventScroll: boolean } | null>(null);
   const language = getLanguage();
-  const indicator = useTabIndicator(listRef, tabRefs, orderedIds, selectedId, language);
+  const indicator = useTabIndicator(listRef, tabRefs, ids, selectedId, language);
 
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current;
@@ -101,40 +117,32 @@ export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
     : undefined;
 
   return (
-    <div
-      ref={listRef}
-      class={styles.assistantTabs}
-      role="tablist"
-      aria-label={t('Choose your assistant')}
-      style={indicatorStyle}
-    >
-      <span class={styles.assistantTabIndicator} aria-hidden="true" />
-      {orderedIds.map((key) => {
+    <TabList ref={listRef} role="tablist" aria-label={label} style={indicatorStyle}>
+      <AssistantTabIndicator aria-hidden="true" />
+      {ids.map((key) => {
         const selected = key === selectedId;
-        const agent = agents[key];
-        const label = agent.translateName ? t(agent.name) : agent.name;
         return (
-          <button
+          <AssistantTab
             key={key}
             ref={(node) => {
               tabRefs.current[key] = node;
             }}
             type="button"
-            id={`assistant-tab-${key}`}
-            class={styles.assistantTab}
+            id={`${prefix}-tab-${key}`}
+            class={tabClass}
             role="tab"
             aria-selected={selected ? 'true' : 'false'}
-            aria-controls="assistant-steps"
+            aria-controls={panel}
             tabIndex={selected ? 0 : -1}
             onClick={() => {
               if (selected) {
                 return;
               }
               pendingFocusRef.current = { id: key, preventScroll: true };
-              onSelect?.(key);
+              onSelect(key);
             }}
             onKeyDown={(event) => {
-              const next = nextTabId(key, event.key);
+              const next = nextTabId(ids, key, event.key);
               if (!next) {
                 return;
               }
@@ -143,13 +151,30 @@ export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
                 return;
               }
               pendingFocusRef.current = { id: next, preventScroll: false };
-              onSelect?.(next);
+              onSelect(next);
             }}
           >
-            {label}
-          </button>
+            {labelFor(key)}
+          </AssistantTab>
         );
       })}
-    </div>
+    </TabList>
+  );
+}
+
+export function AssistantTabs({ selectedId, onSelect }: AssistantTabsProps) {
+  return (
+    <GuideTabs
+      ids={assistantIds}
+      selectedId={selectedId}
+      label={t('Choose your assistant')}
+      labelFor={(id) => {
+        const agent = agents[id];
+        return agent.translateName ? t(agent.name) : agent.name;
+      }}
+      prefix="assistant"
+      panel="assistant-steps"
+      onSelect={onSelect}
+    />
   );
 }

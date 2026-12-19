@@ -1,25 +1,12 @@
 import { registerAppShell } from '../sw/browser/register.js';
-// The document starts invisible, but still lays out, while its first screen settles.
+import { revealDocument } from '../browser/ui/reveal.js';
+
 let revealing: Promise<void> | undefined;
-let shellStarted = false;
-export function revealApp(fontsReady: Promise<unknown> = document.fonts.ready) {
-  // Cache initialization and reset URL cleanup must not wait on fonts or animation frames.
-  if (!shellStarted) {
-    shellStarted = true;
+export function revealApp() {
+  if (!revealing) {
+    // Reset URL cleanup and cache initialization must not wait on fonts or frames.
     registerAppShell();
+    revealing = revealDocument();
   }
-  if (!document.documentElement.hasAttribute('data-booting')) {
-    return Promise.resolve();
-  }
-  if (revealing) {
-    return revealing;
-  }
-  revealing = (async () => {
-    await fontsReady;
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-    document.documentElement.removeAttribute('data-booting');
-  })();
   return revealing;
 }

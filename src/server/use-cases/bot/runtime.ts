@@ -1,7 +1,7 @@
-import { DEFAULT_PUBLIC_URL } from '../../../shared/config.js';
+import { sendParts, type ReplyProgress } from '../messaging/reply-progress.js';
+import { DEFAULT_PUBLIC_URL, infoOrigin } from '../../../shared/config.js';
 import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
-import { statsCommand } from '../stats.js';
 import type { Statistics } from './statistics-card.js';
 import { statisticsPng } from './statistics-renderer.js';
 import { Bot, InputFile, InlineKeyboard, type Api, type Context, type Filter } from 'grammy/web';
@@ -36,7 +36,6 @@ export interface TelegramBotServices {
     required: (sender: string) => Promise<boolean>;
     accept: (sender: string, language: string) => Promise<void>;
   };
-  stats?: (sender: string, command: string) => Promise<string | null>;
   auth: TelegramAuthService;
   account: (
     senderId: string,
@@ -51,12 +50,15 @@ export interface TelegramBotServices {
 }
 
 export interface TelegramRuntimeOptions {
+  deliveryId?: string;
   token: string;
   allowedIds: string[] | null;
+  delivered?: () => void;
   services: TelegramBotServices;
   ai?: Ai;
   fetcher?: typeof fetch;
   publicUrl?: string;
+  infoUrl?: string;
   botUsername?: string;
   botInfo?: BotFullInfo;
 }
@@ -107,7 +109,8 @@ function telegramDelivery(api: Api, chatId: number, options: TelegramRuntimeOpti
     links: string[],
     language: string,
     chart?: ChartDelivery,
-    progress = false,
+    progress?: ReplyProgress,
+    interim = false,
   ) {
     const chunks = telegramReply(text, links, language, Boolean(chart));
     if (!chunks.length) {
@@ -116,10 +119,7 @@ function telegramDelivery(api: Api, chatId: number, options: TelegramRuntimeOpti
     if (chart?.reflection) {
       chunks.push(...telegramReply(chart.reflection, [], language));
     }
-    for (const [index, chunk] of chunks.entries()) {
-      if (chart && index < chart.sentParts) {
-        continue;
-      }
+    await sendParts(chunks, progress, async (chunk, index) => {
       const photo =
         chart && index === 0 && chunk.text.length <= 1024
           ? await sendStatistics(api, chatId, chart.data, language, chunk)
@@ -128,16 +128,15 @@ function telegramDelivery(api: Api, chatId: number, options: TelegramRuntimeOpti
         await api.sendMessage(chatId, chunk.text, {
           entities: chunk.entities,
           link_preview_options: { is_disabled: true },
-          disable_notification: progress || (Boolean(chart) && index > 0),
+          disable_notification: interim || (Boolean(chart) && index > 0),
         });
       }
-      if (progress || index + 1 < chunks.length) {
+      if (interim || index + 1 < chunks.length) {
         typing.refresh();
-        await chart?.checkpoint(index + 1);
       } else {
         typing.stop();
       }
-    }
+    });
   }
 
   return {
@@ -146,7 +145,7 @@ function telegramDelivery(api: Api, chatId: number, options: TelegramRuntimeOpti
     telegram: {
       start: typing.start,
       progress: (text: string, links: string[], language: string) =>
-        send(text, links, language, undefined, true),
+        send(text, links, language, undefined, undefined, true),
     },
   };
 }
@@ -162,7 +161,7 @@ async function requestAgreement(
   sender: string,
   language: string,
 ) {
-  const site = options.publicUrl || DEFAULT_PUBLIC_URL;
+  const site = infoOrigin(options.publicUrl || DEFAULT_PUBLIC_URL, options.infoUrl);
   const links = ['/terms', '/privacy'].map((path) => new URL(path, site).href);
   const data = await agreementButton(options.token, sender, timestamp() + 600);
   await ctx.reply([botText(language, 'agreement'), ...links].join('\n\n'), {
@@ -184,7 +183,7 @@ async function handleMessage(
   const accountService = await services.account(senderId, language);
   const delivery = telegramDelivery(ctx.api, ctx.chat.id, options);
   try {
-    const turnId = `telegram-${ctx.update.update_id}`;
+    const turnId = `telegram-${options.deliveryId ?? ctx.update.update_id}`;
     const audio = ctx.message.voice ?? ctx.message.audio;
     const request: TelegramRequest = {
       id: turnId,
@@ -223,6 +222,7 @@ async function handleMessage(
       send: delivery.send,
       telegram: {
         ...delivery.telegram,
+        ...(options.delivered ? { delivered: options.delivered } : {}),
         preferAccountLanguage: Boolean(audio && accountService.voiceLanguageSet),
       },
     });
@@ -269,24 +269,13 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
     const sender = ctx.from;
     const senderId = String(sender.id);
     const language = sender.language_code ?? 'en';
-    const needsAgreement =
-      !statsCommand.test(command) && (await services.registration?.required(senderId));
+    const needsAgreement = await services.registration?.required(senderId);
     if (needsAgreement) {
       await requestAgreement(ctx, options, senderId, language);
       return;
     }
     if (/^\/start(?:@\w+)?(?:\s|$)/.test(command)) {
       await ctx.reply(`${botText(language, 'activityHelp')}\n\n${linkCopy(language).hint}`);
-      return;
-    }
-    if (statsCommand.test(command)) {
-      const message = await services.stats?.(senderId, command);
-      if (message) {
-        await ctx.reply(message, {
-          link_preview_options: { is_disabled: true },
-          protect_content: true,
-        });
-      }
       return;
     }
     // A first message can race acceptance or be redelivered after a failed prompt.

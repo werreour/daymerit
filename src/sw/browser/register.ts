@@ -1,5 +1,5 @@
 import { currentBuild } from '../shared/version.js';
-import { RESET_CACHE, SHELL_UPDATE_LOCK } from '../shared/cache-policy.js';
+import { RESET_CACHE, SHELL_RECOVER, SHELL_UPDATE_LOCK } from '../shared/cache-policy.js';
 import { shellBuild } from './worker-status.js';
 
 export function registerAppShell() {
@@ -14,22 +14,26 @@ export function registerAppShell() {
     );
     return;
   }
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data === SHELL_RECOVER && event.source === navigator.serviceWorker.controller) {
+      const next = location.pathname + location.search + location.hash;
+      location.replace(`/sw-update.html#next=${encodeURIComponent(next)}`);
+    }
+  });
   watchForeground();
   const url = new URL(location.href);
-  const resetId = url.searchParams.get('__dm_bust');
   if (url.searchParams.has('__dm_bust')) {
     url.searchParams.delete('__dm_bust');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   }
   // Normal tabs share the recovery lock so they cannot replace an installing reset worker.
-  const register = () => ensureRegistration(resetId);
   const operation = navigator.locks
-    ? navigator.locks.request(SHELL_UPDATE_LOCK, { mode: 'shared' }, register)
-    : register();
+    ? navigator.locks.request(SHELL_UPDATE_LOCK, { mode: 'shared' }, ensureRegistration)
+    : ensureRegistration();
   void operation.catch(() => undefined);
 }
 
-async function ensureRegistration(resetId: string | null): Promise<void> {
+async function ensureRegistration(): Promise<void> {
   const existing = await navigator.serviceWorker.getRegistration('/');
   const resetting = await caches.has(RESET_CACHE);
   if (existing?.installing || existing?.waiting) {
@@ -45,7 +49,6 @@ async function ensureRegistration(resetId: string | null): Promise<void> {
     return;
   }
   if (
-    !resetId &&
     existing?.active &&
     new URL(existing.active.scriptURL).pathname === '/sw.js' &&
     existing.updateViaCache === 'none'
@@ -55,8 +58,7 @@ async function ensureRegistration(resetId: string | null): Promise<void> {
       return;
     }
   }
-  const script = resetId ? `/sw.js?reset=${encodeURIComponent(resetId)}` : '/sw.js';
-  const registration = await navigator.serviceWorker.register(script, { updateViaCache: 'none' });
+  const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
   if (!registration.installing && !registration.waiting) {
     // Upgrade legacy workers that cannot check version.json themselves.
     await registration.update();

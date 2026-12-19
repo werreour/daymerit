@@ -163,6 +163,50 @@ function columns(data: Statistics, locale: string) {
 
 type Column = ReturnType<typeof columns>[number];
 
+interface ChartMark {
+  item: Column;
+  x: number;
+  y: (score: number) => number;
+  day: boolean;
+  height: number;
+  base: number;
+}
+function drawMark(mark: ChartMark, next: Column | undefined, step: number, width: number) {
+  const { item, x, y, day, height, base } = mark;
+  if (!item.count) {
+    return '';
+  }
+  const score = item.points;
+  const color = score < 0 ? red : score >= item.goal ? green : '#b8d29a';
+  if (!day) {
+    return rect(x - width / 2, base, width, Math.max(3, height), color, Math.min(10, width / 3));
+  }
+  const line = next
+    ? `<path d="M${x} ${y(score)} L${x + step} ${y(next.points)}" stroke="${green}" stroke-width="5"/>`
+    : '';
+  return `${
+    line
+  }<circle cx="${x}" cy="${y(score)}" r="10" fill="${color}" stroke="${forest}" stroke-width="3"/>`;
+}
+
+function scoreLabel({ item, x, y, day, height, base }: ChartMark) {
+  const score = item.points;
+  const value = item.count ? String(score) : '–';
+  const position = score < 0 ? y(score) + 34 : y(score) - 20;
+  const crossesGoal = position > y(item.goal) - 6 && position < y(item.goal) + 28;
+  // Keep near misses on the same side of the goal as the top of the bar.
+  const inside = crossesGoal && !day && score > 0 && height >= 40;
+  const baseline = inside ? base + 30 : crossesGoal ? y(item.goal) - 16 : position;
+  return label(
+    x,
+    baseline,
+    Math.min(28, (inside ? 80 : 110) / value.length),
+    value,
+    score < 0 ? red : ink,
+    'middle',
+  );
+}
+
 function chart(items: Column[], data: Statistics, locale: string, top: number, bottom: number) {
   const month = data.period === 'month';
   const y = (value: number) =>
@@ -174,41 +218,17 @@ function chart(items: Column[], data: Statistics, locale: string, top: number, b
   for (const [index, item] of items.entries()) {
     const x = 52 + step * (index + 0.5);
     const score = item.points;
-    const color = score < 0 ? red : score >= item.goal ? green : '#b8d29a';
-    const height = Math.abs(y(score) - y(0));
-    const base = score < 0 ? y(0) : y(score);
-    if (data.period === 'day' && item.count) {
-      const next = items[index + 1];
-      if (next) {
-        bars.push(
-          `<path d="M${x} ${y(score)} L${x + step} ${y(next.points)}" stroke="${green}" stroke-width="5"/>`,
-        );
-      }
-      bars.push(
-        `<circle cx="${x}" cy="${y(score)}" r="10" fill="${color}" stroke="${forest}" stroke-width="3"/>`,
-      );
-    } else if (item.count) {
-      bars.push(
-        rect(x - width / 2, base, width, Math.max(3, height), color, Math.min(10, width / 3)),
-      );
-    }
+    const mark = {
+      item,
+      x,
+      y,
+      day: data.period === 'day',
+      height: Math.abs(y(score) - y(0)),
+      base: score < 0 ? y(0) : y(score),
+    };
+    bars.push(drawMark(mark, items[index + 1], step, width));
     if (items.length <= 8) {
-      const value = item.count ? String(score) : '–';
-      const position = score < 0 ? y(score) + 34 : y(score) - 20;
-      const crossesGoal = position > y(item.goal) - 6 && position < y(item.goal) + 28;
-      // Keep near misses on the same side of the goal as the top of the bar.
-      const inside = crossesGoal && data.period !== 'day' && score > 0 && height >= 40;
-      const baseline = inside ? base + 30 : crossesGoal ? y(item.goal) - 16 : position;
-      bars.push(
-        label(
-          x,
-          baseline,
-          Math.min(28, (inside ? 80 : 110) / value.length),
-          value,
-          score < 0 ? red : ink,
-          'middle',
-        ),
-      );
+      bars.push(scoreLabel(mark));
     }
     const captionSize =
       month || data.rollingDays ? Math.min(22, Math.floor(135 / item.caption.length)) : 23;

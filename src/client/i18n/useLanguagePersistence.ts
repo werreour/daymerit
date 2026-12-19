@@ -1,3 +1,4 @@
+import { clearLangQuery } from '../../browser/i18n/preferences.js';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { sessionStore } from '../stores/index.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
@@ -50,6 +51,7 @@ export function useLanguagePersistence({
       if (signal.aborted) {
         return;
       }
+      clearLangQuery();
       onSelectStart?.();
       const token = ++tokenRef.current;
       const previous = getLanguage();

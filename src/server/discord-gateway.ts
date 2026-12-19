@@ -1,24 +1,21 @@
-import { telegramRegistration } from './models/users.js';
-import { shouldSendBotRateLimitNotice } from './http/middlewares/rate-limit.js';
+import { discordSender } from './core/messenger.js';
+import { discordId } from '../shared/discord-auth.js';
+import { messengerRegistration, ownsGatewaySession } from './models/users.js';
+import { shouldSendBotRateLimitNotice } from './use-cases/messaging/intake.js';
 import type { DurableObjectState, DurableObjectStorage } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { isCurrentGeneration } from './models/preview.js';
 import { queueGeneration } from './core/preview.js';
 import { discordConfig } from './core/messenger.js';
 import type { Env } from './core/types.js';
-import { receiveDiscord } from './http/discord.js';
-import {
-  DiscordClient,
-  discordMessage,
-  discordSender,
-  snowflake,
-} from './use-cases/bot/discord-client.js';
+import { receiveDiscord } from './http/webhooks/discord.js';
+import { DiscordClient, discordMessage } from './use-cases/bot/discord-client.js';
 import { botText, telegramIntroductionCopy } from './use-cases/bot/language.js';
 import { discordCopy } from './use-cases/bot/discord-copy.js';
 
 const idle = 15 * 60_000;
 const session = z.object({
-  channel: snowflake,
+  channel: discordId,
   senderId: z.string().regex(/^dc:[a-f0-9]{64}$/),
   account: z.string().min(1),
   generation: z.string().optional(),
@@ -28,10 +25,10 @@ type Session = z.infer<typeof session> & { expires: number; since: number };
 const messageSchema = z.object({
   guild_id: z.never().optional(),
   webhook_id: z.never().optional(),
-  channel_id: snowflake,
-  id: snowflake,
+  channel_id: discordId,
+  id: discordId,
   timestamp: z.iso.datetime({ offset: true }),
-  author: z.object({ id: snowflake, bot: z.literal(false).optional() }),
+  author: z.object({ id: discordId, bot: z.literal(false).optional() }),
   content: z.string(),
   attachments: z
     .array(
@@ -53,7 +50,7 @@ const frame = z.object({
 const ready = z.object({
   session_id: z.string(),
   resume_gateway_url: z.string().regex(/^wss:\/\/(?:[a-z0-9-]+\.)*discord\.gg\/?$/),
-  user: z.object({ id: snowflake }),
+  user: z.object({ id: discordId }),
 });
 type Resume = { url: string; session: string; seq: number };
 
@@ -86,6 +83,12 @@ type GatewayState = Pick<DurableObjectState, 'waitUntil' | 'blockConcurrencyWhil
 // One outbound socket per application. A connection is only useful while
 // at least one signed /start or Resume session is active.
 export class DiscordGateway {
+  protected delivery = {
+    ownsGatewaySession,
+    receiveDiscord,
+    messengerRegistration,
+    shouldSendBotRateLimitNotice,
+  };
   private readonly active = new Map<string, Session>();
   private failedSocket?: WebSocket | undefined;
   private socket?: WebSocket | undefined;
@@ -151,10 +154,10 @@ export class DiscordGateway {
       if (!this.socket && this.failures) {
         return new Response(null, { status: 503 });
       }
-      const result = new Promise<boolean>((resolve) => this.waiting.add(resolve));
       if (!this.socket) {
         this.connect(config.token, config.appId);
       }
+      const result = new Promise<boolean>((resolve) => this.waiting.add(resolve));
       const ok = await result;
       if (!ok || !this.connected) {
         return new Response(null, { status: 503 });
@@ -324,8 +327,10 @@ export class DiscordGateway {
         return false;
       }
     }
-    const current = await telegramRegistration(this.env, chat.senderId);
-    return current?.accepted && current.id === chat.account;
+    const current = await this.delivery.messengerRegistration(this.env, chat.senderId);
+    return (
+      current?.accepted && this.delivery.ownsGatewaySession(this.env, current.id, chat.account)
+    );
   }
 
   private async warn(
@@ -333,7 +338,12 @@ export class DiscordGateway {
     chat: Session,
     text: string,
   ) {
-    const allowed = await shouldSendBotRateLimitNotice(this.env, 'control', chat.senderId, 10);
+    const allowed = await this.delivery.shouldSendBotRateLimitNotice(
+      this.env,
+      'control',
+      chat.senderId,
+      10,
+    );
     if (!allowed) {
       return;
     }
@@ -391,7 +401,12 @@ export class DiscordGateway {
       );
       return;
     }
-    const accepted = await receiveDiscord(this.env, config, message.data, current.account);
+    const accepted = await this.delivery.receiveDiscord(
+      this.env,
+      config,
+      message.data,
+      current.account,
+    );
     if (this.active.get(current.channel) !== current) {
       return;
     }

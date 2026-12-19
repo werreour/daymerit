@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 const quantity = z.number().nonnegative();
 const daily = <T extends z.ZodRawShape>(shape: T) =>

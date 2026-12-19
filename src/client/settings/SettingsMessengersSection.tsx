@@ -1,3 +1,12 @@
+import {
+  LinkedAccount,
+  LinkedAccountButton,
+  linkedAccountConnected,
+  LinkedAccountInfo,
+  LinkedAccountName,
+  LinkedAccountState,
+  OpenBotLink,
+} from './SettingsMessengersSection.styles.js';
 import { PreferencePicker } from './PreferencePicker.js';
 import { sessionStore } from '../stores/index.js';
 import { cx } from '@linaria/core';
@@ -19,7 +28,7 @@ import { pendingApproval } from '../api/approval.js';
 import { linkCopy } from '../../shared/i18n/bot-links.js';
 import { t, languages, getLanguage } from '../i18n/register.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
-import * as styles from './SettingsAccountSection.styles.js';
+import { AccountCard, accountEmptyValue, accountRow } from './SettingsAccountSection.styles.js';
 
 const LINK_INITIAL_POLL_DELAY = 1500;
 const LINK_POLL_DELAY = 2500;
@@ -354,9 +363,8 @@ function chatUrl(profile: Profile | null, channel: Messenger) {
 
 function OpenBot({ channel, url }: { channel: Messenger; url: string }) {
   return (
-    <a
+    <OpenBotLink
       id={`${channel}-open-bot`}
-      class={styles.openBot}
       href={url}
       target="_blank"
       rel="noopener noreferrer"
@@ -382,14 +390,26 @@ function OpenBot({ channel, url }: { channel: Messenger; url: string }) {
       >
         <path d="M4 12 12 4M5 4h7v7" />
       </svg>
-    </a>
+    </OpenBotLink>
   );
 }
 
-const pendingStatus = {
-  telegram: 'Confirm in Telegram',
-  discord: 'Confirm in Discord',
-  whatsapp: 'Confirm in WhatsApp',
+const messengerLabel = {
+  telegram: {
+    name: 'Telegram',
+    pending: 'Confirm in Telegram',
+    verify: 'Verify an email before disconnecting Telegram.',
+  },
+  discord: {
+    name: 'Discord',
+    pending: 'Confirm in Discord',
+    verify: 'Verify an email before disconnecting Discord.',
+  },
+  whatsapp: {
+    name: 'WhatsApp',
+    pending: 'Confirm in WhatsApp',
+    verify: 'Verify an email before disconnecting WhatsApp.',
+  },
 } as const;
 
 function MessengerRow({
@@ -411,45 +431,38 @@ function MessengerRow({
   directUrl: string | undefined;
   onToggle: () => void;
 }) {
-  const pendingUrl = hint && channel === 'discord' && directUrl ? directUrl : botUrl;
-  const status = connected ? 'Connected' : pendingUrl ? pendingStatus[channel] : 'Not connected';
+  const label = messengerLabel[channel];
+  const pendingUrl = connected
+    ? null
+    : hint && channel === 'discord' && directUrl
+      ? directUrl
+      : botUrl;
+  const needsVerification = connected && !emailVerified;
+  const status = connected ? 'Connected' : pendingUrl ? label.pending : 'Not connected';
   return (
-    <div class={styles.accountRow} role="group" aria-labelledby={`messenger-${channel}-name`}>
-      <div class={styles.linkedAccount}>
-        <div class={styles.linkedAccountInfo}>
-          <span id={`messenger-${channel}-name`} class={styles.linkedAccountName}>
-            {channel === 'discord' ? 'Discord' : channel === 'telegram' ? 'Telegram' : 'WhatsApp'}
-          </span>
-          <small
+    <div class={accountRow} role="group" aria-labelledby={`messenger-${channel}-name`}>
+      <LinkedAccount>
+        <LinkedAccountInfo>
+          <LinkedAccountName id={`messenger-${channel}-name`}>{label.name}</LinkedAccountName>
+          <LinkedAccountState
             id={`${channel}-account-state`}
             aria-live="polite"
-            class={cx(styles.linkedAccountState, connected && styles.linkedAccountConnected)}
+            class={cx(connected && linkedAccountConnected)}
           >
             {t(status)}
-          </small>
-        </div>
+          </LinkedAccountState>
+        </LinkedAccountInfo>
         {connected && directUrl && !botUrl && <OpenBot channel={channel} url={directUrl} />}
-        <button
+        <LinkedAccountButton
           type="button"
           id={`link-${channel}`}
-          class={styles.linkedAccountButton}
           aria-busy={busy || undefined}
-          data-pending={pendingUrl && !connected ? 'true' : undefined}
-          disabled={busy || (connected && !emailVerified)}
-          title={
-            connected && !emailVerified
-              ? t(
-                  channel === 'discord'
-                    ? 'Verify an email before disconnecting Discord.'
-                    : channel === 'whatsapp'
-                      ? 'Verify an email before disconnecting WhatsApp.'
-                      : 'Verify an email before disconnecting Telegram.',
-                )
-              : undefined
-          }
+          data-pending={pendingUrl ? 'true' : undefined}
+          disabled={busy || needsVerification}
+          title={needsVerification ? t(label.verify) : undefined}
           aria-describedby={`${channel}-account-state`}
           onClick={() => {
-            if (pendingUrl && !connected) {
+            if (pendingUrl) {
               window.open(pendingUrl, '_blank', 'noopener,noreferrer');
               return;
             }
@@ -457,17 +470,17 @@ function MessengerRow({
           }}
         >
           <span>{t(connected ? 'Disconnect linked account' : 'Connect')}</span>
-        </button>
-      </div>
+        </LinkedAccountButton>
+      </LinkedAccount>
       {connected && channel === 'discord' && directUrl && (
-        <p class={styles.accountEmptyValue}>
+        <p class={accountEmptyValue}>
           {t(
             'Open the chat, type / and select /start from the command list. Repeat after 15 minutes of inactivity.',
           )}
         </p>
       )}
       {hint && (
-        <p role="status" class={styles.accountEmptyValue}>
+        <p role="status" class={accountEmptyValue}>
           {hint}
         </p>
       )}
@@ -477,18 +490,16 @@ function MessengerRow({
 
 function UnconfiguredDiscordRow() {
   return (
-    <div class={styles.accountRow} role="group" aria-labelledby="messenger-discord-name">
-      <div class={styles.linkedAccount}>
-        <div class={styles.linkedAccountInfo}>
-          <span id="messenger-discord-name" class={styles.linkedAccountName}>
-            Discord
-          </span>
-          <small class={styles.linkedAccountState}>{t('Discord is not configured.')}</small>
-        </div>
-        <button type="button" id="link-discord" class={styles.linkedAccountButton} disabled>
+    <div class={accountRow} role="group" aria-labelledby="messenger-discord-name">
+      <LinkedAccount>
+        <LinkedAccountInfo>
+          <LinkedAccountName id="messenger-discord-name">Discord</LinkedAccountName>
+          <LinkedAccountState>{t('Discord is not configured.')}</LinkedAccountState>
+        </LinkedAccountInfo>
+        <LinkedAccountButton type="button" id="link-discord" disabled>
           {t('Connect')}
-        </button>
-      </div>
+        </LinkedAccountButton>
+      </LinkedAccount>
     </div>
   );
 }
@@ -557,7 +568,7 @@ function VoiceLanguage({
     }
   };
   return (
-    <div class={styles.accountRow}>
+    <div class={accountRow}>
       <PreferencePicker
         id="voice-language"
         label={t('Voice message language')}
@@ -570,7 +581,7 @@ function VoiceLanguage({
         onSelect={(value) => void save(value)}
       />
       {profile.voice_language && (
-        <small class={styles.accountEmptyValue}>
+        <small class={accountEmptyValue}>
           {t(
             'Choose the language you speak in voice messages. Replies use your Daymerit language.',
           )}
@@ -584,7 +595,7 @@ export function SettingsMessengersSection(props: SettingsMessengersSectionProps)
   const { profile } = props;
   return (
     <section id="messengers-settings" hidden={!profile}>
-      <div class={styles.accountCard}>
+      <AccountCard>
         <MessengerConnection {...props} channel="telegram" />
         <MessengerConnection {...props} channel="whatsapp" />
         {profile?.discord?.implemented || profile?.discord?.linked ? (
@@ -593,7 +604,7 @@ export function SettingsMessengersSection(props: SettingsMessengersSectionProps)
           <UnconfiguredDiscordRow />
         )}
         {profile && <VoiceLanguage {...props} profile={profile} />}
-      </div>
+      </AccountCard>
     </section>
   );
 }

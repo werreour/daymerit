@@ -1,3 +1,48 @@
+import {
+  chapterBtnActive,
+  chapterBtnTheater,
+  chapterBtnTheaterActive,
+  ChapterButton,
+  ChapterFill,
+  ChapterIndex,
+  chapterIndexActive,
+  ChapterLabel,
+  Chapters,
+  chapterStripTheater,
+} from './PlayerChapters.styles.js';
+import {
+  BadgeDot,
+  BadgePill,
+  CenterPlayButton,
+  CenterPlayWrap,
+  CoverBottomSpacer,
+  CoverLayer,
+  CoverTopRow,
+  DurationChip,
+  ExpandGhostButton,
+  PlayCircle,
+  PlaySpinner,
+} from './PlayerCover.styles.js';
+import {
+  PlayerControls,
+  controlDeckHidden,
+  ControlGroup,
+  ControlRow,
+  IconButton,
+  SpeedButton,
+  TimeReadout,
+  VolumeCluster,
+  VolumeSlider,
+} from './PlaybackControls.styles.js';
+import {
+  ScrubBuffered,
+  ScrubProgress,
+  ScrubRail,
+  ScrubThumb,
+  ScrubTick,
+  ScrubTooltip,
+  scrubTrack,
+} from './PlayerScrubber.styles.js';
 import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
 import { useCallback, useRef, useState } from 'preact/hooks';
@@ -22,7 +67,22 @@ import {
   type PlaybackStateController,
 } from './useWalkthroughPlayer.js';
 import { evictVideoBlob } from './video-blob.js';
-import * as styles from './WalkthroughPlayer.styles.js';
+import {
+  FallbackBox,
+  fallbackHidden,
+  FallbackLink,
+  PlayerPlaceholder,
+  PlayerSection,
+  VideoSurface,
+  playerSurfaceTheater,
+  posterHidden,
+  PosterImage,
+  Stage,
+  theaterBackdrop,
+  TheaterClose,
+  theaterInner,
+  TheaterTopBar,
+} from './WalkthroughPlayer.styles.js';
 
 export interface WalkthroughPlayerProps {
   assistantName: string;
@@ -149,7 +209,7 @@ function ScrubBar({ currentTime, duration, buffered, chapters, onSeek }: ScrubBa
   return (
     <div
       ref={trackRef}
-      class={styles.scrubTrack}
+      class={scrubTrack}
       role="slider"
       tabIndex={0}
       aria-label={t('Seek video')}
@@ -182,23 +242,22 @@ function ScrubBar({ currentTime, duration, buffered, chapters, onSeek }: ScrubBa
       onKeyDown={(event) => handleScrubKeyDown(event, currentTime, duration, onSeek)}
     >
       {hoverTime !== null && (
-        <span class={styles.scrubTooltip} style={{ left: `${hoverPct}%` }}>
+        <ScrubTooltip style={{ left: `${hoverPct}%` }}>
           {formatTime(hoverTime)}
           {hoverChapter ? ` · ${t(hoverChapter.label)}` : ''}
-        </span>
+        </ScrubTooltip>
       )}
-      <div class={styles.scrubRail}>
-        <div class={styles.scrubBuffered} style={{ width: `${bufferedPct}%` }} />
-        <div class={styles.scrubProgress} style={{ width: `${progressPct}%` }} />
+      <ScrubRail>
+        <ScrubBuffered style={{ width: `${bufferedPct}%` }} />
+        <ScrubProgress style={{ width: `${progressPct}%` }} />
         {chapters.slice(1).map((chapter) => (
-          <span
+          <ScrubTick
             key={chapter.start}
-            class={styles.scrubTick}
             style={{ left: `${duration > 0 ? (chapter.start / duration) * 100 : 0}%` }}
           />
         ))}
-        <span class={styles.scrubThumb} style={{ left: `${progressPct}%` }} />
-      </div>
+        <ScrubThumb style={{ left: `${progressPct}%` }} />
+      </ScrubRail>
     </div>
   );
 }
@@ -225,8 +284,8 @@ interface ControlDeckProps {
 
 function ControlDeck(props: ControlDeckProps) {
   return (
-    <div
-      class={cx(styles.controlDeck, !props.visible && styles.controlDeckHidden)}
+    <PlayerControls
+      class={cx(!props.visible && controlDeckHidden)}
       onClick={(event) => event.stopPropagation()}
     >
       <ScrubBar
@@ -236,35 +295,32 @@ function ControlDeck(props: ControlDeckProps) {
         chapters={props.chapters}
         onSeek={props.onSeek}
       />
-      <div class={styles.controlRow}>
-        <div class={styles.controlGroup}>
-          <button
+      <ControlRow>
+        <ControlGroup>
+          <IconButton
             type="button"
-            class={styles.iconBtn}
             aria-label={props.playing ? t('Pause video') : t('Play video')}
             onClick={props.onTogglePlay}
           >
             {props.playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
-          </button>
-          <span class={styles.timeReadout}>
+          </IconButton>
+          <TimeReadout>
             {formatTime(props.currentTime)} / {formatTime(props.duration)}
-          </span>
-        </div>
-        <div class={styles.controlGroup}>
-          <div class={styles.volumeCluster}>
-            <button
+          </TimeReadout>
+        </ControlGroup>
+        <ControlGroup>
+          <VolumeCluster>
+            <IconButton
               type="button"
-              class={styles.iconBtn}
               aria-label={
                 props.muted || props.volume <= 0.001 ? t('Unmute video') : t('Mute video')
               }
               onClick={props.onToggleMute}
             >
               <VolumeIcon muted={props.muted} volume={props.volume} />
-            </button>
-            <input
+            </IconButton>
+            <VolumeSlider
               type="range"
-              class={styles.volumeSlider}
               aria-label={t('Volume')}
               min={0}
               max={1}
@@ -274,34 +330,23 @@ function ControlDeck(props: ControlDeckProps) {
                 props.onVolumeChange(Number(event.currentTarget.value));
               }}
             />
-          </div>
-          <button
-            type="button"
-            class={styles.speedBtn}
-            aria-label={t('Playback speed')}
-            onClick={props.onCycleSpeed}
-          >
+          </VolumeCluster>
+          <SpeedButton type="button" aria-label={t('Playback speed')} onClick={props.onCycleSpeed}>
             {`${props.speed}×`}
-          </button>
-          <button
+          </SpeedButton>
+          <IconButton
             type="button"
-            class={styles.iconBtn}
             aria-label={props.theater ? t('Exit theater view') : t('Theater view')}
             onClick={props.onToggleTheater}
           >
             <TheaterIcon expanded={props.theater} />
-          </button>
-          <button
-            type="button"
-            class={styles.iconBtn}
-            aria-label={t('Fullscreen')}
-            onClick={props.onFullscreen}
-          >
+          </IconButton>
+          <IconButton type="button" aria-label={t('Fullscreen')} onClick={props.onFullscreen}>
             <FullscreenIcon />
-          </button>
-        </div>
-      </div>
-    </div>
+          </IconButton>
+        </ControlGroup>
+      </ControlRow>
+    </PlayerControls>
   );
 }
 
@@ -325,8 +370,8 @@ function ChapterStrip({
   onJump,
 }: ChapterStripProps) {
   return (
-    <div
-      class={cx(styles.chapterStrip, theater && styles.chapterStripTheater)}
+    <Chapters
+      class={cx(theater && chapterStripTheater)}
       role="group"
       aria-label={t('Video chapters')}
     >
@@ -334,29 +379,24 @@ function ChapterStrip({
         const active = started && index === activeIndex;
         const fill = started ? chapterProgress(chapters, index, currentTime, duration) : 0;
         return (
-          <button
+          <ChapterButton
             key={chapter.start}
             type="button"
             aria-current={active ? 'step' : undefined}
             class={cx(
-              styles.chapterBtn,
-              active && styles.chapterBtnActive,
-              theater && styles.chapterBtnTheater,
-              theater && active && styles.chapterBtnTheaterActive,
+              active && chapterBtnActive,
+              theater && chapterBtnTheater,
+              theater && active && chapterBtnTheaterActive,
             )}
             onClick={() => onJump(chapter)}
           >
-            <span class={cx(styles.chapterIndex, active && styles.chapterIndexActive)}>
-              {index + 1}
-            </span>
-            <span class={styles.chapterLabel}>{t(chapter.label)}</span>
-            {started && fill > 0 && (
-              <span class={styles.chapterFill} style={{ width: `${Math.round(fill * 100)}%` }} />
-            )}
-          </button>
+            <ChapterIndex class={cx(active && chapterIndexActive)}>{index + 1}</ChapterIndex>
+            <ChapterLabel>{t(chapter.label)}</ChapterLabel>
+            {started && fill > 0 && <ChapterFill style={{ width: `${Math.round(fill * 100)}%` }} />}
+          </ChapterButton>
         );
       })}
-    </div>
+    </Chapters>
   );
 }
 
@@ -383,22 +423,20 @@ function CoverOverlay({
       ? t('Replay walkthrough')
       : t('Watch walkthrough');
   return (
-    <div
-      class={styles.coverOverlay}
+    <CoverLayer
       onClick={() => {
         if (!loading) {
           onPlay();
         }
       }}
     >
-      <div class={styles.coverTopRow}>
-        <span class={styles.badgePill}>
-          <span class={styles.badgeDot} aria-hidden="true" />
+      <CoverTopRow>
+        <BadgePill>
+          <BadgeDot aria-hidden="true" />
           {t('Video walkthrough')}
-        </span>
-        <button
+        </BadgePill>
+        <ExpandGhostButton
           type="button"
-          class={styles.expandGhostBtn}
           aria-label={theater ? t('Exit theater view') : t('Theater view')}
           onClick={(event) => {
             event.stopPropagation();
@@ -406,12 +444,11 @@ function CoverOverlay({
           }}
         >
           <TheaterIcon expanded={theater} />
-        </button>
-      </div>
-      <div class={styles.centerPlayWrap}>
-        <button
+        </ExpandGhostButton>
+      </CoverTopRow>
+      <CenterPlayWrap>
+        <CenterPlayButton
           type="button"
-          class={styles.centerPlayButton}
           disabled={loading}
           aria-busy={loading ? 'true' : undefined}
           onClick={(event) => {
@@ -419,21 +456,21 @@ function CoverOverlay({
             onPlay();
           }}
         >
-          <span class={styles.playCircle}>
+          <PlayCircle>
             {loading ? (
-              <span class={styles.playSpinner} aria-hidden="true" />
+              <PlaySpinner aria-hidden="true" />
             ) : ended ? (
               <ReplayIcon size={17} />
             ) : (
               <PlayIcon size={16} />
             )}
-          </span>
+          </PlayCircle>
           <span>{buttonText}</span>
-          <span class={styles.durationChip}>{formatTime(duration)}</span>
-        </button>
-      </div>
-      <div class={styles.coverBottomSpacer} />
-    </div>
+          <DurationChip>{formatTime(duration)}</DurationChip>
+        </CenterPlayButton>
+      </CenterPlayWrap>
+      <CoverBottomSpacer />
+    </CoverLayer>
   );
 }
 
@@ -497,8 +534,8 @@ function PlayerVideo({
           }
         }}
       />
-      <img
-        class={cx(styles.posterImage, playback.started && !playback.ended && styles.posterHidden)}
+      <PosterImage
+        class={cx(playback.started && !playback.ended && posterHidden)}
         src={media.poster}
         alt=""
         aria-hidden="true"
@@ -509,20 +546,16 @@ function PlayerVideo({
 
 function PlaybackFallback({ failed, source }: { failed: boolean; source: string }) {
   return (
-    <div
-      class={cx(styles.fallbackBox, !failed && styles.fallbackHidden)}
-      role="status"
-      aria-live="polite"
-    >
+    <FallbackBox class={cx(!failed && fallbackHidden)} role="status" aria-live="polite">
       {failed && (
         <>
           <span>{t('Could not play the video here.')}</span>
-          <a class={styles.fallbackLink} href={source} target="_blank" rel="noopener noreferrer">
+          <FallbackLink href={source} target="_blank" rel="noopener noreferrer">
             {t('Open video')}
-          </a>
+          </FallbackLink>
         </>
       )}
-    </div>
+    </FallbackBox>
   );
 }
 
@@ -541,13 +574,12 @@ function PlayerSurface({
   const toggleTheater = () => playback.patch((prev) => ({ ...prev, theater: !prev.theater }));
 
   return (
-    <div
-      class={cx(styles.playerSurface, playback.theater && styles.playerSurfaceTheater)}
+    <VideoSurface
+      class={cx(playback.theater && playerSurfaceTheater)}
       data-walkthrough-player="true"
     >
-      <div
+      <Stage
         ref={stageRef}
-        class={styles.stage}
         tabIndex={0}
         role="region"
         aria-label={ariaLabel}
@@ -598,7 +630,7 @@ function PlayerSurface({
           />
         )}
         <PlaybackFallback failed={playback.failed} source={media.source} />
-      </div>
+      </Stage>
       <ChapterStrip
         chapters={media.chapters}
         activeIndex={currentChapter}
@@ -608,7 +640,7 @@ function PlayerSurface({
         theater={playback.theater}
         onJump={playback.jumpToChapter}
       />
-    </div>
+    </VideoSurface>
   );
 }
 
@@ -650,13 +682,11 @@ export function WalkthroughPlayer({ assistantName, media, onSelectStep }: Walkth
 
   const label = t('{assistant} setup walkthrough', { assistant: assistantName });
   return (
-    <div class={styles.playerSection}>
-      {playback.theater && (
-        <div class={styles.playerPlaceholder}>{t('Playing in theater view')}</div>
-      )}
+    <PlayerSection>
+      {playback.theater && <PlayerPlaceholder>{t('Playing in theater view')}</PlayerPlaceholder>}
       <div
         ref={dialogRef}
-        class={playback.theater ? styles.theaterBackdrop : undefined}
+        class={playback.theater ? theaterBackdrop : undefined}
         role={playback.theater ? 'dialog' : undefined}
         aria-modal={playback.theater ? 'true' : undefined}
         aria-label={playback.theater ? label : undefined}
@@ -670,23 +700,22 @@ export function WalkthroughPlayer({ assistantName, media, onSelectStep }: Walkth
             : undefined
         }
       >
-        <div class={playback.theater ? styles.theaterInner : undefined}>
+        <div class={playback.theater ? theaterInner : undefined}>
           {playback.theater && (
-            <div class={styles.theaterTopBar}>
+            <TheaterTopBar>
               <span>{label}</span>
-              <button
+              <TheaterClose
                 type="button"
-                class={styles.theaterClose}
                 aria-label={t('Exit theater view')}
                 onClick={closeTheater}
               >
                 <CloseIcon />
-              </button>
-            </div>
+              </TheaterClose>
+            </TheaterTopBar>
           )}
           {surface}
         </div>
       </div>
-    </div>
+    </PlayerSection>
   );
 }

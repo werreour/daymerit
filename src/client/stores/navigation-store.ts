@@ -1,3 +1,4 @@
+import { MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { flushSync } from 'preact/compat';
 import {
@@ -56,7 +57,7 @@ function isMobileSheetTransition(route: Route): boolean {
   if (typeof matchMedia !== 'function') {
     return false;
   }
-  if (!matchMedia('(max-width: 760px)').matches) {
+  if (!matchMedia(MOBILE_MEDIA).matches) {
     return false;
   }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -418,7 +419,7 @@ function initialRoute(env: NavigationEnvironment): Route {
   if (typeof location === 'undefined' && env === defaultEnv) {
     return { view: 'month', anchor: new Date(), screen: 'calendar' };
   }
-  return parseRoute(env.getUrl(), new Map());
+  return parseRoute(env.getUrl());
 }
 
 function canViewTransition(env: NavigationEnvironment, animate: boolean, from: Route, to: Route) {
@@ -456,7 +457,13 @@ function fallbackRoute(current: Route): Route {
 }
 
 export class NavigationStore {
-  readonly navState: Signal<RouteState>;
+  private readonly historyState: Signal<RouteState>;
+
+  readonly navState = computed(() => {
+    const state = this.historyState.value;
+    const route = this.calendar.resolveRoute(state.route);
+    return route === state.route ? state : { ...state, route };
+  });
 
   readonly route = computed(() => this.navState.value.route);
   readonly isGuide = computed(
@@ -499,7 +506,7 @@ export class NavigationStore {
     this.session = session;
     this.calendar = calendar;
     this.env = env;
-    this.navState = signal<RouteState>({
+    this.historyState = signal<RouteState>({
       route: initialRoute(env),
       previous: undefined,
       animate: false,
@@ -539,7 +546,7 @@ export class NavigationStore {
       return;
     }
     if (this.authAccountId !== null) {
-      this.navState.value = {
+      this.historyState.value = {
         route: { screen: 'calendar', view: 'month', anchor: new Date() },
         previous: undefined,
         animate: false,
@@ -562,7 +569,7 @@ export class NavigationStore {
     if (this.guideReturnConnections && this.session.isAuthenticated.peek()) {
       this.guideReturnConnections = false;
       if (this.navState.peek().route.modal !== 'connections') {
-        this.session.setConnectionsOpen(true);
+        this.openModal('connections', { replace: true });
       }
     } else {
       this.guideReturnConnections = false;
@@ -587,13 +594,9 @@ export class NavigationStore {
       } else if (toGuide && !fromGuide && prev.route.modal !== 'connections') {
         this.connectionsFromSettings.value = false;
       }
-      const { event, ...context } = prev.route;
-      this.navState.value = {
+      this.historyState.value = {
         route: nextRoute,
-        previous:
-          fromGuide && nextRoute.modal !== 'connections'
-            ? undefined
-            : { ...context, eventId: event?.id ?? context.eventId },
+        previous: fromGuide && nextRoute.modal !== 'connections' ? undefined : prev.route,
         animate: options.animate,
         restoreFocus: options.restoreFocus,
         seq: prev.seq + 1,
@@ -654,20 +657,12 @@ export class NavigationStore {
     }
     this.clearBackPending();
     const current = this.navState.peek().route;
-    if (modal === 'settings') {
-      this.session.setSettingsOpen(false);
-    } else {
-      this.session.setConnectionsOpen(false);
-    }
+    this.session.setSettingsOpen(false);
     this.router?.go({ ...calendarBaseRoute(current), modal }, options);
   };
 
   closeModal = (modal: ModalScreen, { dismissAll = false } = {}) => {
-    if (modal === 'settings') {
-      this.session.setSettingsOpen(false);
-    } else {
-      this.session.setConnectionsOpen(false);
-    }
+    this.session.setSettingsOpen(false);
     const current = this.navState.peek().route;
     if (current.modal !== modal) {
       return;
@@ -756,18 +751,11 @@ export class NavigationStore {
   };
 
   mount = (): (() => void) => {
-    const instance = this.env.createRouter(
-      (url) =>
-        parseRoute(url, this.calendar.eventsById.peek(), {
-          missingEventIds: this.calendar.missingEventIds.peek(),
-        }),
-      formatRouteHref,
-      (nextRoute) => {
-        if (this.session.isAuthenticated.peek()) {
-          this.commitRoute(nextRoute, { animate: true, restoreFocus: true });
-        }
-      },
-    );
+    const instance = this.env.createRouter(parseRoute, formatRouteHref, (nextRoute) => {
+      if (this.session.isAuthenticated.peek()) {
+        this.commitRoute(nextRoute, { animate: true, restoreFocus: true });
+      }
+    });
     this.router = instance;
 
     const disposeSnapshot = effect(() => {
@@ -777,16 +765,10 @@ export class NavigationStore {
         return;
       }
       this.syncedVersion = version;
-      this.commitRoute(
-        parseRoute(
-          this.router?.currentUrl?.() ?? this.env.getUrl(),
-          this.calendar.eventsById.peek(),
-          {
-            missingEventIds: this.calendar.missingEventIds.peek(),
-          },
-        ),
-        { animate: false, restoreFocus: false },
-      );
+      this.commitRoute(parseRoute(this.router?.currentUrl?.() ?? this.env.getUrl()), {
+        animate: false,
+        restoreFocus: false,
+      });
     });
 
     const disposeAuthScope = effect(() => this.syncAuthScope());

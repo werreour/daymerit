@@ -1,3 +1,4 @@
+import { INFO } from './support/origins.js';
 import { test, expect } from '@playwright/test';
 
 test('language lists share the calendar motion and respect reduced motion', async ({ page }) => {
@@ -9,18 +10,20 @@ test('language lists share the calendar motion and respect reduced motion', asyn
     });
   });
   for (const [path, trigger, list] of [
-    ['/landing', 'header summary', 'header [role=radiogroup]'],
+    [`${INFO}/`, 'header summary', 'header [role=radiogroup]'],
     [
-      '/connect',
+      '/connections/mcp',
       '[data-connect-language-picker] summary',
       '[data-connect-language-picker] [role=radiogroup]',
     ],
     ['/', '#login-language', '#language-options'],
     ['/?month=2026-12', '#calendar-language', '#calendar-language-menu'],
   ] as const) {
-    if (trigger === '#calendar-language') {
-      await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
-    }
+    await page.setExtraHTTPHeaders(
+      trigger === '#calendar-language' || path === '/connections/mcp'
+        ? { 'x-preview-fixture': 'true' }
+        : {},
+    );
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(path);
     await page.locator(trigger).click();
@@ -90,4 +93,17 @@ test('language switching on sign-in updates the interface immediately without re
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page.locator('#login-language-value')).toHaveText('Deutsch');
   await expect(page.locator('#auth-heading')).not.toHaveText('Welcome back');
+});
+
+test('a language selected at sign-in survives reload after an information site handoff', async ({
+  page,
+}) => {
+  await page.goto('/?lang=de&from=info');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await page.locator('#login-language').click();
+  await page.getByRole('radio', { name: 'Français', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  expect(new URL(page.url()).searchParams.has('lang')).toBe(false);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
 });

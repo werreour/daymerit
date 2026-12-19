@@ -2,7 +2,7 @@ import { createInstance, type TFunction } from 'i18next';
 import { DEFAULT_LANGUAGE, type LanguageCode } from './languages.js';
 
 export type InterpolationValues = Readonly<Record<string, string | number>>;
-export type TranslationCatalog<K extends string = string> = Readonly<Record<K, string>>;
+type TranslationCatalog<K extends string = string> = Readonly<Record<K, string>>;
 export type TranslationResources<K extends string = string> = Readonly<
   Record<LanguageCode, TranslationCatalog<K>>
 >;

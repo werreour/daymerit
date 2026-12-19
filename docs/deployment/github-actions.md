@@ -24,13 +24,15 @@ Only the repository owner can start this [workflow](https://github.com/werreour/
 1. Open **Actions** in your repository, select **Deploy**, then **Run workflow**. The workflow must exist on the default branch. See [GitHub's manual workflow guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 2. Leave **Use workflow from** on `main`. This chooses the trusted release scripts.
 3. In **Repository branch to release**, enter the branch containing the app you reviewed. Use its short name, such as `main` or `release/calendar`. The branch must be in this repository. A fork URL, tag or commit hash cannot select a commit directly.
-4. Choose **Destination** and check the production confirmation using the table below.
+4. Choose **Destination** and the Workers to publish. Check the production confirmation using the table below.
 5. Read the selected branch and target back before pressing **Run workflow**. Open the new run to follow its progress.
 
 | Destination  | Branch example     | `backup_ready`                                         | Effect                                                                       |
 | ------------ | ------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | `preview`    | `release/calendar` | Leave unchecked                                        | Replaces the preview build and clears preview application data on activation |
 | `production` | `main`             | Required for pending migrations, including an empty D1 | Applies production migrations and publishes the app to the configured host   |
+
+The default scope `all` releases the app and public site, plus the dashboard in production. `app` runs the calendar release and its migrations alone. `site` publishes only the public site, with its binding to an already deployed app. `stats` publishes only the production dashboard after checking the shared database and session migration. Neither standalone release resets data, migrates the app, registers commands or changes webhooks. Preview resets apply to app releases only.
 
 Only the **publish** job in Deploy may apply production migrations. The [production checklist](production.md) explains how to verify readiness using Cloudflare metadata and synthetic tests. Never copy user data.
 
@@ -54,16 +56,18 @@ An isolated runner fetches the pinned checkout and Git LFS media. It installs de
 | Playwright desktop | 2                                 | 3                |
 | Playwright mobile  | 2                                 | 3                |
 
-Persistent failures stop the release. A passing retry permits publication. Open **Artifacts → test-diagnostics** when available to inspect the failed attempts. Diagnostics have seven-day retention. Treat traces as private. Test retries never repeat migrations or uploads.
+Persistent failures stop the release. A passing retry permits publication. Open **Artifacts → test-diagnostics** when available to inspect the failed attempts. Diagnostics have seven-day retention. Treat retained traces as potentially public. Include only synthetic test data. Test retries never repeat migrations or uploads.
 
 ### 3. Publish
 
 The publisher checks the previous release record again and verifies the package digest, target, SHA and configuration. It uses the tested bytes without rebuilding. The workflow passes deployment secrets only to the step that runs the publish helper.
 
-The helper verifies the bot, database and all four queues before applying migrations. It uploads the Worker and assets, fetches `/version.json`, tests the Telegram endpoint and registers the webhook. Preview then verifies its binding and activates a [new, empty generation](preview.md#what-a-reset-does). For both production and preview, the publisher then [registers the private commands](preview.md#messenger-apps) if the target has Discord configured. GitHub records the deployment and reports its URL, SHA and build ID.
+Use the [one-time transition sequence](production.md#converting-an-existing-0034-installation) for a populated 0034 installation. The transition scope is production-only.
+
+For app releases the helper verifies the bot, database and all four queues before applying migrations. It uploads the Worker and assets, fetches `/version.json`, tests the Telegram endpoint and registers the webhook. Preview then verifies its binding and activates a [new, empty generation](preview.md#what-a-reset-does). For both production and preview, the publisher then [registers the private commands](preview.md#messenger-apps) if the target has Discord configured. GitHub records the deployment and reports its URL, SHA and build ID.
 
 ## Verify the result
 
-Check that **publish** succeeded. Match the summary's SHA to the commit you intended to ship. Open the target's `/version.json` and compare `buildId` with the summary. A Git SHA identifies the source commit. The build ID identifies the public files the browser should load.
+Check that **publish** succeeded. Match the summary's SHA to the commit you intended to ship. For app releases, open the target's `/version.json` and compare `buildId` with the summary. A Git SHA identifies the source commit. The build ID identifies the public files the browser should load.
 
 Use the [preview checks](preview.md#verify-the-isolation) or [production checks](production.md#verify-the-live-service) before announcing the release. If a phase failed, [inspect the remote state](recovery.md) before starting a new dispatch. Start a fresh **Run workflow** for each release attempt. A full re-run fails the first-attempt check. Re-running failed jobs alone can turn checks green while skipping **publish**.

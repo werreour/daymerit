@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   connectionsPageSchema,
   type ConnectionItem,
@@ -6,9 +6,7 @@ import {
 } from '../../shared/connections-api.js';
 import { requestJson } from './transport.js';
 
-export { connectionsPageSchema };
-
-export const oauthConsentInfoSchema = z.object({
+const oauthConsentInfoSchema = z.object({
   name: z.string(),
   returnHost: z.string(),
   scope: z.string(),

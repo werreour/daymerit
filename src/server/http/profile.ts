@@ -1,11 +1,10 @@
 import { calendarFormatSchema } from '../../shared/calendar-format.js';
 import { z } from 'zod';
-import { fail } from '../../shared/errors.js';
+import { failCode, fail } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
 import { timeZoneSchema } from '../../shared/time-zone.js';
 import { THEMES } from '../../shared/theme.js';
 import { pointTargetSchema } from '../../shared/targets.js';
-import { TargetStore } from '../models/targets.js';
 import { languages, profileForUser, updateUserPreferences } from '../models/users.js';
 import { json, readBody } from './responses.js';
 import type { Env, User } from '../core/types.js';
@@ -39,21 +38,19 @@ export async function profileRoute(request: Request, env: Env, user: User) {
     fail('Choose a language, theme, time zone or point target.');
   }
   const changes = {
+    ...(input.target ? { target: input.target } : {}),
     ...(input.calendarFormat ? { calendar_format: input.calendarFormat } : {}),
     ...(input.voiceLanguage !== undefined ? { voice_language: input.voiceLanguage } : {}),
     ...(input.language ? { language: input.language } : {}),
     ...(input.theme ? { theme: input.theme } : {}),
     ...(input.timeZone ? { time_zone: input.timeZone } : {}),
   };
-  const updated =
-    Object.keys(changes).length > 0
-      ? await updateUserPreferences(env, user.id, changes, input.initializeCalendar)
-      : user;
+  const updated = await updateUserPreferences(env, user.id, changes, input.initializeCalendar);
   if (!updated) {
-    fail('Account not found.', 404);
-  }
-  if (input.target) {
-    await new TargetStore(env, user.id).save(input.target);
+    if (input.target) {
+      failCode('ACCOUNT_CHANGED', 409, undefined, 'Account changed or is unavailable.');
+    }
+    failCode('ACCOUNT_UNAVAILABLE', 404, undefined, 'Account not found.');
   }
   return json(await profileForUser(env, updated));
 }

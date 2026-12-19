@@ -5,12 +5,7 @@ export function validateDocument(value: unknown): asserts value is Guide {
   parse(guide, value);
 }
 export function guideHasContent(document: Guide): boolean {
-  const initialNotes =
-    'Target: 20 points per day. Add or change scoring rules only at the owner request. Ask for the score when no rule applies.';
-  return (
-    document.rules.length > 0 ||
-    Boolean(document.notes.trim() && document.notes.trim() !== initialNotes)
-  );
+  return document.rules.length > 0 || document.notes.trim().length > 0;
 }
 export function scoreForRule(rule: Rule, quantity: unknown, selected: unknown, reason: unknown) {
   if (

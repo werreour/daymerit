@@ -575,23 +575,25 @@ export function handlePlayerShortcut(
   }
   const target = event.target instanceof Element ? event.target : null;
   const inInteractiveControl = Boolean(target?.closest('button, a, input, [role="slider"]'));
-  const inRangeControl = Boolean(target?.closest('input, [role="slider"]'));
-  if ((event.key === ' ' && !inInteractiveControl) || event.key === 'k' || event.key === 'K') {
+  const key = event.key.toLowerCase();
+  if (key === 'arrowleft' || key === 'arrowright') {
+    if (!playback.started || playback.ended || target?.closest('input, [role="slider"]')) {
+      return;
+    }
+    event.preventDefault();
+    playback.seek(playback.currentTime + (key === 'arrowleft' ? -5 : 5));
+    return;
+  }
+  if (key === 'k' || (key === ' ' && !inInteractiveControl)) {
     event.preventDefault();
     playback.togglePlay();
-  } else if (event.key === 'ArrowLeft' && !inRangeControl && playback.started && !playback.ended) {
-    event.preventDefault();
-    playback.seek(playback.currentTime - 5);
-  } else if (event.key === 'ArrowRight' && !inRangeControl && playback.started && !playback.ended) {
-    event.preventDefault();
-    playback.seek(playback.currentTime + 5);
-  } else if (event.key === 'm' || event.key === 'M') {
+  } else if (key === 'm') {
     event.preventDefault();
     audio.toggleMute();
-  } else if (event.key === 't' || event.key === 'T') {
+  } else if (key === 't') {
     event.preventDefault();
     playback.patch((prev) => ({ ...prev, theater: !prev.theater }));
-  } else if (event.key === 'f' || event.key === 'F') {
+  } else if (key === 'f') {
     event.preventDefault();
     toggleElementFullscreen(stage, video);
   }

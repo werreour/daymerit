@@ -1,12 +1,8 @@
 import { statsRange } from '../../src/shared/stats.js';
-import type { Env } from '../../src/server/core/types.js';
+import type { StatsEnv as Env } from '../../src/stats/server/env.js';
 import type { database } from '../database.js';
 
-export function seedStats(env: Env, sqlite: ReturnType<typeof database>['sqlite']) {
-  env.STATS_ACCOUNT_ID = '123';
-  sqlite.exec(
-    "UPDATE browser_sessions SET telegram_user_id='456' WHERE user_id='123'; INSERT INTO linked_accounts VALUES ('telegram','456','123')",
-  );
+export function seedStats(sqlite: ReturnType<typeof database>['sqlite']) {
   const add = sqlite.prepare(
     "INSERT INTO daily_usage (day,user_id,channel,did_read,additions,usd_ticks) VALUES(date('now',?),?,?,?,?,?)",
   );

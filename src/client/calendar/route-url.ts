@@ -1,13 +1,13 @@
 import { isCivilMonth, parseCivilDate } from '../../shared/civil-date.js';
 import {
+  assistantPath,
   dayReviewPath,
   RUBRIC_PATH,
   SETTINGS_PATH,
   matchAppPath,
   type AppPathMatch,
 } from '../../shared/app-routes.js';
-import type { Activity } from '../api/calendar.js';
-import { assistantIds } from '../assistant/agents.js';
+
 import { iso, today, weekStart, type Route, type View } from './model.js';
 
 export function hasExplicitRoute(url: URL): boolean {
@@ -20,7 +20,6 @@ export function hasExplicitRoute(url: URL): boolean {
 
 export interface ParseRouteOptions {
   now?: Date | undefined;
-  missingEventIds?: ReadonlySet<string> | undefined;
 }
 
 function parseDateAnchor(value: string, fallback: Date): Date {
@@ -37,37 +36,10 @@ function resolveAnchorForMonth(monthAnchor: Date | undefined, current: Date): Da
     : current;
 }
 
-function parseEventRoute(
-  id: string,
-  view: View,
-  anchor: Date,
-  monthAnchor: Date | undefined,
-  eventsById: ReadonlyMap<string, Activity>,
-  options: ParseRouteOptions,
-): Route {
-  const event = eventsById.get(id);
-  if (event) {
-    return {
-      view,
-      anchor: new Date(`${event.date}T00:00:00Z`),
-      monthAnchor,
-      screen: 'event',
-      event,
-      eventId: event.id,
-    };
-  }
-  if (id && !options.missingEventIds?.has(id)) {
-    return { view, anchor, monthAnchor, screen: 'event', eventId: id };
-  }
-  return { view, anchor, monthAnchor, screen: 'calendar' };
-}
-
 function parsePathRoute(
   match: Exclude<AppPathMatch, { kind: 'home' }>,
   query: URLSearchParams,
   current: Date,
-  eventsById: ReadonlyMap<string, Activity>,
-  options: ParseRouteOptions,
 ): Route {
   const queryMonth = parseMonthAnchor(query.get('month'));
   const defaultAnchor = resolveAnchorForMonth(queryMonth, current);
@@ -119,7 +91,7 @@ function parsePathRoute(
           : match.anchor
             ? parseDateAnchor(match.anchor, defaultAnchor)
             : defaultAnchor;
-      return parseEventRoute(match.eventId, view, anchor, queryMonth, eventsById, options);
+      return { view, anchor, monthAnchor: queryMonth, screen: 'event', eventId: match.eventId };
     }
     case 'rubric':
       return { view: 'month', anchor: defaultAnchor, monthAnchor: queryMonth, screen: 'rubric' };
@@ -148,21 +120,17 @@ function parsePathRoute(
       return {
         ...base,
         channel: 'mcp',
-        assistant: assistantIds.includes(match.assistant) ? match.assistant : 'chatgpt',
+        assistant: match.assistant,
       };
     }
   }
 }
 
-export function parseRoute(
-  url: URL,
-  eventsById: ReadonlyMap<string, Activity>,
-  options: ParseRouteOptions = {},
-): Route {
+export function parseRoute(url: URL, options: ParseRouteOptions = {}): Route {
   const current = options.now ?? today();
   const matched = matchAppPath(url.pathname);
   if (matched && matched.kind !== 'home') {
-    return parsePathRoute(matched, url.searchParams, current, eventsById, options);
+    return parsePathRoute(matched, url.searchParams, current);
   }
   const monthAnchor = parseMonthAnchor(url.searchParams.get('month'));
   return {
@@ -180,44 +148,43 @@ function withMonthQuery(pathname: string, month: string | undefined, defaultMont
   return `${pathname}?month=${month}`;
 }
 
+function connectionPath({ channel, platform, assistant }: Route) {
+  if (channel === 'messengers') {
+    return '/connections/messengers';
+  }
+  if (channel === 'siri') {
+    return `/connections/siri/${platform || 'ios'}`;
+  }
+  return assistantPath(assistant || 'chatgpt');
+}
+
+function eventHref({ eventId, view, anchor }: Route, visibleMonth: string, currentMonth: string) {
+  if (!eventId) {
+    return withMonthQuery('/', visibleMonth, currentMonth);
+  }
+  const week = view === 'week';
+  const date = iso(week ? weekStart(anchor) : anchor);
+  const path = `/${week ? 'week' : 'day'}/${date}/event/${encodeURIComponent(eventId)}`;
+  return withMonthQuery(path, visibleMonth, date.slice(0, 7));
+}
+
 export function formatRouteHref(route: Route): string {
-  const { view, anchor, monthAnchor, screen, modal, event, eventId, channel, assistant, platform } =
-    route;
+  const { view, anchor, monthAnchor, screen, modal } = route;
   const anchorIso = iso(anchor);
   const anchorMonth = anchorIso.slice(0, 7);
   const currentMonth = iso(today()).slice(0, 7);
   const visibleMonth = monthAnchor ? iso(monthAnchor).slice(0, 7) : anchorMonth;
 
   if (screen === 'connect') {
-    let path: string;
-    if (channel === 'messengers') {
-      path = '/connections/messengers';
-    } else if (channel === 'siri') {
-      path = `/connections/siri/${platform || 'ios'}`;
-    } else {
-      path = `/connections/mcp/${assistant || 'chatgpt'}`;
-    }
-    return withMonthQuery(path, visibleMonth, currentMonth);
+    return withMonthQuery(connectionPath(route), visibleMonth, currentMonth);
   }
-
   if (screen === 'rubric') {
     return withMonthQuery(RUBRIC_PATH, visibleMonth, currentMonth);
   }
 
   if (screen === 'event') {
-    const id = event?.id || eventId || '';
-    const encoded = encodeURIComponent(id);
-    if (!id) {
-      return withMonthQuery('/', visibleMonth, currentMonth);
-    }
-    if (view === 'week') {
-      const weekIso = iso(weekStart(anchor));
-      return withMonthQuery(`/week/${weekIso}/event/${encoded}`, visibleMonth, weekIso.slice(0, 7));
-    }
-    const dayIso = event ? event.date : anchorIso;
-    return withMonthQuery(`/day/${dayIso}/event/${encoded}`, visibleMonth, dayIso.slice(0, 7));
+    return eventHref(route, visibleMonth, currentMonth);
   }
-
   if (screen === 'stats') {
     return withMonthQuery(`/stats/${view}/${anchorIso}`, visibleMonth, anchorMonth);
   }

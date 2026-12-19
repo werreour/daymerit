@@ -1,16 +1,18 @@
+import { sweepExpired } from './models/expiry.js';
 import { pruneUsage } from './models/usage.js';
 import { isCurrentGeneration } from './models/preview.js';
-import type { ExecutionContext, MessageBatch } from '@cloudflare/workers-types';
+import type { MessageBatch } from '@cloudflare/workers-types';
 import { app } from './routes.js';
 import type { Env } from './core/types.js';
 import { queueGeneration } from './core/preview.js';
-import { consumeScoring } from './http/telegram/webhook.js';
+import { consumeScoring } from './http/scoring-queue.js';
 import { consumeMail, recoverMail } from './use-cases/auth/mail-queue.js';
 import { recoverScoring } from './models/scoring-work.js';
 import { pruneBotHistory } from './models/retention.js';
 
 export default {
-  fetch: (request: Request, env: Env, ctx?: ExecutionContext) => app.fetch(request, env, ctx),
+  fetch: (request: Request, env: Env, ctx?: Parameters<typeof app.fetch>[2]) =>
+    app.fetch(request, env, ctx),
   async queue(batch: MessageBatch<unknown>, env: Env) {
     const mail = batch.queue.endsWith('-mail');
     if (!mail && !batch.queue.endsWith('-scoring')) {
@@ -47,6 +49,12 @@ export default {
       await pruneBotHistory(env);
       return;
     }
-    await Promise.all([recoverScoring(env), recoverMail(env), pruneUsage(env)]);
+    await Promise.all([
+      recoverScoring(env),
+      recoverMail(env),
+      pruneUsage(env),
+      sweepExpired(env),
+      pruneBotHistory(env),
+    ]);
   },
 };

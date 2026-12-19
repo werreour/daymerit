@@ -5,7 +5,7 @@ export interface MemoryRateLimit extends RateLimit {
   reset(): void;
 }
 
-export interface MemoryRateLimitBindings {
+interface MemoryRateLimitBindings {
   RL_BURST_20M: MemoryRateLimit;
   RL_BURST_60M: MemoryRateLimit;
   RL_BURST_120M: MemoryRateLimit;

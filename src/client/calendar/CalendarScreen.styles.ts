@@ -1,8 +1,10 @@
+import { DESKTOP_MEDIA, MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { icon, iconButton, wordmark } from '../ui/controls.styles.js';
 
-export const calendarScreen = css`
-  @media (min-width: 761px) {
+export const CalendarLayout = styled.div`
+  @media ${DESKTOP_MEDIA} {
     display: contents;
   }
 `;
@@ -12,12 +14,12 @@ export const topbar = css`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 65px;
   width: min(var(--widget-width), calc(100% - 64px));
   margin-inline: auto;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     grid-area: header;
     width: 100%;
     padding: 18px 0;
@@ -37,21 +39,21 @@ export const topbar = css`
     width: calc(100% - 46px);
 
     .${wordmark} {
-      gap: 6px;
+      gap: var(--space-1-5);
       font-size: 19px;
     }
   }
 `;
 
 /* Account and utility controls stay outside the calendar silhouette. */
-export const topbarActions = css`
+export const TopbarActions = styled.div`
   display: flex;
   align-items: center;
   flex: none;
-  gap: 4px;
+  gap: var(--space-1);
   margin-left: auto;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     gap: 2px;
   }
 
@@ -76,7 +78,7 @@ export const topbarActions = css`
 `;
 
 /* Keep transient refresh failures separate from the sign-in screen and layout. */
-export const syncStatus = css`
+export const SyncStatus = styled.div`
   position: fixed;
   bottom: max(20px, env(safe-area-inset-bottom));
   left: 50%;
@@ -84,7 +86,7 @@ export const syncStatus = css`
   z-index: 8;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   width: max-content;
   max-width: calc(100vw - 32px);
   padding: 12px 16px;
@@ -92,7 +94,7 @@ export const syncStatus = css`
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 4px 20px rgb(25 37 29 / 12%);
-  font-size: 14px;
+  font-size: var(--text-label);
 
   button {
     white-space: nowrap;
@@ -104,14 +106,14 @@ export const calendarArea = css`
   place-items: start center;
   padding: clamp(36px, 8vh, 68px) 32px 60px;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     grid-area: calendar;
     place-items: start stretch;
     min-width: 0;
     padding: 60px 0;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     padding-left: 52px;
     padding-right: 24px;
   }
@@ -129,13 +131,13 @@ export const calendarWidget = css`
   min-width: 0;
   filter: none;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     width: 100%;
   }
 `;
 
 /* A single outline supplies the card surface. All controls sit above it. */
-export const calendarShape = css`
+export const CalendarShape = styled.svg`
   position: absolute;
   inset: 0;
   width: 100%;
@@ -147,21 +149,21 @@ export const calendarShape = css`
 
   path {
     fill: var(--surface);
-    stroke: var(--dark-line, #e2e8de);
+    stroke: var(--panel-line);
     stroke-width: 0.8px;
   }
 `;
 
-export const plannerBookmarks = css`
+export const PlannerBookmarks = styled.nav`
   display: flex;
   padding-left: 13px;
   gap: 5px;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     padding-left: 18px;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     padding-left: 15px;
   }
 `;
@@ -177,7 +179,7 @@ export const plannerBookmark = css`
   background: transparent;
   box-shadow: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 650;
   text-align: center;
   transition: color 140ms ease;
@@ -185,11 +187,11 @@ export const plannerBookmark = css`
   &:hover,
   &[aria-current] {
     background: transparent;
-    color: var(--dark-positive, #355a23);
+    color: var(--action-text);
   }
 
   &:active {
-    color: var(--dark-positive, #355a23);
+    color: var(--action-text);
   }
 
   @media (hover: hover) {
@@ -199,11 +201,11 @@ export const plannerBookmark = css`
     }
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     min-width: 90px;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     min-width: 76px;
     padding-top: 7px;
     padding-bottom: 15px;
@@ -211,7 +213,7 @@ export const plannerBookmark = css`
   }
 `;
 
-export const calendarHead = css`
+export const CalendarToolbar = styled.div`
   border: 0;
   background: transparent;
   min-height: 64px;
@@ -227,13 +229,13 @@ export const calendarHead = css`
     font: inherit;
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     min-height: 91px;
     padding: 14px 18px 14px 24px;
   }
 `;
 
-export const rangePicker = css`
+export const RangePicker = styled.button`
   border: 0;
   padding: 4px 0;
   border-radius: 5px;
@@ -243,7 +245,7 @@ export const rangePicker = css`
   align-items: baseline;
   column-gap: 5px;
   text-align: left;
-  min-height: 42px;
+  min-height: var(--icon-button-size);
   align-content: center;
   font-size: clamp(15px, 4.65vw, 21px);
   font-weight: 750;
@@ -255,14 +257,14 @@ export const rangePicker = css`
     text-underline-offset: 4px;
   }
 
-  @media (min-width: 761px) {
-    column-gap: 8px;
+  @media ${DESKTOP_MEDIA} {
+    column-gap: var(--space-2);
     font-size: clamp(24px, 3vw, 35px);
     letter-spacing: -0.05em;
   }
 `;
 
-export const rangeLabel = css`
+export const RangeLabel = styled.span`
   white-space: nowrap;
 `;
 
@@ -275,25 +277,25 @@ export const rangeYear = css`
   }
 `;
 
-export const pickerChevron = css`
+export const PickerChevron = styled.svg`
   width: 14px;
   height: 14px;
   flex: none;
   align-self: center;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     width: 16px;
     height: 16px;
   }
 `;
 
-export const navigator = css`
+export const Navigator = styled.div`
   display: flex;
   flex: none;
 
   .${iconButton} {
     width: 36px;
-    height: 42px;
+    height: var(--icon-button-size);
   }
 
   .${icon} {
@@ -301,7 +303,7 @@ export const navigator = css`
     height: 18px;
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     .${iconButton} {
       width: 40px;
     }
@@ -314,7 +316,7 @@ export const navigator = css`
   }
 `;
 
-export const dates = css`
+export const Dates = styled.div`
   border: 0;
   background: transparent;
   min-height: 90px;
@@ -322,7 +324,7 @@ export const dates = css`
   box-shadow: none;
   padding: 0 11px 16px;
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     padding: 0 20px 20px;
   }
 
@@ -331,7 +333,7 @@ export const dates = css`
   }
 `;
 
-export const previewCalendar = css`
+export const PreviewCalendar = styled.div`
   display: contents;
 
   &::before {
@@ -378,7 +380,7 @@ export const previewCalendar = css`
     background: var(--dark-lime, #fff);
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     .${topbar} {
       display: none;
     }

@@ -1,3 +1,4 @@
+import { whatsappSender } from '../../core/messenger.js';
 import {
   languages,
   SUPPORTED_LANGUAGES,
@@ -13,12 +14,12 @@ import {
   whatsappChallenge,
   whatsappGreetingLanguage,
 } from '../../../shared/whatsapp-auth.js';
-import { DEFAULT_PUBLIC_URL } from '../../../shared/config.js';
+import { DEFAULT_PUBLIC_URL, infoOrigin } from '../../../shared/config.js';
 import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
 import type { WhatsAppConfig } from '../../core/messenger.js';
-import { acceptTelegramRegistration } from '../../models/users.js';
+import { acceptMessengerRegistration } from '../../models/users.js';
 import { botText } from './language.js';
 import type { WhatsAppClient } from './whatsapp-client.js';
 
@@ -68,7 +69,7 @@ export async function identity(config: WhatsAppConfig, message: Incoming) {
   if (!identityKey) {
     throw Error('Missing sender');
   }
-  const senderId = `wa:${await hash(`${config.businessId}:${identityKey}`)}`;
+  const senderId = await whatsappSender(config.businessId, identityKey);
   return { address: message.from ?? identityKey, senderId };
 }
 
@@ -116,13 +117,13 @@ async function registration(turn: WhatsAppTurn, button: string) {
     const expected = await termsId(turn, expires, language);
     if (sameSecret(expected, button)) {
       await turn.renew();
-      await acceptTelegramRegistration(turn.env, turn.senderId, language);
+      await acceptMessengerRegistration(turn.env, turn.senderId, language);
       return language;
     }
   }
   const choice = turn.message.type === 'interactive' ? turn.message.interactive : undefined;
   const locale = choice?.type === 'list_reply' ? choice.list_reply.id : language;
-  const site = turn.env.PUBLIC_URL || DEFAULT_PUBLIC_URL;
+  const site = infoOrigin(turn.env.PUBLIC_URL || DEFAULT_PUBLIC_URL, turn.env.INFO_URL);
   const body = [
     botText(locale, 'agreement'),
     new URL('/terms', site).href,

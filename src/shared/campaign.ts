@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 export const campaignTag = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
 export const campaignVisit = z.object({ tag: campaignTag, visit: z.uuidv4() });
 export function tagFromUrl(url: URL) {

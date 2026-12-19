@@ -1,6 +1,6 @@
-import { failCode, fail, HttpError } from '../../../shared/errors.js';
+import { createAccountId } from '../../core/account-id.js';
+import { failCode, HttpError } from '../../../shared/errors.js';
 import { text } from '../../../shared/schemas.js';
-import { timestamp } from '../../core/clock.js';
 import { sameSecret } from '../../core/crypto.js';
 import { clientProof, wrapClientHash } from '../../core/passwords.js';
 import type { EmailAccount, Env, Session } from '../../core/types.js';
@@ -16,7 +16,6 @@ import {
   findAccountEmailByUserId,
   findActiveChallenge,
   findEmailAccount,
-  hasLinkedTelegram,
   recoveryStatements,
   registrationStatements,
   verificationStatements,
@@ -34,6 +33,43 @@ interface ChallengeContext {
   salt: string;
 }
 
+async function validateChallengeOwner(
+  env: Env,
+  challenge: Challenge,
+  existing: EmailAccount | null,
+) {
+  if (challenge.purpose === 'register') {
+    return null;
+  }
+  if (!challenge.user_id) {
+    failCode('INVALID_LINK', 410);
+  }
+  const active = await accountExists(env, challenge.user_id);
+  if (!active) {
+    failCode('INVALID_LINK', 410);
+  }
+  if (challenge.purpose === 'verify' || challenge.purpose === 'reset') {
+    if (existing?.user_id !== challenge.user_id) {
+      failCode('INVALID_LINK', 410);
+    }
+  }
+  if (challenge.purpose !== 'change_email') {
+    return null;
+  }
+  const current = await findAccountEmailByUserId(env, challenge.user_id);
+  if (
+    !current?.verified_at ||
+    current.email !== challenge.source_email ||
+    current.email === challenge.email
+  ) {
+    failCode('INVALID_LINK', 410);
+  }
+  if (existing) {
+    failCode('EMAIL_TAKEN', 409, undefined, 'This email is already linked. Sign in instead.');
+  }
+  return current;
+}
+
 async function loadChallengeContext(
   env: Env,
   input: Record<string, unknown>,
@@ -47,48 +83,22 @@ async function loadChallengeContext(
     failCode('INVALID_LINK', 410);
   }
   const existing = await findEmailAccount(env, challenge.email);
-  if (challenge.purpose !== 'register') {
-    const userExists = challenge.user_id ? await accountExists(env, challenge.user_id) : false;
-    if (!userExists) {
-      failCode('INVALID_LINK', 410);
-    }
-  }
-  if (
-    (challenge.purpose === 'verify' || challenge.purpose === 'reset') &&
-    (!existing || !challenge.user_id || existing.user_id !== challenge.user_id)
-  ) {
-    failCode('INVALID_LINK', 410);
-  }
-  let currentEmail: EmailAccount | null = null;
-  if (challenge.purpose === 'change_email') {
-    currentEmail = challenge.user_id
-      ? await findAccountEmailByUserId(env, challenge.user_id)
-      : null;
-    if (
-      !currentEmail ||
-      !currentEmail.verified_at ||
-      currentEmail.email !== challenge.source_email ||
-      currentEmail.email === challenge.email
-    ) {
-      failCode('INVALID_LINK', 410);
-    }
-    if (existing) {
-      fail('This email is already linked. Sign in instead.', 409);
-    }
-  }
-  const isModernChangeEmail =
-    challenge.purpose === 'change_email' && currentEmail?.password_scheme !== 'legacy-scrypt';
-  const verifyPassword =
-    challenge.purpose === 'verify' && existing?.password_scheme === 'pbkdf2-hmac-v1';
-  const requiresPassword = !isModernChangeEmail;
+  const currentEmail = await validateChallengeOwner(env, challenge, existing);
+  const verifyPassword = challenge.purpose === 'verify';
+  const requiresPassword = challenge.purpose !== 'change_email';
   const settingPassword = requiresPassword && !verifyPassword;
-  const salt = isModernChangeEmail
+  const salt = !requiresPassword
     ? ''
     : verifyPassword && existing
       ? existing.salt
       : challenge.password_salt;
   if (requiresPassword && !salt) {
-    fail('This link is invalid or has expired. Request a new link.', 410);
+    failCode(
+      'INVALID_LINK',
+      410,
+      undefined,
+      'This link is invalid or has expired. Request a new link.',
+    );
   }
   return {
     challenge,
@@ -123,29 +133,6 @@ async function verifyExistingPasswordProof(env: Env, context: ChallengeContext, 
   }
 }
 
-// Legacy linked accounts must prove Telegram ownership too: email-only recovery must
-// not leave an attacker who preclaimed the address attached through Telegram.
-async function enforceLegacyTelegramGuard(
-  session: Session | null,
-  env: Env,
-  existing: EmailAccount | null,
-): Promise<void> {
-  if (existing?.password_scheme !== 'legacy-scrypt') {
-    return;
-  }
-  const linked = await hasLinkedTelegram(env, existing.user_id);
-  if (!linked) {
-    return;
-  }
-
-  requireRecentAccountSession(
-    session,
-    existing.user_id,
-    'Sign in with Telegram again before updating this legacy account.',
-    'telegram',
-  );
-}
-
 function buildCompletionStatements(
   env: Env,
   context: ChallengeContext,
@@ -154,14 +141,13 @@ function buildCompletionStatements(
   now: number,
   noticeId: string,
 ): D1PreparedStatement[] {
-  const { challenge, existing, currentEmail, verifyPassword, settingPassword, salt } = context;
+  const { challenge, existing, currentEmail, verifyPassword, salt } = context;
   if (challenge.purpose === 'change_email') {
     if (!currentEmail || currentEmail.user_id !== userId || !currentEmail.verified_at) {
       failCode('INVALID_LINK', 410);
     }
-    const preservePassword = !settingPassword;
-    const targetDigest = preservePassword ? currentEmail.password_hash : digest;
-    const targetSalt = preservePassword ? currentEmail.salt : salt;
+    const targetDigest = currentEmail.password_hash;
+    const targetSalt = currentEmail.salt;
     if (!targetDigest || !targetSalt) {
       failCode('INVALID_LINK', 410);
     }
@@ -174,7 +160,7 @@ function buildCompletionStatements(
         targetDigest,
         targetSalt,
         now,
-        preservePassword,
+
         noticeId,
       ),
       consumeOwnedChallengeStatement(env, challenge, userId, targetDigest, targetSalt, now),
@@ -186,7 +172,7 @@ function buildCompletionStatements(
   if (challenge.purpose === 'register') {
     return [
       ...registrationStatements(env, challenge, userId, digest, salt, now),
-      consumeChallengeStatement(env, challenge.hash, now),
+      consumeChallengeStatement(env, userId, challenge.hash, now),
     ];
   }
   if (challenge.purpose === 'attach') {
@@ -200,7 +186,7 @@ function buildCompletionStatements(
   }
   const updates = verifyPassword
     ? verificationStatements(env, challenge, userId, digest, salt, now)
-    : recoveryStatements(env, challenge, userId, digest, salt, now, challenge.purpose === 'verify');
+    : recoveryStatements(env, challenge, userId, digest, salt, now);
   return [...updates, consumeOwnedChallengeStatement(env, challenge, userId, digest, salt, now)];
 }
 
@@ -230,7 +216,7 @@ async function completeChallengeBatch(env: Env, statements: D1PreparedStatement[
       throw error;
     }
     if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
-      fail('This email is already linked. Sign in instead.', 409);
+      failCode('EMAIL_TAKEN', 409, undefined, 'This email is already linked. Sign in instead.');
     }
     throw error;
   }
@@ -250,7 +236,7 @@ export async function completeChallenge(
 ): Promise<SignInIntent> {
   const context = await loadChallengeContext(env, input);
   if (context.challenge.purpose === 'register' && input.termsAccepted !== true) {
-    fail('Agree to the Terms of use and Privacy notice to register.');
+    failCode('AGREEMENT_REQUIRED', 400);
   }
   if (context.challenge.purpose === 'attach' || context.challenge.purpose === 'change_email') {
     requireRecentAccountSession(callerSession, context.challenge.user_id ?? '');
@@ -261,17 +247,13 @@ export async function completeChallenge(
     digest = await wrapClientHash(env, proof);
     await verifyExistingPasswordProof(env, context, digest);
   }
-  const guardAccount =
-    context.challenge.purpose === 'change_email' ? context.currentEmail : context.existing;
-  await enforceLegacyTelegramGuard(callerSession, env, guardAccount);
-  const userId = context.challenge.user_id || `acct_${crypto.randomUUID()}`;
+  const userId = context.challenge.user_id || createAccountId();
   const noticeId = crypto.randomUUID();
-  const statements = buildCompletionStatements(env, context, userId, digest, timestamp(), noticeId);
+  const statements = buildCompletionStatements(env, context, userId, digest, Date.now(), noticeId);
   await completeChallengeBatch(env, statements);
   if (context.challenge.purpose === 'change_email') {
-    const preserveSessionAuth = !context.requiresPassword && callerSession !== null;
-    const method = preserveSessionAuth ? callerSession.auth_method || 'email' : 'email';
-    const approvedAt = preserveSessionAuth ? (callerSession.approved_at ?? undefined) : undefined;
+    const method = callerSession?.auth_method || 'email';
+    const approvedAt = callerSession?.approved_at ?? undefined;
     await dispatchNotice(env, noticeId);
     return { userId, method, approvedAt, revokeOtherSessions: true };
   }

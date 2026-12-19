@@ -1,6 +1,6 @@
+import { MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
 import { useEffect, useRef } from 'preact/hooks';
 
-const MOBILE_MEDIA = '(max-width: 760px)';
 const REDUCED_MOTION_MEDIA = '(prefers-reduced-motion: reduce)';
 const DRAG_START_PX = 8;
 const DISMISS_DISTANCE_PX = 104;

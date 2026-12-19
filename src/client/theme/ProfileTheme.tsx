@@ -8,10 +8,10 @@ import {
   rememberTheme,
   showTheme,
   storedTheme,
-} from '../../sw/browser/theme.js';
+} from '../../browser/theme/theme.js';
 import { sessionStore } from '../stores/index.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
-import { selectLocalTheme, ThemeContext, type ThemeControl } from './useTheme.js';
+import { selectLocalTheme, ThemeContext, type ThemeControl } from '../../browser/theme/useTheme.js';
 
 export function ProfileTheme({ children }: { children: ComponentChildren }) {
   const profile = sessionStore.profile.value;

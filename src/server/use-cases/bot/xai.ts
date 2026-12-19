@@ -1,7 +1,7 @@
 import { prompts } from '#prompts';
 export { systemPrompt } from './system-prompt.js';
 import { z } from 'zod';
-import { readBoundedBytes } from '../../core/bytes.js';
+import { readBoundedBytes } from '../../../shared/bytes.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type {
   Ai,
@@ -220,6 +220,7 @@ export function createXai({
     await beforeRequest();
     const result = await fetcher(XAI_RESPONSES_URL, {
       method: 'POST',
+      redirect: 'manual',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: selectedModel,

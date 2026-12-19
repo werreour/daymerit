@@ -1,6 +1,6 @@
 {
   "en": {
-    "approve_change": "Enter this code in Daymerit to approve changing your email to the address below. It expires in 10 minutes.",
+    "approve_change": "To change your Daymerit email to the address below, open this link in the browser where you started or enter the code there. Both expire in 10 minutes.",
     "approve_removal": "Enter this code in Daymerit to approve removing your email. It expires in 10 minutes.",
     "changed": "Your Daymerit email was changed.",
     "removed": "Your email was removed from Daymerit.",
@@ -15,7 +15,7 @@
     "approval_subject": "Your Daymerit confirmation code"
   },
   "zh": {
-    "approve_change": "请在Daymerit输入此验证码，确认将邮箱更改为下方地址。验证码10分钟内有效。",
+    "approve_change": "要将Daymerit邮箱更改为下方地址，请在发起更改的浏览器中打开链接或输入验证码。链接和验证码均在10分钟后失效。",
     "approve_removal": "请在Daymerit输入此验证码，确认移除邮箱。验证码10分钟内有效。",
     "changed": "您的Daymerit邮箱已更改。",
     "removed": "您的邮箱已从Daymerit移除。",
@@ -30,7 +30,7 @@
     "approval_subject": "您的Daymerit确认码"
   },
   "es": {
-    "approve_change": "Introduce este código en Daymerit para aprobar el cambio de correo a la dirección indicada. Caduca en 10 minutos.",
+    "approve_change": "Para cambiar tu correo de Daymerit a la dirección que aparece abajo, abre el enlace en el navegador donde iniciaste el cambio o introduce allí el código. Ambos caducan en 10 minutos.",
     "approve_removal": "Introduce este código en Daymerit para aprobar la eliminación del correo. Caduca en 10 minutos.",
     "changed": "Se ha cambiado tu correo de Daymerit.",
     "removed": "Se ha eliminado tu correo de Daymerit.",
@@ -45,7 +45,7 @@
     "approval_subject": "Tu código de confirmación de Daymerit"
   },
   "fr": {
-    "approve_change": "Saisissez ce code dans Daymerit pour approuver le changement vers l’adresse ci-dessous. Il expire dans 10 minutes.",
+    "approve_change": "Pour remplacer votre adresse e-mail Daymerit par celle indiquée ci-dessous, ouvrez le lien dans le navigateur où vous avez lancé la modification ou saisissez-y le code. Le lien et le code expirent dans 10 minutes.",
     "approve_removal": "Saisissez ce code dans Daymerit pour approuver la suppression de votre adresse e-mail. Il expire dans 10 minutes.",
     "changed": "Votre adresse e-mail Daymerit a changé.",
     "removed": "Votre adresse e-mail a été retirée de Daymerit.",
@@ -60,7 +60,7 @@
     "approval_subject": "Votre code de confirmation Daymerit"
   },
   "pt": {
-    "approve_change": "Para aprovar a troca do seu e-mail pelo endereço abaixo, digite este código no Daymerit. Ele vale por 10 minutos.",
+    "approve_change": "Para alterar seu e-mail do Daymerit para o endereço abaixo, abra o link no navegador em que iniciou a alteração ou digite o código nele. Os dois expiram em 10 minutos.",
     "approve_removal": "Para aprovar a remoção do seu e-mail, digite este código no Daymerit. Ele vale por 10 minutos.",
     "changed": "Seu e-mail do Daymerit foi alterado.",
     "removed": "Seu e-mail foi removido do Daymerit.",
@@ -75,7 +75,7 @@
     "approval_subject": "Seu código de confirmação do Daymerit"
   },
   "ru": {
-    "approve_change": "Введите этот код в Daymerit для смены почты на адрес ниже. Код действует 10 минут.",
+    "approve_change": "Чтобы сменить почту в Daymerit на указанный ниже адрес, откройте ссылку в том браузере, где вы начали смену адреса, или введите там код. Ссылка и код действуют 10 минут.",
     "approve_removal": "Введите этот код в Daymerit для удаления почты. Код действует 10 минут.",
     "changed": "Адрес почты в Daymerit изменён.",
     "removed": "Ваша почта удалена из Daymerit.",
@@ -90,7 +90,7 @@
     "approval_subject": "Код подтверждения Daymerit"
   },
   "de": {
-    "approve_change": "Gib diesen Code in Daymerit ein, um den Wechsel zur unten angegebenen E-Mail-Adresse zu bestätigen. Er ist 10 Minuten gültig.",
+    "approve_change": "Um deine Daymerit-E-Mail-Adresse in die unten angegebene Adresse zu ändern, öffne den Link in dem Browser, in dem du die Änderung begonnen hast, oder gib dort den Code ein. Beides ist 10 Minuten gültig.",
     "approve_removal": "Gib diesen Code in Daymerit ein, um das Entfernen deiner E-Mail-Adresse zu bestätigen. Er ist 10 Minuten gültig.",
     "changed": "Deine Daymerit-E-Mail-Adresse wurde geändert.",
     "removed": "Deine E-Mail-Adresse wurde aus Daymerit entfernt.",
@@ -105,7 +105,7 @@
     "approval_subject": "Dein Daymerit-Bestätigungscode"
   },
   "ja": {
-    "approve_change": "下記のメールアドレスへの変更を承認するには、このコードをDaymeritに入力してください。有効期限は10分です。",
+    "approve_change": "Daymeritのメールアドレスを下記のアドレスに変更するには、手続きを開始したブラウザーでリンクを開くか、そのブラウザーでコードを入力してください。リンクとコードの有効期限はどちらも10分です。",
     "approve_removal": "メールアドレスの削除を承認するには、このコードをDaymeritに入力してください。有効期限は10分です。",
     "changed": "Daymeritのメールアドレスが変更されました。",
     "removed": "Daymeritからメールアドレスが削除されました。",
@@ -120,7 +120,7 @@
     "approval_subject": "Daymeritの確認コード"
   },
   "it": {
-    "approve_change": "Inserisci questo codice in Daymerit per approvare il passaggio all’indirizzo indicato. Scade tra 10 minuti.",
+    "approve_change": "Per cambiare la tua email di Daymerit con quella indicata qui sotto, apri il link nel browser in cui hai iniziato la modifica o inserisci il codice nello stesso browser. Entrambi scadono tra 10 minuti.",
     "approve_removal": "Inserisci questo codice in Daymerit per approvare la rimozione dell’email. Scade tra 10 minuti.",
     "changed": "La tua email di Daymerit è stata modificata.",
     "removed": "La tua email è stata rimossa da Daymerit.",
@@ -135,7 +135,7 @@
     "approval_subject": "Il tuo codice di conferma Daymerit"
   },
   "uk": {
-    "approve_change": "Введіть цей код у Daymerit, щоб змінити пошту на адресу нижче. Код діє 10 хвилин.",
+    "approve_change": "Щоб змінити пошту в Daymerit на вказану нижче адресу, відкрийте посилання у браузері, де ви почали зміну, або введіть там код. Посилання та код діють 10 хвилин.",
     "approve_removal": "Введіть цей код у Daymerit, щоб вилучити пошту. Код діє 10 хвилин.",
     "changed": "Вашу адресу пошти в Daymerit змінено.",
     "removed": "Вашу пошту вилучено з Daymerit.",

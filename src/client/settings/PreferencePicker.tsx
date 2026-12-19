@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../i18n/register.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
-import * as styles from './PreferencePicker.styles.js';
+import { List, rowClass, Search, sheet, trigger } from './PreferencePicker.styles.js';
 
 interface Props {
   id: string;
@@ -61,8 +61,7 @@ function Choices({ value, options, label, searchable, onSelect }: Props) {
   return (
     <>
       {searchable && (
-        <input
-          class={styles.search}
+        <Search
           type="search"
           aria-label={t('Search time zones')}
           placeholder={t('Search time zones')}
@@ -71,7 +70,7 @@ function Choices({ value, options, label, searchable, onSelect }: Props) {
           onKeyDown={move}
         />
       )}
-      <div ref={list} class={styles.list} role="group" aria-label={label} onKeyDown={move}>
+      <List ref={list} role="group" aria-label={label} onKeyDown={move}>
         {results.map(([key, name]) => (
           <button
             type="button"
@@ -89,7 +88,7 @@ function Choices({ value, options, label, searchable, onSelect }: Props) {
           </button>
         ))}
         {!results.length && <p role="status">{t('No matching time zones')}</p>}
-      </div>
+      </List>
     </>
   );
 }
@@ -110,7 +109,7 @@ export function PreferencePicker(props: Props) {
   return (
     <>
       <button
-        class={props.row ? styles.row : styles.trigger}
+        class={props.row ? rowClass : trigger}
         id={id}
         type="button"
         aria-disabled={disabled}
@@ -138,7 +137,7 @@ export function PreferencePicker(props: Props) {
           id={`${id}-picker`}
           open={open}
           layer="top"
-          className={styles.sheet}
+          className={sheet}
           ariaLabel={label}
           onDismiss={close}
           useCloseWatcher

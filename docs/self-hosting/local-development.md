@@ -12,8 +12,7 @@ This local demo uses simulated services. The [deployed preview](../deployment/pr
 The fastest way to run the application locally requires **no `.env` file, no Cloudflare login, no Resend key, no Telegram bot, and no xAI key**:
 
 ```bash
-npm run build
-npm run dev:test
+npm run dev:demo
 ```
 
 [tests/server/index.ts](https://github.com/werreour/daymerit/blob/main/tests/server/index.ts) runs the Worker handlers (`src/server/worker-handlers.ts`) inside Node via `@hono/node-server` on `http://127.0.0.1:8767` (override with `PORT`). This skips the WebAssembly and font warm-up in `src/server/worker.ts`. Use the Wrangler setup below to exercise PNG rendering.
@@ -23,9 +22,9 @@ npm run dev:test
 - Enables `EMAIL_PREVIEW=true`, storing verification/reset emails in memory at `GET /api/auth/email-preview`.
 - Provides an opt-in synthetic Telegram fixture account (`x-preview-fixture: true` header) with sample activities and scoring rules.
 - Replicates Cloudflare Workers Assets canonical HTML redirects (`308` from `/index.html` to `/`, `/terms.html` to `/terms`, etc.) and `public/_headers`.
-- Leaves `XAI_API_KEY` unset, so creating, regenerating, and revoking Apple Shortcuts tokens work in Connections while `POST /shortcuts/message` with a valid token returns `503`. The full message turn (with mocked xAI) is covered by `tests/shortcuts.test.ts`, or you can test against real xAI using `npm run dev` with `XAI_API_KEY` in `.env`.
+- Leaves `XAI_API_KEY` unset, so creating, regenerating, and revoking Apple Shortcuts tokens work in Connections while `POST /shortcuts/message` with a valid token returns `503`. The full message turn (with mocked xAI) is covered by `tests/api/shortcuts.test.ts`, or you can test against real xAI using `npm run dev` with `XAI_API_KEY` in `.env`.
 
-Both test accounts use the password `Daymerit-preview-123`.
+The two calendar test accounts use the password `Daymerit-preview-123`.
 
 - `demo@daymerit.test` has 20 sample activities in the current UTC month.
 - `mobile@daymerit.test` starts with no activities or connections for testing First day.
@@ -36,7 +35,11 @@ Playwright E2E tests (`npm run test:e2e`) automatically start `npm run build && 
 
 ### Operator report preview
 
-Run `npm run dev:stats` and open `http://127.0.0.1:8767/__fixtures/stats`. Only this opt-in local process offers the synthetic Telegram owner session. Both the D1 records and the Cloudflare responses are simulated. No live token is needed.
+The demo serves the calendar on port 8767, the independent information site on 8768 and the dashboard on 8769. Open `http://127.0.0.1:8769/` and use the synthetic login `owner@daymerit.test` with the same demo password. Use `npm run dev:stats` to include synthetic usage and simulated Cloudflare reports. The calendar session cannot open the dashboard.
+
+To choose a different base port, build with `PUBLIC_URL` set to the loopback origin at that port and `INFO_URL` at the next port. Run `PORT=<base> npm run dev:test`. The dashboard uses the base port plus two.
+
+For the persistent Wrangler setup below, run `npm run dev:site` in a second terminal alongside `npm run dev`. This serves the public site on port 8768 and points its links to the app on port 8766. Use the isolated demo for dashboard testing.
 
 ## Option 2: Local Wrangler + D1 Runtime (`npm run dev`)
 
@@ -62,15 +65,11 @@ Key behaviors of `npm run dev`:
 - Forces `EMAIL_PREVIEW=true` and `PUBLIC_URL=http://127.0.0.1:8766` so local testing never sends real emails.
 - Loads your local `.env` file (create one with your development `PASSWORD_PEPPER`, and optionally dev Telegram + xAI credentials). Never commit `.env`.
 
-Wrangler uses the configured queue bindings locally. The isolated `npm run dev:test` HTTP harness omits both queue bindings and the deployment environment, so mail and Telegram scoring run inline with test doubles. This harness cannot reproduce delayed delivery. Use `tests/background-delivery.test.ts`, `tests/mail-recovery.test.ts` and `tests/identity-workflows.test.ts` to exercise queue handoff, redelivery and recovery.
+Wrangler uses the configured queue bindings locally. The isolated `npm run dev:test` HTTP harness omits both queue bindings and the deployment environment, so mail and Telegram scoring run inline with test doubles. This harness cannot reproduce delayed delivery. Use `tests/messengers/background-delivery.test.ts`, `tests/api/mail-recovery.test.ts` and `tests/api/identity-workflows.test.ts` to exercise queue handoff, redelivery and recovery.
 
-### Local report with live Cloudflare metrics
+### Checking live infrastructure configuration
 
-Use `npm run dev` for persistent local D1 and normal sign-in. Local development reads `.env`. The alternate filename `.production.env` is ignored by Git as a precaution and is never loaded automatically. Open `http://127.0.0.1:8766/stats` after signing in. The local database starts empty. No sample account, automatic owner login or product data is created.
-
-Set `STATS_ACCOUNT_ID` in the ignored `.env` to the top-level `id` from the local owner's `/api/profile`. This authorizes an existing account and enables product counters. Local email registrations receive independent IDs. For live Cloudflare aggregates, set the four `CF_ANALYTICS_*` bindings shown in `.env.example`. Use the read-only API token, Cloudflare account ID, Worker name and D1 database ID. D1 metrics come from the GraphQL Analytics API. The application database binding stays local.
-
-Restart Wrangler after editing `.env`. Run `npm run check:analytics` for a read-only token and query check in Node across all three periods. Then run `npm run dev`, sign in as the local stats owner and check the Worker and D1 panels at `/stats` for all three periods. The `npm run dev:stats` fixture simulates Cloudflare responses. With this project’s compatibility settings, the Worker rejects `redirect: 'error'` before sending a request, even when the same query works in Node. Keep `redirect: 'manual'` for analytics requests. Keep production credentials separate. The GitHub Deploy workflow uses its environment secrets.
+Use the isolated dashboard above for UI work. An authorized operator can check a dedicated read-only reporting token with `npm run check:analytics`. It reads local configuration and contacts Cloudflare. Keep live credentials out of the demo and routine tests.
 
 ### Minimal Local `.env`
 
@@ -140,26 +139,23 @@ See the [account reference](https://developers.facebook.com/docs/graph-api/refer
 
 ## Useful Local Commands
 
-| Command                                   | Purpose                                                                                                                                                                               |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run build`                           | Bundle client JS, inline Linaria CSS, prerender `landing.html`, copy fingerprinted media, fingerprint `password-strength-*.js`, and generate `version.json` and `sw.js` into `dist/`. |
-| `npm run format` / `npm run format:check` | Format or check formatting with Prettier.                                                                                                                                             |
-| `npm run lint`                            | Run ESLint and static layer/cycle verification (`scripts/checks/architecture.ts`).                                                                                                    |
-| `npm run lint:docs`                       | Lint Markdown files (`README.md`, `AGENTS.md`, `docs/**/*.md`) with `markdownlint-cli2`.                                                                                              |
-| `npm run typecheck`                       | Type-check main codebase (`tsconfig.json`) and service worker (`src/sw/tsconfig.json`).                                                                                               |
-| `npm run check:config`                    | Validate the local bindings and placeholder route in `wrangler.jsonc`, disabled `workers.dev`/preview URLs, and native rate-limit bindings.                                           |
-| `npm test`                                | Run isolated Vitest suites in `tests/*.test.ts`.                                                                                                                                      |
-| `npm run test:e2e`                        | Run Playwright desktop and mobile suites in `tests/e2e/*.spec.ts`.                                                                                                                    |
-| `npm run quality`                         | Run all checks above in sequence.                                                                                                                                                     |
-| `npm run scan:publication`                | Scan tracked files, untracked non-ignored files, `dist/` and `docs-site/dist/`, and Git history for forbidden paths or secrets.                                                       |
+A direct local build reads `INFO_URL` and `APPLE_SHORTCUT_URL`. The release packager resolves the corresponding `PREVIEW_*` overrides before starting a preview build.
+
+| Command                                   | Purpose                                                                                                                                                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run build`                           | Bundle client JS, inline Linaria CSS, prerender the information site in `output/build/site/`, bundle the dashboard in `output/build/stats/`, copy fingerprinted media, fingerprint `password-strength-*.js`, and generate `version.json` and `sw.js` into `dist/`. |
+| `npm run format` / `npm run format:check` | Format or check formatting with Prettier.                                                                                                                                                                                                                          |
+| `npm run lint`                            | Run ESLint and static layer/cycle verification (`scripts/checks/architecture.ts`).                                                                                                                                                                                 |
+| `npm run lint:docs`                       | Lint Markdown files (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/**/*.md`) with `markdownlint-cli2`.                                                                                                                                         |
+| `npm run typecheck`                       | Type-check main codebase (`tsconfig.json`) and service worker (`src/sw/tsconfig.json`).                                                                                                                                                                            |
+| `npm run check:config`                    | Validate all three local Wrangler files, including placeholder routes, bindings, asset paths, disabled preview URLs and rate limits.                                                                                                                               |
+| `npm test`                                | Run isolated Vitest suites in `tests/**/*.test.ts`.                                                                                                                                                                                                                |
+| `npm run test:e2e`                        | Run Playwright desktop and mobile suites in `tests/e2e/*.spec.ts`.                                                                                                                                                                                                 |
+| `npm run quality`                         | Run all checks above in sequence.                                                                                                                                                                                                                                  |
+| `npm run scan:publication`                | Scan tracked files, untracked non-ignored files, `dist/` and `docs-site/dist/`, and Git history for forbidden paths or secrets.                                                                                                                                    |
 
 ## Build Pipeline Notes
 
-[scripts/build/app.ts](https://github.com/werreour/daymerit/blob/main/scripts/build/app.ts) performs six deterministic steps:
+`npm run build:app` emits `dist/` with the app shell, hashed password dictionary, connection media and fingerprinted service worker. The browser checks `version.json` against its active generation.
 
-1. Recreates `dist/`.
-2. Builds `theme/init.ts` as a standalone script and bundles `app.tsx`, `landing/index.tsx`, `connect-page.ts`, `sw/browser/update.ts`, and `password-strength.ts` with esbuild + `@wyw-in-js/esbuild` (Linaria).
-3. Content-hashes `password-strength.js` to `password-strength-<16-hex>.js` and rewrites its dynamic import inside `dist/app.js`.
-4. Inlines the extracted Linaria CSS directly into `dist/index.html` and `dist/connect.html` (`<style id="app-styles">`), injects favicon links and `<!-- connect-preloads -->` (for the default walkthrough WebP cover), prerenders `dist/landing.html` via `src/client/landing/prerender.tsx`, verifies SHA-256 filename hashes and copies fingerprinted `public/landing-media/` and `public/connect-media/` assets, publishes the local Onest and Caveat WOFF2 subsets and licenses from the two `@fontsource-variable` npm packages under fingerprinted names, and copies `terms.html`, `privacy.html`, `_headers`, `sw-update.html`, and `PUBLIC_ASSETS`.
-5. Hashes the public files in `dist/`, then bundles the service worker with a sorted SHA-256 manifest and a placeholder for the generation.
-6. Hashes that bundle to obtain `buildId`, substitutes it into `dist/sw.js` and writes it to `dist/version.json`.
+`npm run build:site` prerenders the English landing page, embeds the legal notices and copies site media into `output/build/site/`. `npm run build:stats` emits the English dashboard in `output/build/stats/`. Neither registers a service worker. Each output includes its own inline CSS. `npm run build` runs all three.

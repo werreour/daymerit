@@ -1,25 +1,13 @@
-import { LanguagePickerMenu } from '../ui/LanguagePickerMenu.js';
-import { getLanguage, languages, setLanguage, t } from '../i18n/register.js';
+import { LanguagePickerMenu } from '../../browser/ui/LanguagePickerMenu.js';
+import { getLanguage, languages, t } from '../i18n/register.js';
 import { connectLanguagePicker } from './ConnectLanguagePicker.styles.js';
 
-function clearLangQuery() {
-  const url = new URL(location.href);
-  if (!url.searchParams.has('lang')) {
-    return;
-  }
-  url.searchParams.delete('lang');
-  history.replaceState(history.state, '', url);
-}
-
 export interface ConnectLanguagePickerProps {
-  onSelectLanguage?: ((code: string) => void | Promise<void>) | undefined;
-  saving?: boolean | undefined;
+  onSelectLanguage: (code: string) => Promise<void>;
+  saving: boolean;
 }
 
-export function ConnectLanguagePicker({
-  onSelectLanguage,
-  saving = false,
-}: ConnectLanguagePickerProps) {
+export function ConnectLanguagePicker({ onSelectLanguage, saving }: ConnectLanguagePickerProps) {
   const current = getLanguage();
   const language = languages[current]?.[0] ?? 'English';
   return (
@@ -30,14 +18,7 @@ export function ConnectLanguagePicker({
       connect
       className={connectLanguagePicker}
       saving={saving}
-      onSelect={(code) => {
-        clearLangQuery();
-        if (onSelectLanguage) {
-          void onSelectLanguage(code);
-        } else {
-          setLanguage(code);
-        }
-      }}
+      onSelect={onSelectLanguage}
     />
   );
 }

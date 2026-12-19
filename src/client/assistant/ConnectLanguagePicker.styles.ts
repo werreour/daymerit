@@ -1,8 +1,10 @@
+import { languageGrid } from '../ui/language-grid.js';
+import { NARROW_MEDIA } from '../../browser/styles/breakpoints.js';
 import { css } from '@linaria/core';
 
 export const connectLanguagePicker = css`
   position: relative;
-  font-size: 13px;
+  font-size: var(--text-small);
 
   summary {
     display: flex;
@@ -11,7 +13,7 @@ export const connectLanguagePicker = css`
     gap: 7px;
     min-height: 40px;
     padding: 8px 11px;
-    border: 1px solid var(--dark-line, #e0e7dc);
+    border: 1px solid var(--control-line);
     border-radius: 11px;
     background: var(--surface);
     color: var(--ink);
@@ -27,7 +29,7 @@ export const connectLanguagePicker = css`
 
   &[open] summary,
   summary:hover {
-    background: var(--dark-paper, #f4f6ef);
+    background: var(--row-hover);
   }
 
   .language-chevron {
@@ -44,14 +46,14 @@ export const connectLanguagePicker = css`
     }
   }
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     summary {
       gap: 5px;
       padding: 8px 9px;
     }
   }
 
-  @media (min-width: 360px) and (max-width: 420px) {
+  @media (min-width: 360px) and ${NARROW_MEDIA} {
     summary svg:first-child {
       display: none;
     }
@@ -62,44 +64,25 @@ export const connectLanguagePicker = css`
     top: calc(100% + 8px);
     right: 0;
     z-index: 25;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    ${languageGrid}
     width: min(320px, calc(100vw - 40px));
     max-height: min(440px, 70dvh);
     overflow-y: auto;
     padding: 10px;
     background: var(--surface);
-    border: 1px solid var(--dark-line, #e0e7dc);
-    border-radius: 16px;
+    border: 1px solid var(--control-line);
+    border-radius: var(--radius-panel);
     box-shadow: 0 8px 28px var(--dark-menu-shadow, #263b211a);
   }
 
-  button {
-    min-height: 44px;
-    padding: 10px;
-    border: 1px solid transparent;
-    border-radius: 9px;
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
   button:hover {
-    background: var(--dark-paper, #f4f6ef);
+    background: var(--row-hover);
   }
 
   button[aria-checked='true'] {
     background: var(--dark-accent-soft, #f4f6ef);
     border-color: var(--dark-accent-border, #b2c5a5);
     font-weight: 600;
-  }
-
-  button:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1,3 +1,4 @@
+import { INFO } from './support/origins.js';
 import { z } from 'zod';
 import { expect, test } from '@playwright/test';
 import { ACCOUNT_PRECONDITION_HEADER, SOURCE_URL } from '../../src/shared/config.js';
@@ -59,16 +60,16 @@ test('top-bar language submenu persists via PATCH /api/profile, shows error on 5
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
 });
 
-test('GitHub source link is visible in headers across Sign-in, Calendar, /connect, /landing, /terms, and /privacy', async ({
+test('GitHub source link is visible in headers across Sign-in, Calendar, Connections, /landing, /terms, and /privacy', async ({
   page,
 }) => {
   const routes: ReadonlyArray<{ url: string; selector: string; preview?: boolean }> = [
     { url: '/', selector: '#auth-source-link' },
     { url: '/?month=2026-12', selector: '#calendar-source-link', preview: true },
-    { url: '/connect', selector: '#connect-source-link' },
-    { url: '/landing', selector: '#landing-source-link' },
-    { url: '/terms', selector: `header a[href="${SOURCE_URL}"]` },
-    { url: '/privacy', selector: `header a[href="${SOURCE_URL}"]` },
+    { url: '/connections/mcp', selector: '#connect-source-link', preview: true },
+    { url: `${INFO}/`, selector: '#landing-source-link' },
+    { url: `${INFO}/terms`, selector: `header a[href="${SOURCE_URL}"]` },
+    { url: `${INFO}/privacy`, selector: `header a[href="${SOURCE_URL}"]` },
   ];
 
   for (const entry of routes) {

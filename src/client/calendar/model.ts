@@ -16,9 +16,8 @@ import {
   monthYearFormatter,
   shortDayFormatter,
   type DateFormatOptions,
-} from '../i18n/formatters.js';
+} from '../../browser/i18n/formatters.js';
 import { getLanguage, getLocale, t } from '../i18n/register.js';
-import type { Activity } from '../api/calendar.js';
 
 export const weekStart = (
   date: Date,
@@ -197,7 +196,6 @@ export interface Route {
   monthAnchor?: Date | undefined;
   screen: Screen;
   modal?: ModalScreen | undefined;
-  event?: Activity | undefined;
   eventId?: string | undefined;
   channel?: ConnectChannel | undefined;
   assistant?: string | undefined;

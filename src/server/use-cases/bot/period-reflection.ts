@@ -10,9 +10,10 @@ import {
 } from '../../../shared/civil-date.js';
 import { periodTarget, type PointTarget } from '../../../shared/targets.js';
 import { formatDateTimeInZone, isValidTimeZone } from '../../../shared/time-zone.js';
-import { BOT_PERIOD_SUMMARY_LIMIT, type BotStore } from '../../models/bot.js';
+import type { BotStore } from '../../models/bot.js';
+import { BOT_PERIOD_SUMMARY_LIMIT } from '../../models/activity-search.js';
 
-type Data = Awaited<ReturnType<BotStore['periodData']>>;
+type Data = Awaited<ReturnType<BotStore['calendar']['periodData']>>;
 export type RecapPeriod = PointTarget['period'] | number;
 type Entries = Data['priorActivities'];
 

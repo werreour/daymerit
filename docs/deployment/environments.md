@@ -34,6 +34,19 @@ In **Settings → Secrets and variables → Actions → Variables**, add reposit
 | `PREVIEW_DATABASE_ID`              | Required for preview. Dedicated disposable D1 UUID, different from production.                                                                                                            |
 | `PRODUCTION_TELEGRAM_BOT_USERNAME` | Required for preview. Set the actual production bot username so Deploy can detect accidental reuse.                                                                                       |
 
+### Worker origins and usage
+
+The calendar uses `PUBLIC_URL`. Configure separate HTTPS origins for the following Workers. All production and preview domains must be distinct.
+
+| Repository variable | Default and purpose                                                                                                     |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `INFO_URL`          | `https://info.<app-host>` for Landing, Terms and Privacy                                                                |
+| `PREVIEW_INFO_URL`  | `https://info.preview.<app-host>` for the preview site                                                                  |
+| `STATS_URL`         | `https://stats.<app-host>` for the production dashboard                                                                 |
+| `COLLECT_USAGE`     | Optional `true` or `false`. Production collection defaults to enabled when an owner is set. Preview always disables it. |
+
+Check DNS and certificate coverage for nested hostnames or set a different site hostname. The public Worker uses `<worker>-info` and calls the app through a service binding. The production dashboard uses `<worker>-stats`. It shares D1, the password pepper and the Telegram bot username. Only the dashboard receives the read-only analytics token.
+
 ### Existing installations
 
 Before the first release with this setup, copy the resource names, production D1 UUID and domain from your previously deployed configuration. Verify them in Cloudflare. Preserve any non-default database name and queue prefix. Set the public support address and any existing iCloud template URL. An app release is needed for variable changes to take effect.

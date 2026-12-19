@@ -1,32 +1,34 @@
+import { DESKTOP_MEDIA, MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { tapTransition } from '../styles/mixins/controls.js';
 
-export const dateGrid = css`
+export const DateGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 `;
 
-export const weekday = css`
+export const Weekday = styled.span`
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
   font-weight: 620;
   padding-block: 3px 8px;
 
-  @media (min-width: 761px) {
-    font-size: 13px;
+  @media ${DESKTOP_MEDIA} {
+    font-size: var(--text-small);
     padding-bottom: 14px;
   }
 `;
 
-export const weekRow = css`
+export const WeekRow = styled.div`
   position: relative;
 
   & + & {
     margin-top: 2px;
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     & + & {
       margin-top: 3px;
     }
@@ -57,7 +59,7 @@ export const weekBookmark = css`
   &:hover,
   &[aria-current] {
     background: transparent;
-    color: var(--dark-positive, #355a23);
+    color: var(--action-text);
   }
 
   &[aria-current] {
@@ -65,7 +67,7 @@ export const weekBookmark = css`
   }
 
   &:active {
-    color: var(--dark-positive, #355a23);
+    color: var(--action-text);
   }
 
   @media (hover: hover) {
@@ -75,34 +77,34 @@ export const weekBookmark = css`
     }
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     top: 20.8px;
     right: calc(100% + 13px);
     width: 40px;
     min-height: 40px;
-    font-size: 12px;
+    font-size: var(--text-caption);
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     top: 21px;
-    width: 44px;
-    min-height: 44px;
-    font-size: 12px;
+    width: var(--control-size);
+    min-height: var(--control-size);
+    font-size: var(--text-caption);
   }
 
   @media (max-width: 350px) {
     right: calc(100% + 2px);
-    width: 44px;
+    width: var(--control-size);
   }
 `;
 
 export const dateNum = css`
-  font-size: 15px;
+  font-size: var(--text-control);
   font-weight: 670;
   line-height: 1.2;
 
-  @media (min-width: 761px) {
-    font-size: 18px;
+  @media ${DESKTOP_MEDIA} {
+    font-size: var(--text-heading);
     font-weight: 580;
   }
 `;
@@ -113,7 +115,7 @@ export const dateCell = css`
   align-items: center;
   min-width: 0;
   min-height: 43px;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   padding: 5px 0 4px;
   font-variant-numeric: tabular-nums;
   ${tapTransition}
@@ -136,33 +138,33 @@ export const dateCell = css`
     --negative: var(--danger-line);
   }
 
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     min-height: 67px;
     padding-top: 10px;
   }
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     min-height: 54px;
     padding-top: 12px;
   }
 `;
 
 export const dateSelected = css`
-  @media (min-width: 761px) {
+  @media ${DESKTOP_MEDIA} {
     body.panel-open &:not([aria-current]) {
       box-shadow: inset 0 0 0 1px var(--dark-focus, #dce5d2);
     }
   }
 `;
 
-export const datePoints = css`
+export const DatePoints = styled.span`
   font-size: 11px;
   color: var(--muted);
   line-height: 1.15;
   margin-top: 3px;
 
-  @media (min-width: 761px) {
-    font-size: 12px;
+  @media ${DESKTOP_MEDIA} {
+    font-size: var(--text-caption);
     margin-top: 6px;
   }
 `;

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { checkAndBundle, preflightPackage } from './artifact.js';
 import { targetConfig, targetSchema } from './worker-config.js';
-import { runtimeValues } from './configuration.js';
+import { dashboardValues, runtimeValues } from './configuration.js';
 import { checkReleaseContext, ReleaseError, required } from './installation.js';
 import { liveAdapter, publish, webhook } from './publish.js';
 
@@ -27,22 +27,36 @@ async function main() {
     execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const digest = remote ? required('RELEASE_DIGEST') : await checkAndBundle(sha, target);
   const metadata = await preflightPackage(sha, target, digest);
+  const { scope, site } = metadata;
+  const app = scope === 'all' || scope === 'app' || scope === 'transition';
+  const url = {
+    site: site.INFO_URL,
+    stats: site.STATS_URL,
+    app: site.PUBLIC_URL,
+    all: site.PUBLIC_URL,
+    transition: site.PUBLIC_URL,
+  }[scope];
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `digest=${digest}\nbuild=${metadata.buildId}\nurl=https://${metadata.config.routes[0].pattern}\n`,
+      `digest=${digest}\nbuild=${metadata.buildId}\nurl=${url}\n`,
     );
   }
   if (mode === 'package') {
     return;
   }
   if (mode === 'dry-run') {
-    runtimeValues(metadata.config, target, env);
+    if (app) {
+      runtimeValues(metadata.config, target, env);
+    }
+    if (target === 'production' && (scope === 'all' || scope === 'stats')) {
+      dashboardValues(metadata.config, env);
+    }
     console.log(`Validated ${target} package ${digest}. No remote changes made.`);
     return;
   }
   await publish(metadata, env, liveAdapter);
-  if (remote && process.env.DISCORD_APPLICATION_ID?.trim()) {
+  if (remote && app && process.env.DISCORD_APPLICATION_ID?.trim()) {
     console.log(`Registering private Discord commands for the deployed ${target}`);
     try {
       await registerDiscordCommands(env);

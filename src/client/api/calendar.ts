@@ -1,5 +1,5 @@
 import type { WeekStart } from '../../shared/calendar-format.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   CALENDAR_PAGE_DEFAULT_LIMIT,
   activityRecordSchema,
@@ -37,7 +37,7 @@ export interface EventsQuery {
   limit?: number | undefined;
 }
 
-export function calendarOverviewPath(month: string, weekStart: WeekStart = 'monday'): string {
+function calendarOverviewPath(month: string, weekStart: WeekStart = 'monday'): string {
   return `/api/calendar?month=${encodeURIComponent(month)}&weekStart=${weekStart}`;
 }
 

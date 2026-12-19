@@ -3,21 +3,33 @@ import type { Guide, Rule } from '../../shared/schemas.js';
 import { t } from '../i18n/register.js';
 import { Markdown } from '../ui/Markdown.js';
 import { pointSummary, signed } from './model.js';
-import * as styles from './RubricPanel.styles.js';
-import { panelEyebrow, panelNote, panelTitle } from './SidePanel.styles.js';
+import {
+  rubricNotes,
+  RubricRule,
+  RubricRuleHeading,
+  RubricScore,
+  rubricScoreNegative,
+  rubricScorePositive,
+  RubricScoreSeparator,
+  rubricScoreValueNegative,
+  rubricScoreValueNeutral,
+  rubricScoreValuePositive,
+  RubricUnit,
+} from './RubricPanel.styles.js';
+import { PanelEyebrow, PanelNote, PanelTitle } from './SidePanel.styles.js';
 
 type Tone = 'positive' | 'negative' | 'neutral';
 
 const scoreToneClass: Record<Tone, string | undefined> = {
-  positive: styles.rubricScorePositive,
-  negative: styles.rubricScoreNegative,
+  positive: rubricScorePositive,
+  negative: rubricScoreNegative,
   neutral: undefined,
 };
 
 const valueToneClass: Record<Tone, string> = {
-  positive: styles.rubricScoreValuePositive,
-  negative: styles.rubricScoreValueNegative,
-  neutral: styles.rubricScoreValueNeutral,
+  positive: rubricScoreValuePositive,
+  negative: rubricScoreValueNegative,
+  neutral: rubricScoreValueNeutral,
 };
 
 function pointTone(points: number): Tone {
@@ -52,23 +64,18 @@ function RuleScore({ points }: { points: Rule['points'] }) {
   const maxTone = pointTone(max);
 
   return (
-    <span
-      class={cx(
-        styles.rubricScore,
-        scoreToneClass[badgeTone],
-        badgeTone,
-        isRange && 'rubric-score-range',
-      )}
+    <RubricScore
+      class={cx(scoreToneClass[badgeTone], badgeTone, isRange && 'rubric-score-range')}
       aria-label={label}
     >
       <span class={cx(valueToneClass[minTone], minTone)}>{signed(min)}</span>
       {isRange && (
         <>
-          <span class={styles.rubricScoreSeparator}>{t('to')}</span>
+          <RubricScoreSeparator>{t('to')}</RubricScoreSeparator>
           <span class={cx(valueToneClass[maxTone], maxTone)}>{signed(max)}</span>
         </>
       )}
-    </span>
+    </RubricScore>
   );
 }
 
@@ -83,27 +90,25 @@ export function RubricPanel({
     <>
       {!hideHeading && (
         <>
-          <p class={panelEyebrow}>{t('Scoring guide')}</p>
-          <h2 class={panelTitle}>{t('How points work')}</h2>
+          <PanelEyebrow>{t('Scoring guide')}</PanelEyebrow>
+          <PanelTitle>{t('How points work')}</PanelTitle>
         </>
       )}
       {scoringGuide.notes && (
-        <Markdown source={scoringGuide.notes} className={cx(styles.rubricNotes, 'rubric-notes')} />
+        <Markdown source={scoringGuide.notes} className={cx(rubricNotes, 'rubric-notes')} />
       )}
       {!scoringGuide.rules.length && (
-        <p class={panelNote}>
-          {t('No rules yet. Tell the bot how you want to score an activity.')}
-        </p>
+        <PanelNote>{t('No rules yet. Tell the bot how you want to score an activity.')}</PanelNote>
       )}
       {scoringGuide.rules.map((rule) => (
-        <section key={rule.id} class={cx(styles.rubricRule, 'rubric-rule')}>
-          <div class={cx(styles.rubricRuleHeading, 'rubric-rule-heading')}>
+        <RubricRule key={rule.id} class="rubric-rule">
+          <RubricRuleHeading class="rubric-rule-heading">
             <h3>{rule.title}</h3>
             <RuleScore points={rule.points} />
-          </div>
-          <p class={styles.rubricUnit}>{t('Per {unit}', { unit: rule.unit })}</p>
+          </RubricRuleHeading>
+          <RubricUnit>{t('Per {unit}', { unit: rule.unit })}</RubricUnit>
           <Markdown source={rule.criteria} />
-        </section>
+        </RubricRule>
       ))}
     </>
   );

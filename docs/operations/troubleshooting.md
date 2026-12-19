@@ -17,7 +17,7 @@ If **Actions → Deploy** stopped, [find the last completed phase](../deployment
 ### Release validation failed or incorrect Worker routing
 
 - Check the last phase, issue code and field path. For `name` or `uuid` during D1 verification, [check the target database](../deployment/recovery.md#identify-the-failing-resource). The deploy command reports `Release validation failed` for schema errors. Standalone preflight may show a Zod error. Check `workers_dev`, `preview_urls` and `assets.run_worker_first` when troubleshooting routing.
-- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/", "/landing", "/webhook", "/webhook/whatsapp", "/webhook/discord", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
+- **Fix**: Keep `"workers_dev": false`, `"preview_urls": false`, and `"run_worker_first": ["/api/*", "/", "/webhook", "/webhook/whatsapp", "/webhook/discord", "/mcp", "/shortcuts/message", "/oauth/*", "/.well-known/*"]`.
 
 ### `Missing release setting: TELEGRAM_BOT_TOKEN` (or `XAI_API_KEY` / `PASSWORD_PEPPER`)
 
@@ -52,7 +52,7 @@ Returning users skip the agreement. For a new account, approve the browser in Te
 
 ### `Sign in again before changing linked accounts.` or `Sign in again before deleting your account.` (`401`)
 
-- **Cause**: Sensitive account operations (OAuth approval, `POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, POST and DELETE on `/api/account/whatsapp` and `/api/account/discord`, `POST /api/account/shortcut`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_SECONDS = 900`).
+- **Cause**: Sensitive account operations (OAuth approval, `POST /api/account/email`, `POST /api/account/email/change`, `DELETE /api/account/email`, `POST /api/account/telegram`, `DELETE /api/account/telegram`, POST and DELETE on `/api/account/whatsapp` and `/api/account/discord`, `POST /api/account/shortcut`, `DELETE /api/account`, and completing `attach` or `change_email` links) require a session approved within the last **15 minutes** (`RECENT_AUTH_MS = 900000`).
 - **Fix**: Complete the in-place authentication prompt to resume the account action.
 
 ### Messenger account already has a calendar (`409`)
@@ -70,12 +70,12 @@ If both calendars have entries, they stay separate. To keep only one, download t
 
 ### Bot stops replying or replies with rate-limit / failure messages
 
-- **Cause**: Per-sender D1 rate limits (`12/60s` for scoring, `30/60s` for control), xAI API failure/timeout (`60s`), turn processing window exceeded (`90s`), execution budget exceeded (`8` steps / `16` tool calls / `150,000` state bytes), or `read_rubric` exceeded `64,000` bytes.
-- **Fix**: Check Cloudflare Worker logs (`npx wrangler tail your-worker-name`). Inspect `telegram_deliveries` for updates marked `failed` after 3 attempts. If a user's scoring guide exceeds `64,000` bytes for Telegram tools, shorten it in the web app or via MCP.
+- **Cause**: Per-sender D1 rate limits (`12/60s` for scoring, `30/60s` for control), xAI API failure/timeout (`60s`), turn processing window exceeded (`90s`), execution budget exceeded (`8` steps / `16` tool calls / `150,000` state bytes), or the 120-second delivery deadline elapsed.
+- **Fix**: Check Cloudflare Worker logs (`npx wrangler tail your-worker-name`). Inspect `messenger_deliveries` for updates marked `failed` after 3 attempts. Scoring guides must fit within 60,000 UTF-8 bytes across all channels.
 
 ### The webhook acknowledges messages but there is no reply
 
-Check the scoring producer and consumer bindings, oldest queued message age, the matching dead-letter queue and Workers Logs. Compare the update ID in `scoring_work` with its `telegram_deliveries` status. An unclaimed reference may be waiting behind an earlier update for the same account. A completed row has no payload. Verify the active preview generation and owner restriction when testing preview. For email use the separate mail queue and `mail_jobs`. Keep recipient addresses, payloads, codes and tokens out of diagnostics.
+Check the scoring producer and consumer bindings, oldest queued message age, the matching dead-letter queue and Workers Logs. Compare the update ID in `scoring_work` with its `messenger_deliveries` status. An unclaimed reference may be waiting behind an earlier update for the same account. A completed row has no payload. Verify the active preview generation and owner restriction when testing preview. For email use the separate mail queue and `mail_jobs`. Keep recipient addresses, payloads, codes and tokens out of diagnostics.
 
 ### A linked messenger cannot be disconnected
 

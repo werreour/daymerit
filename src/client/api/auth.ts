@@ -1,37 +1,30 @@
 import { appVisit } from '../campaign.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import { emailInspectResponseSchema } from '../../shared/account-api.js';
-import {
-  ApiError,
-  fetchRawJson,
-  parseRetryAfterSeconds,
-  requestJson,
-  responseError,
-} from './transport.js';
+import { responseFailure } from './errors.js';
+import { fetchRawJson, requestJson } from './transport.js';
 
 const campaign = appVisit();
-export const AUTH_TIMEOUT_MS = 20_000;
+const AUTH_TIMEOUT_MS = 20_000;
 const TELEGRAM_STATUS_TIMEOUT_MS = 10_000;
-export const AUTH_ERROR = 'Could not connect to the server.';
+const AUTH_ERROR = 'Could not connect to the server.';
 
-export const emailInspectSchema = emailInspectResponseSchema;
-
-export const passwordInitSchema = z.object({
+const passwordInitSchema = z.object({
   salt: z.string(),
 });
 
-export const authStatusSchema = z.object({
+const authStatusSchema = z.object({
   status: z.string().optional(),
 });
 
-export const authOptionsSchema = z.object({
+const authOptionsSchema = z.object({
   telegram: z.boolean().optional(),
   discord: z.boolean().optional(),
   whatsapp: z.boolean().optional(),
   agreementId: z.string().optional(),
 });
 
-export const telegramAuthResponseSchema = z.object({
+const telegramAuthResponseSchema = z.object({
   status: z.string(),
   expiresAt: z.number().nullable().optional(),
   botUrl: z.string().optional(),
@@ -70,7 +63,7 @@ export async function inspectEmailChallenge(params: {
   const result = await requestJson('/api/auth/email/inspect', {
     method: 'POST',
     data: { token: params.token },
-    schema: emailInspectSchema,
+    schema: emailInspectResponseSchema,
     timeoutMs: AUTH_TIMEOUT_MS,
     fallbackError: AUTH_ERROR,
     signal: params.signal,
@@ -118,11 +111,7 @@ export async function submitEmailFlow(params: {
     return 'verification_required';
   }
   if (!response.ok) {
-    throw new ApiError(
-      responseError(data, AUTH_ERROR),
-      response.status,
-      parseRetryAfterSeconds(response.headers.get('Retry-After')),
-    );
+    throw responseFailure(response, data, AUTH_ERROR);
   }
   return status === 'approved' ? 'approved' : 'check_email';
 }

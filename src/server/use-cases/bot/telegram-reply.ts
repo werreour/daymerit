@@ -149,13 +149,3 @@ export function telegramReply(reply: string, links: string[], language: string, 
   }
   return chunks;
 }
-
-// Telegram cannot undo an accepted message. Retry only its idempotent
-// database checkpoint once before falling back to normal queue recovery.
-export async function checkpointTelegramDelivery(save: () => Promise<unknown>) {
-  try {
-    await save();
-  } catch {
-    await save();
-  }
-}

@@ -1,5 +1,6 @@
+import { discordId } from '../../shared/discord-auth.js';
 import { calendarFormatSchema, type CalendarFormat } from '../../shared/calendar-format.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   deleteAccountResponseSchema,
   type DeleteAccountResponse,
@@ -10,54 +11,45 @@ import { requestJson } from './transport.js';
 import { pointTargetSchema, type PointTarget } from '../../shared/targets.js';
 import { shortcutStatusSchema } from '../../shared/shortcut-api.js';
 
-export const profileSchema = z
-  .object({
-    id: z.string(),
-    language: z.string(),
-    voice_language: z.string().nullish(),
-    theme: z.enum(THEMES).nullish(),
-    target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
-    shortcut: shortcutStatusSchema.optional(),
-    hasMcpConnection: z.boolean().optional(),
-    calendar_format: calendarFormatSchema.nullish(),
-    time_zone: timeZoneSchema.nullable().optional(),
-    created_at: z.string(),
-    email: z.string().nullable(),
-    emailVerified: z.boolean(),
-    telegram: z.object({ id: z.string() }).nullable(),
-    telegramBotUsername: z
-      .string()
-      .regex(/^[a-zA-Z0-9_]{5,32}$/)
-      .optional(),
-    whatsappBotPhone: z
-      .string()
-      .regex(/^\d{7,15}$/)
-      .optional(),
-    discord: z
-      .object({
-        implemented: z.boolean(),
-        linked: z.boolean(),
-        botId: z
-          .string()
-          .regex(/^[1-9]\d{15,19}$/)
-          .optional(),
-      })
-      .optional(),
-    whatsapp: z.object({ implemented: z.boolean(), linked: z.boolean() }),
-    whatsappConnection: z.object({ implemented: z.boolean(), linked: z.boolean() }).optional(),
-  })
-  .transform(({ whatsappConnection, ...profile }) => ({
-    ...profile,
-    whatsapp: whatsappConnection ?? profile.whatsapp,
-  }));
+export const profileSchema = z.object({
+  id: z.string(),
+  language: z.string(),
+  voice_language: z.string().nullish(),
+  theme: z.enum(THEMES).nullish(),
+  target: pointTargetSchema.extend({ usesDefaultTarget: z.boolean() }).optional(),
+  shortcut: shortcutStatusSchema.optional(),
+  hasMcpConnection: z.boolean().optional(),
+  calendar_format: calendarFormatSchema.nullish(),
+  time_zone: timeZoneSchema.nullable().optional(),
+  created_at: z.string(),
+  email: z.string().nullable(),
+  emailVerified: z.boolean(),
+  telegram: z.object({ id: z.string() }).nullable(),
+  telegramBotUsername: z
+    .string()
+    .regex(/^[a-zA-Z0-9_]{5,32}$/)
+    .optional(),
+  whatsappBotPhone: z
+    .string()
+    .regex(/^\d{7,15}$/)
+    .optional(),
+  discord: z
+    .object({
+      implemented: z.boolean(),
+      linked: z.boolean(),
+      botId: discordId.optional(),
+    })
+    .optional(),
+  whatsapp: z.object({ implemented: z.boolean(), linked: z.boolean() }),
+});
 
-export const telegramLinkStartSchema = z.object({
+const telegramLinkStartSchema = z.object({
   botUrl: z.string(),
   challenge: z.string(),
   expiresAt: z.number(),
 });
 
-export const telegramLinkStatusSchema = z.object({
+const telegramLinkStatusSchema = z.object({
   reviewInChat: z.boolean().optional(),
   status: z.string(),
 });
@@ -118,12 +110,16 @@ export function attachAccountEmail(params: {
 }
 
 export function requestEmailChange(params: {
+  approval?: { challenge: string; proof: string };
   email: string;
   language?: string | undefined;
-  expectedAccount?: string | undefined;
+  expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<unknown> {
   return requestJson('/api/account/email/change', {
+    headers: params.approval
+      ? { 'Daymerit-Approval': params.approval.challenge, 'Daymerit-Code': params.approval.proof }
+      : undefined,
     method: 'POST',
     data: {
       email: params.email,
@@ -134,12 +130,10 @@ export function requestEmailChange(params: {
   });
 }
 
-export function removeAccountEmail(
-  params: {
-    expectedAccount?: string | undefined;
-    signal?: AbortSignal | undefined;
-  } = {},
-): Promise<Profile> {
+export function removeAccountEmail(params: {
+  expectedAccount: string;
+  signal?: AbortSignal | undefined;
+}): Promise<Profile> {
   return requestJson('/api/account/email', {
     method: 'DELETE',
     schema: profileSchema,
@@ -150,7 +144,7 @@ export function removeAccountEmail(
 
 export function deleteAccount(params: {
   confirmation: string;
-  expectedAccount?: string | undefined;
+  expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<DeleteAccountResponse> {
   return requestJson('/api/account', {

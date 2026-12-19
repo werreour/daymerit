@@ -68,6 +68,8 @@ export async function approval(
 export async function scoreDirect(
   turn: {
     env: Env;
+    channel: 'whatsapp' | 'discord';
+    delivered: () => void;
     config: WhatsAppConfig | DiscordConfig;
     senderId: string;
     client: WhatsAppClient | DiscordClient;
@@ -78,15 +80,15 @@ export async function scoreDirect(
     );
   },
   accountId: string,
-  delivery: number,
+  delivery: string,
 ) {
   const { env, config, message, senderId, client, renew, fetcher } = turn;
   const profile = await findUser(env, accountId, true);
   if (!profile) {
     throw Error('Invalid scoring request');
   }
-  const channel = 'appId' in config ? 'discord' : 'whatsapp';
-  const store = new BotStore(env, accountId, channel);
+  const { channel } = turn;
+  const store = new BotStore(env, accountId, channel, { deliveryId: delivery });
   const onResponse = (payload: unknown) => recordCharge(store.usage, payload);
   const ai = createXai({
     key: config.key,
@@ -97,7 +99,7 @@ export async function scoreDirect(
     ...(env.XAI_ROUTER_MODEL ? { routerModel: env.XAI_ROUTER_MODEL } : {}),
   });
   const typing = client.typing(message.id);
-  const turnId = `${channel}-${-delivery}`;
+  const turnId = `${channel}-${delivery.replace(/^-/, '')}`;
   try {
     typing.start();
     const text = await prepareTelegramMessage(
@@ -138,6 +140,7 @@ export async function scoreDirect(
         typing.stop();
       },
       telegram: {
+        delivered: turn.delivered,
         channel,
         preferAccountLanguage: Boolean(message.type === 'audio' && profile.voice_language),
         start: () => typing.start(),

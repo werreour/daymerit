@@ -1,3 +1,18 @@
+import { Icon } from '../ui/IconLibrary.js';
+import { CancelButton, DangerConfirmButton } from '../ui/Confirmation.styles.js';
+import {
+  AddEmailForm,
+  EmailDisclosure,
+  emptyEmail,
+  SettingsEmailLink,
+} from './EmailDisclosure.styles.js';
+import {
+  RemoveConfirmText,
+  RemoveEmailActions,
+  RemoveEmailButton,
+  RemoveEmailConfirm,
+  RemoveEmailNote,
+} from './EmailRemoval.styles.js';
 import type { ComponentChildren } from 'preact';
 import { sessionStore } from '../stores/index.js';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -11,7 +26,16 @@ import { resendEmailAuth } from '../api/auth.js';
 import { getLanguage, t } from '../i18n/register.js';
 import { icon } from '../ui/controls.styles.js';
 import { isAbortError, useAbortLifetime, type AbortLifetime } from '../ui/useAbortLifetime.js';
-import * as styles from './SettingsAccountSection.styles.js';
+import {
+  AccountEmailValue,
+  AccountFieldLabel,
+  accountRow,
+  AccountRowHeader,
+  AccountStatusBanner,
+  EmailActionPrimary,
+  EmailActions,
+  VerifiedMark,
+} from './SettingsAccountSection.styles.js';
 
 export interface SettingsAccountSectionProps {
   profile: Profile | null;
@@ -234,10 +258,9 @@ function ChangeEmailDisclosure({
   onSubmit: (event: SubmitEvent) => void;
 }) {
   return (
-    <details
+    <SettingsEmailLink
       ref={detailsRef}
       id="change-email-settings"
-      class={styles.settingsEmailLink}
       onToggle={(event) => {
         if (!event.currentTarget.open) {
           return;
@@ -258,11 +281,9 @@ function ChangeEmailDisclosure({
         }}
       >
         <span>{t('Change email')}</span>
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-down" />
-        </svg>
+        <Icon name="down" />
       </summary>
-      <form id="change-email-form" class={styles.addEmailForm} onSubmit={onSubmit}>
+      <AddEmailForm id="change-email-form" onSubmit={onSubmit}>
         <label htmlFor="change-account-email">{t('New email')}</label>
         <input
           id="change-account-email"
@@ -276,8 +297,8 @@ function ChangeEmailDisclosure({
         <button id="change-email-submit" type="submit" disabled={busy}>
           {t('Send verification email')}
         </button>
-      </form>
-    </details>
+      </AddEmailForm>
+    </SettingsEmailLink>
   );
 }
 
@@ -299,8 +320,8 @@ function RemoveEmailConfirmBox({
   onConfirm: () => void;
 }) {
   return (
-    <div id="remove-email-confirm-box" class={styles.removeEmailConfirm}>
-      <p class={styles.removeConfirmText}>
+    <RemoveEmailConfirm id="remove-email-confirm-box">
+      <RemoveConfirmText>
         {t(
           discord
             ? 'You can still sign in with Discord.'
@@ -308,30 +329,28 @@ function RemoveEmailConfirmBox({
               ? 'You can still sign in with WhatsApp.'
               : 'You can still sign in with Telegram.',
         )}
-      </p>
-      <div class={styles.removeEmailActions}>
-        <button
+      </RemoveConfirmText>
+      <RemoveEmailActions>
+        <DangerConfirmButton
           ref={confirmButtonRef}
           id="confirm-remove-email"
           type="button"
-          class={styles.dangerActionButton}
           disabled={busy}
           onClick={onConfirm}
         >
           {t(busy ? 'Removing…' : 'Remove email')}
-        </button>
-        <button
+        </DangerConfirmButton>
+        <CancelButton
           ref={cancelButtonRef}
           id="cancel-remove-email"
           type="button"
-          class={styles.cancelActionButton}
           disabled={busy}
           onClick={onCancel}
         >
           {t('Cancel')}
-        </button>
-      </div>
-    </div>
+        </CancelButton>
+      </RemoveEmailActions>
+    </RemoveEmailConfirm>
   );
 }
 
@@ -360,20 +379,13 @@ function AddEmailDisclosure({
   onSubmit: (event: SubmitEvent) => void;
 }) {
   return (
-    <details
-      ref={detailsRef}
-      id="email-link-settings"
-      class={styles.emailDisclosure}
-      hidden={hidden}
-    >
+    <EmailDisclosure ref={detailsRef} id="email-link-settings" hidden={hidden}>
       <summary>
         <MailIcon />
         <span>{t('Add email')}</span>
-        <svg class={icon} aria-hidden="true">
-          <use href="#icon-down" />
-        </svg>
+        <Icon name="down" />
       </summary>
-      <form id="add-email-form" class={styles.addEmailForm} hidden={hidden} onSubmit={onSubmit}>
+      <AddEmailForm id="add-email-form" hidden={hidden} onSubmit={onSubmit}>
         <label htmlFor="account-email">{t('Email')}</label>
         <input
           id="account-email"
@@ -387,8 +399,8 @@ function AddEmailDisclosure({
         <button type="submit" disabled={busy}>
           {t('Send verification email')}
         </button>
-      </form>
-    </details>
+      </AddEmailForm>
+    </EmailDisclosure>
   );
 }
 
@@ -496,17 +508,16 @@ function EmailActionsRow({
   onRequestRemove: () => void;
 }) {
   return (
-    <div class={styles.emailActions}>
-      <button
+    <EmailActions>
+      <EmailActionPrimary
         id="verify-account-email"
         type="button"
-        class={styles.emailActionPrimary}
         hidden={!hasEmail || isVerified}
         disabled={email.verifying}
         onClick={() => void email.resendVerification()}
       >
         {t('Verify your email')}
-      </button>
+      </EmailActionPrimary>
       {isVerified && (
         <ChangeEmailDisclosure
           detailsRef={changeEmailDetailsRef}
@@ -519,17 +530,18 @@ function EmailActionsRow({
         />
       )}
       {hasEmail && !email.confirmingRemove && (
-        <button
+        <RemoveEmailButton
           ref={removeButtonRef}
           id="remove-account-email"
           type="button"
-          class={styles.removeEmailButton}
           disabled={email.removingEmail || email.changingEmail || !email.canRemoveEmail}
-          title={!email.canRemoveEmail ? t('Link Telegram before removing your email.') : undefined}
+          title={
+            !email.canRemoveEmail ? t('Connect a messenger before removing your email.') : undefined
+          }
           onClick={onRequestRemove}
         >
           {t('Remove email')}
-        </button>
+        </RemoveEmailButton>
       )}
       <AddEmailDisclosure
         detailsRef={emailDetailsRef}
@@ -539,7 +551,7 @@ function EmailActionsRow({
         onInput={email.setEmailInput}
         onSubmit={(event) => void email.submitAddEmail(event)}
       />
-    </div>
+    </EmailActions>
   );
 }
 
@@ -552,32 +564,28 @@ function EmailAccountLayout({
 }) {
   const email = profile?.email;
   const header = (
-    <span class={styles.accountRowHeader} hidden={!email}>
-      <span id="account-email-label" class={styles.accountFieldLabel}>
-        {t('Email')}
-      </span>
-      <span id="account-email-value" class={styles.accountEmailValue}>
+    <AccountRowHeader hidden={!email}>
+      <AccountFieldLabel id="account-email-label">{t('Email')}</AccountFieldLabel>
+      <AccountEmailValue id="account-email-value">
         {email ?? ''}
-        {profile?.emailVerified && <span class={styles.verifiedMark}>{' ✓'}</span>}
-      </span>
-    </span>
+        {profile?.emailVerified && <VerifiedMark>{' ✓'}</VerifiedMark>}
+      </AccountEmailValue>
+    </AccountRowHeader>
   );
   if (email && profile.emailVerified) {
     return (
-      <details class={styles.emailDisclosure}>
+      <EmailDisclosure>
         <summary id="linked-email-toggle">
           <MailIcon />
           {header}
-          <svg class={icon} aria-hidden="true">
-            <use href="#icon-down" />
-          </svg>
+          <Icon name="down" />
         </summary>
-        <div class={styles.accountRow}>{children}</div>
-      </details>
+        <div class={accountRow}>{children}</div>
+      </EmailDisclosure>
     );
   }
   return (
-    <div class={email ? styles.accountRow : styles.emptyEmail} role="group" aria-label={t('Email')}>
+    <div class={email ? accountRow : emptyEmail} role="group" aria-label={t('Email')}>
       {header}
       {children}
     </div>
@@ -631,14 +639,9 @@ function EmailAccountBlock({
 
   return (
     <EmailAccountLayout profile={profile}>
-      <p
-        id="account-email-status"
-        class={styles.accountStatusBanner}
-        role="status"
-        hidden={!email.emailStatus}
-      >
+      <AccountStatusBanner id="account-email-status" role="status" hidden={!email.emailStatus}>
         {email.emailStatus ? t(email.emailStatus) : ''}
-      </p>
+      </AccountStatusBanner>
       <EmailActionsRow
         hasEmail={hasEmail}
         isVerified={isVerified}
@@ -650,9 +653,9 @@ function EmailAccountBlock({
         onRequestRemove={removeControls.handleRequestRemove}
       />
       {hasEmail && !email.canRemoveEmail && (
-        <p id="remove-email-guard-note" class={styles.removeEmailNote}>
-          {t('Link Telegram before removing your email.')}
-        </p>
+        <RemoveEmailNote id="remove-email-guard-note">
+          {t('Connect a messenger before removing your email.')}
+        </RemoveEmailNote>
       )}
       {hasEmail && email.confirmingRemove && email.canRemoveEmail && (
         <RemoveEmailConfirmBox

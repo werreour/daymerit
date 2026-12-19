@@ -1,5 +1,5 @@
 import { campaignTag } from './campaign.js';
-import { z } from 'zod';
+import * as z from 'zod';
 
 export const statsAccountId = z.union([
   z.string().regex(/^[1-9]\d{0,19}$/),

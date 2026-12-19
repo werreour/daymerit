@@ -4,7 +4,7 @@ import { eventCursorSchema, isoDateSchema } from '../../../shared/calendar-api.j
 import { eventFields, guide, type EventInput } from '../../../shared/schemas.js';
 import { timeZoneSchema } from '../../../shared/time-zone.js';
 import { pointTargetSchema } from '../../../shared/targets.js';
-import { BOT_FIND_EVENTS_RANGE_MAX_LIMIT } from '../../models/bot.js';
+import { BOT_FIND_EVENTS_RANGE_MAX_LIMIT } from '../../models/activity-search.js';
 
 // Grok strict schemas require every advertised property; optional model fields accept null and normalize to undefined.
 function optionalModelField<T extends z.ZodType>(schema: T) {

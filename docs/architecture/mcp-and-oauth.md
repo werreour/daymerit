@@ -16,7 +16,7 @@ OAuth and MCP clients discover endpoints via well-known GET routes in [src/serve
   - `authorization_servers`: `[<origin>]`
   - `scopes_supported`: `["calendar:read", "calendar:write"]`
   - `bearer_methods_supported`: `["header"]`
-  - `resource_documentation`: `<origin>/connect.html`
+  - `resource_documentation`: `<origin>/connections/mcp`
 - `GET /.well-known/oauth-authorization-server` (and `/*`) and `GET /.well-known/openid-configuration` (and `/*`):
   - `issuer`: `<origin>`
   - `authorization_endpoint`: `<origin>/oauth/authorize`

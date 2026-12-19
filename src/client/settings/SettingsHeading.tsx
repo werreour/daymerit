@@ -1,59 +1,58 @@
-import { cx } from '@linaria/core';
+import { Icon } from '../ui/IconLibrary.js';
+import { SheetHandle, SheetClose } from '../ui/SheetControls.js';
+import {
+  Back,
+  SettingsErrorBanner,
+  HeadingContainer,
+  SettingsHeadingRow,
+} from './SettingsHeading.styles.js';
 import { t } from '../i18n/register.js';
-import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
-import * as styles from './SettingsDialog.styles.js';
+import { iconButton } from '../ui/controls.styles.js';
+import { dialogError } from '../ui/Dialog.styles.js';
 
 export function SettingsHeading({
   id,
+  active = true,
   title,
   onBack,
   onClose,
   errorText,
 }: {
   id: 'connections' | 'settings';
+  active?: boolean;
   title: string;
   onBack?: (() => void) | undefined;
   onClose: () => void;
   errorText?: string | null;
 }) {
   return (
-    <div class={styles.settingsHeading} data-sheet-handle="">
-      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
-      <div class={styles.settingsHeadingRow}>
+    <HeadingContainer data-sheet-handle="">
+      <SheetHandle />
+      <SettingsHeadingRow>
         {onBack && (
-          <button
+          <Back
             type="button"
-            class={cx(iconButton, styles.back)}
-            id={`${id}-back`}
+            class={iconButton}
+            id={active ? `${id}-back` : undefined}
             aria-label={t('Back')}
             onClick={onBack}
           >
-            <svg class={icon} aria-hidden="true">
-              <use href="#icon-prev" />
-            </svg>
-          </button>
+            <Icon name="prev" />
+          </Back>
         )}
-        <h2 id={`${id}-title`}>{title}</h2>
-        <button
-          class={cx(iconButton, styles.settingsClose)}
-          id={`${id}-close`}
-          type="button"
-          aria-label={t('Close')}
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
+        <h2 id={active ? `${id}-title` : undefined}>{title}</h2>
+        <SheetClose id={active ? `${id}-close` : undefined} onClose={onClose} />
+      </SettingsHeadingRow>
       {id === 'settings' && (
-        <p
-          id={`${id}-error`}
-          class={cx(styles.settingsError, styles.settingsErrorBanner)}
+        <SettingsErrorBanner
+          id={active ? `${id}-error` : undefined}
+          class={dialogError}
           role="alert"
           hidden={!errorText}
         >
           {errorText ? t(errorText) : ''}
-        </p>
+        </SettingsErrorBanner>
       )}
-    </div>
+    </HeadingContainer>
   );
 }

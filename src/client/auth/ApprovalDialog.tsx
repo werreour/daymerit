@@ -1,17 +1,19 @@
+import { markChangeLocation } from './change-location.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { deriveClientHash } from '../../shared/password-kdf.js';
 import { pendingApproval, type Approval } from '../api/approval.js';
 import { ApiError, errorMessage, requestJson } from '../api/transport.js';
 import { getLocale, t } from '../i18n/register.js';
-import { settingsDialog, settingsError, settingsNote } from '../settings/SettingsDialog.styles.js';
-import { actionButton, dialogActions } from '../ui/controls.styles.js';
+import { dialogSurface, dialogError, dialogNote } from '../ui/Dialog.styles.js';
+
+import { PrimaryButton, DialogActions } from '../ui/controls.styles.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
-  telegramPrompt,
-  oauthTitle,
-  oauthApprove,
-  approvalForm,
+  TelegramPrompt,
+  OauthTitle,
+  OauthApprove,
+  ApprovalForm,
 } from './OAuthConsentDialog.styles.js';
 
 const statusSchema = z.object({ status: z.enum(['pending', 'approved', 'denied', 'expired']) });
@@ -90,24 +92,24 @@ function TelegramApproval({ prompt }: { prompt: Approval }) {
     return null;
   }
   return (
-    <div class={telegramPrompt}>
-      <p class={settingsNote}>{t(approvalCopy[challenge.channel].confirm)}</p>
+    <TelegramPrompt>
+      <p class={dialogNote}>{t(approvalCopy[challenge.channel].confirm)}</p>
       {error && (
-        <p role="alert" class={settingsError}>
+        <p role="alert" class={dialogError}>
           {t(error)}
         </p>
       )}
-      <div class={dialogActions}>
+      <DialogActions>
         <button type="button" onClick={cancel}>
           {t('Cancel')}
         </button>
         {!error && (
-          <a class={actionButton} href={challenge.botUrl} target="_blank" rel="noopener noreferrer">
+          <PrimaryButton as="a" href={challenge.botUrl} target="_blank" rel="noopener noreferrer">
             {t(approvalCopy[challenge.channel].open)}
-          </a>
+          </PrimaryButton>
         )}
-      </div>
-    </div>
+      </DialogActions>
+    </TelegramPrompt>
   );
 }
 
@@ -138,6 +140,15 @@ async function verifyPassword(prompt: Approval, value: string) {
   }
 }
 
+function useChangeLocation(challenge: Approval['challenge']) {
+  useEffect(() => {
+    if (challenge.channel === 'email' && challenge.change) {
+      return markChangeLocation(challenge.challenge);
+    }
+    return undefined;
+  }, [challenge]);
+}
+
 function ProofForm({ prompt }: { prompt: Approval }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -146,6 +157,7 @@ function ProofForm({ prompt }: { prompt: Approval }) {
   const [retryTime, setRetryTime] = useState('');
   const { challenge, signal, cancel, complete } = prompt;
   const password = challenge.channel === 'password';
+  useChangeLocation(challenge);
   async function confirm(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !value) {
@@ -197,8 +209,7 @@ function ProofForm({ prompt }: { prompt: Approval }) {
     readOnly: busy,
   };
   return (
-    <form
-      class={approvalForm}
+    <ApprovalForm
       onSubmit={(e) => {
         void confirm(e);
       }}
@@ -210,19 +221,19 @@ function ProofForm({ prompt }: { prompt: Approval }) {
         <input {...fields} type="text" autoComplete="one-time-code" maxLength={10} />
       )}
       {error && (
-        <p role="alert" class={settingsError}>
+        <p role="alert" class={dialogError}>
           {retryTime ? t('Too many requests. Try again at {time}.', { time: retryTime }) : t(error)}
         </p>
       )}
-      <div class={dialogActions}>
+      <DialogActions>
         <button type="button" onClick={cancel}>
           {t('Cancel')}
         </button>
-        <button type="submit" class={oauthApprove} disabled={busy || !value}>
+        <OauthApprove type="submit" disabled={busy || !value}>
           {t('Confirm')}
-        </button>
-      </div>
-    </form>
+        </OauthApprove>
+      </DialogActions>
+    </ApprovalForm>
   );
 }
 
@@ -233,13 +244,11 @@ export function ApprovalDialog() {
       id="approval-dialog"
       open={!!prompt}
       layer="top"
-      className={settingsDialog}
+      className={dialogSurface}
       ariaLabelledBy="approval-title"
       onDismiss={prompt?.cancel}
     >
-      <h2 id="approval-title" class={oauthTitle}>
-        {t('Confirm your identity')}
-      </h2>
+      <OauthTitle id="approval-title">{t('Confirm your identity')}</OauthTitle>
       {prompt &&
         (prompt.challenge.channel === 'telegram' ||
         prompt.challenge.channel === 'whatsapp' ||

@@ -1,3 +1,5 @@
+import { Icon } from '../ui/IconLibrary.js';
+import { SheetHandle, SheetClose } from '../ui/SheetControls.js';
 import { hasOpenModalSheet } from '../ui/modal-stack.js';
 import { cx } from '@linaria/core';
 import type { RefObject } from 'preact';
@@ -10,8 +12,7 @@ import {
 } from '../../shared/calendar-api.js';
 import { getLanguage, t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore, type RouteState } from '../stores/index.js';
-import { icon, iconButton, sheetHandle } from '../ui/controls.styles.js';
-import { isTouchInputMode } from '../ui/interactions.js';
+import { isTouchInputMode } from '../../browser/ui/interactions.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { isFirstDayDismissed, qualifiesForFirstDay } from './FirstDayGuide.js';
 import {
@@ -36,7 +37,20 @@ import {
   type EventPagination,
 } from './PeriodViews.js';
 import { RubricPanel } from './RubricPanel.js';
-import * as styles from './SidePanel.styles.js';
+import {
+  activitySheet,
+  FirstDayReturn,
+  PanelBackButton,
+  PanelBackRow,
+  panelClose,
+  PanelContent,
+  PanelHeaderTitle,
+  PanelMobileBody,
+  PanelMobileHeader,
+  PanelTop,
+  PanelContainer,
+  sidePanelDialog,
+} from './SidePanel.styles.js';
 
 function restoreClosedPanelFocus(previous: Route, previousKind: Screen) {
   let target: HTMLElement | null;
@@ -97,7 +111,7 @@ function firstPageCounts(
 }
 
 function routeDestinationKey(route: Route): string {
-  return `${panelKind(route)}|${route.view}|${iso(route.anchor)}|${route.eventId ?? route.event?.id ?? ''}`;
+  return `${panelKind(route)}|${route.view}|${iso(route.anchor)}|${route.eventId ?? ''}`;
 }
 
 function usePanelPagination(route: Route, scrollRootRef: RefObject<HTMLElement | null>) {
@@ -209,6 +223,32 @@ function PanelBody({
   }
 }
 
+function focusPanelPage(
+  page: HTMLDivElement,
+  previous: RouteState['previous'],
+  compact: boolean,
+  back: HTMLButtonElement | null,
+) {
+  const oldEventLink = previous?.eventId ? findEventLink(page, previous.eventId) : null;
+  const heading = page.querySelector('h2');
+  if (heading) {
+    heading.tabIndex = -1;
+  }
+  const focusTarget = oldEventLink || (compact ? back : heading);
+  focusTarget?.focus({ preventScroll: true });
+}
+
+function fadePanelPage(page: HTMLDivElement, animationRef: { current: Animation | null }) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  animationRef.current?.cancel();
+  animationRef.current = page.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: 160,
+    easing: 'ease-out',
+  });
+}
+
 function useSidePanelEffects(
   visible: boolean,
   panelOpen: boolean,
@@ -252,28 +292,15 @@ function useSidePanelEffects(
       refs.panelRef.current.scrollTop = 0;
     }
     const page = refs.pageRef.current;
-    if (
-      page &&
-      animate &&
-      previousKind !== 'calendar' &&
-      !matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      animationRef.current?.cancel();
-      animationRef.current = page.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 160,
-        easing: 'ease-out',
-      });
-    }
-    if (!restoreFocus || !page || isTouchInputMode()) {
+    if (!page) {
       return;
     }
-    const oldEventLink = previous?.eventId ? findEventLink(page, previous.eventId) : null;
-    const heading = page.querySelector('h2');
-    if (heading) {
-      heading.tabIndex = -1;
+    if (animate && previousKind !== 'calendar') {
+      fadePanelPage(page, animationRef);
     }
-    const focusTarget = oldEventLink || (compact ? refs.backRef.current : heading);
-    focusTarget?.focus({ preventScroll: true });
+    if (restoreFocus && !isTouchInputMode()) {
+      focusPanelPage(page, previous, compact, refs.backRef.current);
+    }
   }, [visible, panelOpen, navState, compact, refs.panelRef, refs.pageRef, refs.backRef]);
 }
 
@@ -307,7 +334,7 @@ function panelMobileTitle(route: Route, kind: Screen): string {
     case 'journal':
       return shortDate(route.anchor);
     case 'event':
-      return route.event ? route.event.title : '';
+      return calendarStore.eventFor(route)?.title ?? '';
     case 'stats':
     case 'period':
       return route.view === 'month'
@@ -333,38 +360,21 @@ function PanelMobileBar({
   onClose: () => void;
 }) {
   return (
-    <div class={styles.panelMobileHeader} data-sheet-handle="">
-      <div class={sheetHandle} data-sheet-handle="" aria-hidden="true" />
+    <PanelMobileHeader data-sheet-handle="">
+      <SheetHandle />
       {showBack && (
-        <div class={styles.panelBackRow} data-sheet-handle="">
-          <button
-            ref={backRef}
-            type="button"
-            id="back"
-            class={styles.panelBackButton}
-            onClick={onBack}
-          >
-            <svg class={icon} aria-hidden="true">
-              <use href="#icon-prev" />
-            </svg>
+        <PanelBackRow data-sheet-handle="">
+          <PanelBackButton ref={backRef} type="button" id="back" onClick={onBack}>
+            <Icon name="prev" />
             <span>{t('Back')}</span>
-          </button>
-        </div>
+          </PanelBackButton>
+        </PanelBackRow>
       )}
-      <div class={styles.panelTop} data-sheet-handle="">
-        {title && <h2 class={styles.panelHeaderTitle}>{title}</h2>}
-        <button
-          type="button"
-          id="panel-close"
-          class={`${iconButton} ${styles.panelClose}`}
-          aria-label={t('Close')}
-          title={t('Close')}
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
-    </div>
+      <PanelTop data-sheet-handle="">
+        {title && <PanelHeaderTitle>{title}</PanelHeaderTitle>}
+        <SheetClose id="panel-close" className={panelClose} title={t('Close')} onClose={onClose} />
+      </PanelTop>
+    </PanelMobileHeader>
   );
 }
 
@@ -373,12 +383,10 @@ function FirstDayReturnButton({ visible, onClick }: { visible: boolean; onClick:
     return null;
   }
   return (
-    <button type="button" id="first-day-return" class={styles.firstDayReturn} onClick={onClick}>
-      <svg class={icon} aria-hidden="true">
-        <use href="#icon-prev" />
-      </svg>
+    <FirstDayReturn type="button" id="first-day-return" onClick={onClick}>
+      <Icon name="prev" />
       <span>{t('First day')}</span>
-    </button>
+    </FirstDayReturn>
   );
 }
 
@@ -431,14 +439,14 @@ function MobileSidePanel({
       id="side-panel"
       open={open}
       immediate={!visible || !navState.animate}
-      className={cx(styles.sidePanelDialog, rendered.kind !== 'rubric' && styles.activitySheet)}
+      className={cx(sidePanelDialog, rendered.kind !== 'rubric' && activitySheet)}
       ariaLabel={t('Calendar details')}
       resetKey={accountKey}
       sheetRef={sheetRef}
       onDismiss={closeToCalendar}
       onEscape={navigationStore.goBack}
     >
-      <div id="panel-content" class={styles.panelContent}>
+      <PanelContent id="panel-content">
         <PanelMobileBar
           backRef={backRef}
           showBack={showBack}
@@ -447,16 +455,16 @@ function MobileSidePanel({
           onClose={closeToCalendar}
         />
         {visible && (
-          <div ref={pageRef} class={styles.panelMobileBody}>
+          <PanelMobileBody ref={pageRef}>
             <PanelBody
               route={rendered.route}
               kind={rendered.kind}
               scrollRootRef={sheetRef}
               hideHeading
             />
-          </div>
+          </PanelMobileBody>
         )}
-      </div>
+      </PanelContent>
     </ModalSheet>
   );
 }
@@ -488,22 +496,21 @@ function DesktopSidePanel({
   useSidePanelEffects(visible, panelOpen, navState, false, { panelRef, pageRef, backRef });
 
   return (
-    <section
+    <PanelContainer
       ref={panelRef}
       id="side-panel"
-      class={styles.sidePanel}
       aria-label={t('Calendar details')}
       hidden={!visible}
     >
-      <div id="panel-content" class={styles.panelContent}>
+      <PanelContent id="panel-content">
         <FirstDayReturnButton visible={showFirstDayReturn} onClick={navigationStore.goBack} />
         {panelOpen && (
           <div ref={pageRef}>
             <PanelBody route={navState.route} kind={kind} scrollRootRef={panelRef} />
           </div>
         )}
-      </div>
-    </section>
+      </PanelContent>
+    </PanelContainer>
   );
 }
 

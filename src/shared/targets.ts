@@ -1,5 +1,5 @@
 import { DAY_MS, monthBounds } from './civil-date.js';
-import { z } from 'zod';
+import * as z from 'zod';
 
 export const pointTargetSchema = z.strictObject({
   period: z.enum(['day', 'week', 'month']),

@@ -1,15 +1,23 @@
-import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { z } from 'zod';
+import * as z from 'zod';
 import { getOAuthConsent, submitOAuthConsent, type OAuthConsentInfo } from '../api/connections.js';
 import { errorMessage } from '../api/transport.js';
 import { t } from '../i18n/register.js';
-import { settingsDialog, settingsError, settingsNote } from '../settings/SettingsDialog.styles.js';
+import { dialogSurface, dialogError, dialogNote } from '../ui/Dialog.styles.js';
+
 import { sessionStore, type OAuthRequest } from '../stores/index.js';
-import { dialogActions } from '../ui/controls.styles.js';
+import { DialogActions } from '../ui/controls.styles.js';
 import { ModalSheet } from '../ui/ModalSheet.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
-import * as styles from './OAuthConsentDialog.styles.js';
+import {
+  OauthAccount,
+  OauthAppName,
+  OauthApprove,
+  OauthError,
+  OauthMeta,
+  OauthTitle,
+  PermissionList,
+} from './OAuthConsentDialog.styles.js';
 
 function permissionLabel(scope: string): string {
   return t(
@@ -146,24 +154,24 @@ function OAuthConsentDetails({
   const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(info.returnHost);
   return (
     <>
-      <p id="oauth-return-host" class={styles.oauthAppName}>
+      <OauthAppName id="oauth-return-host">
         {local && <>{t('Local application')} · </>}
         {t('Return to {host}', { host: info.returnHost })}
-      </p>
-      <p class={settingsNote}>
+      </OauthAppName>
+      <p class={dialogNote}>
         {t('Name supplied by the app')} · <bdi id="oauth-app-name">{info.name}</bdi>
       </p>
-      <p id="oauth-account" class={cx(settingsNote, styles.oauthAccount)}>
+      <OauthAccount id="oauth-account" class={dialogNote}>
         {accountLabel}
-      </p>
-      <ul id="oauth-permissions" class={styles.permissionList}>
+      </OauthAccount>
+      <PermissionList id="oauth-permissions">
         {scopes.map((scope) => (
           <li key={scope}>{permissionLabel(scope)}</li>
         ))}
-      </ul>
-      <div class={styles.oauthMeta}>
-        <p class={settingsNote}>{t('You can disconnect this app at any time in Connections.')}</p>
-      </div>
+      </PermissionList>
+      <OauthMeta>
+        <p class={dialogNote}>{t('You can disconnect this app at any time in Connections.')}</p>
+      </OauthMeta>
     </>
   );
 }
@@ -204,23 +212,16 @@ export function OAuthConsentDialog() {
       layer="top"
       dismissible={false}
       swipeEnabled={false}
-      className={settingsDialog}
+      className={dialogSurface}
       ariaLabelledBy="oauth-title"
       onEscape={handleEscape}
     >
-      <h2 id="oauth-title" class={styles.oauthTitle}>
-        {t('Connect to Daymerit')}
-      </h2>
+      <OauthTitle id="oauth-title">{t('Connect to Daymerit')}</OauthTitle>
       {info && <OAuthConsentDetails info={info} accountLabel={accountLabel} />}
-      <p
-        id="oauth-error"
-        class={cx(settingsError, styles.oauthError)}
-        role="alert"
-        hidden={!errorKey}
-      >
+      <OauthError id="oauth-error" class={dialogError} role="alert" hidden={!errorKey}>
         {errorKey ? t(errorKey) : ''}
-      </p>
-      <div class={dialogActions}>
+      </OauthError>
+      <DialogActions>
         <button
           id="oauth-deny"
           type="button"
@@ -235,18 +236,17 @@ export function OAuthConsentDialog() {
         >
           {t('Cancel')}
         </button>
-        <button
+        <OauthApprove
           id="oauth-approve"
           type="button"
-          class={styles.oauthApprove}
           disabled={submitting || !info}
           onClick={() => {
             void submitDecision('approve');
           }}
         >
           {t('Allow access')}
-        </button>
-      </div>
+        </OauthApprove>
+      </DialogActions>
     </ModalSheet>
   );
 }

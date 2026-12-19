@@ -45,7 +45,7 @@ export const activityCreateSchema = z.strictObject({
   context: eventFields.context.default(''),
   description: eventFields.description.default(''),
 });
-export const activityChangesSchema = z.strictObject(eventFields).partial();
+const activityChangesSchema = z.strictObject(eventFields).partial();
 export const activityUpdateSchema = activityChangesSchema.extend({ version: z.int().positive() });
 export const guideUpdateSchema = z.strictObject({ version: z.int().positive(), document: guide });
 
@@ -77,3 +77,7 @@ export type ActivityEdit = z.output<typeof activityEditSchema>;
 export type ActivityVersion = z.output<typeof activityVersionSchema>;
 export type ActivityListQuery = z.output<typeof activityListSchema>;
 export type GuideUpdate = z.output<typeof guideUpdateSchema>;
+
+export function prepareActivityEdit(existing: EventInput, changes: ActivityEdit['changes']) {
+  return validateActivity({ ...existing, ...changes });
+}

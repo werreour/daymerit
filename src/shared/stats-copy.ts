@@ -15,7 +15,7 @@ const copy = {
   signups: 'Signups',
   conversion: 'Conversion',
   empty: 'No data yet',
-  login: 'Sign in with the Daymerit account that owns this report, then return here.',
+  login: 'Sign in with the Daymerit account that owns this report.',
   retry: 'Try again',
   refresh: 'Refresh',
   hint: 'An account counts once per period and once in each channel used to read the calendar or add an event.',

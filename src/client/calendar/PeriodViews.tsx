@@ -5,11 +5,11 @@ import type { RefObject } from 'preact';
 import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Activity } from '../api/calendar.js';
-import { decimalFormatter, integerFormatter } from '../i18n/formatters.js';
+import { decimalFormatter, integerFormatter } from '../../browser/i18n/formatters.js';
 import { getLanguage, t } from '../i18n/register.js';
-import { actionButton } from '../ui/controls.styles.js';
+import { RetryButton } from '../ui/controls.styles.js';
 import { DEFAULT_TARGET, dailyTarget, periodTarget } from '../../shared/targets.js';
-import { sessionStore } from '../stores/index.js';
+import { calendarStore, sessionStore } from '../stores/index.js';
 import { RouteLink, type RouteLinkProps } from '../ui/RouteLink.js';
 import {
   capitalize,
@@ -26,8 +26,39 @@ import {
   type Route,
 } from './model.js';
 import { dayAriaLabel } from './MonthGrid.js';
-import * as styles from './PeriodViews.styles.js';
-import { panelEyebrow, panelNote, panelTitle } from './SidePanel.styles.js';
+import {
+  LoadingPlaceholder,
+  ChartBar,
+  chartBarNegative,
+  ChartCaption,
+  chartDay,
+  ChartPlot,
+  ChartValue,
+  ChartWeekday,
+  DetailMeta,
+  DetailPoints,
+  detailPointsNegative,
+  detailPointsNeutral,
+  EventDate,
+  EventField,
+  EventList,
+  eventListNoTopBorder,
+  eventPoints,
+  eventPointsNegative,
+  eventPointsNeutral,
+  eventRow,
+  EventTime,
+  eventTitle,
+  PanelError,
+  panelReveal,
+  PeriodEventsTitle,
+  Score,
+  SkeletonDate,
+  SkeletonRow,
+  Chart,
+  WeekFigure,
+} from './PeriodViews.styles.js';
+import { PanelEyebrow, PanelNote, PanelTitle } from './SidePanel.styles.js';
 
 const LOADING_INDICATOR_DELAY_MS = 200;
 
@@ -88,6 +119,25 @@ function groupByDate(list: Activity[]): EventGroup[] {
   return groups;
 }
 
+function ActivityError({
+  error,
+  onRetry,
+  reveal = false,
+}: {
+  error: string;
+  onRetry: () => void;
+  reveal?: boolean | undefined;
+}) {
+  return (
+    <PanelError class={cx(reveal && panelReveal)} role="alert">
+      <p>{t(error)}</p>
+      <RetryButton type="button" onClick={onRetry}>
+        {t('Try again')}
+      </RetryButton>
+    </PanelError>
+  );
+}
+
 function EventLoadSentinel({ pagination }: { pagination: EventPagination }) {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const { windowKey, hasMore, loadingMore, error, scrollRootRef, onLoadMore, onRetry } = pagination;
@@ -116,18 +166,11 @@ function EventLoadSentinel({ pagination }: { pagination: EventPagination }) {
   return (
     <div ref={sentinelRef} data-events-sentinel="">
       {showLoadingMore && (
-        <p class={cx(panelNote, styles.panelReveal)} role="status">
+        <PanelNote class={panelReveal} role="status">
           {t('Loading your calendar…')}
-        </p>
+        </PanelNote>
       )}
-      {error && !loadingMore && (
-        <div class={styles.panelError} role="alert">
-          <p>{t(error)}</p>
-          <button type="button" class={cx(actionButton, styles.retryAction)} onClick={onRetry}>
-            {t('Try again')}
-          </button>
-        </div>
-      )}
+      {error && !loadingMore && <ActivityError error={error} onRetry={onRetry} />}
     </div>
   );
 }
@@ -150,25 +193,30 @@ function EventRows({ route, list, example }: { route: Route; list: Activity[]; e
       {' '}
       {groupByDate(list).map((group) => (
         <div key={group.date} style={{ display: 'contents' }}>
-          {showDateHeading && <h4 class={styles.eventDate}>{shortDate(new Date(group.date))}</h4>}
-          <ul class={cx(styles.eventList, !showDateHeading && styles.eventListNoTopBorder)}>
+          {showDateHeading && <EventDate>{shortDate(new Date(group.date))}</EventDate>}
+          <EventList class={cx(!showDateHeading && eventListNoTopBorder)}>
             {group.items.map((event) => (
               <li key={event.id}>
                 <PeriodLink
                   example={example}
-                  route={{ ...route, anchor: new Date(event.date), screen: 'event', event }}
-                  className={cx(styles.eventRow, 'event-row')}
+                  route={{
+                    ...route,
+                    anchor: new Date(event.date),
+                    screen: 'event',
+                    eventId: event.id,
+                  }}
+                  className={cx(eventRow, 'event-row')}
                   dataEvent={event.id}
                 >
-                  <time class={styles.eventTime} data-clock={calendarFormat.value?.time}>
+                  <EventTime data-clock={calendarFormat.value?.time}>
                     {eventTime(event.time)}
-                  </time>
-                  <span class={styles.eventTitle}>{event.title}</span>
+                  </EventTime>
+                  <span class={eventTitle}>{event.title}</span>
                   <span
                     class={cx(
-                      styles.eventPoints,
-                      event.points < 0 && styles.eventPointsNegative,
-                      event.points === 0 && styles.eventPointsNeutral,
+                      eventPoints,
+                      event.points < 0 && eventPointsNegative,
+                      event.points === 0 && eventPointsNeutral,
                     )}
                   >
                     {signed(event.points)}
@@ -176,7 +224,7 @@ function EventRows({ route, list, example }: { route: Route; list: Activity[]; e
                 </PeriodLink>
               </li>
             ))}
-          </ul>
+          </EventList>
         </div>
       ))}
     </>
@@ -194,15 +242,15 @@ function ActivityLoading({
 }) {
   if (!sessionStore.compact.value) {
     return visible ? (
-      <p class={cx(panelNote, styles.panelReveal)} role="status">
+      <PanelNote class={panelReveal} role="status">
         {t('Loading your calendar…')}
-      </p>
+      </PanelNote>
     ) : null;
   }
   return (
-    <div
+    <LoadingPlaceholder
       role="status"
-      class={cx(styles.activityLoading, visible && styles.panelReveal)}
+      class={cx(visible && panelReveal)}
       style={visible ? undefined : { visibility: 'hidden' }}
     >
       <p>{t('Loading your calendar…')}</p>
@@ -210,25 +258,25 @@ function ActivityLoading({
         {rowCounts.map((count, group) => (
           <div key={group} style={{ display: 'contents' }}>
             {!journal && (
-              <h4 class={styles.eventDate}>
-                <span class={styles.skeletonDate} />
-              </h4>
+              <EventDate>
+                <SkeletonDate />
+              </EventDate>
             )}
-            <ul class={cx(styles.eventList, journal && styles.eventListNoTopBorder)}>
+            <EventList class={cx(journal && eventListNoTopBorder)}>
               {Array.from({ length: count }, (_, row) => (
                 <li key={row}>
-                  <div class={cx(styles.eventRow, styles.skeletonRow)}>
+                  <SkeletonRow class={eventRow}>
                     <span />
                     <span />
                     <span />
-                  </div>
+                  </SkeletonRow>
                 </li>
               ))}
-            </ul>
+            </EventList>
           </div>
         ))}
       </div>
-    </div>
+    </LoadingPlaceholder>
   );
 }
 
@@ -248,7 +296,7 @@ function EventGroups({
   if (!list.length) {
     if (pagination.loading) {
       if (knownEmpty) {
-        return <p class={panelNote}>{t('No entries yet.')}</p>;
+        return <PanelNote>{t('No entries yet.')}</PanelNote>;
       }
       return (
         <ActivityLoading
@@ -260,29 +308,17 @@ function EventGroups({
     }
     if (pagination.error) {
       return (
-        <div class={cx(styles.panelError, revealAsync && styles.panelReveal)} role="alert">
-          <p>{t(pagination.error)}</p>
-          <button
-            type="button"
-            class={cx(actionButton, styles.retryAction)}
-            onClick={pagination.onRetry}
-          >
-            {t('Try again')}
-          </button>
-        </div>
+        <ActivityError error={pagination.error} onRetry={pagination.onRetry} reveal={revealAsync} />
       );
     }
     return (
-      <p class={cx(panelNote, revealAsync && !knownEmpty && styles.panelReveal)}>
+      <PanelNote class={cx(revealAsync && !knownEmpty && panelReveal)}>
         {t('No entries yet.')}
-      </p>
+      </PanelNote>
     );
   }
   return (
-    <div
-      key={pagination.windowKey ?? 'events'}
-      class={revealAsync ? styles.panelReveal : undefined}
-    >
+    <div key={pagination.windowKey ?? 'events'} class={revealAsync ? panelReveal : undefined}>
       <EventRows route={route} list={list} example={false} />
       <EventLoadSentinel pagination={pagination} />
     </div>
@@ -306,8 +342,8 @@ export function JournalPanel({
     <>
       {!hideHeading && (
         <>
-          <p class={panelEyebrow}>{shortDate(route.anchor)}</p>
-          <h2 class={panelTitle}>{t('Activity log')}</h2>
+          <PanelEyebrow>{shortDate(route.anchor)}</PanelEyebrow>
+          <PanelTitle>{t('Activity log')}</PanelTitle>
         </>
       )}
       {pagination === 'example' ? (
@@ -330,26 +366,19 @@ export function EventDetailPanel({
   onRetry?: (() => void) | undefined;
   hideHeading?: boolean | undefined;
 }) {
-  const { event } = route;
+  const event = calendarStore.eventFor(route);
   const showLoading = useDelayedLoading(
     !event && !error && Boolean(route.eventId),
     route.eventId ?? null,
   );
   if (!event) {
     if (error && onRetry) {
-      return (
-        <div class={styles.panelError} role="alert">
-          <p>{t(error)}</p>
-          <button type="button" class={cx(actionButton, styles.retryAction)} onClick={onRetry}>
-            {t('Try again')}
-          </button>
-        </div>
-      );
+      return <ActivityError error={error} onRetry={onRetry} />;
     }
     return showLoading ? (
-      <p class={cx(panelNote, styles.panelReveal)} role="status">
+      <PanelNote class={panelReveal} role="status">
         {t('Loading your calendar…')}
-      </p>
+      </PanelNote>
     ) : null;
   }
   const fields = [
@@ -361,30 +390,29 @@ export function EventDetailPanel({
     <>
       {!hideHeading ? (
         <>
-          <p class={panelEyebrow}>{`${shortDate(route.anchor)} · ${eventTime(event.time)}`}</p>
-          <h2 class={panelTitle}>{event.title}</h2>
+          <PanelEyebrow>{`${shortDate(route.anchor)} · ${eventTime(event.time)}`}</PanelEyebrow>
+          <PanelTitle>{event.title}</PanelTitle>
         </>
       ) : (
-        <p class={styles.detailMeta}>{`${shortDate(route.anchor)} · ${eventTime(event.time)}`}</p>
+        <DetailMeta>{`${shortDate(route.anchor)} · ${eventTime(event.time)}`}</DetailMeta>
       )}
-      <span
+      <DetailPoints
         class={cx(
-          styles.eventPoints,
-          styles.detailPoints,
-          event.points < 0 && styles.eventPointsNegative,
-          event.points < 0 && styles.detailPointsNegative,
-          event.points === 0 && styles.eventPointsNeutral,
-          event.points === 0 && styles.detailPointsNeutral,
+          eventPoints,
+          event.points < 0 && eventPointsNegative,
+          event.points < 0 && detailPointsNegative,
+          event.points === 0 && eventPointsNeutral,
+          event.points === 0 && detailPointsNeutral,
         )}
       >
         {signed(event.points)}
-      </span>
+      </DetailPoints>
       {fields.map(([label, value]) =>
         value ? (
-          <section key={label} class={cx(styles.eventField, 'event-field')}>
+          <EventField key={label} class="event-field">
             <h3>{t(label)}</h3>
             <p>{value}</p>
-          </section>
+          </EventField>
         ) : null,
       )}
     </>
@@ -435,15 +463,15 @@ export const StatsPanel = memo(function StatsPanel({
     <>
       {!hideHeading && (
         <>
-          <p class={panelEyebrow}>{eyebrow}</p>
-          <h2 class={panelTitle}>{t(title)}</h2>
+          <PanelEyebrow>{eyebrow}</PanelEyebrow>
+          <PanelTitle>{t(title)}</PanelTitle>
         </>
       )}
-      <p class={styles.score}>
+      <Score>
         {integerFormatter(locale).format(total).replace('-', '−')}
         <span>{` / ${targetLabel}`}</span>
-      </p>
-      <p class={panelNote}>{t(scoreLabels[view])}</p>
+      </Score>
+      <PanelNote>{t(scoreLabels[view])}</PanelNote>
     </>
   );
 });
@@ -481,9 +509,9 @@ const WeekChart = memo(function WeekChart({
   const zero = position(0);
 
   return (
-    <figure class={styles.weekFigure}>
-      <div
-        class={cx(styles.weekChart, 'week-chart')}
+    <WeekFigure>
+      <Chart
+        class="week-chart"
         role="group"
         aria-label={t('Daily points and target')}
         style={{
@@ -500,30 +528,27 @@ const WeekChart = memo(function WeekChart({
               example={example}
               key={iso(date)}
               route={dayRoute}
-              className={styles.chartDay}
+              className={chartDay}
               ariaLabel={dayAriaLabel(date, value)}
             >
-              <span
-                class={styles.chartPlot}
-                style={{ '--target-line': `${position(targets[offset] ?? 0)}%` }}
-              >
+              <ChartPlot style={{ '--target-line': `${position(targets[offset] ?? 0)}%` }}>
                 {value !== undefined && (
-                  <span
-                    class={cx(styles.chartBar, value < 0 && styles.chartBarNegative)}
+                  <ChartBar
+                    class={cx(value < 0 && chartBarNegative)}
                     style={{
                       bottom: `${Math.min(zero, position(value))}%`,
                       height: `${Math.abs(position(value) - zero)}%`,
                     }}
                   />
                 )}
-              </span>
-              <span class={styles.chartWeekday}>{weekdays[offset] ?? ''}</span>
-              <span class={styles.chartValue}>{value === undefined ? '—' : signed(value)}</span>
+              </ChartPlot>
+              <ChartWeekday>{weekdays[offset] ?? ''}</ChartWeekday>
+              <ChartValue>{value === undefined ? '—' : signed(value)}</ChartValue>
             </PeriodLink>
           );
         })}
-      </div>
-      <figcaption class={styles.chartCaption}>
+      </Chart>
+      <ChartCaption>
         {t('Target · {points} / {period}', {
           points: decimalFormatter(locale).format(target.points),
           period: /^(de|ja|zh)\b/.test(locale)
@@ -532,8 +557,8 @@ const WeekChart = memo(function WeekChart({
                 locale,
               ),
         })}
-      </figcaption>
-    </figure>
+      </ChartCaption>
+    </WeekFigure>
   );
 });
 
@@ -582,7 +607,7 @@ export function PeriodPanel({
           totals={totals}
         />
       )}
-      <h3 class={styles.periodEventsTitle}>{t('Activities')}</h3>
+      <PeriodEventsTitle>{t('Activities')}</PeriodEventsTitle>
       {example ? (
         <EventRows route={route} list={filtered} example />
       ) : (

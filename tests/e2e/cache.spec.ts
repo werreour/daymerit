@@ -1,3 +1,4 @@
+import { STATS } from './support/origins.js';
 import { PUBLIC_ASSETS } from '../../src/shared/assets.js';
 import { test, expect } from '@playwright/test';
 import { deferred } from './support/api.js';
@@ -44,9 +45,7 @@ for (const missingClient of [false, true]) {
     const navigation = await page.reload();
     expect(navigation?.fromServiceWorker()).toBe(true);
     // Playwright suppresses favicon.ico response events; verify that icon offline below.
-    for (const asset of ['/app.js', '/connect-page.js', ...PUBLIC_ASSETS].filter(
-      (path) => path !== '/favicon.ico',
-    )) {
+    for (const asset of ['/app.js', ...PUBLIC_ASSETS].filter((path) => path !== '/favicon.ico')) {
       const responsePromise = page.waitForResponse(
         (response) => new URL(response.url()).pathname === asset,
       );
@@ -56,11 +55,11 @@ for (const missingClient of [false, true]) {
     const profile = page.waitForResponse((response) => response.url().endsWith('/api/profile'));
     await page.evaluate(() => fetch('/api/profile'));
     expect((await profile).fromServiceWorker()).toBe(false);
-    expect(workerDownloads).toContain('/connect-page.js');
+    expect(workerDownloads).toContain('/app.js');
     expect(workerDownloads).not.toContain('/version.json');
     workerDownloads.length = 0;
     await page.reload();
-    await page.evaluate(() => fetch('/connect-page.js'));
+    await page.evaluate(() => fetch('/app.js'));
     expect(workerDownloads.filter((path) => path !== '/sw.js')).toEqual([]);
     context.off('request', observe);
     let checks = 0;
@@ -305,8 +304,8 @@ for (const authenticated of [false, true]) {
     const readyScreen = authenticated
       ? page.locator('#calendar-screen')
       : page.getByRole('button', { name: 'Sign in', exact: true });
-    // Public static notice has no application script that could register the current worker.
-    await page.goto('/terms');
+    // Version document has no application script that could register the current worker.
+    await page.goto('/version.json');
     await page.evaluate(async () => {
       await navigator.serviceWorker.register('/sw.js?legacy-forwarding=1');
       await navigator.serviceWorker.ready;
@@ -332,7 +331,9 @@ for (const authenticated of [false, true]) {
   });
 }
 
-test('cache registration and reset cleanup do not wait for reveal animation', async ({ page }) => {
+test('a stale reset parameter is cleaned without triggering a reset or waiting for the reveal animation', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     // Simulate frames paused by a background tab or a cross-document transition.
     window.requestAnimationFrame = () => 0;
@@ -344,6 +345,10 @@ test('cache registration and reset cleanup do not wait for reveal animation', as
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
+  const script = await page.evaluate(
+    async () => (await navigator.serviceWorker.ready).active?.scriptURL,
+  );
+  expect(script).toBe(new URL('/sw.js', page.url()).href);
   await expect(page.locator('html')).toHaveAttribute('data-booting');
 });
 
@@ -363,7 +368,7 @@ for (const retainedRegistration of [false, true]) {
       await navigator.serviceWorker.ready;
     });
     const background = await context.newPage();
-    await background.goto('/terms');
+    await background.goto('/version.json');
     await expect
       .poll(() => background.evaluate(() => Boolean(navigator.serviceWorker.controller)))
       .toBe(true);
@@ -426,7 +431,7 @@ test('updater assets and another tab can load during worker replacement', async 
   await page.goto('/');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const second = await context.newPage();
-  await second.goto('/terms');
+  await second.goto('/version.json');
   const installing = deferred();
   const resume = deferred();
   await context.route('**/', async (route) => {
@@ -463,15 +468,15 @@ test('updater assets and another tab can load during worker replacement', async 
     // the first tab is waiting for the replacement to install.
     await Promise.all([
       second.waitForRequest('**/sw-update.html', { timeout: 5000 }),
-      second.goto('/privacy', { waitUntil: 'commit', timeout: 5000 }),
+      second.goto('/connections/mcp/grok', { waitUntil: 'commit', timeout: 5000 }),
     ]);
   } finally {
     resume.resolve();
   }
   await expect(page).toHaveURL(destination);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(second).toHaveURL('/privacy');
-  await expect(second.locator('main')).toContainText('Discord');
+  await expect(second).toHaveURL('/connections/mcp/grok');
+  await expect(second.locator('#auth-email')).toBeVisible();
   expect((await page.reload())?.fromServiceWorker()).toBe(true);
 });
 
@@ -515,7 +520,7 @@ test('simultaneous updater tabs share one completed reset', async ({ page, conte
     await navigator.serviceWorker.ready;
   });
   const second = await context.newPage();
-  await second.goto('/terms');
+  await second.goto('/version.json');
   await page.evaluate(async () => {
     const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
     await (await caches.open(name)).delete('/index.html');
@@ -528,11 +533,11 @@ test('simultaneous updater tabs share one completed reset', async ({ page, conte
   });
   await Promise.all([
     page.goto('/sw-update.html#next=%2F'),
-    second.goto('/sw-update.html#next=%2Fterms'),
+    second.goto('/sw-update.html#next=%2Fconnections%2Fmcp%2Fclaude'),
   ]);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(second).toHaveURL(/\/terms$/);
-  await expect(second.locator('h1')).toBeVisible();
+  await expect(second).toHaveURL('/connections/mcp/claude');
+  await expect(second.locator('#auth-email')).toBeVisible();
   expect(scripts.filter((url) => new URL(url).searchParams.has('reset'))).toHaveLength(1);
   const warm = await page.reload();
   expect(warm?.fromServiceWorker()).toBe(true);
@@ -540,7 +545,7 @@ test('simultaneous updater tabs share one completed reset', async ({ page, conte
 });
 
 test('a tab closed during reset leaves a recoverable marker', async ({ page }) => {
-  await page.goto('/terms');
+  await page.goto('/version.json');
   await page.evaluate(async () => {
     const marker = await caches.open('daymerit-reset-pending');
     await marker.put('/shell-reset', new Response(crypto.randomUUID()));
@@ -559,7 +564,7 @@ test('a normal tab cannot replace the worker while another tab installs a reset'
   context,
 }) => {
   // Start without an active worker, as after a completed unregister in another tab.
-  await page.goto('/terms');
+  await page.goto('/version.json');
   let release = () => {};
   let markInstalling = () => {};
   const held = new Promise<void>((resolve) => {
@@ -601,13 +606,13 @@ test('concurrent misses share a download and a late response cannot recreate a r
   const gate = new Promise<void>((resolve) => {
     unblock = resolve;
   });
-  await context.route('**/connect-page.js', async (route) => {
+  await context.route('**/app.js', async (route) => {
     downloads++;
     await gate;
     await route.continue();
   });
   const result = page.evaluate(() =>
-    Promise.all(Array.from({ length: 5 }, async () => (await fetch('/connect-page.js')).status)),
+    Promise.all(Array.from({ length: 5 }, async () => (await fetch('/app.js')).status)),
   );
   await expect.poll(() => downloads).toBe(1);
   const old = await page.evaluate(async () => {
@@ -621,47 +626,37 @@ test('concurrent misses share a download and a late response cannot recreate a r
   expect(await page.evaluate((name) => caches.has(name), old)).toBe(false);
 });
 
-test('a different generation of a lazy script never enters the shell', async ({
-  page,
-  context,
-}) => {
+test('a different generation of a script never enters the shell', async ({ page, context }) => {
   await page.goto('/');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await context.route('**/connect-page.js', (route) => route.fulfill({ body: 'wrong generation' }));
+  await context.route('**/app.js', (route) => route.fulfill({ body: 'wrong generation' }));
   const recovery = page.waitForRequest('**/sw-update.html');
   const response = page.waitForResponse(
-    (response) => response.fromServiceWorker() && response.url().endsWith('/connect-page.js'),
+    (response) => response.fromServiceWorker() && response.url().endsWith('/app.js'),
   );
   await page.evaluate(() => {
-    void fetch('/connect-page.js');
+    void fetch('/app.js');
   });
   expect((await response).status()).toBe(503);
   await recovery;
   await expect(page.locator('p')).toContainText('Could not update.');
-  expect(await page.evaluate(async () => !!(await caches.match('/connect-page.js')))).toBe(false);
-  await context.unroute('**/connect-page.js');
+  expect(await page.evaluate(async () => !!(await caches.match('/app.js')))).toBe(false);
+  await context.unroute('**/app.js');
   await page.reload();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('#auth-heading')).toBeVisible();
 });
 
-test('standalone stats loads its shared assets when the controlling worker has lost its shell', async ({
-  page,
-}) => {
+test('standalone stats stays independent of the app service worker', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await page.evaluate(async () => {
-    const name = (await caches.keys()).find((key) => key.startsWith('daymerit-shell-'))!;
-    await caches.delete(name);
-    localStorage.setItem('ritm-theme', 'dark');
-  });
   const errors: string[] = [];
   page.on('response', (response) => {
     if (response.status() === 503) {
       errors.push(new URL(response.url()).pathname);
     }
   });
-  const documentResponse = await page.goto('/stats?days=30');
+  const documentResponse = await page.goto(`${STATS}/?days=30&theme=dark`);
   expect(documentResponse?.fromServiceWorker()).toBe(false);
   const responses = await page.evaluate(async () => {
     const urls = [
@@ -686,10 +681,31 @@ test('standalone stats loads its shared assets when the controlling worker has l
     .toBeGreaterThan(0);
   expect(errors).toEqual([]);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page).toHaveURL(/\/stats\?days=30$/);
+  await expect(page).toHaveURL(`${STATS}/?days=30&theme=dark`);
   expect(
     await page.evaluate(async () =>
       (await caches.keys()).some((key) => key.startsWith('daymerit-shell-')),
     ),
   ).toBe(false);
+});
+
+test('shell recovery for a retired page returns to the current app', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.goto('/sw-update.html#next=%2Fprivacy');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible();
+});
+
+test('a failed update drops the pending email link from the current history entry', async ({
+  page,
+  context,
+}) => {
+  await context.route('**/version.json', (route) => route.fulfill({ status: 503 }));
+  const next = encodeURIComponent(`/#change=${crypto.randomUUID()}.${'a'.repeat(43)}`);
+  await page.goto(`/sw-update.html#next=${next}`);
+  await expect(page.locator('p')).toContainText('Could not update.');
+  expect(new URL(page.url()).hash).toBe('');
 });

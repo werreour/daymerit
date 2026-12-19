@@ -11,9 +11,9 @@ Configure a dedicated `MAIL_QUEUE` and dead-letter queue per environment. Regist
 
 A delivery claim lasts 30 seconds. The consumer permits three attempts for links and codes and removes failed unsent links. Retries reuse a token derived from the work ID and server secret. Resend uses a stable idempotency key. Monitor dead-letter counts without logging addresses, links or message bodies.
 
-Account change, removal and deletion notices use a separate retry budget. The five-minute recovery task can resume delivery after a failed handoff or an expired claim. After a provider failure the next attempt is due in five minutes. The delay doubles up to four hours. Delivery stops on success, after 17 attempts or at the 48-hour expiry, whichever comes first.
+Email change and removal notices use a separate retry budget. The five-minute recovery task can resume delivery after a failed handoff or an expired claim. After a provider failure the next attempt is due in five minutes. The delay doubles up to four hours. Delivery stops on success, after 17 attempts or at the 48-hour expiry, whichever comes first.
 
-Account changes and deletions write final notices in the mutation batch. A failed queue handoff leaves a recoverable outbox row for the recovery task that runs every five minutes. Notice delivery data expires after 48 hours. Other queued requests expire after ten minutes, independently of the verification link lifetime.
+Email changes and removals write final notices in the mutation batch. Account deletion clears pending jobs, then attempts a single direct notice to the verified address after commit. No deletion notice is queued or retried. A failed queue handoff leaves a recoverable outbox row for the recovery task that runs every five minutes. Notice delivery data expires after 48 hours. Other queued requests expire after ten minutes, independently of the verification link lifetime.
 
 ## How delivery works
 

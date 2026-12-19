@@ -15,7 +15,7 @@ export function civilDate(year: number, month: number, day: number): Date {
 
 export const civilIso = (date: Date) => date.toISOString().slice(0, 10);
 export const addDays = (date: Date, count: number) => new Date(+date + count * DAY_MS);
-export const monday = (date: Date) => addDays(date, -((date.getUTCDay() + 6) % 7));
+const monday = (date: Date) => addDays(date, -((date.getUTCDay() + 6) % 7));
 
 export function monthBounds(date: Date): [Date, Date] {
   const year = date.getUTCFullYear();

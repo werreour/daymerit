@@ -55,9 +55,9 @@ export const routeSchema = z.object({
 export type Routing = z.infer<typeof routeSchema>;
 
 export const partialRouteSchema = routeSchema.partial();
-export type PartialRouting = z.infer<typeof partialRouteSchema>;
+type PartialRouting = z.infer<typeof partialRouteSchema>;
 
-export interface BotTurn {
+interface BotTurn {
   id: string;
   state: ModelItem[];
   routing?: PartialRouting | null | undefined;
@@ -67,7 +67,7 @@ export interface BotTurn {
   memory_saved: number;
 }
 
-export interface BotThread {
+interface BotThread {
   id: string;
   language: string;
   summary: string | null;

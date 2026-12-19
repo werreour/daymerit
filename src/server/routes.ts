@@ -1,16 +1,14 @@
+import { requestError } from './http/request-error.js';
 import { whatsappConfig, discordConfig } from './core/messenger.js';
 import { discordCallback, completeDiscord } from './http/auth/discord.js';
 import { arrivalPage } from './http/arrivals.js';
-import { periodSchema } from '../shared/stats.js';
-import { readCloudflare } from './use-cases/cloudflare.js';
-import { readServiceStats } from './models/usage.js';
 import { countVisit } from './models/campaign.js';
 import { isCurrentGeneration } from './models/preview.js';
 import { renewSession, readProofStatus } from './http/auth/reauth.js';
 import { previewConfigured, queueGeneration } from './core/preview.js';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { isAppShellRoute } from '../shared/app-routes.js';
-import { fail, HttpError } from '../shared/errors.js';
+import { failCode, fail } from '../shared/errors.js';
 import type { AppContext } from './core/context.js';
 import type { Env } from './core/types.js';
 import {
@@ -26,6 +24,7 @@ import {
   deleteCurrentAccount,
   removeEmail,
   startEmailAttachment,
+  inspectEmailChange,
   startEmailChange,
   startTelegramLink,
   readTelegramLinkStatus,
@@ -52,11 +51,10 @@ import { mcpRoute } from './http/mcp/endpoint.js';
 import {
   accountSession,
   verifiedEmailSession,
-  statsSession,
   recentAccountSession,
 } from './http/middlewares/access-gate.js';
 import { mcpOAuth } from './http/middlewares/oauth.js';
-import { rateLimitPolicy } from './http/middlewares/rate-limit.js';
+import { normalizeClientIp, rateLimitPolicy } from './http/middlewares/rate-limit.js';
 import { apiOrigin, optionalSameOrigin } from './http/middlewares/same-origin.js';
 import { shortcutBearer } from './http/middlewares/shortcut.js';
 import {
@@ -79,10 +77,9 @@ import {
   postShortcutMessage,
   rotateShortcutToken,
 } from './http/shortcuts.js';
-import { discordInteraction } from './http/discord.js';
-import { whatsappWebhook } from './http/whatsapp.js';
-import { telegramWebhook } from './http/telegram/webhook.js';
-import { formatOAuthError } from './http/oauth-errors.js';
+import { discordInteraction } from './http/webhooks/discord.js';
+import { whatsappWebhook } from './http/webhooks/whatsapp.js';
+import { telegramWebhook } from './http/webhooks/telegram.js';
 
 export const app = new Hono<AppContext>();
 app.use('*', async (c, next) => {
@@ -90,32 +87,19 @@ app.use('*', async (c, next) => {
     const ready =
       previewConfigured(c.env) && (await isCurrentGeneration(c.env, queueGeneration(c.env)));
     if (!ready) {
-      return json({ error: 'Preview is unavailable.' }, 503);
+      return json(
+        {
+          error: 'Preview is unavailable.',
+          ...(c.req.path.startsWith('/api/') ? { code: 'REQUEST_FAILED' } : {}),
+        },
+        503,
+      );
     }
   }
   await next();
 });
 
-app.onError((error, c) => {
-  if (c.req.path.startsWith('/oauth/') || c.req.path.startsWith('/.well-known/')) {
-    return formatOAuthError(error);
-  }
-  if (!(error instanceof HttpError)) {
-    console.error('Request failed', { kind: error.name });
-  }
-  return json(
-    {
-      error: error instanceof HttpError ? error.message : 'Could not process the request.',
-      ...(c.req.path.startsWith('/api/')
-        ? { code: error instanceof HttpError ? error.applicationCode : 'REQUEST_FAILED' }
-        : {}),
-    },
-    error instanceof HttpError ? error.status : 500,
-    error instanceof HttpError ? error.headers : undefined,
-  );
-});
-
-app.get('/landing', (c) => arrivalPage(c.req.raw, c.env, optionalWaitUntil(c)));
+app.onError(requestError);
 
 // Public protocol endpoints use their own bearer or webhook-secret authentication.
 app.post('/mcp', rateLimitPolicy('mcpPreAuth'), mcpOAuth, rateLimitPolicy('mcpUser'), async (c) =>
@@ -139,7 +123,7 @@ app.post('/webhook/discord', async (c) =>
   privateResponse(await discordInteraction(c.req.raw, c.env, optionalWaitUntil(c))),
 );
 app.all('/webhook/whatsapp', async (c) => privateResponse(await whatsappWebhook(c.req.raw, c.env)));
-app.all('/webhook', (c) => telegramWebhook(c.req.raw, c.env));
+app.all('/webhook', async (c) => privateResponse(await telegramWebhook(c.req.raw, c.env)));
 
 const resourceMetadataPaths = [
   '/.well-known/oauth-protected-resource',
@@ -180,7 +164,11 @@ for (const path of ['/oauth/register', '/oauth/authorize', '/oauth/revoke', '/oa
 // Every browser API checks Origin before public authentication or account handlers.
 app.use('/api/*', apiOrigin);
 app.post('/api/visit', rateLimitPolicy('visit'), async (c) => {
-  await countVisit(c.env, await readBody(c.req.raw, 1024));
+  await countVisit(
+    c.env,
+    await readBody(c.req.raw, 1024),
+    normalizeClientIp(c.req.header('CF-Connecting-IP') ?? null),
+  );
   return privateResponse(new Response(null, { status: 204 }));
 });
 app.get('/api/auth/email-preview', (c) => readEmailPreview(c.req.raw, c.env));
@@ -218,19 +206,6 @@ app.all('/api/auth/*', () => fail('Route not found.', 404));
 // Resolve the account once. Email sessions must verify before accessing account data.
 app.use('/api/*', rateLimitPolicy('browserPreAuth'));
 const accountCookie = [accountSession, verifiedEmailSession] as const;
-function statsPeriod(value: string | undefined) {
-  const parsed = periodSchema.safeParse(value ?? '30');
-  if (!parsed.success) {
-    fail('Invalid report period.');
-  }
-  return parsed.data;
-}
-app.get('/api/stats/cloudflare', ...accountCookie, statsSession, async (c) =>
-  json(await readCloudflare(c.env, statsPeriod(c.req.query('days')))),
-);
-app.get('/api/stats', ...accountCookie, statsSession, async (c) =>
-  json(await readServiceStats(c.env, statsPeriod(c.req.query('days')))),
-);
 app.patch('/api/profile', ...accountCookie, rateLimitPolicy('browserWrite'), (c) =>
   profileRoute(c.req.raw, c.env, c.get('user')),
 );
@@ -265,7 +240,7 @@ app.post(
   ...accountCookie,
   rateLimitPolicy('emailAttachBurst'),
   recentAccountSession(),
-  (c) => startEmailAttachment(c.req.raw, c.env, c.get('user')),
+  (c) => startEmailAttachment(c.req.raw, c.env, c.get('user'), c.get('replayScope')),
 );
 app.delete(
   '/api/account/email',
@@ -275,11 +250,17 @@ app.delete(
   (c) => removeEmail(c.req.raw, c.env, c.get('user'), c.get('session')),
 );
 app.post(
+  '/api/account/email/change/pending',
+  ...accountCookie,
+  rateLimitPolicy('emailAttachBurst'),
+  (c) => inspectEmailChange(c.req.raw, c.env, c.get('session')),
+);
+app.post(
   '/api/account/email/change',
   ...accountCookie,
   rateLimitPolicy('emailAttachBurst'),
   recentAccountSession(),
-  (c) => startEmailChange(c.req.raw, c.env, c.get('user'), c.get('session')),
+  (c) => startEmailChange(c.req.raw, c.env, c.get('user'), c.get('session'), c.get('replayScope')),
 );
 app.post(
   '/api/account/telegram',
@@ -304,7 +285,7 @@ app.post(
   rateLimitPolicy('telegramLink'),
   async (c, next) => {
     if (!whatsappConfig(c.env)) {
-      fail('WhatsApp is not configured.', 503);
+      failCode('WHATSAPP_UNAVAILABLE', 503);
     }
     await next();
   },
@@ -328,7 +309,7 @@ app.post(
   rateLimitPolicy('telegramLink'),
   async (c, next) => {
     if (!discordConfig(c.env)) {
-      fail('Discord is not configured.', 503);
+      failCode('DISCORD_UNAVAILABLE', 503);
     }
     await next();
   },
@@ -392,6 +373,7 @@ app.delete('/api/events/:id', ...accountCookie, rateLimitPolicy('browserWrite'),
   deleteActivity(c.req.param('id'), c.req.query('version'), c.get('calendar')),
 );
 
+app.all('/api/stats/*', () => fail('Route not found.', 404));
 app.all('/api/*', ...accountCookie, () => fail('Route not found.', 404));
 app.all('/oauth/*', () => fail('Route not found.', 404));
 app.all('/.well-known/*', () => fail('Route not found.', 404));

@@ -21,10 +21,14 @@ const moduleCache = ts.createModuleResolutionCache(process.cwd(), (file) => file
 
 const SRC_ROOT = path.resolve('src');
 const ALLOWED_LAYERS: Readonly<Record<string, readonly string[]>> = {
-  client: ['client', 'shared', 'sw/browser'],
+  client: ['client', 'browser', 'shared', 'sw/browser'],
+  browser: ['browser', 'shared'],
+  site: ['site', 'browser', 'shared'],
+  'stats/client': ['stats/client', 'browser', 'shared'],
+  'stats/server': ['stats/server', 'server', 'shared'],
   server: ['server', 'shared'],
   shared: ['shared'],
-  'sw/browser': ['sw/browser', 'sw/shared', 'shared'],
+  'sw/browser': ['browser', 'sw/browser', 'sw/shared', 'shared'],
   'sw/worker': ['sw/worker', 'sw/shared', 'shared'],
   'sw/shared': ['sw/shared', 'shared'],
 };
@@ -44,8 +48,8 @@ function collectSourceFiles(directory: string): string[] {
 
 function layerOf(file: string): string {
   const parts = path.relative(SRC_ROOT, file).split(path.sep);
-  if (parts[0] === 'sw') {
-    return `sw/${parts[1]}`;
+  if (parts[0] === 'sw' || parts[0] === 'stats') {
+    return `${parts[0]}/${parts[1]}`;
   }
   return parts[0] || '';
 }

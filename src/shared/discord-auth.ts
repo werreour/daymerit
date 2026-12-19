@@ -1,3 +1,6 @@
+import { z } from 'zod';
+export const discordId = z.string().regex(/^[1-9]\d{15,19}$/);
+
 export function validDiscordUrl(raw: string) {
   let url: URL;
   try {
@@ -23,7 +26,7 @@ export function validDiscordUrl(raw: string) {
     params.get('prompt') === 'consent' &&
     params.get('redirect_uri') === `${location.origin}/api/auth/discord/callback` &&
     params.get('code_challenge_method') === 'S256' &&
-    /^[1-9]\d{15,19}$/.test(params.get('client_id') ?? '') &&
+    discordId.safeParse(params.get('client_id')).success &&
     ['state', 'code_challenge'].every((key) => /^[\w-]{43}$/.test(params.get(key) ?? ''))
   );
 }

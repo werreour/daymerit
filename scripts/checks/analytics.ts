@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { readCloudflare } from '../../src/server/use-cases/cloudflare.js';
+import { readCloudflare } from '../../src/stats/server/cloudflare.js';
 import { periodSchema } from '../../src/shared/stats.js';
 
 async function check() {

@@ -1,22 +1,24 @@
+import { MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 
 import { tapTransition } from '../styles/mixins/controls.js';
 
-export const row = css`
+export const rowClass = css`
   && {
     position: relative;
     isolation: isolate;
     display: flex;
     align-items: center;
     width: 100%;
-    gap: 8px;
+    gap: var(--space-2);
     min-height: 56px;
     padding: 10px 16px;
     border-radius: 0;
     text-align: left;
     background: transparent;
     color: var(--ink);
-    font-size: 15px;
+    font-size: var(--text-control);
     font-weight: 450;
     ${tapTransition}
     &:first-child {
@@ -74,14 +76,14 @@ export const trigger = css`
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-2-5);
     text-align: left;
     background: var(--dark-paper, #f6f9f4);
     color: var(--muted);
     padding: 11px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--line);
-    font-size: 13px;
+    font-size: var(--text-small);
     font-weight: 500;
     line-height: 1.35;
     overflow-wrap: anywhere;
@@ -93,7 +95,7 @@ export const trigger = css`
   strong {
     display: block;
     font-weight: 550;
-    font-size: 16px;
+    font-size: var(--text-body);
     color: var(--ink);
     margin-top: 3px;
   }
@@ -129,14 +131,14 @@ export const sheet = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--space-2-5);
   }
   h2 {
     margin: 0;
     line-height: 1.2;
     overflow-wrap: anywhere;
   }
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     width: 100%;
     padding-bottom: max(16px, env(safe-area-inset-bottom));
     header {
@@ -145,15 +147,15 @@ export const sheet = css`
   }
 `;
 
-export const search = css`
+export const Search = styled.input`
   flex: none;
   margin: 2px 18px 12px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-input);
   background: var(--soft);
   border: 1px solid var(--line);
-  min-height: 44px;
-  font-size: 16px;
+  min-height: var(--control-size);
+  font-size: var(--text-body);
   &::placeholder {
     color: var(--muted);
     opacity: 1;
@@ -167,7 +169,7 @@ export const search = css`
   }
 `;
 
-export const list = css`
+export const List = styled.div`
   position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -179,22 +181,22 @@ export const list = css`
     justify-content: space-between;
     width: 100%;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-input);
     padding: 12px;
     min-height: 46px;
     text-align: left;
     background: transparent;
     align-items: center;
-    gap: 8px;
-    font-size: 16px;
+    gap: var(--space-2);
+    font-size: var(--text-body);
     overflow-wrap: anywhere;
   }
   svg {
     flex: none;
   }
   button[aria-pressed='true'] {
-    background: var(--dark-accent-soft, #e6efd9);
-    color: var(--dark-positive, #36551c);
+    background: var(--action-bg);
+    color: var(--selected-text);
     font-weight: 600;
   }
   @media (hover: hover) {

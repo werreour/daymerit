@@ -1,6 +1,7 @@
+import { APP_ASSISTANTS } from '../../shared/app-routes.js';
 import { connectMedia, type ConnectVideoMedia } from '../../shared/connect-media.js';
 
-export type AssistantKind = 'web' | 'agents' | 'other';
+type AssistantKind = 'web' | 'agents' | 'other';
 
 export interface AgentConfig {
   readonly name: string;
@@ -15,7 +16,8 @@ export interface AgentConfig {
   readonly video?: ConnectVideoMedia;
 }
 
-export type AssistantId = 'chatgpt' | 'grok' | 'claude' | 'agents' | 'other';
+export type { AssistantId } from '../../shared/app-routes.js';
+import type { AssistantId } from '../../shared/app-routes.js';
 
 export const agents: Record<AssistantId, AgentConfig> = {
   chatgpt: {
@@ -72,6 +74,6 @@ export const agents: Record<AssistantId, AgentConfig> = {
   },
 };
 
-export const assistantIds: string[] = Object.keys(agents);
+export const assistantIds = APP_ASSISTANTS;
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

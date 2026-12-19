@@ -3,7 +3,7 @@ import { HttpError } from '../../../shared/errors.js';
 import { jsonUtf8Bytes, truncateUtf8, utf8Bytes } from '../../../shared/text.js';
 import type { ModelItem } from './ai-types.js';
 
-export { jsonUtf8Bytes, truncateUtf8, utf8Bytes };
+export { jsonUtf8Bytes, utf8Bytes };
 
 export class BotExecutionLimitError extends HttpError {
   constructor(message: string, status = 422) {
@@ -14,9 +14,9 @@ export class BotExecutionLimitError extends HttpError {
 
 export const WRITE_RECEIPT_BYTES = 4096;
 export const MAX_MODEL_OUTPUT_BYTES = 60_000;
-export const MAX_RUBRIC_TOOL_OUTPUT_BYTES = 64_000;
+
 export const MAX_FIND_EVENTS_OUTPUT_BYTES = 48_000;
-export const COMPACT_STATE_TARGET_BYTES = 64_000;
+const COMPACT_STATE_TARGET_BYTES = 64_000;
 export const MAX_TURN_STATE_BYTES = 150_000;
 export const MAX_SUMMARIZE_INPUT_BYTES = 24_000;
 
@@ -321,6 +321,26 @@ function isPlainHistoryMessage(item: ModelItem | undefined, role: 'user' | 'assi
   return Boolean(item && item.type === undefined && item.role === role);
 }
 
+// Keep all consecutive outputs at the end intact for the next model round.
+function compactPastReads(items: ModelItem[]) {
+  const callNames = new Map<string, string>();
+  for (const item of items) {
+    if (item.type === 'function_call' && item.call_id && item.name) {
+      callNames.set(item.call_id, item.name);
+    }
+  }
+  const end = items.findLastIndex((item) => item.type !== 'function_call_output');
+  for (const item of items.slice(0, end + 1)) {
+    if (item.type !== 'function_call_output' || !item.call_id) {
+      continue;
+    }
+    const name = callNames.get(item.call_id);
+    if (name && isReadOnlyTool(name)) {
+      item.output = compactOlderReadOutput(name, item.output);
+    }
+  }
+}
+
 export function compactTurnState(
   state: ModelItem[],
   {
@@ -333,33 +353,7 @@ export function compactTurnState(
     return [...state];
   }
   const items = state.map((item) => ({ ...item }));
-  const callNames = new Map<string, string>();
-  let lastOutputIndex = -1;
-  for (let index = 0; index < items.length; index++) {
-    const item = items[index];
-    if (item?.type === 'function_call' && item.call_id && item.name) {
-      callNames.set(item.call_id, item.name);
-    } else if (item?.type === 'function_call_output') {
-      lastOutputIndex = index;
-    }
-  }
-  let olderStop = items.length;
-  if (lastOutputIndex === items.length - 1) {
-    olderStop = lastOutputIndex;
-    while (olderStop > 0 && items[olderStop - 1]?.type === 'function_call_output') {
-      olderStop--;
-    }
-  }
-  for (let index = 0; index < olderStop; index++) {
-    const item = items[index];
-    const name =
-      item?.type === 'function_call_output' && item.call_id
-        ? callNames.get(item.call_id)
-        : undefined;
-    if (item && name && isReadOnlyTool(name)) {
-      item.output = compactOlderReadOutput(name, item.output);
-    }
-  }
+  compactPastReads(items);
   while (
     jsonUtf8Bytes(items) > maxBytes &&
     items.length >= 3 &&
@@ -373,6 +367,22 @@ export function compactTurnState(
     throw new BotExecutionLimitError('Turn context exceeded size limit.', 413);
   }
   return items;
+}
+
+function guideSummary(name: string, parsed: Record<string, unknown>) {
+  const rules: unknown[] = Array.isArray(parsed.rules) ? parsed.rules : [];
+  const ruleIds = rules
+    .slice(0, 50)
+    .map((entry) => asRecord(entry)?.id)
+    .filter((id): id is string => typeof id === 'string');
+  return {
+    type: 'tool',
+    name,
+    ok: true,
+    version: parsed.version,
+    ruleCount: typeof parsed.ruleCount === 'number' ? parsed.ruleCount : rules.length,
+    ...(Array.isArray(parsed.rules) ? { ruleIds } : {}),
+  };
 }
 
 function summarizeToolResult(name: string, raw: string | undefined): Record<string, unknown> {
@@ -416,20 +426,7 @@ function summarizeToolResult(name: string, raw: string | undefined): Record<stri
     return { type: 'tool', name, ok: true, deleted: compactEvent(parsed.deleted, 200) };
   }
   if (name === 'update_rubric' || name === 'read_rubric') {
-    const hasRules = Array.isArray(parsed.rules);
-    const rules = hasRules ? (parsed.rules as unknown[]) : [];
-    const ruleIds = rules
-      .slice(0, 50)
-      .map((entry) => asRecord(entry)?.id)
-      .filter((id): id is string => typeof id === 'string');
-    return {
-      type: 'tool',
-      name,
-      ok: true,
-      version: parsed.version,
-      ruleCount: typeof parsed.ruleCount === 'number' ? parsed.ruleCount : rules.length,
-      ...(hasRules ? { ruleIds } : {}),
-    };
+    return guideSummary(name, parsed);
   }
   if (name === 'period_stats') {
     return {

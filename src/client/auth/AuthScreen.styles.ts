@@ -1,25 +1,27 @@
+import { NARROW_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 
-export const connectionState = css`
+export const ConnectionState = styled.section`
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   background: var(--base);
   z-index: 5;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: clamp(24px, 8vh, 80px) 24px max(24px, env(safe-area-inset-bottom));
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     padding-top: 24px;
   }
 `;
 
-export const authCard = css`
+export const AuthCard = styled.div`
   width: min(360px, 100%);
   margin: 0 auto;
   text-align: left;
@@ -33,26 +35,26 @@ export const authCard = css`
 `;
 
 /* A single header anchors the sign-in composition. */
-export const authHeader = css`
+export const AuthToolbar = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: 32px;
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     margin-bottom: 24px;
   }
 `;
 
-export const authBrand = css`
+export const AuthBrand = styled.a`
   margin: 0;
 `;
 
-export const authHeaderActions = css`
+export const AuthHeaderActions = styled.div`
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   @media (max-width: 398px) {
     gap: 0;
@@ -68,9 +70,9 @@ export const authHeaderActions = css`
   }
 `;
 
-export const authTargetEmail = css`
+export const AuthTargetEmail = styled.p`
   margin: -14px 0 20px;
-  font-size: 14px;
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -81,35 +83,35 @@ export const authTargetEmail = css`
   }
 `;
 
-export const languageGlobe = css`
+export const LanguageGlobe = styled.svg`
   width: 17px;
   height: 17px;
   flex-shrink: 0;
 `;
 
-export const languageChevron = css`
+export const LanguageChevron = styled.svg`
   margin-left: auto;
   width: 13px;
   height: 13px;
 `;
 
-export const loginLanguage = css`
+export const LoginLanguage = styled.button`
   position: static;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--control-size);
   max-width: 100%;
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--dark-paper, #fafbf8);
+  border-radius: var(--radius-button);
+  background: var(--panel-bg);
   text-decoration: none;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 500;
   cursor: pointer;
 
@@ -123,11 +125,11 @@ export const registrationAgreement = css`
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
-  min-height: 44px;
+  gap: var(--space-3);
+  min-height: var(--control-size);
   margin: 0;
   padding: 12px 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 20px;
   color: var(--muted);
   cursor: pointer;
@@ -139,7 +141,7 @@ export const registrationAgreement = css`
     margin: 0;
     padding: 0;
     border: 1px solid var(--dark-border, var(--line));
-    border-radius: 9px;
+    border-radius: var(--radius-button);
     background: var(--surface);
     accent-color: var(--dark-positive, #49683e);
     cursor: pointer;
@@ -178,13 +180,13 @@ export const registrationAgreement = css`
   }
 `;
 
-export const authForm = css`
+export const AuthForm = styled.form`
   display: grid;
   width: 100%;
-  gap: 8px;
+  gap: var(--space-2);
 
   > label:not(.${registrationAgreement}) {
-    font-size: 14px;
+    font-size: var(--text-label);
     color: var(--muted);
 
     &:not(:first-child) {
@@ -202,7 +204,7 @@ export const authForm = css`
     min-height: 48px;
     padding: 10px 12px;
     border: 1px solid var(--dark-border, var(--line));
-    border-radius: 9px;
+    border-radius: var(--radius-button);
     background: var(--surface);
 
     &[hidden] {
@@ -215,7 +217,7 @@ export const authForm = css`
     background: var(--lime);
     color: var(--on-lime);
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius-button);
     min-height: 48px;
     margin-top: 12px;
     font-weight: 650;
@@ -234,9 +236,9 @@ export const authForm = css`
   }
 `;
 
-export const authHelp = css`
+export const AuthHelp = styled.p`
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
   color: var(--muted);
 `;
@@ -246,7 +248,7 @@ export const passwordHelp = css`
 
   &[data-strength='0'],
   &[data-strength='1'] {
-    color: var(--dark-negative, #a34632);
+    color: var(--danger-text);
   }
 
   &[data-strength='3'],
@@ -255,23 +257,23 @@ export const passwordHelp = css`
   }
 `;
 
-export const authActions = css`
+export const AuthActionRow = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  column-gap: 12px;
-  row-gap: 4px;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
   margin-top: 8px;
 `;
 
-export const authTextButton = css`
+export const AuthTextButton = styled.button`
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   padding: 8px 0;
-  min-height: 44px;
-  font-size: 14px;
+  min-height: var(--control-size);
+  font-size: var(--text-label);
   color: var(--positive);
   font-weight: 550;
 
@@ -281,14 +283,14 @@ export const authTextButton = css`
   }
 `;
 
-export const authDivider = css`
+export const AuthDivider = styled.div`
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   margin: 16px 0;
   border: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 20px;
 
   &::before,
@@ -303,16 +305,16 @@ export const authDivider = css`
     padding: 0;
   }
 
-  @media (max-width: 420px) {
+  @media ${NARROW_MEDIA} {
     margin: 20px 0;
   }
 `;
 
-export const messengers = css`
+export const Messengers = styled.div`
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-2-5);
 
   svg {
     flex: none;
@@ -322,7 +324,7 @@ export const messengers = css`
     flex-direction: column;
     gap: 5px;
     padding: 11px 2px;
-    font-size: 14px;
+    font-size: var(--text-label);
     line-height: 18px;
   }
 `;
@@ -336,10 +338,10 @@ export const authSecondary = css`
   min-height: 48px;
   padding: 10px 6px;
   border: 1px solid var(--dark-border, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-input);
   background: var(--surface);
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--text-control);
   font-weight: 550;
   line-height: 21px;
   overflow-wrap: anywhere;
@@ -368,7 +370,7 @@ export const authSecondary = css`
   }
 `;
 
-export const telegramLogin = css`
+export const TelegramLogin = styled.a`
   margin: 0;
   text-decoration: none;
 `;
@@ -396,33 +398,17 @@ export const authLegal = css`
   justify-content: center;
 `;
 
-export const authFeedback = css`
+export const AuthFeedback = styled.div`
   margin-top: 16px;
 
   p {
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--text-label);
     line-height: 1.5;
     margin: 0;
   }
 
   p[data-tone='error'] {
-    color: var(--dark-negative, #a34632);
+    color: var(--danger-text);
   }
-`;
-
-export const retryButton = css`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 10px 16px;
-  background: var(--lime);
-  color: var(--on-lime);
-  font-size: 14px;
-  font-weight: 650;
-  border: 0;
-  border-radius: 9px;
-  margin-top: 12px;
-  cursor: pointer;
 `;

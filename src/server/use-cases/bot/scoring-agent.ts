@@ -20,7 +20,12 @@ import {
 import { telegramTools } from './tool-definitions.js';
 import { actionCount, runTool } from './tool-execution.js';
 import { telegramErrorCode } from './telegram-client.js';
-import { checkpointTelegramDelivery, plainTelegramReply } from './telegram-reply.js';
+import {
+  checkpointDelivery,
+  replyProgress,
+  type ReplyProgress,
+} from '../messaging/reply-progress.js';
+import { plainTelegramReply } from './telegram-reply.js';
 import { recapContract, unpackRecap } from './statistics-reply.js';
 import { statisticsForReply, type Statistics } from './statistics-card.js';
 import {
@@ -65,16 +70,16 @@ const MAX_TOTAL_TOOL_CALLS = 16;
 export interface ChartDelivery {
   data: Statistics;
   reflection: string;
-  sentParts: number;
-  checkpoint: (count: number) => Promise<void>;
 }
 type SendReply = (
   reply: string,
   links: string[],
   language: string,
   chart?: ChartDelivery,
+  progress?: ReplyProgress,
 ) => Promise<void>;
 interface TelegramDelivery {
+  delivered?: () => void;
   channel?: 'whatsapp' | 'telegram' | 'discord';
   preferAccountLanguage?: boolean;
   start: () => void;
@@ -143,6 +148,7 @@ async function refuseOutOfScope(context: TurnContext, language: string): Promise
   const base = { id: context.id, state: [] as unknown[], reply: refused };
   await context.bot.saveState({ ...base, memorySaved: true });
   await context.send(refused, [], language);
+  context.telegram?.delivered?.();
   await context.bot.saveState({ ...base, delivered: true, memorySaved: true });
   return refused;
 }
@@ -374,7 +380,7 @@ async function notifyProgress(context: TurnContext, state: ModelItem[], text: st
     return;
   }
   last.output = updated;
-  await checkpointTelegramDelivery(() => context.bot.saveState({ id: context.id, state }));
+  await checkpointDelivery(() => context.bot.saveState({ id: context.id, state }));
 }
 
 function draftCorrection(context: TurnContext, state: ModelItem[], claims?: string[]) {
@@ -392,6 +398,60 @@ function draftCorrection(context: TurnContext, state: ModelItem[], claims?: stri
     return prompts.missingLookup();
   }
   return '';
+}
+
+async function requestStep(
+  context: TurnContext,
+  state: ModelItem[],
+  instructions: string,
+  correction: string,
+) {
+  const available = context.telegram ? telegramTools : tools;
+  const statistics = context.telegram && statisticsForReply(state);
+  const recap = statistics && recapContract(statistics.period);
+  // A statistics read is not a terminal action. The assistant may still
+  // need to complete another explicit request before composing the recap.
+  const response = await context.ai.respond(
+    {
+      instructions: (recap ? `${instructions}\n${prompts.recap()}` : instructions) + correction,
+      input: state,
+      ...(recap ? { text: { format: recap.format } } : {}),
+      ...(context.productHelp ? {} : { tools: available, parallel_tool_calls: false }),
+      max_output_tokens: 2000,
+    },
+    context.telegram && !recap ? 'messenger' : undefined,
+  );
+  return { response, statistics };
+}
+
+function checkStepBudget(priorRounds: number, state: ModelItem[], incomingCalls: ModelItem[]) {
+  const exceedsBudget =
+    priorRounds + 1 >= MAX_MODEL_STEPS ||
+    countToolCalls(state) + countToolCalls(incomingCalls) > MAX_TOTAL_TOOL_CALLS;
+  if (incomingCalls.length > 0 && exceedsBudget) {
+    throw new BotExecutionLimitError('The assistant did not finish this request.');
+  }
+}
+
+async function checkpointStep(
+  context: TurnContext,
+  state: ModelItem[],
+  step: Awaited<ReturnType<typeof requestStep>>,
+  incomingCalls: ModelItem[],
+) {
+  const { response, statistics } = step;
+  const pending = context.telegram ? writes(state).filter((write) => !write.confirmation) : [];
+  // A progress update may cover only the preceding receipt. Strip its
+  // metadata even if we drop the text, so the next tool can still run.
+  const preceding = pending.filter((write) => write.item === state.at(-1));
+  const confirmation = context.telegram ? takeConfirmation(incomingCalls, preceding) : '';
+  const result =
+    statistics && !incomingCalls.length
+      ? unpackRecap(response, statistics, context.language, pending)
+      : response;
+  appendBoundedState(state, result.output);
+  await context.bot.saveState({ id: context.id, state });
+  return { result, confirmation };
 }
 
 async function runModelSteps(
@@ -419,21 +479,8 @@ async function runModelSteps(
       appendBoundedState(state, []);
       await context.bot.saveState({ id: context.id, state });
     }
-    const available = context.telegram ? telegramTools : tools;
-    const statistics = context.telegram && statisticsForReply(state);
-    const recap = statistics && recapContract(statistics.period);
-    // A statistics read is not a terminal action. The assistant may still
-    // need to complete another explicit request before composing the recap.
-    const response = await context.ai.respond(
-      {
-        instructions: (recap ? `${instructions}\n${prompts.recap()}` : instructions) + correction,
-        input: state,
-        ...(recap ? { text: { format: recap.format } } : {}),
-        ...(context.productHelp ? {} : { tools: available, parallel_tool_calls: false }),
-        max_output_tokens: 2000,
-      },
-      context.telegram && !recap ? 'messenger' : undefined,
-    );
+    const draft = await requestStep(context, state, instructions, correction);
+    const { response } = draft;
     if (jsonUtf8Bytes(response.output) > MAX_MODEL_OUTPUT_BYTES) {
       throw Error('Model output is too large.');
     }
@@ -452,23 +499,8 @@ async function runModelSteps(
       correction = issue;
       continue;
     }
-    const exceedsBudget =
-      priorRounds + 1 >= MAX_MODEL_STEPS ||
-      countToolCalls(state) + countToolCalls(incomingCalls) > MAX_TOTAL_TOOL_CALLS;
-    if (incomingCalls.length > 0 && exceedsBudget) {
-      throw new BotExecutionLimitError('The assistant did not finish this request.');
-    }
-    const pending = context.telegram ? writes(state).filter((write) => !write.confirmation) : [];
-    // A progress update may cover only the preceding receipt. Strip its
-    // metadata even if we drop the text, so the next tool can still run.
-    const preceding = pending.filter((write) => write.item === state.at(-1));
-    const confirmation = context.telegram ? takeConfirmation(incomingCalls, preceding) : '';
-    const result =
-      statistics && !incomingCalls.length
-        ? unpackRecap(response, statistics, context.language, pending)
-        : response;
-    appendBoundedState(state, result.output);
-    await context.bot.saveState({ id: context.id, state });
+    checkStepBudget(priorRounds, state, incomingCalls);
+    const { result, confirmation } = await checkpointStep(context, state, draft, incomingCalls);
     if (incomingCalls.length === 0) {
       return outputText(result);
     }
@@ -531,28 +563,21 @@ async function deliverReply(
     context.telegram && typeof state.at(-1)?.telegramReflection === 'string'
       ? statisticsForReply(state)
       : undefined;
-  const receipt = state.findLast((item) => item.type === 'function_call_output');
-  if (statistics && receipt) {
-    const note = state.at(-1)?.telegramReflection;
-    const reflection = typeof note === 'string' && statistics.eventCount > 0 ? note : '';
-    await context.send(delivered.reply, links, context.language, {
-      data: statistics,
-      reflection,
-      sentParts: typeof receipt.telegramSentParts === 'number' ? receipt.telegramSentParts : 0,
-      async checkpoint(count) {
-        receipt.telegramSentParts = count;
-        await checkpointTelegramDelivery(() =>
-          context.bot.saveState({ id: context.id, state, reply: delivered.reply }),
-        );
-      },
-    });
-    if (reflection) {
-      delivered.reply += `\n\n${reflection}`;
-    }
-  } else {
-    await context.send(delivered.reply, links, context.language);
+  const note = state.at(-1)?.telegramReflection;
+  const reflection =
+    typeof note === 'string' && statistics && statistics.eventCount > 0 ? note : '';
+  const chart = statistics ? { data: statistics, reflection } : undefined;
+  const progress = context.telegram
+    ? replyProgress(state, () =>
+        context.bot.saveState({ id: context.id, state, reply: delivered.reply }),
+      )
+    : undefined;
+  await context.send(delivered.reply, links, context.language, chart, progress);
+  if (reflection) {
+    delivered.reply += `\n\n${reflection}`;
   }
   if (context.telegram) {
+    context.telegram.delivered?.();
     delivered.reply = [
       ...writes(state).map((write) => write.confirmation),
       plainTelegramReply(delivered.reply),
@@ -565,7 +590,7 @@ async function deliverReply(
       context.bot.saveState({ id: context.id, state, reply: delivered.reply, delivered: true });
     if (context.telegram) {
       // The final chunk and delivered flag share a single checkpoint.
-      await checkpointTelegramDelivery(save);
+      await checkpointDelivery(save);
     } else {
       await save();
     }
@@ -654,7 +679,9 @@ export async function processScoringMessage(
   const turn = opened.turn;
   context.language =
     supportedLanguageOrName(turn.routing?.language) ?? opened.profile?.language ?? 'en';
-  if (!turn.delivered) {
+  if (turn.delivered) {
+    context.telegram?.delivered?.();
+  } else {
     context.telegram?.start();
   }
   if (turn.delivered && turn.memory_saved) {

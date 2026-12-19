@@ -5,7 +5,17 @@ import { useMemo } from 'preact/hooks';
 import { getLanguage, t } from '../i18n/register.js';
 import { RouteLink } from '../ui/RouteLink.js';
 import { spotlightTarget } from './FirstDayGuide.styles.js';
-import * as styles from './MonthGrid.styles.js';
+import {
+  dateCell,
+  DateGrid,
+  dateNum,
+  DatePoints,
+  datePointsNegative,
+  dateSelected,
+  weekBookmark,
+  Weekday,
+  WeekRow,
+} from './MonthGrid.styles.js';
 import {
   calendarDate,
   iso,
@@ -36,14 +46,14 @@ function weekNumber(firstDate: Date): number {
   return Math.floor((+referenceDay - +firstDay) / (7 * oneDay)) + 1;
 }
 
-export function weekAnchor(firstDate: Date, monthStart: Date, routeAnchor: Date): Date {
+function weekAnchor(firstDate: Date, monthStart: Date, routeAnchor: Date): Date {
   if (firstDate <= routeAnchor && routeAnchor <= shift(firstDate, 6)) {
     return routeAnchor;
   }
   return firstDate < monthStart ? monthStart : firstDate;
 }
 
-export function monthWeeks(start: Date, end: Date): Date[] {
+function monthWeeks(start: Date, end: Date): Date[] {
   const weeks: Date[] = [];
   for (let firstDate = weekStart(start); firstDate <= end; firstDate = shift(firstDate, 7)) {
     weeks.push(firstDate);
@@ -112,16 +122,16 @@ const DateCell = memo(function DateCell({
     <RouteLink
       route={cellRoute}
       href={href}
-      className={cx(styles.dateCell, selected && styles.dateSelected)}
+      className={cx(dateCell, selected && dateSelected)}
       dataDate={dateKey}
       ariaLabel={ariaLabel}
       ariaCurrent={isToday ? 'date' : undefined}
     >
-      <span class={styles.dateNum}>{dayNum}</span>
+      <span class={dateNum}>{dayNum}</span>
       {total !== undefined && (
-        <span class={cx(styles.datePoints, total < 0 && styles.datePointsNegative, 'date-points')}>
+        <DatePoints class={cx(total < 0 && datePointsNegative, 'date-points')}>
           {signed(total)}
-        </span>
+        </DatePoints>
       )}
     </RouteLink>
   );
@@ -157,7 +167,7 @@ const WeekBookmark = memo(function WeekBookmark({
     <RouteLink
       route={weekRoute}
       href={href}
-      className={cx(styles.weekBookmark, 'week-bookmark', spotlight && spotlightTarget)}
+      className={cx(weekBookmark, 'week-bookmark', spotlight && spotlightTarget)}
       dataWeek={firstIso}
       ariaLabel={label}
       title={label}
@@ -217,17 +227,15 @@ export function MonthGrid({
 
   return (
     <div>
-      <div class={styles.dateGrid}>
+      <DateGrid>
         {weekdays.map((name, index) => (
-          <span key={index} class={styles.weekday}>
-            {name}
-          </span>
+          <Weekday key={index}>{name}</Weekday>
         ))}
-      </div>
+      </DateGrid>
       {weeks.map((week) => {
         const anchorIso = iso(weekAnchor(week.firstDate, monthStart, route.anchor));
         return (
-          <div key={week.firstIso} class={styles.weekRow}>
+          <WeekRow key={week.firstIso}>
             <WeekBookmark
               firstIso={week.firstIso}
               weekNum={week.weekNum}
@@ -237,7 +245,7 @@ export function MonthGrid({
               active={activeWeek === +week.firstDate}
               spotlight={spotlightWeekIso === week.firstIso}
             />
-            <div class={styles.dateGrid}>
+            <DateGrid>
               {week.days.map((day, offset) => {
                 if (!day) {
                   return <span key={offset} />;
@@ -257,8 +265,8 @@ export function MonthGrid({
                   />
                 );
               })}
-            </div>
-          </div>
+            </DateGrid>
+          </WeekRow>
         );
       })}
     </div>

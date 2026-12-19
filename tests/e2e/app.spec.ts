@@ -1,5 +1,7 @@
+import { infoHref } from './support/origins.js';
+import { deferred } from './support/api.js';
 import { SOURCE_URL } from '../../src/shared/config.js';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/origins.js';
 import { completeFirstDayTour, emailLink, signup } from './support/email-auth.js';
 import { z } from 'zod';
 test('email-first signup, Settings source link, logout and password recovery', async ({
@@ -13,7 +15,7 @@ test('email-first signup, Settings source link, logout and password recovery', a
   ).toHaveAttribute('href', SOURCE_URL);
   await expect(page.getByRole('link', { name: 'About Daymerit', exact: true })).toHaveAttribute(
     'href',
-    '/landing',
+    `${infoHref}/?lang=en&theme=system&from=app`,
   );
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('button', { name: 'Forgot password?', exact: true }).click();
@@ -256,4 +258,30 @@ test('scoring guide Markdown rejects executable links and isolates external navi
   await expect(safe).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.locator('.rubric-notes script')).toHaveCount(0);
   await expect(page.locator('.rubric-notes a[href^="javascript:"]')).toHaveCount(0);
+});
+
+test('slow profile loads show only the public mark and a stalled font cannot prevent reveal', async ({
+  page,
+}) => {
+  const profile = deferred();
+  await page.route('**/api/profile', async (route) => {
+    await profile.promise;
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) });
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const html = page.locator('html');
+  try {
+    await expect
+      .poll(() => html.evaluate((el) => getComputedStyle(el, '::after').opacity))
+      .toBe('1');
+    await expect(html).toHaveAttribute('data-booting', '');
+    await expect(page.locator('body')).toHaveCSS('visibility', 'hidden');
+  } finally {
+    profile.resolve();
+  }
+  await expect(html).not.toHaveAttribute('data-booting', '', { timeout: 3000 });
+  await expect(page.locator('#auth-email')).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { initializeTheme } from './theme.js';
+import { initializeTheme } from '../../browser/theme/theme.js';
 import { localDestination } from '../shared/cache-policy.js';
 import { recoverShell } from './reset-shell.js';
 import copy from '../../shared/i18n/bootstrap.json' with { type: 'json' };
@@ -51,6 +51,7 @@ async function update() {
   location.replace(next);
 }
 void update().catch(() => {
+  history.replaceState(null, '', location.pathname);
   if (message) {
     message.textContent = messages.updateFailed;
   }

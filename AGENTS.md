@@ -4,9 +4,11 @@ These instructions apply throughout this repository. Read the relevant [architec
 
 ## Project map
 
-- `src/client/`: Preact, Signals stores, typed API client, i18next catalogs, and colocated Linaria styles. The standalone landing page also uses page-scoped `src/client/landing/landing.css`.
+- `src/client/`: Preact, Signals stores, typed API client, i18next catalogs, and colocated Linaria styles.
+- `src/browser/` holds shared UI, language and theme code. `src/site/` builds the pre-rendered landing and English legal pages. The public Worker uses only static assets and the narrow metrics binding.
+- `src/stats/` has a separate owner dashboard, host-only session cookie and same-origin API on the same D1. Keep the analytics token there. Only the app registers a service worker.
 - `src/server/`: Hono HTTP handlers/middleware, application use cases, and account-scoped Drizzle models.
-- `src/server/routes.ts`: the single HTTP route map. Keep authentication, authorization, origin checks, and rate limits visible here.
+- `src/server/routes.ts`: the app HTTP route map. The dashboard routes live in `src/stats/server/routes.ts`. Keep authentication, authorization, origin checks, and rate limits visible here.
 - `src/shared/`: browser/server contracts and Zod validation. `src/sw/`: separate browser, worker, and shared service-worker modules.
 - `migrations/`: authoritative, ordered D1 schema history. `scripts/`: build, development, checks, and release tools.
 - `tests/`: isolated Vitest suites, Playwright flows, and a fake-service HTTP server. `docs/`: canonical Markdown; `docs-site/`: the static documentation renderer.
@@ -19,12 +21,16 @@ These instructions apply throughout this repository. Read the relevant [architec
 - Prefer existing framework/library capabilities over custom parsers and infrastructure. Keep the resolved layer boundaries and runtime-cycle checks passing.
 - Bind the account in trusted server code before calling models/tools. MCP and bot tools describe **what**, never **whose** data to access. Never accept model-selected account IDs.
 - Events are identified by `(user_id, id)`. Scope every read, mutation, cursor, revision, receipt, and export to the authenticated account.
-- Use Drizzle for ordinary queries; keep explicit SQL when atomic claims, fencing, batches, or query plans make it clearer. Preserve bounded indexed queries and keyset pagination; do not add offset/history scans.
+- Prefer named imports and colocated `@linaria/react` styled components for individual UI elements. Share repeated controls in `src/client/ui/`, visual tokens in theme CSS and responsive thresholds in `src/browser/styles/breakpoints.ts`. Reserve `css` for composition, global rules and selectors that cannot live on one element.
+- Prefer Drizzle’s typed schema and query builders for application reads and writes, including joins, subqueries, conditional updates, upserts, returning rows and D1 batches. When changing a query, replace handwritten SQL where Drizzle can preserve its semantics and cost. Use small parameterized `sql` fragments with schema references for unsupported expressions.
+- Keep a full handwritten statement only for a concrete requirement the builder cannot meet, and explain the reason beside it. Preserve account scoping, atomic claims, fencing, batch order, bounded indexed access and keyset pagination. Check generated SQL and query plans on sensitive paths. Avoid extra round trips, offset pagination and history scans. Keep migrations and trigger definitions in SQL.
 - Design every production deployment for zero downtime. Keep the site, APIs, bots, webhooks, queues and scheduled jobs available through checks, migrations and rollout. Never put the service into maintenance mode for a deployment.
 - Keep old and new Workers, cached clients and in-flight work compatible at every step. Deploy compatible readers and queue consumers before changing writers and producers. Preserve retries and idempotency. Split incompatible changes across multiple deployments, removing old formats only after old clients, messages and retries can no longer use them.
 - Add forward migrations. Never edit applied migrations. Rehearse upgrades with synthetic fixtures, including old and new code operating across each migration. Verify recovery readiness before dispatch.
 - Keep public application CSS inline at build time. The app service worker hard-caches only public shell/assets; APIs, auth, OAuth, MCP, and webhook responses stay network-only.
 - A release generation changes through the existing fingerprint/reset flow. Do not revalidate cached HTML or scripts on every navigation.
+
+For a custom installation, review `src/site/terms.html` and `src/site/privacy.html` before launch and whenever registration, the service operator, data processors or support channels change. Adapt both pages to the actual service.
 
 ## Verification
 

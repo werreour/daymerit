@@ -66,7 +66,7 @@ export async function rejectMismatchedAccount(
   if (expected !== undefined && expected !== (typeof current === 'string' ? current : current.id)) {
     await route.fulfill({
       status: 409,
-      json: { error: 'Calendar changed. Refresh and try again.' },
+      json: { error: 'Calendar changed. Refresh and try again.', code: 'CALENDAR_CHANGED' },
     });
     return true;
   }

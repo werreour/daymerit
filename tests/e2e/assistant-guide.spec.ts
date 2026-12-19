@@ -1,12 +1,21 @@
 import { test, expect } from '@playwright/test';
 import { z } from 'zod';
+import { makeProfile, mockBaseRoutes } from './support/api.js';
 import { signup } from './support/email-auth.js';
 
 test('assistant tabs preserve the open step, keyboard navigation, and walkthrough player', async ({
   page,
   isMobile,
 }) => {
-  await page.goto('/connect');
+  let profile = makeProfile({ id: 'guide' });
+  await mockBaseRoutes(page, () => profile, {
+    onPatchProfile: async (route) => {
+      const { language } = z.object({ language: z.string() }).parse(route.request().postDataJSON());
+      profile = { ...profile, language };
+      await route.fulfill({ json: profile });
+    },
+  });
+  await page.goto('/connections/mcp');
   const chatgpt = page.getByRole('tab', { name: 'ChatGPT', exact: true });
   await expect(chatgpt).toHaveAttribute('aria-selected', 'true');
 
@@ -99,7 +108,7 @@ test('assistant tabs preserve the open step, keyboard navigation, and walkthroug
   const grok = page.getByRole('tab', { name: 'Grok', exact: true });
   await expect(grok).toHaveAttribute('aria-selected', 'true');
   await expect(grok).toBeFocused();
-  await expect(page).toHaveURL(/agent=grok/);
+  await expect(page).toHaveURL(/\/connections\/mcp\/grok/);
   await expect(steps.nth(1)).toHaveAttribute('open', '');
   await expect(page.locator('.assistant-open')).toHaveAttribute(
     'href',
@@ -110,13 +119,13 @@ test('assistant tabs preserve the open step, keyboard navigation, and walkthroug
   await page.keyboard.press('ArrowRight');
   const claude = page.getByRole('tab', { name: 'Claude', exact: true });
   await expect(claude).toBeFocused();
-  await expect(page).toHaveURL(/agent=claude/);
+  await expect(page).toHaveURL(/\/connections\/mcp\/claude/);
   await expect(player).toBeVisible();
 
   await page.keyboard.press('ArrowRight');
   const agentsTab = page.getByRole('tab', { name: 'Agents', exact: true });
   await expect(agentsTab).toBeFocused();
-  await expect(page).toHaveURL(/agent=agents/);
+  await expect(page).toHaveURL(/\/connections\/mcp\/agents/);
   await expect(player).toHaveCount(0);
   await steps.nth(0).locator('summary').click();
   await expect(page.getByText(/Codex, Antigravity \(AGY\), Claude Code/i)).toBeVisible();
@@ -137,7 +146,7 @@ test('assistant tabs preserve the open step, keyboard navigation, and walkthroug
   await page.keyboard.press('End');
   const otherTab = page.getByRole('tab', { name: 'Other', exact: true });
   await expect(otherTab).toBeFocused();
-  await expect(page).toHaveURL(/agent=other/);
+  await expect(page).toHaveURL(/\/connections\/mcp\/other/);
   await expect(player).toHaveCount(0);
   await steps.nth(1).locator('summary').click();
   await expect(page.getByText('Streamable HTTP (Remote MCP)')).toBeVisible();
@@ -152,14 +161,14 @@ test('assistant tabs preserve the open step, keyboard navigation, and walkthroug
     'true',
   );
   await picker.getByRole('radio', { name: 'Español' }).click();
-  await expect(page.locator('h1')).toHaveText('Conecta tu asistente');
+  await expect(page.locator('#assistant-screen h1')).toHaveText('Conecta tu asistente');
   await expect(page.getByRole('tab', { name: 'Agentes', exact: true })).toBeVisible();
   const spanishOtherTab = page.getByRole('tab', { name: 'Otros', exact: true });
   await expect(spanishOtherTab).toBeVisible();
 
   await expect
     .poll(async () => {
-      return await page.locator('[role="tablist"]').evaluate((tablist) => {
+      return await page.locator('#assistant-screen [role="tablist"]').evaluate((tablist) => {
         const active = tablist.querySelector<HTMLElement>('[aria-selected="true"]');
         if (!active) {
           return 999;
@@ -176,7 +185,7 @@ test('assistant tabs preserve the open step, keyboard navigation, and walkthroug
     .toBeLessThanOrEqual(2);
 
   await page.reload();
-  await expect(page.locator('h1')).toHaveText('Conecta tu asistente');
+  await expect(page.locator('#assistant-screen h1')).toHaveText('Conecta tu asistente');
   await expect(page.getByRole('tab', { name: 'Otros', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -202,7 +211,8 @@ test('walkthrough player falls back to muted playback when unmuted autoplay is r
     };
   });
 
-  await page.goto('/connect');
+  await mockBaseRoutes(page, () => makeProfile({ id: 'guide' }));
+  await page.goto('/connections/mcp');
   const player = page.locator('[data-walkthrough-player="true"]');
   await player.getByRole('button', { name: /Watch walkthrough/i }).click();
   await expect(player.getByRole('button', { name: 'Pause video' })).toBeVisible();
@@ -220,7 +230,8 @@ test('walkthrough player shows status fallback UI when video download fails', as
     route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' }),
   );
 
-  await page.goto('/connect');
+  await mockBaseRoutes(page, () => makeProfile({ id: 'guide' }));
+  await page.goto('/connections/mcp');
   const player = page.locator('[data-walkthrough-player="true"]');
   const fallback = player.getByRole('status');
   await expect(fallback).toHaveCount(1);
@@ -260,7 +271,8 @@ test('switching tabs mid-download does not leak playback into the next tab', asy
     chatgptDownloadFulfilled();
   });
 
-  await page.goto('/connect');
+  await mockBaseRoutes(page, () => makeProfile({ id: 'guide' }));
+  await page.goto('/connections/mcp');
   const player = page.locator('[data-walkthrough-player="true"]');
   await player.getByRole('button', { name: /Watch walkthrough/i }).click();
   await chatgptRequested;
@@ -268,7 +280,7 @@ test('switching tabs mid-download does not leak playback into the next tab', asy
 
   // Switch to Grok while ChatGPT's MP4 download is still in flight.
   await page.getByRole('tab', { name: 'Grok', exact: true }).click();
-  await expect(page).toHaveURL(/agent=grok/);
+  await expect(page).toHaveURL(/\/connections\/mcp\/grok/);
   await expect(player.getByRole('button', { name: /Watch walkthrough/i })).toBeVisible();
 
   // Complete the stale ChatGPT download and confirm Grok remains idle and untouched.
@@ -322,7 +334,8 @@ test('stale download completing while another tab plays preserves currentTime an
     chatgptDownloadFulfilled();
   });
 
-  await page.goto('/connect');
+  await mockBaseRoutes(page, () => makeProfile({ id: 'guide' }));
+  await page.goto('/connections/mcp');
   const player = page.locator('[data-walkthrough-player="true"]');
   await player.getByRole('button', { name: /Watch walkthrough/i }).click();
   await chatgptRequested;
@@ -389,7 +402,8 @@ test('returning to a tab whose download is still in flight plays cleanly without
     await route.fulfill({ response });
   });
 
-  await page.goto('/connect');
+  await mockBaseRoutes(page, () => makeProfile({ id: 'guide' }));
+  await page.goto('/connections/mcp');
   const player = page.locator('[data-walkthrough-player="true"]');
   await player.getByRole('button', { name: /Watch walkthrough/i }).click();
   await chatgptRequested;
@@ -463,4 +477,31 @@ test('in-app connect guide language failure reverts language and shows an error'
   await expect(page.locator('#assistant-screen h1')).toHaveText('Connect your assistant');
   const storedLang = await page.evaluate(() => window.localStorage.getItem('ritm-language'));
   expect(storedLang).toBe('en');
+});
+
+test('a direct assistant link waits for sign-in and survives warm navigation until sign-out', async ({
+  page,
+  request,
+}) => {
+  const seed = await request.post('/__fixtures/recovery', {
+    headers: { 'x-preview-fixture': 'verified' },
+  });
+  expect(seed.ok()).toBe(true);
+  await page.goto('/connections/mcp/claude');
+  await expect(page.locator('#assistant-screen')).toBeHidden();
+  await page.locator('#auth-email').fill(await seed.text());
+  await page.locator('#auth-password').fill('Daymerit-preview-123');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const claude = page.getByRole('tab', { name: 'Claude', exact: true });
+  await expect(claude).toHaveAttribute('aria-selected', 'true');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const warm = await page.reload();
+  expect(warm?.fromServiceWorker()).toBe(true);
+  await expect(claude).toHaveAttribute('aria-selected', 'true');
+  await page.goto('/settings');
+  await page.locator('#sign-out').click();
+  await expect(page.locator('#auth-email')).toBeVisible();
+  await page.goto('/connections/mcp/claude');
+  await expect(page.locator('#auth-email')).toBeVisible();
+  await expect(claude).toHaveCount(0);
 });

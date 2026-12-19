@@ -1,9 +1,8 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { encodeCursor, decodeCursor, MAX_CURSOR_LENGTH } from './cursor.js';
 
 export const CONNECTIONS_PAGE_DEFAULT_LIMIT = 100;
-export const CONNECTIONS_PAGE_MAX_LIMIT = 100;
-export const MAX_CONNECTION_CURSOR_LENGTH = MAX_CURSOR_LENGTH;
+const CONNECTIONS_PAGE_MAX_LIMIT = 100;
 
 const wireConnectionCursorSchema = z.strictObject({
   c: z.int().nonnegative(),
@@ -25,13 +24,13 @@ export function decodeConnectionCursor(value: string): ConnectionCursorKey | nul
   return payload ? { created_at: payload.c, id: payload.i } : null;
 }
 
-export const connectionCursorSchema = z
+const connectionCursorSchema = z
   .string()
   .min(1)
-  .max(MAX_CONNECTION_CURSOR_LENGTH)
+  .max(MAX_CURSOR_LENGTH)
   .refine((value) => decodeConnectionCursor(value) !== null, { message: 'Invalid cursor.' });
 
-export const connectionItemSchema = z.object({
+const connectionItemSchema = z.object({
   id: z.string(),
   name: z.string(),
   scope: z.string(),
@@ -50,4 +49,3 @@ export const connectionsQuerySchema = z.strictObject({
 
 export type ConnectionItem = z.infer<typeof connectionItemSchema>;
 export type ConnectionsPage = z.infer<typeof connectionsPageSchema>;
-export type ConnectionsListQuery = z.infer<typeof connectionsQuerySchema>;

@@ -15,3 +15,15 @@ await warmStatisticsRenderer(
 
 export { DiscordGateway } from './discord-gateway.js';
 export { default } from './worker-handlers.js';
+
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import type { SiteMetric, SiteMetrics } from '../shared/site-metrics.js';
+import type { Env } from './core/types.js';
+import { recordSiteMetric } from './http/arrivals.js';
+
+// The site service binding exposes only aggregate collection, never the app's fetch handler.
+export class PublicMetrics extends WorkerEntrypoint<Env> implements SiteMetrics {
+  record(ip: string | null, metric: SiteMetric) {
+    return recordSiteMetric(this.env, ip, metric);
+  }
+}

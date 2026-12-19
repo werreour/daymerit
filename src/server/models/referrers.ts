@@ -1,8 +1,9 @@
-import { sql } from 'drizzle-orm';
+import { and, count, eq, exists, notInArray, sql } from 'drizzle-orm';
 import { getDomain, parse } from 'tldts';
 import { z } from 'zod';
 import type { Env } from '../core/types.js';
-import { prepareSql } from './orm/client.js';
+import { dailyReferrers as referrals } from './orm/schema.js';
+import { database } from './orm/client.js';
 
 const referrer = z.string().max(4096).pipe(z.httpUrl());
 export function sourceDomain(header: string | null, hostname: string) {
@@ -26,16 +27,28 @@ export function sourceDomain(header: string | null, hostname: string) {
 
 export async function countReferrer(env: Env, source: string) {
   // Bound distinct untrusted keys while preserving the denominator for every day.
-  await prepareSql(
-    env,
-    sql`
-    INSERT INTO daily_referrers(day,source,hits)
-    VALUES(CURRENT_DATE, CASE
-      WHEN ${source} IN ('Internal','Direct / unknown')
-        OR EXISTS(SELECT 1 FROM daily_referrers WHERE day=CURRENT_DATE AND source=${source})
-        OR (SELECT count(*) FROM daily_referrers WHERE day=CURRENT_DATE AND source NOT IN ('Internal','Direct / unknown','Other')) < 100
-      THEN ${source} ELSE 'Other' END, 1)
-    ON CONFLICT(day,source) DO UPDATE SET hits=hits+1
-  `,
-  ).run();
+  const db = database(env);
+  const today = eq(referrals.day, sql`CURRENT_DATE`);
+  const known = exists(
+    db
+      .select({ one: sql`1` })
+      .from(referrals)
+      .where(and(today, eq(referrals.source, source))),
+  );
+  const distinct = db
+    .select({ total: count() })
+    .from(referrals)
+    .where(and(today, notInArray(referrals.source, ['Internal', 'Direct / unknown', 'Other'])));
+  const label =
+    source === 'Internal' || source === 'Direct / unknown'
+      ? source
+      : sql`CASE WHEN ${known} OR ${distinct}<100 THEN ${source} ELSE 'Other' END`;
+  await db
+    .insert(referrals)
+    .values({ source: label, hits: 1 })
+    .onConflictDoUpdate({
+      target: [referrals.day, referrals.source],
+      set: { hits: sql`${referrals.hits}+1` },
+    })
+    .run();
 }

@@ -2,7 +2,7 @@ import { css } from '@linaria/core';
 
 /* Stored Markdown shares the guide's calm, compact typography. */
 export const markdown = css`
-  font-size: 14px;
+  font-size: var(--text-label);
   line-height: 1.65;
   overflow-wrap: anywhere;
 
@@ -26,7 +26,7 @@ export const markdown = css`
   h4,
   h5,
   h6 {
-    font-size: 15px;
+    font-size: var(--text-control);
     line-height: 1.4;
     letter-spacing: -0.02em;
     color: var(--ink);
@@ -62,9 +62,9 @@ export const markdown = css`
   pre {
     overflow: auto;
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--radius-small);
     background: var(--paper);
-    font-size: 12px;
+    font-size: var(--text-caption);
   }
 
   code {
@@ -80,7 +80,7 @@ export const markdown = css`
   }
 
   a {
-    color: var(--dark-positive, #355a23);
+    color: var(--action-text);
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -97,7 +97,7 @@ export const markdown = css`
     border-collapse: collapse;
     max-width: 100%;
     margin: 12px 0;
-    font-size: 12px;
+    font-size: var(--text-caption);
   }
 
   th,

@@ -1,17 +1,5 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { insertWhen } from './orm/insert-when.js';
+import { and, desc, eq, exists, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import {
   CONNECTIONS_PAGE_DEFAULT_LIMIT,
   encodeConnectionCursor,
@@ -31,26 +19,16 @@ import {
 import { randomSecret } from '../core/passwords.js';
 import type { Env } from '../core/types.js';
 
-export const ACCESS_TOKEN_SECONDS = 3600;
-export const REFRESH_TOKEN_SECONDS = 30 * 86400;
+const ACCESS_TOKEN_SECONDS = 3600;
+const REFRESH_TOKEN_SECONDS = 30 * 86400;
 export const AUTH_CODE_SECONDS = 300;
-export const OAUTH_CLEANUP_BATCH = 100;
-export const OAUTH_CLEANUP_PROBABILITY = 0.1;
-
-type CleanupSampler = () => boolean;
-
-const defaultCleanupSampler: CleanupSampler = () => Math.random() < OAUTH_CLEANUP_PROBABILITY;
-let cleanupSampler: CleanupSampler = defaultCleanupSampler;
-
-export function setOAuthCleanupSamplerForTest(sampler: CleanupSampler | null): void {
-  cleanupSampler = sampler ?? defaultCleanupSampler;
-}
-
 export type OAuthClientRow = Pick<
   typeof oauthClients.$inferSelect,
   'id' | 'name' | 'redirect_uris'
 >;
-export type OAuthAccessRow = Pick<typeof oauthGrants.$inferSelect, 'user_id' | 'scope'>;
+export type OAuthAccessRow = Pick<typeof oauthGrants.$inferSelect, 'user_id' | 'scope'> & {
+  replayScope: string | null;
+};
 export type OAuthCodeRow = typeof oauthCodes.$inferSelect;
 export type OAuthRefreshTokenRow = Pick<
   typeof oauthTokens.$inferSelect,
@@ -74,11 +52,16 @@ function insertTokenIfClaimed(
 ): D1PreparedStatement {
   return prepareSql(
     env,
-    sql`
-      INSERT INTO oauth_tokens (hash, grant_id, kind, expires_at)
-      SELECT ${tokenHash}, ${grantId}, ${kind}, ${expiresAt}
-      WHERE changes() > 0
-    `,
+    insertWhen(
+      oauthTokens,
+      {
+        hash: tokenHash,
+        grant_id: grantId,
+        kind,
+        expires_at: expiresAt,
+      },
+      sql`changes()>0`,
+    ),
   );
 }
 
@@ -117,7 +100,11 @@ export async function findAccessTokenGrant(
   resource: string,
 ): Promise<OAuthAccessRow | null> {
   const grant = await database(env)
-    .select({ user_id: oauthGrants.user_id, scope: oauthGrants.scope })
+    .select({
+      user_id: oauthGrants.user_id,
+      scope: oauthGrants.scope,
+      replayScope: users.replay_scope,
+    })
     .from(oauthTokens)
     .innerJoin(oauthGrants, eq(oauthGrants.id, oauthTokens.grant_id))
     .innerJoin(users, eq(users.id, oauthGrants.user_id))
@@ -220,39 +207,6 @@ export async function findRefreshToken(
   return token ?? null;
 }
 
-// Synchronous builders using covering expiry indexes + rowid deletes.
-export function buildPruneExpiredOAuthQueries(db: ReturnType<typeof database>, now: number) {
-  const expiredTokens = db
-    .select({ rowid: sql`rowid` })
-    .from(oauthTokens)
-    .where(lte(oauthTokens.expires_at, now))
-    .orderBy(asc(oauthTokens.expires_at))
-    .limit(OAUTH_CLEANUP_BATCH);
-  const expiredCodes = db
-    .select({ rowid: sql`rowid` })
-    .from(oauthCodes)
-    .where(lte(oauthCodes.expires_at, now))
-    .orderBy(asc(oauthCodes.expires_at))
-    .limit(OAUTH_CLEANUP_BATCH);
-  return [
-    db.delete(oauthTokens).where(inArray(sql`rowid`, expiredTokens)),
-    db.delete(oauthCodes).where(inArray(sql`rowid`, expiredCodes)),
-  ] as const;
-}
-
-async function tryPruneExpiredOAuthRecords(env: Env, now: number): Promise<void> {
-  if (!cleanupSampler()) {
-    return;
-  }
-  try {
-    const db = database(env);
-    await db.batch([...buildPruneExpiredOAuthQueries(db, now)]);
-  } catch {
-    // Claim and token minting already committed; cleanup failure must not strand the client.
-    console.error('Expired OAuth cleanup failed');
-  }
-}
-
 // Claim and issuance share one D1 transaction. changes() carries the claim's
 // success through each conditional insert; losing requests cannot mint tokens.
 async function issueTokenPair(
@@ -269,13 +223,13 @@ async function issueTokenPair(
   const results = await env.DB.batch([
     claim,
     ...afterClaim,
-    insertTokenIfClaimed(env, accessHash, grantId, 'access', now + ACCESS_TOKEN_SECONDS),
-    insertTokenIfClaimed(env, refreshHash, grantId, 'refresh', now + REFRESH_TOKEN_SECONDS),
+    insertTokenIfClaimed(env, accessHash, grantId, 'access', now + ACCESS_TOKEN_SECONDS * 1000),
+    insertTokenIfClaimed(env, refreshHash, grantId, 'refresh', now + REFRESH_TOKEN_SECONDS * 1000),
   ]);
   if (!results[0]?.results.length) {
     return null;
   }
-  await tryPruneExpiredOAuthRecords(env, now);
+
   return {
     access_token: access,
     token_type: 'Bearer',
@@ -313,11 +267,18 @@ export async function exchangeCodeForTokens(
   );
   const createGrant = prepareSql(
     env,
-    sql`
-      INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at)
-      SELECT ${grantId}, ${code.user_id}, ${code.client_id}, ${code.scope}, ${code.resource}, ${now}
-      WHERE changes() > 0
-    `,
+    insertWhen(
+      oauthGrants,
+      {
+        id: grantId,
+        user_id: code.user_id,
+        client_id: code.client_id,
+        scope: code.scope,
+        resource: code.resource,
+        created_at: now,
+      },
+      sql`changes()>0`,
+    ),
   );
   return issueTokenPair(env, grantId, now, claim, [createGrant]);
 }
@@ -380,7 +341,10 @@ export async function listAccountConnections(
   const connections = rows.slice(0, limit);
   const last = connections.at(-1);
   return {
-    connections,
+    connections: connections.map((row) => ({
+      ...row,
+      created_at: Math.floor(row.created_at / 1000),
+    })),
     nextCursor: rows.length > limit && last ? encodeConnectionCursor(last) : null,
   };
 }

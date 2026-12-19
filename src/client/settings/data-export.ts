@@ -1,4 +1,4 @@
-import { SUPPORT_EMAIL } from '../site.js';
+import { SUPPORT_EMAIL } from '../../browser/site.js';
 import { DEFAULT_TARGET } from '../../shared/targets.js';
 import { CALENDAR_PAGE_MAX_LIMIT, eventsPageSchema } from '../../shared/calendar-api.js';
 import type { Guide } from '../../shared/schemas.js';

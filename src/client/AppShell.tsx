@@ -1,9 +1,9 @@
+import { EmailChangeRecovery } from './auth/EmailChangeRecovery.js';
 import { ApprovalDialog } from './auth/ApprovalDialog.js';
-import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { errorMessage } from './api/transport.js';
 import { AssistantGuide } from './assistant/guide.js';
-import { assistantScreen } from './assistant/guide.styles.js';
+import { AssistantLayout } from './assistant/guide.styles.js';
 import { MessengersConnectPage } from './assistant/MessengersConnectPage.js';
 import { SiriConnectPage } from './assistant/SiriConnectPage.js';
 import { AuthScreen } from './auth/AuthScreen.js';
@@ -13,7 +13,7 @@ import { CalendarScreen } from './calendar/CalendarScreen.js';
 import type { ConnectChannel } from './calendar/model.js';
 import { MonthPickerDialog } from './calendar/MonthPickerDialog.js';
 import { SidePanel } from './calendar/SidePanel.js';
-import { warmFormatters } from './i18n/formatters.js';
+import { warmFormatters } from '../browser/i18n/formatters.js';
 import { getLanguage, getLocale, syncDocumentLanguage } from './i18n/register.js';
 import { useLanguagePersistence } from './i18n/useLanguagePersistence.js';
 import { ConnectionsDialog } from './settings/ConnectionsDialog.js';
@@ -95,6 +95,13 @@ function ConnectChannelView({
     ...(navState.route.monthAnchor ? { monthAnchor: navState.route.monthAnchor } : {}),
     screen: 'connect' as const,
   };
+  const controls = {
+    onSelectLanguage,
+    languageSaving,
+    errorText: pageError,
+    backLabel,
+    onBack: navigationStore.leaveConnectGuide,
+  };
   if (channel === 'messengers') {
     return (
       <MessengersConnectPage
@@ -103,11 +110,7 @@ function ConnectChannelView({
         onProfileChange={sessionStore.setProfile}
         onError={onError}
         onClearError={onClearError}
-        onSelectLanguage={onSelectLanguage}
-        languageSaving={languageSaving}
-        errorText={pageError}
-        backLabel={backLabel}
-        onBack={navigationStore.leaveConnectGuide}
+        controls={controls}
       />
     );
   }
@@ -123,11 +126,7 @@ function ConnectChannelView({
         onProfileChange={sessionStore.setProfile}
         onError={onError}
         onClearError={onClearError}
-        onSelectLanguage={onSelectLanguage}
-        languageSaving={languageSaving}
-        errorText={pageError}
-        backLabel={backLabel}
-        onBack={navigationStore.leaveConnectGuide}
+        controls={controls}
       />
     );
   }
@@ -137,11 +136,7 @@ function ConnectChannelView({
       onSelect={(assistant) =>
         navigationStore.navigate({ ...baseRoute, channel: 'mcp', assistant }, { replace: true })
       }
-      onSelectLanguage={onSelectLanguage}
-      languageSaving={languageSaving}
-      languageError={pageError}
-      onBack={navigationStore.leaveConnectGuide}
-      backLabel={backLabel}
+      controls={controls}
       connectedApps={
         <SettingsMcpSection
           key={accountId ?? 'signed-out'}
@@ -194,11 +189,11 @@ function AssistantScreenContent() {
   }, []);
 
   return (
-    <section
+    <AssistantLayout
       ref={sectionRef}
       data-snapshot-entry={snapshotEntry.current || undefined}
       id="assistant-screen"
-      class={cx(assistantScreen, 'assistant-screen')}
+      class="assistant-screen"
     >
       <ConnectChannelView
         channel={channel}
@@ -212,14 +207,14 @@ function AssistantScreenContent() {
         onError={showPageError}
         onClearError={clearPageError}
       />
-    </section>
+    </AssistantLayout>
   );
 }
 
 function AssistantScreen() {
   const isGuide = navigationStore.isGuide.value;
   if (!isGuide) {
-    return <section id="assistant-screen" class={cx(assistantScreen, 'assistant-screen')} hidden />;
+    return <AssistantLayout id="assistant-screen" class="assistant-screen" hidden />;
   }
   return <AssistantScreenContent />;
 }
@@ -237,6 +232,7 @@ export function AppShell() {
       <ConnectionsDialog />
       <SettingsDialog />
       <OAuthConsentDialog />
+      <EmailChangeRecovery />
       <ApprovalDialog />
     </ProfileTheme>
   );

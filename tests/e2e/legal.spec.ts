@@ -1,9 +1,9 @@
-import { SUPPORT_EMAIL } from '../../src/client/site.js';
-import { test, expect } from '@playwright/test';
+import { INFO } from './support/origins.js';
+import { SUPPORT_EMAIL } from '../../src/browser/site.js';
+import { test, expect } from './support/origins.js';
 
-test('public notices are accessible before sign-in and cached for offline reading', async ({
+test('public notices are accessible before sign-in and independent of the application cache', async ({
   page,
-  context,
 }, testInfo) => {
   await page.goto('/');
   await page.evaluate(async () => {
@@ -55,10 +55,9 @@ test('public notices are accessible before sign-in and cached for offline readin
     await Promise.all(main.getAnimations().map((animation) => animation.finished));
   });
   await page.screenshot({ path: `output/ui-review/legal-privacy-${testInfo.project.name}.png` });
-  await context.setOffline(true);
-  expect((await page.reload())?.fromServiceWorker()).toBe(true);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy notice');
-  await context.setOffline(false);
+  expect(new URL(page.url()).origin).toBe(INFO);
+  expect((await page.reload())?.fromServiceWorker()).toBe(false);
+  expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of use');
   await page.goBack();
@@ -70,7 +69,7 @@ test('signed-in Settings links to the same public terms', async ({ page }) => {
   await page.goto('/?month=2026-12');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('.settings-legal').getByRole('link', { name: 'Terms of use' }).click();
-  await expect(page).toHaveURL(/\/terms$/);
+  await expect(page).toHaveURL(/\/terms\?theme=(system|dark|light)$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of use');
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
@@ -136,28 +135,50 @@ test('registration requires an unchecked agreement without changing existing sig
 });
 
 for (const path of ['/privacy', '/terms']) {
-  test(`worker replacement updates an open cached ${path} notice`, async ({ page }) => {
-    await page.goto('/terms');
-    await page.evaluate(async (path) => {
-      const cache = await caches.open('daymerit-shell-prior');
-      await cache.put(
-        path,
-        new Response('<main>Previous notice</main>', { headers: { 'Content-Type': 'text/html' } }),
-      );
-      await navigator.serviceWorker.register('/sw.js?legacy-forwarding=1');
-      await navigator.serviceWorker.ready;
-    }, path);
-    await page.goto(path);
-    await expect(page.getByRole('main')).toHaveText('Previous notice');
-    // Trigger the browser's worker replacement without opening the app first.
-    const reset = page.waitForResponse((response) => response.url().endsWith('/sw-update.html'));
-    await page.evaluate(async () => {
-      await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-    });
-    await reset;
-    await expect(page.getByRole('main')).toContainText(
-      path === '/privacy' ? 'Discord' : 'bots and assistant connections',
-    );
-    await expect(page).toHaveURL(path);
+  test(`the app no longer serves ${path}`, async ({ request }) => {
+    for (const suffix of ['', '.html']) {
+      expect((await request.get(path + suffix, { maxRedirects: 0 })).status()).toBe(404);
+    }
+    const notice = await request.get(INFO + path);
+    expect(notice.status()).toBe(200);
+    expect(await notice.text()).not.toContain('serviceWorker');
   });
 }
+
+test('dark landing sections retain their high-contrast keyboard ring in the light theme', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(INFO);
+  await expect(page.locator('html')).not.toHaveAttribute('data-booting');
+  for (const section of ['#start', 'section[aria-labelledby="finish-title"]']) {
+    const control = page.locator(section).locator('button, a[href]').first();
+    await page.keyboard.press('Tab');
+    await control.focus();
+    await expect(control).toHaveCSS('outline-color', 'rgb(96, 155, 248)');
+    await expect(control).toHaveCSS('outline-style', 'solid');
+  }
+});
+
+test('legal navigation keeps a preview theme without persisting it on the other origin', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/?theme=dark');
+  const dark = async () => expect(page.locator('html')).toHaveClass(/dark/);
+  await dark();
+  await page.locator('.auth-legal').getByRole('link', { name: 'Terms of use' }).click();
+  await expect(page).toHaveURL(`${INFO}/terms?theme=dark`);
+  await dark();
+  await page
+    .getByRole('navigation', { name: 'Legal pages' })
+    .getByRole('link', { name: 'Privacy' })
+    .click();
+  await expect(page).toHaveURL(`${INFO}/privacy?theme=dark`);
+  await dark();
+  await page.getByRole('link', { name: 'About Daymerit' }).click();
+  await expect(page).toHaveURL(`${INFO}/?theme=dark`);
+  await expect(page.locator('footer a[href="/terms?theme=dark"]')).toBeVisible();
+  await expect(page.locator('footer a[href="/privacy?theme=dark"]')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ritm-theme'))).toBeNull();
+});

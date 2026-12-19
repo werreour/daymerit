@@ -1,5 +1,5 @@
 /** Join a CSS template fragment without emitting a runtime class name. */
-export const fragment = (strings: TemplateStringsArray, ...values: (string | number)[]): string => {
+const fragment = (strings: TemplateStringsArray, ...values: (string | number)[]): string => {
   let out = strings[0] ?? '';
   for (let index = 0; index < values.length; index += 1) {
     out += `${values[index] ?? ''}${strings[index + 1] ?? ''}`;

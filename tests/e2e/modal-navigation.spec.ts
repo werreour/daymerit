@@ -245,3 +245,44 @@ for (const viaSettings of [false, true]) {
     );
   });
 }
+
+test('rapid history changes keep one set of Connections controls', async ({ page }) => {
+  await mockBaseRoutes(page, () => makeProfile({ id: 'history-test' }));
+  await page.goto('/');
+  await page.locator('#settings-trigger').click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.locator('#settings-connections-link').click();
+  await expect(page).toHaveURL(/\/connections/);
+  const duplicates = await page.evaluate(async () => {
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => {
+      const ids = new Set<string>();
+      for (const element of document.querySelectorAll('[id]')) {
+        if (ids.has(element.id)) {
+          seen.add(element.id);
+        }
+        ids.add(element.id);
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['id'],
+    });
+    const travel = (steps: number) =>
+      new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true });
+        history.go(steps);
+      });
+    await travel(-2);
+    // Deliberately interrupt the closing transition during its first 80 ms.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await travel(2);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    observer.disconnect();
+    return [...seen];
+  });
+  expect(duplicates).toEqual([]);
+  await expect(page.locator('#connect-channel-messengers')).toBeVisible();
+});

@@ -1,13 +1,21 @@
+import { Icon } from '../ui/IconLibrary.js';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n/register.js';
-import * as styles from './FirstDaySpotlight.styles.js';
+import {
+  ExampleContent,
+  ExampleHeading,
+  ExampleHint,
+  ExampleRail,
+  SpotlightBody,
+  SpotlightPrimaryButton,
+  SpotlightStepBadge,
+} from './FirstDaySpotlight.styles.js';
 import type { Activity } from '../api/calendar.js';
 import { ConnectionList } from '../settings/ConnectionList.js';
-import { icon } from '../ui/controls.styles.js';
 import { bounds, iso, shift, weekStart, type Route } from './model.js';
 import { JournalPanel, PeriodPanel } from './PeriodViews.js';
 import { RubricPanel } from './RubricPanel.js';
-import { panelTitle } from './SidePanel.styles.js';
+import { PanelTitle } from './SidePanel.styles.js';
 
 const labels = {
   month: 'Month',
@@ -156,7 +164,7 @@ function ExampleBody({ example, calendar }: { example: TourExample; calendar: Sa
   }
   return (
     <>
-      <h2 class={panelTitle}>{t('Connections')}</h2>
+      <PanelTitle>{t('Connections')}</PanelTitle>
       <ConnectionList telegramConnected shortcutConfigured={false} />
     </>
   );
@@ -186,40 +194,30 @@ export function ExamplePanel({
     panel.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <div class={styles.exampleRail}>
-      <aside class={styles.exampleHint}>
-        <div class={styles.exampleHeading}>
+    <ExampleRail>
+      <ExampleHint>
+        <ExampleHeading>
           <h3 id="first-day-example-title">
-            <span class={styles.spotlightStepBadge}>{t('Example')}</span>
+            <SpotlightStepBadge>{t('Example')}</SpotlightStepBadge>
             {' · '}
             {t(labels[example])}
           </h3>
-          <button
-            id="first-day-example-return"
-            type="button"
-            class={styles.spotlightPrimaryButton}
-            onClick={onReturn}
-          >
-            <svg class={icon} aria-hidden="true">
-              <use href="#icon-prev" />
-            </svg>
+          <SpotlightPrimaryButton id="first-day-example-return" type="button" onClick={onReturn}>
+            <Icon name="prev" />
             {t('Back')}
-          </button>
-        </div>
-        <p id="first-day-example-note" class={styles.spotlightBody}>
-          {t(explanations[example])}
-        </p>
-      </aside>
-      <section
+          </SpotlightPrimaryButton>
+        </ExampleHeading>
+        <SpotlightBody id="first-day-example-note">{t(explanations[example])}</SpotlightBody>
+      </ExampleHint>
+      <ExampleContent
         ref={panel}
         id="first-day-example"
-        class={styles.exampleBody}
         tabIndex={0}
         aria-labelledby="first-day-example-title"
         aria-describedby="first-day-example-note"
       >
         <ExampleBody example={example} calendar={calendar} />
-      </section>
-    </div>
+      </ExampleContent>
+    </ExampleRail>
   );
 }

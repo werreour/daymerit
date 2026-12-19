@@ -3,23 +3,21 @@ import { recordProofDecision } from '../../models/identity-approvals.js';
 import { allowPreviewTelegram } from '../../core/preview.js';
 import { z } from 'zod';
 import { fail } from '../../../shared/errors.js';
-import { timestamp } from '../../core/clock.js';
 import { hash } from '../../core/crypto.js';
-import type { Env, Session } from '../../core/types.js';
+import type { Env, AuthRequest } from '../../core/types.js';
 import { sessionStatus } from '../../core/session.js';
+import { isHandoff, SESSION_SECONDS } from '../../models/sessions.js';
 import {
   claimPendingSessionForTelegram,
   findSessionByRequestHash,
   recordLoginDecision,
-  PENDING_SECONDS,
-  SESSION_SECONDS,
-} from '../../models/sessions.js';
-import { acceptTelegramRegistration, telegramRegistration } from '../../models/users.js';
+} from '../../models/auth-requests.js';
+import { acceptMessengerRegistration, messengerRegistration } from '../../models/users.js';
 import { inspectLinkChoice, approveTelegramLink } from './link-telegram.js';
 
 interface ChallengeSession {
   requestHash: string;
-  session: Session;
+  session: AuthRequest;
 }
 
 export interface TelegramAuthInspectResult {
@@ -55,20 +53,26 @@ async function loadChallengeSession(
   }
   const requestHash = await hash(challenge);
   const session = await findSessionByRequestHash(env, requestHash);
-  const now = timestamp();
+  const now = Date.now();
   if (
     !session ||
     session.purpose.startsWith('bot-') ||
-    session.auth_method !== messengerFor(userId) ||
+    session.provider !== messengerFor(userId) ||
     session.expires_at <= now ||
     session.pending_until <= now
   ) {
     fail('This sign-in request has expired. Create a new request on the website.', 410);
   }
+  if (session.application === 'stats') {
+    const owner = await messengerRegistration(env, userId);
+    if (!owner?.accepted || owner.id !== session.target_user_id) {
+      fail('Route not found.', 404);
+    }
+  }
   return { requestHash, session };
 }
 
-function readMetadata(session: Session) {
+function readMetadata(session: AuthRequest) {
   try {
     return z.record(z.string(), z.string()).parse(JSON.parse(session.metadata));
   } catch {
@@ -84,14 +88,10 @@ export async function inspectTelegramAuth(
   const { requestHash } = await loadChallengeSession(env, challenge, userId);
   await claimPendingSessionForTelegram(env, requestHash, userId);
   const session = await findSessionByRequestHash(env, requestHash);
-  if (!session || session.telegram_user_id !== userId) {
+  if (!session || session.sender_id !== userId) {
     fail('This request belongs to a different Telegram account.', 409);
   }
   const metadata = readMetadata(session);
-  delete metadata.session;
-  delete metadata.visit;
-  delete metadata.mergeOwner;
-  delete metadata.mergeProof;
   const choice =
     session.purpose === 'link' && session.status === 'pending'
       ? await inspectLinkChoice(env, session, userId)
@@ -100,14 +100,14 @@ export async function inspectTelegramAuth(
     ...(choice ? { choice } : {}),
     purpose: session.purpose,
     status: sessionStatus(session) === 'agreement' ? 'approved' : sessionStatus(session),
-    createdAt: session.created_at * 1000,
+    createdAt: session.created_at,
     metadata,
   };
 }
 
 async function completeLinkApproval(
   env: Env,
-  session: Session,
+  session: AuthRequest,
   requestHash: string,
   userId: string,
 ): Promise<TelegramAuthDecisionResult> {
@@ -121,7 +121,7 @@ async function completeLinkApproval(
 
 async function completeLoginDecision(
   env: Env,
-  session: Session,
+  session: AuthRequest,
   requestHash: string,
   userId: string,
   status: 'approved' | 'denied',
@@ -138,25 +138,26 @@ async function completeLoginDecision(
     }
     fail('The decision is already final or this request is unavailable.', 409);
   }
-  const user = status === 'approved' ? await telegramRegistration(env, userId) : null;
+  const user = status === 'approved' ? await messengerRegistration(env, userId) : null;
   const nextStatus = status === 'approved' && !user?.accepted ? 'pending' : status;
-  const now = timestamp();
+  const now = Date.now();
   await recordLoginDecision(env, {
     requestHash,
     telegramUserId: userId,
     status: nextStatus,
     approvedAt: status === 'approved' ? now : null,
+    // Only older browsers keep their original cookie after approval.
     expiresAt:
-      status === 'approved'
-        ? now + SESSION_SECONDS
-        : Math.min(session.expires_at, now + PENDING_SECONDS),
+      !isHandoff(session.cookie_hash) && status === 'approved'
+        ? now + SESSION_SECONDS * 1000
+        : session.pending_until,
     userId: user?.id ?? null,
     now,
   });
   const updated = await findSessionByRequestHash(env, requestHash);
   if (
     !updated ||
-    updated.telegram_user_id !== userId ||
+    updated.sender_id !== userId ||
     updated.status !== nextStatus ||
     (nextStatus === 'pending' && sessionStatus(updated) !== 'agreement')
   ) {
@@ -165,41 +166,42 @@ async function completeLoginDecision(
   return { status };
 }
 
-export async function finishTelegramLogin(env: Env, session: Session | null) {
+export async function finishTelegramLogin(env: Env, session: AuthRequest | null) {
   if (
-    !session?.telegram_user_id ||
+    !session?.sender_id ||
     sessionStatus(session) !== 'agreement' ||
-    (session.auth_method === 'discord'
+    (session.provider === 'discord'
       ? !discordConfig(env)
-      : session.auth_method === 'whatsapp'
+      : session.provider === 'whatsapp'
         ? !whatsappConfig(env)
-        : !allowPreviewTelegram(env, session.telegram_user_id))
+        : !allowPreviewTelegram(env, session.sender_id))
   ) {
     fail('This sign-in request has expired.', 409);
   }
-  const { visit, uiLanguage } = readMetadata(session);
-  await acceptTelegramRegistration(env, session.telegram_user_id, uiLanguage, { session, visit });
+  const { uiLanguage } = readMetadata(session);
+  const visit = session.visit_digest ?? undefined;
+  await acceptMessengerRegistration(env, session.sender_id, uiLanguage, { session, visit });
   const updated = await findSessionByRequestHash(env, session.request_hash);
-  if (updated?.status !== 'approved' || updated.telegram_user_id !== session.telegram_user_id) {
+  if (updated?.status !== 'approved' || updated.sender_id !== session.sender_id) {
     fail('This sign-in request has expired.', 409);
   }
 }
 
 async function decideProof(
   env: Env,
-  session: Session,
+  session: AuthRequest,
   userId: string,
   status: 'approved' | 'denied',
 ): Promise<TelegramAuthDecisionResult> {
   const metadata = readMetadata(session);
   const owner = session.target_user_id;
-  if (!owner || !metadata.session || !metadata.uiLanguage || session.status !== 'pending') {
+  if (!owner || !session.session_hash || !metadata.uiLanguage || session.status !== 'pending') {
     fail('The decision is already final or this request is unavailable.', 409);
   }
   const recorded = await recordProofDecision(env, session, {
     owner,
     userId,
-    cookieHash: metadata.session,
+    cookieHash: session.session_hash,
     status,
   });
   if (!recorded) {
@@ -219,7 +221,7 @@ export async function decideTelegramAuth(
   decision: unknown,
 ): Promise<TelegramAuthDecisionResult> {
   const { requestHash, session } = await loadChallengeSession(env, challenge, userId);
-  if (session.telegram_user_id !== userId) {
+  if (session.sender_id !== userId) {
     fail('This request belongs to a different Telegram account.', 409);
   }
   if (decision !== 'approve' && decision !== 'deny') {

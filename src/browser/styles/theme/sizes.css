@@ -1,0 +1,28 @@
+:root {
+  --text-caption: 12px;
+  --text-small: 13px;
+  --text-label: 14px;
+  --text-control: 15px;
+  --text-body: 16px;
+  --text-heading: 18px;
+
+  --radius-small: 8px;
+  --radius-button: 9px;
+  --radius-input: 10px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+  --radius-sheet: 20px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --control-size: 44px;
+  --icon-button-size: 42px;
+}

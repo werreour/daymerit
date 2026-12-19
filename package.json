@@ -10,7 +10,9 @@
   },
   "scripts": {
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local --port 8766 --infer-origin-from-routes=false --env-file .env --var EMAIL_PREVIEW:true --var PUBLIC_URL:http://127.0.0.1:8766",
-    "dev:stats": "npm run build && DAYMERIT_STATS_PREVIEW=1 npm run dev:test",
+    "dev:demo": "PUBLIC_URL=http://127.0.0.1:8767 INFO_URL=http://127.0.0.1:8768 npm run build && npm run dev:test",
+    "dev:stats": "DAYMERIT_STATS_PREVIEW=1 npm run dev:demo",
+    "dev:site": "npm run build:site && wrangler dev --config wrangler.site.jsonc --local --port 8768 --infer-origin-from-routes=false --env-file /dev/null",
     "check:analytics": "tsx --env-file=.env scripts/checks/analytics.ts",
     "predev:test": "tsx scripts/build/prompts.ts",
     "dev:test": "tsx tests/server/index.ts",
@@ -19,7 +21,10 @@
     "discord:dev": "tsx scripts/dev/messenger-tunnel.ts discord",
     "discord:commands": "tsx --env-file=.env scripts/dev/discord-commands.ts",
     "bot:dev": "tsx --env-file=.env scripts/dev/telegram.ts",
-    "build": "tsx scripts/build/app.ts",
+    "build": "npm run build:app && npm run build:site && npm run build:stats",
+    "build:stats": "tsx scripts/build/stats.ts",
+    "build:app": "tsx scripts/build/app.ts",
+    "build:site": "tsx scripts/build/site.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . && tsx scripts/checks/architecture.ts",
@@ -72,7 +77,8 @@
     "yaml": "^2.9.1"
   },
   "dependencies": {
-    "@linaria/core": "^8.4.0",
+    "@linaria/core": "^8.5.1",
+    "@linaria/react": "^8.5.1",
     "@modelcontextprotocol/server": "^2.5.0",
     "@preact/signals": "^2.11.4",
     "@resvg/resvg-wasm": "^2.6.2",

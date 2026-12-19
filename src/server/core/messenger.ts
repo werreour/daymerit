@@ -1,8 +1,11 @@
+import { discordId } from '../../shared/discord-auth.js';
+import { hash } from './crypto.js';
+import { discordCredentials, whatsappCredentials } from './messenger-credentials.js';
 import { previewConfigured } from './preview.js';
 import { whatsappAuthUrl } from '../../shared/whatsapp-auth.js';
 import { previewWhatsAppPhones } from '../../shared/whatsapp-preview.js';
 import { telegramAuthUrl } from '../../shared/config.js';
-import { fail } from '../../shared/errors.js';
+import { failCode } from '../../shared/errors.js';
 import type { Env } from './types.js';
 
 export type Messenger = 'telegram' | 'whatsapp' | 'discord';
@@ -17,31 +20,36 @@ export function messengerFor(sender: string): Messenger {
 }
 
 export function discordConfig(env: Env) {
+  const { DISCORD_GATEWAY: gateway, XAI_API_KEY: key } = env;
+  if (
+    env.DEPLOY_ENV === 'preview' &&
+    (!previewConfigured(env) || !discordId.safeParse(env.DISCORD_ADMIN_USER_ID).success)
+  ) {
+    return null;
+  }
+  const credentials = discordCredentials.safeParse(env);
+  if (!credentials.success || !gateway || !key) {
+    return null;
+  }
   const {
     DISCORD_APPLICATION_ID: appId,
     DISCORD_PUBLIC_KEY: publicKey,
     DISCORD_BOT_TOKEN: token,
-    DISCORD_GATEWAY: gateway,
-    XAI_API_KEY: key,
-  } = env;
-  if (
-    (env.DEPLOY_ENV === 'preview' &&
-      (!previewConfigured(env) || !/^[1-9]\d{15,19}$/.test(env.DISCORD_ADMIN_USER_ID ?? ''))) ||
-    !appId ||
-    !/^[1-9]\d{15,19}$/.test(appId) ||
-    !publicKey ||
-    !/^[a-f0-9]{64}$/i.test(publicKey) ||
-    !token ||
-    !gateway ||
-    !key
-  ) {
-    return null;
-  }
+  } = credentials.data;
   return { appId, publicKey, token, gateway, key };
 }
 export type DiscordConfig = NonNullable<ReturnType<typeof discordConfig>>;
 
 export function whatsappConfig(env: Env) {
+  const previewPhones =
+    env.DEPLOY_ENV === 'preview' ? previewWhatsAppPhones(env.WHATSAPP_ADMIN_PHONE) : undefined;
+  if (previewPhones === null || (previewPhones && !previewConfigured(env))) {
+    return null;
+  }
+  const credentials = whatsappCredentials.safeParse(env);
+  if (!credentials.success || !env.XAI_API_KEY) {
+    return null;
+  }
   const {
     WHATSAPP_ACCESS_TOKEN: token,
     WHATSAPP_APP_SECRET: secret,
@@ -49,26 +57,7 @@ export function whatsappConfig(env: Env) {
     WHATSAPP_PHONE_NUMBER_ID: phoneId,
     WHATSAPP_PHONE_NUMBER: phone,
     WHATSAPP_BUSINESS_ACCOUNT_ID: businessId,
-  } = env;
-  const previewPhones =
-    env.DEPLOY_ENV === 'preview' ? previewWhatsAppPhones(env.WHATSAPP_ADMIN_PHONE) : undefined;
-  if (
-    previewPhones === null ||
-    (previewPhones && !previewConfigured(env)) ||
-    !token ||
-    !secret ||
-    !verify ||
-    verify.length < 32 ||
-    !phoneId ||
-    !phone ||
-    !businessId ||
-    !/^\d{7,15}$/.test(phone) ||
-    !/^\d+$/.test(phoneId) ||
-    !/^\d+$/.test(businessId) ||
-    !env.XAI_API_KEY
-  ) {
-    return null;
-  }
+  } = credentials.data;
   return {
     token,
     secret,
@@ -92,12 +81,20 @@ export function messengerUrl(
   if (channel === 'whatsapp') {
     const config = whatsappConfig(env);
     if (!config) {
-      fail('WhatsApp is not configured.', 503);
+      failCode('WHATSAPP_UNAVAILABLE', 503);
     }
     return whatsappAuthUrl(config.phone, challenge, language);
   }
-  if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
-    fail('Telegram sign-in is not configured.', 503);
+  if (!env.TELEGRAM_BOT_USERNAME || (!env.dashboard && !env.TELEGRAM_BOT_TOKEN)) {
+    failCode('TELEGRAM_UNAVAILABLE', 503, undefined, 'Telegram sign-in is not configured.');
   }
   return telegramAuthUrl(env.TELEGRAM_BOT_USERNAME, challenge);
+}
+
+export async function discordSender(app: string, user: string) {
+  return `dc:${await hash(`${app}:${user}`)}`;
+}
+
+export async function whatsappSender(business: string, identity: string) {
+  return `wa:${await hash(`${business}:${identity}`)}`;
 }

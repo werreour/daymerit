@@ -10,7 +10,7 @@ import { fail } from '../../../shared/errors.js';
 import { dailyTarget, periodTarget, type PointTarget } from '../../../shared/targets.js';
 import type { BotStore } from '../../models/bot.js';
 
-type Preview = Awaited<ReturnType<BotStore['periodData']>>['activities'][number];
+type Preview = Awaited<ReturnType<BotStore['calendar']['periodData']>>['activities'][number];
 
 // Prefer distinct activities on different dates, leaving room for setbacks.
 // The sample is evidence for the caption only. Totals always use the rollups.
@@ -73,7 +73,7 @@ export async function periodStats(
   );
   const from = clippedCivilIso(start);
   const to = clippedCivilIso(end);
-  const data = await store.periodData(from, to, ranges.historyFrom, ranges.previousFrom);
+  const data = await store.calendar.periodData(from, to, ranges.historyFrom, ranges.previousFrom);
   const { summaries, activities } = data;
   const byDate = new Map(summaries.map((row) => [row.date, row]));
   const days: { date: string; count: number; points: number; goal: number }[] = [];

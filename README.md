@@ -8,6 +8,8 @@ The documentation is deployed to [docs.daymerit.io](https://docs.daymerit.io/) v
 
 For an existing installation, start with the [preview](docs/deployment/preview.md) or [production](docs/deployment/production.md) checklist. A push to `main` runs Quality and can update the [documentation site](docs/deployment/github-pages.md). The application ships through **Actions → Deploy**.
 
+[Contributing](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md)
+
 ## Set up an installation with a coding assistant
 
 Copy this prompt into your coding assistant with this repository open.

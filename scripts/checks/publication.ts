@@ -1,21 +1,42 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
-const MAX_SCAN_BYTES = 2_000_000;
+const MAX_SCAN_BYTES = 16_000_000;
+const reviewedMedia = new Map([
+  [
+    'chatgpt-bc22655f0beccf25.mp4',
+    'bc22655f0beccf2557b678659799c8f1f9d902580bc82f4d1466e8d79b71de74',
+  ],
+  [
+    'claude-bddc7cb5399d50dc.mp4',
+    'bddc7cb5399d50dc2a72cbb33ec388e932ae3b8c5b9937f67dc73a6b10741a95',
+  ],
+  ['grok-db3eba968a42e652.mp4', 'db3eba968a42e65214f25efba3b3b8b6fc055cadff80e6f2125dd5959dbc85c7'],
+  [
+    'siri-ios-bd92259d3fa0b5bc.mp4',
+    'bd92259d3fa0b5bc225877f53684d5a9cfea411dcdf73819e8cec95596981b79',
+  ],
+]);
 const FORBIDDEN_PATH =
-  /(^|\/)(?:\.env(?:\..*)?|\.dev\.vars.*|\.production-token|\.local-api-token|\.local-password-pepper|\.local-webhook-secret|\.telegram-auth-.*|node_modules|dist|vendor|\.wrangler|\.playwright|output|tutorial-videos|\.private-backups)(?:\/|$)/;
+  /(^|\/)(?:\.env(?:\..*)?|\.dev\.vars.*|\.production\.env|\.production-token|\.playwright-cli|\.playwright-mcp|playwright-report|test-results|\.DS_Store|[^/]+\.(?:log|tsbuildinfo)|\.local-api-token|\.local-password-pepper|\.local-webhook-secret|\.telegram-auth-.*|node_modules|dist|vendor|\.wrangler|\.playwright|output|tutorial-videos|\.private-backups)(?:\/|$)/;
 const ALLOWED_EXAMPLES = new Set(['.env.example', '.env.production.example']);
 const SECRET_PATTERNS = [
+  /\b[MNO][\w-]{22,28}\.[\w-]{6}\.[\w-]{27,50}/,
+  /\bEAA[A-Za-z0-9]{60,}/,
+  /\bgh[pousr]_[A-Za-z0-9]{36,}\b/,
+  /\bgithub_pat_[A-Za-z0-9_]{70,}\b/,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
   /\bre_[A-Za-z0-9_]{20,}\b/,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\b\d{8,12}:[A-Za-z0-9_-]{30,}\b/,
   /\bxai-[A-Za-z0-9]{20,}\b/,
   /\bsk-[A-Za-z0-9_-]{32,}\b/,
 ];
-const LOCAL_ENV_FILES = ['.env', '.env.production', '.dev.vars'];
+const LOCAL_ENV_FILES = ['.env', '.env.production', '.production.env', '.dev.vars'];
 const LOCAL_SECRET_FILES = [
   '.production-token',
   '.local-api-token',
@@ -73,58 +94,75 @@ function listPublishablePaths(): string[] {
 }
 
 function listBuiltBrowserAssets(): string[] {
-  return ['dist', 'docs-site/dist']
+  return [
+    'dist',
+    'output/build/site',
+    'output/build/stats',
+    'output/release/server',
+    'output/release/dist/previous',
+    'output/release/site/worker.mjs',
+    'output/release/stats/worker.mjs',
+    'docs-site/dist',
+  ]
     .filter((directory) => existsSync(directory))
     .flatMap((directory) =>
-      readdirSync(directory, { recursive: true, encoding: 'utf8' }).map((entry) =>
-        join(directory, entry),
-      ),
+      statSync(directory).isFile()
+        ? [directory]
+        : readdirSync(directory, { recursive: true, encoding: 'utf8' }).map((entry) =>
+            join(directory, entry),
+          ),
     )
-    .filter(
-      (filePath) =>
-        /\.(?:html|js|css|json|webmanifest|svg)$/.test(filePath) && statSync(filePath).isFile(),
-    );
+    .filter((filePath) => statSync(filePath).isFile());
 }
 
-async function scanWorkingTree(
-  paths: readonly string[],
-  knownSecrets: readonly string[],
-): Promise<number> {
+function printable(path: string, secrets: readonly string[]) {
+  return containsSecret(path, secrets) ? '[redacted]' : JSON.stringify(path);
+}
+async function scanFiles(paths: readonly string[], known: readonly string[], built = false) {
   let problems = 0;
-  for (const filePath of paths) {
-    if (isForbiddenPath(filePath)) {
-      console.error(`Private/generated path would be published: ${JSON.stringify(filePath)}`);
-      problems += 1;
+  const inventory = createHash('sha256');
+  for (const path of paths) {
+    const label = printable(path, known);
+    if (!built && isForbiddenPath(path)) {
+      console.error(`Private/generated path would be published: ${label}`);
+      problems++;
       continue;
     }
-    const stats = statSync(filePath);
-    if (!stats.isFile()) {
+    const stats = lstatSync(path);
+    if (!stats.isFile() || stats.size > MAX_SCAN_BYTES) {
+      console.error(`Review unsupported or oversized file: ${label}`);
+      problems++;
       continue;
     }
-    if (stats.size > MAX_SCAN_BYTES) {
-      console.warn(`Publication file over 2 MB excluded: ${JSON.stringify(filePath)}`);
-      continue;
+    const bytes = await readFile(path);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    inventory.update(JSON.stringify([path, digest]));
+    const text = bytes.toString('utf8');
+    if (containsSecret(path, known) || containsSecret(text, known)) {
+      console.error(`Possible secret in ${label}`);
+      problems++;
     }
-    const contents = await readFile(filePath, 'utf8');
-    if (containsSecret(contents, knownSecrets)) {
-      console.error(`Possible secret in ${JSON.stringify(filePath)}`);
-      problems += 1;
+    if (path.endsWith('.mp4')) {
+      const media =
+        /^(?:public|dist|output\/release\/dist\/previous)\/connect-media\/([^/]+)$/.exec(path)?.[1];
+      if (!media || reviewedMedia.get(media) !== digest) {
+        console.error(`Unreviewed walkthrough or missing LFS content: ${label}`);
+        problems++;
+      }
+    }
+    if (
+      built &&
+      path.endsWith('.html') &&
+      /<script\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\/|cloudflareinsights|data-cf-beacon/i.test(
+        text,
+      )
+    ) {
+      console.error(`Unexpected external browser script: ${label}`);
+      problems++;
     }
   }
-  return problems;
-}
-
-async function scanBuiltAssets(
-  assets: readonly string[],
-  knownSecrets: readonly string[],
-): Promise<number> {
-  let problems = 0;
-  for (const assetPath of assets) {
-    const contents = await readFile(assetPath, 'utf8');
-    if (containsSecret(contents, knownSecrets)) {
-      console.error(`Possible secret in ${JSON.stringify(assetPath)}`);
-      problems += 1;
-    }
+  if (built) {
+    console.log(`Generated asset inventory (SHA-256): ${inventory.digest('hex')}`);
   }
   return problems;
 }
@@ -135,7 +173,10 @@ interface HistoryBlob {
   size: number;
 }
 
-function collectHistoryPaths(commits: readonly string[]): {
+function collectHistoryPaths(
+  commits: readonly string[],
+  known: readonly string[],
+): {
   paths: Map<string, string>;
   problems: number;
 } {
@@ -152,8 +193,8 @@ function collectHistoryPaths(commits: readonly string[]): {
       const separator = entry.indexOf('\t');
       const [, type, oid] = entry.slice(0, separator).split(' ');
       const filePath = entry.slice(separator + 1);
-      if (isForbiddenPath(filePath)) {
-        console.error(`Private path in history: ${JSON.stringify(filePath)}`);
+      if (isForbiddenPath(filePath) || containsSecret(filePath, known)) {
+        console.error(`Private path in history: ${printable(filePath, known)}`);
         problems += 1;
       }
       if (oid && type === 'blob' && !paths.has(oid)) {
@@ -195,7 +236,7 @@ function historyBlobs(paths: Map<string, string>): HistoryBlob[] {
 function scanBlobBatch(blobs: readonly HistoryBlob[], knownSecrets: readonly string[]): number {
   const output = execFileSync('git', ['cat-file', '--batch'], {
     input: `${blobs.map((blob) => blob.oid).join('\n')}\n`,
-    maxBuffer: 16 * (MAX_SCAN_BYTES + 128),
+    maxBuffer: 2 * (MAX_SCAN_BYTES + 128),
   });
   let offset = 0;
   let problems = 0;
@@ -211,7 +252,7 @@ function scanBlobBatch(blobs: readonly HistoryBlob[], knownSecrets: readonly str
       throw Error('Git returned truncated publication scan content.');
     }
     if (containsSecret(output.subarray(offset, end).toString('utf8'), knownSecrets)) {
-      console.error(`Possible secret in history:${JSON.stringify(blob.path)}`);
+      console.error(`Possible secret in history:${printable(blob.path, knownSecrets)}`);
       problems += 1;
     }
     offset = end + 1;
@@ -225,37 +266,76 @@ function scanBlobBatch(blobs: readonly HistoryBlob[], knownSecrets: readonly str
 function scanGitHistory(knownSecrets: readonly string[]): {
   commits: number;
   problems: number;
-  skippedLargeBlobs: number;
 } {
   const commits = execFileSync('git', ['rev-list', '--all'], { encoding: 'utf8' })
     .trim()
     .split('\n')
     .filter(Boolean);
-  const history = collectHistoryPaths(commits);
+  const history = collectHistoryPaths(commits, knownSecrets);
+  const messages = execFileSync('git', ['log', '--all', '--format=%B%x00'], {
+    encoding: 'utf8',
+    maxBuffer: 16_000_000,
+  });
+  const tags = execFileSync(
+    'git',
+    ['for-each-ref', '--format=%(refname)%00%(contents:subject)%00%(contents:body)%00'],
+    { encoding: 'utf8', maxBuffer: 16_000_000 },
+  );
+  if (containsSecret(messages, knownSecrets) || containsSecret(tags, knownSecrets)) {
+    console.error('Possible secret in a commit message or tag.');
+    history.problems++;
+  }
   const blobs = historyBlobs(history.paths);
   const eligible = blobs.filter((blob) => blob.size <= MAX_SCAN_BYTES);
   let problems = history.problems;
-  for (let index = 0; index < eligible.length; index += 16) {
-    problems += scanBlobBatch(eligible.slice(index, index + 16), knownSecrets);
+  if (eligible.length !== blobs.length) {
+    console.error('Oversized historical file requires manual review.');
+    problems++;
   }
-  return { commits: commits.length, problems, skippedLargeBlobs: blobs.length - eligible.length };
+  let batch: HistoryBlob[] = [];
+  let bytes = 0;
+  for (const blob of eligible) {
+    if (bytes + blob.size > MAX_SCAN_BYTES || batch.length >= 128) {
+      problems += scanBlobBatch(batch, knownSecrets);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(blob);
+    bytes += blob.size;
+  }
+  if (batch.length) {
+    problems += scanBlobBatch(batch, knownSecrets);
+  }
+  return { commits: commits.length, problems };
 }
 
-const knownSecrets = await collectKnownSecrets();
+if (
+  execFileSync('git', ['rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).trim() !==
+  'false'
+) {
+  throw Error('A complete Git history is required for publication scanning.');
+}
+const authors = execFileSync('git', ['log', '--all', '--format=%ae%n%ce'], { encoding: 'utf8' })
+  .split('\n')
+  .filter(
+    (email) =>
+      email.includes('@') && !email.includes('noreply.github.com') && !email.endsWith('.invalid'),
+  );
+const knownSecrets = [...new Set([...(await collectKnownSecrets()), ...authors])];
 const paths = listPublishablePaths();
 // Generated browser files are excluded from Git, but they are public on deployment.
 const browserAssets = listBuiltBrowserAssets();
 // Check published Git objects too; never print matching contents or secrets.
 const history = scanGitHistory(knownSecrets);
 const totalProblems =
-  (await scanWorkingTree(paths, knownSecrets)) +
-  (await scanBuiltAssets(browserAssets, knownSecrets)) +
+  (await scanFiles(paths, knownSecrets)) +
+  (await scanFiles(browserAssets, knownSecrets, true)) +
   history.problems;
 
 if (totalProblems > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Publication scan passed for ${paths.length} paths, ${browserAssets.length} browser assets and ${history.commits} commits (${history.skippedLargeBlobs} history blobs over 2 MB excluded). Pattern scanning does not replace manual review.`,
+    `Publication scan passed for ${paths.length} paths, ${browserAssets.length} generated assets and ${history.commits} commits. Pattern scanning does not replace manual review.`,
   );
 }

@@ -1,7 +1,6 @@
-import { isStatsTelegramOwner, statsOwner } from '../../models/usage.js';
 import type { MiddlewareHandler } from 'hono';
 import { ACCOUNT_PRECONDITION_HEADER } from '../../../shared/config.js';
-import { failCode, fail } from '../../../shared/errors.js';
+import { failCode } from '../../../shared/errors.js';
 import type { AppContext } from '../../core/context.js';
 import { requireRecentAccountSession, sessionStatus, sessionUserId } from '../../core/session.js';
 import { Calendar } from '../../use-cases/calendar.js';
@@ -25,6 +24,7 @@ export const accountSession: MiddlewareHandler<AppContext> = async (c, next) => 
   }
   c.set('session', resolved.session);
   c.set('user', resolved.user);
+  c.set('replayScope', resolved.replayScope);
   c.set('emailVerified', resolved.emailVerified);
   c.set('calendar', new Calendar(c.env, resolved.user.id));
   await next();
@@ -43,20 +43,3 @@ export function recentAccountSession(message?: string): MiddlewareHandler<AppCon
     await next();
   };
 }
-
-export const statsSession: MiddlewareHandler<AppContext> = async (c, next) => {
-  const owner = statsOwner(c.env);
-  const session = c.get('session');
-  if (!owner || c.get('user').id !== owner || session.purpose !== 'login') {
-    fail('Route not found.', 404);
-  }
-  if (session.auth_method === 'telegram') {
-    const linked = await isStatsTelegramOwner(c.env, session.telegram_user_id);
-    if (!linked) {
-      fail('Route not found.', 404);
-    }
-  } else if (session.auth_method !== 'email' || !c.get('emailVerified')) {
-    fail('Route not found.', 404);
-  }
-  await next();
-};

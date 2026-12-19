@@ -5,8 +5,8 @@ description: Provision a disposable Cloudflare installation, restrict who can us
 
 Use preview when you need to test a trusted branch with live Telegram, email or AI. For a walkthrough without external traffic, [run the isolated local demo](../self-hosting/local-development.md).
 
-:::caution[Every successful preview release starts empty]
-Releasing even the same commit again clears application data in the preview database. Use only synthetic fixtures. Never seed preview with real user data.
+:::caution[Preview app activation clears application data]
+Both `app` and `all` clear preview application data on activation, even for the same commit. A `site` release leaves the app and database alone. Use only synthetic fixtures. Never seed preview with real user data.
 :::
 
 ## Provision independent resources
@@ -77,7 +77,9 @@ The [preview policy](https://github.com/werreour/daymerit/blob/main/src/server/c
 
 ## Run the release
 
-Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter the application branch, select `preview` and leave `backup_ready` unchecked. Confirm that the data can be discarded. Follow the [three jobs](github-actions.md#follow-the-run) through **publish**.
+Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter the application branch, select `preview` and leave both readiness inputs unchecked. Use `all` to publish the app and information site together. Confirm that the data can be discarded. Follow the [three jobs](github-actions.md#follow-the-run) through **publish**.
+
+With `all`, the information site publishes after the app has activated. If the site upload fails, the preview app may already be running with an empty database. After confirming the app build and generation, use `site` to retry only the site. Check its landing, Terms and Privacy pages directly. A site-only deployment skips migrations, app version checks and activation.
 
 ## What a reset does
 
@@ -88,10 +90,10 @@ Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter
 
 ## Verify the isolation
 
-- Open the exact URL from the successful run. Match `/version.json` to its build ID. Confirm an earlier browser session can no longer load its previous account.
+- For an app release, open the exact URL from the successful run. Match `/version.json` to its build ID. Confirm an earlier browser session can no longer load its previous account.
 - Use your permitted test mailbox or Telegram account. A fresh calendar should contain no earlier activities. Confirm you can see the first-day guide before adding connections or activities.
 - For an intentional live integration test, use disposable data and check that links return to the preview hostname. Email and scoring can incur charges.
-- Check that both queue consumers belong to the preview Worker and have their own dead-letter queues. Expect recovery every five minutes and retention cleanup at 03:00 UTC.
+- Check that both queue consumers belong to the preview Worker and have their own dead-letter queues. Expect recovery and cleanup every five minutes, with another history pass at 03:00 UTC.
 
 If the public page loads but the API reports `Preview is unavailable.`, follow [preview activation recovery](recovery.md#preview-did-not-activate). A public build ID alone does not confirm activation.
 

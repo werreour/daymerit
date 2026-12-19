@@ -1,18 +1,21 @@
+import { transitionState, cutoverSql, UpgradeInProgress, whenIdle } from './transition/cutover.js';
 import { mkdtempSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
 import { type Target, type WorkerConfig, targetConfig } from './worker-config.js';
-import { runtimeValues } from './configuration.js';
+import { releaseScope, surfaceConfig } from './surfaces.js';
+import { dashboardValues, runtimeValues } from './configuration.js';
 import { ReleaseError, required } from './installation.js';
+import { expandSchema, prepareUpgrade } from './schema-upgrade.js';
 import { artifact, wrangler } from './artifact.js';
 
 type Values = ReturnType<typeof runtimeValues>;
 type Release = { target: Target; config: WorkerConfig; buildId: string; sha: string };
 export type Adapter = {
   fetcher: typeof fetch;
-  command: (args: string[], live: boolean) => void | Promise<void>;
+  command: (args: string[], live: boolean, configPath?: string) => void | Promise<void>;
   progress: (step: string) => void;
 };
 
@@ -22,22 +25,33 @@ function cloudflare(env: NodeJS.ProcessEnv, adapter: Adapter) {
   if (!/^[a-f0-9]{32}$/.test(account)) {
     throw new ReleaseError('Missing Cloudflare account identity.');
   }
-  return async (path: string, sql?: string) => {
+  return async (path: string, sql?: string, params?: string[]) => {
     const response = await adapter.fetcher(
       `https://api.cloudflare.com/client/v4/accounts/${account}/${path}`,
       {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         redirect: 'error',
         signal: AbortSignal.timeout(60000),
-        ...(sql ? { method: 'POST', body: JSON.stringify({ sql }) } : {}),
+        ...(sql ? { method: 'POST', body: JSON.stringify({ sql, params }) } : {}),
       },
     );
+    const body: unknown = await response.json().catch(() => null);
+    const busy = z
+      .object({
+        success: z.literal(false),
+        errors: z.array(z.object({ message: z.string() })).length(1),
+      })
+      .safeParse(body);
+    if (
+      busy.success &&
+      busy.data.errors[0]?.message.includes('CHECK constraint failed: upgrade_in_progress')
+    ) {
+      throw new UpgradeInProgress();
+    }
     if (!response.ok) {
       throw new ReleaseError('Cloudflare request failed.');
     }
-    const data = z
-      .object({ success: z.literal(true), result: z.unknown() })
-      .parse(await response.json());
+    const data = z.object({ success: z.literal(true), result: z.unknown() }).parse(body);
     return data.result;
   };
 }
@@ -92,21 +106,32 @@ export function resetSql(
   ) {
     throw new ReleaseError('Refusing to reset an unverified preview.');
   }
-  const retained = ['migration_state', 'd1_migrations', 'preview_release'];
+  const retained = ['d1_migrations', 'preview_release'];
   const purge = names.filter(
     (name) => !retained.includes(name) && !name.startsWith('sqlite_') && !name.startsWith('_cf_'),
   );
   if (!purge.includes('events') || purge.some((name) => !/^[a-z][a-z0-9_]*$/.test(name))) {
     throw new ReleaseError('Unrecognized preview schema.');
   }
-  // Events maintain summaries via triggers. Delete them first, and delete parents last.
-  const ordered = [
+  // A turn can create a retry marker during deletion. Explicit child-first
+  // ordering also respects RESTRICT constraints with FK checks enabled.
+  const children = [
     'events',
-    ...purge.filter((name) => name !== 'events' && name !== 'users'),
+    'bot_operations',
+    'bot_turns',
+    'bot_threads',
+    'scoring_work',
+    'oauth_tokens',
+    'identity_approvals',
+    'auth_requests',
+    'browser_sessions',
+  ];
+  const ordered = [
+    ...children.filter((name) => purge.includes(name)),
+    ...purge.filter((name) => !children.includes(name) && name !== 'users'),
     'users',
   ];
   return [
-    'PRAGMA defer_foreign_keys=ON',
     ...ordered.map((name) => `DELETE FROM "${name}"`),
     `INSERT OR REPLACE INTO preview_release(id,generation) VALUES(1,'${generation}')`,
   ].join(';');
@@ -191,11 +216,11 @@ async function verifyBot(values: Values, adapter: Adapter) {
   if (hook.url && hook.url !== `${values.PUBLIC_URL}/webhook`) {
     throw new ReleaseError('Refusing to replace another webhook.');
   }
-  return bot;
+  return { bot, id: me.id };
 }
 
 async function register(
-  bot: Awaited<ReturnType<typeof verifyBot>>,
+  bot: Awaited<ReturnType<typeof verifyBot>>['bot'],
   values: Values,
   adapter: Adapter,
 ) {
@@ -214,7 +239,12 @@ async function register(
   }
 }
 
-async function deployBundle(values: Values, env: NodeJS.ProcessEnv, adapter: Adapter) {
+async function deployBundle(
+  values: Values | ReturnType<typeof dashboardValues>,
+  env: NodeJS.ProcessEnv,
+  adapter: Adapter,
+  config?: string,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'daymerit-runtime-'));
   try {
     const path = join(dir, 'secrets.json');
@@ -223,7 +253,7 @@ async function deployBundle(values: Values, env: NodeJS.ProcessEnv, adapter: Ada
     if (values.DEPLOY_ENV === 'preview') {
       args.push('--var', `PREVIEW_GENERATION:${required('PREVIEW_GENERATION', env)}`);
     }
-    await adapter.command(args, true);
+    await adapter.command(args, true, config);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -237,33 +267,150 @@ export const liveAdapter: Adapter = {
 
 export async function webhook(config: WorkerConfig, env: NodeJS.ProcessEnv) {
   const values = runtimeValues(config, 'production', env);
-  const bot = await verifyBot(values, liveAdapter);
+  const { bot } = await verifyBot(values, liveAdapter);
   await register(bot, values, liveAdapter);
 }
 
-export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter: Adapter) {
+async function prepareConversion(
+  api: Cloudflare,
+  config: WorkerConfig,
+  env: NodeJS.ProcessEnv,
+  botId: number,
+) {
+  const path = `d1/database/${config.d1_databases[0].database_id}/query`;
+  const database = {
+    async execute(sql: string, params: string[]) {
+      const result = await api(path, sql, params);
+      z.array(z.object({ success: z.literal(true) }))
+        .length(1)
+        .parse(result);
+    },
+    async blocked(sql: string) {
+      const flags = await readNames(api, config, `SELECT 'blocked' AS name WHERE EXISTS(${sql})`);
+      return flags.length > 0;
+    },
+  };
+
+  const oversized = await database.blocked(
+    `SELECT 1 FROM user_rubrics WHERE NOT json_valid(document) OR length(CAST(document AS BLOB))>60000`,
+  );
+  if (oversized) {
+    throw new ReleaseError(
+      'Resolve invalid or oversized scoring guides (60,000 UTF-8 bytes) before conversion.',
+    );
+  }
+  const unknown =
+    await database.blocked(`SELECT 1 FROM telegram_deliveries d WHERE d.update_id<0 AND d.status='processing'
+  AND NOT EXISTS(SELECT 1 FROM scoring_work WHERE update_id=d.update_id)
+  AND NOT EXISTS(SELECT 1 FROM bot_turns WHERE id IN ('discord-'||(-d.update_id),'whatsapp-'||(-d.update_id)))`);
+  if (unknown) {
+    throw new ReleaseError(
+      'An unfinished messenger delivery has no verified provider. Resolve it before conversion.',
+    );
+  }
+  await prepareUpgrade(database, env, String(botId));
+}
+
+async function verifyTransition(release: Release, adapter: Adapter) {
+  const origin = `https://${release.config.routes[0].pattern}`;
+  const response = await adapter.fetcher(`${origin}/version.json`, {
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok || response.headers.get('X-Daymerit-Transition') !== release.sha) {
+    throw new ReleaseError(
+      'Verify the live transition Worker at the same revision before conversion.',
+    );
+  }
+}
+
+async function checkInfo(values: Values, adapter: Adapter) {
+  for (const path of ['/terms', '/privacy']) {
+    const page = await adapter.fetcher(`${values.INFO_URL}${path}`, {
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!page.ok || !page.headers.get('Content-Type')?.includes('text/html')) {
+      throw new ReleaseError('Publish and verify the information site before conversion.');
+    }
+  }
+}
+
+async function migrateSchema(
+  release: Release,
+  env: NodeJS.ProcessEnv,
+  api: Cloudflare,
+  adapter: Adapter,
+  botId: number,
+) {
+  const { config, target } = release;
+  const present = await readNames(api, config, tables);
+  const applied = present.includes('d1_migrations')
+    ? await readNames(api, config, 'SELECT name FROM d1_migrations')
+    : [];
+  const root = join(artifact, 'migrations');
+  if (
+    target === 'production' &&
+    env.BACKUP_READY !== 'true' &&
+    readdirSync(root).some((file) => !applied.includes(file))
+  ) {
+    throw new ReleaseError('Confirm D1 recovery readiness and compatibility in GitHub Deploy.');
+  }
+  const args = ['d1', 'migrations', 'apply', 'DB', '--remote'];
+  const stage = releaseScope(target, env) === 'transition';
+  const previous = present.includes('users') && transitionState(applied) === 'previous';
+  if (stage) {
+    if (!previous || env.UPGRADE_READY === 'true') {
+      throw new ReleaseError(
+        'Transition requires an existing pre-conversion database and upgrade_ready unchecked.',
+      );
+    }
+    adapter.progress('Expanding account storage without retiring existing readers');
+    await expandSchema(config, root, async (path) => adapter.command(args, true, path));
+    return;
+  }
+  if (previous) {
+    if (target === 'production') {
+      if (env.UPGRADE_READY !== 'true' || !applied.includes('0039_expand_calendar.sql')) {
+        throw new ReleaseError(
+          'Stage the transition first and verify all active consumers before conversion.',
+        );
+      }
+      await verifyTransition(release, adapter);
+      await checkInfo(runtimeValues(config, target, env), adapter);
+    } else {
+      adapter.progress('Expanding account storage for preview');
+      await expandSchema(config, root, async (path) => adapter.command(args, true, path));
+    }
+    adapter.progress('Preparing account conversion');
+    await prepareConversion(api, config, target === 'production' ? env : {}, botId);
+    const path = `d1/database/${config.d1_databases[0].database_id}/query`;
+    const conversion = cutoverSql(root);
+    adapter.progress('Converting D1 through migration 0051');
+    const results = await whenIdle(() => api(path, conversion));
+    z.array(z.object({ success: z.literal(true) }))
+      .min(1)
+      .parse(results);
+    const upgraded = await readNames(api, config, 'SELECT name FROM d1_migrations');
+    if (transitionState(upgraded) !== 'current') {
+      throw new ReleaseError('Conversion did not reach the expected migration.');
+    }
+  }
+  adapter.progress('Applying D1 migrations. A later failure may leave schema changes applied.');
+  await adapter.command(args, true);
+}
+
+async function publishApp(release: Release, env: NodeJS.ProcessEnv, adapter: Adapter) {
   const { target, config, buildId } = release;
   const values = runtimeValues(config, target, env);
   const api = cloudflare(env, adapter);
   adapter.progress('Checking target identity and migration prerequisites');
-  const bot = await verifyBot(values, adapter);
+  const { bot, id } = await verifyBot(values, adapter);
   await checkDatabase(config, api);
   await checkQueues(config, api);
-  if (target === 'production' && env.BACKUP_READY !== 'true') {
-    const present = await readNames(api, config, tables);
-    const applied = present.includes('d1_migrations')
-      ? await readNames(api, config, 'SELECT name FROM d1_migrations')
-      : [];
-    const pending = readdirSync(join(artifact, 'migrations')).some(
-      (file) => !applied.includes(file),
-    );
-    if (pending) {
-      adapter.progress('Pending production migrations require backup_ready at dispatch.');
-      throw new ReleaseError('Confirm D1 recovery readiness and compatibility in GitHub Deploy.');
-    }
-  }
-  adapter.progress('Applying D1 migrations. A later failure may leave schema changes applied.');
-  await adapter.command(['d1', 'migrations', 'apply', 'DB', '--remote'], true);
+  await migrateSchema(release, env, api, adapter, id);
   adapter.progress('Publishing checked assets and Worker with runtime secrets');
   await deployBundle(values, env, adapter);
   adapter.progress('Checking published version');
@@ -276,6 +423,9 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
     throw new ReleaseError('Version check failed');
   }
   z.object({ buildId: z.literal(buildId) }).parse(await response.json());
+  if (releaseScope(target, env) === 'transition') {
+    await verifyTransition(release, adapter);
+  }
   await register(bot, values, adapter);
   if (target === 'preview') {
     adapter.progress('Validating preview Worker and D1 binding before resetting preview data');
@@ -287,4 +437,32 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
     );
   }
   adapter.progress(`Published ${release.sha} to ${values.PUBLIC_URL} at build ${buildId}`);
+}
+
+export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter: Adapter) {
+  const { config, target } = release;
+  const scope = releaseScope(target, env);
+  const dashboard =
+    target === 'production' && (scope === 'all' || scope === 'stats')
+      ? dashboardValues(config, env)
+      : null;
+  if (scope === 'all' || scope === 'app' || scope === 'transition') {
+    await publishApp(release, env, adapter);
+  }
+  if (scope === 'all' || scope === 'site') {
+    adapter.progress('Publishing the public information site');
+    await adapter.command(['deploy', '--no-bundle'], true, surfaceConfig('site'));
+  }
+  if (dashboard) {
+    if (scope === 'stats') {
+      const api = cloudflare(env, adapter);
+      await checkDatabase(config, api);
+      const applied = await readNames(api, config, 'SELECT name FROM d1_migrations');
+      if (transitionState(applied) !== 'current') {
+        throw new ReleaseError('Deploy the app schema before the dashboard.');
+      }
+    }
+    adapter.progress('Publishing the owner dashboard');
+    await deployBundle(dashboard, env, adapter, surfaceConfig('stats'));
+  }
 }

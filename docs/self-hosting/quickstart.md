@@ -17,7 +17,7 @@ Follow [Get tokens and keys](credentials.md) to obtain the provider credentials 
 
 - A GitHub repository you own with Actions enabled and the bundled workflows on `main`. Check [environment support and owner restrictions](../deployment/github-actions.md#before-you-start) before setting up credentials.
 - **Node.js 22.16 or newer** for building, testing, and deploying the application (`engines.node` in [package.json](https://github.com/werreour/daymerit/blob/main/package.json)).
-- **Git LFS** (`git-lfs`) so cloning fetches the `/connect` walkthrough videos under `public/connect-media/*.mp4` instead of LFS pointer files. Because Husky manages hooks via `core.hooksPath=.husky/_`, initialize Git LFS with `git lfs install --skip-repo` rather than plain `git lfs install` (which stops with `Hook already exists: pre-push`). If a checkout still contains pointer files, run `git lfs pull` to recover.
+- **Git LFS** (`git-lfs`) so cloning fetches the in-app connection walkthrough videos under `public/connect-media/*.mp4` instead of LFS pointer files. Because Husky manages hooks via `core.hooksPath=.husky/_`, initialize Git LFS with `git lfs install --skip-repo` rather than plain `git lfs install` (which stops with `Hook already exists: pre-push`). If a checkout still contains pointer files, run `git lfs pull` to recover.
 - **Cloudflare account** with Workers, D1, and a **custom domain** on a Cloudflare DNS zone. Both `workers_dev` and `preview_urls` must remain disabled.
 - **Telegram bot token and username** from BotFather (for your own dedicated bot).
 - **xAI API key** for the messenger bots and Apple Shortcuts.
@@ -63,7 +63,9 @@ SUPPORT_EMAIL=help@example.com
 
 Use a domain in your Cloudflare zone and a mailbox you monitor. If your D1 name matches your Worker, omit `DATABASE_NAME`. The app uses the published Daymerit docs unless you set `DOCS_SITE_URL`. To offer one-click Siri installation, publish your own token-free template and set `APPLE_SHORTCUT_URL`. Otherwise the app explains manual setup.
 
-Leave the local Wrangler bindings, application code and tests unchanged. Review the terms and privacy notice for your service. Deploy generates the remote Wrangler configuration from the selected target and checks it against the trusted version on `main`.
+Keep the local Wrangler bindings and tests unchanged. Deploy generates the Worker settings from your installation variables. The app, public site and dashboard need distinct hostnames. By default the public site uses `info.` and the dashboard uses `stats.` before the app hostname. Configure `INFO_URL`, `PREVIEW_INFO_URL` and `STATS_URL` for custom hostnames.
+
+Before release, review the [Terms](https://github.com/werreour/daymerit/blob/main/src/site/terms.html) and [Privacy notice](https://github.com/werreour/daymerit/blob/main/src/site/privacy.html). You can leave the application code unchanged and still edit these English pages. For example, explain restricted registration if only invited users can join. Check references to Daymerit, Fastmail, other processors, retention and support against your actual setup.
 
 ## 4. Provision queues and configure secrets
 

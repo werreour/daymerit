@@ -38,11 +38,12 @@ export type BotMessageKey =
   | 'acceptTerms'
   | 'acceptTermsShort'
   | 'activityHelp'
+  | 'requestTimedOut'
   | 'requestFailed'
   | 'rateLimited'
   | 'signInExpired';
 
-export type BotLinkMessageKey =
+type BotLinkMessageKey =
   | 'linkTitle'
   | 'linkConsent'
   | 'linkWarning'
@@ -56,7 +57,7 @@ export type BotLinkMessageKey =
 
 export type BotAuthErrorKey =
   | 'telegramAlreadyHasCalendar'
-  | 'disconnectCurrentTelegramFirst'
+  | 'disconnectMessengerFirst'
   | 'linkAccountChanged'
   | 'requestDifferentTelegramAccount'
   | 'decisionAlreadyFinal'
@@ -109,6 +110,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'I agree and have read the notice',
     activityHelp:
       'Tell me what you did and I’ll log it using your scoring guide. You can also change scoring rules, edit entries, or remove them. To sign in to the website, open its Telegram link.',
+    requestTimedOut:
+      'Your request timed out after 120 seconds. Completed changes were saved. Check your calendar and settings before trying again.',
     requestFailed:
       'I couldn’t finish your request. Any completed changes were saved. Check your calendar before asking me to try again.',
     rateLimited: 'Too many messages right now. Please wait a minute and try again.',
@@ -128,7 +131,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'This request has expired. Create a new request on the website.',
     telegramAlreadyHasCalendar:
       'This Telegram account already has a calendar. Sign in with Telegram and add your email in Settings. Existing calendars won’t be merged.',
-    disconnectCurrentTelegramFirst: 'Disconnect your current Telegram account first.',
+    disconnectMessengerFirst: 'Disconnect the account already linked for this messenger first.',
     linkAccountChanged: 'The account changed. Start linking again.',
     requestDifferentTelegramAccount: 'This request belongs to a different Telegram account.',
     decisionAlreadyFinal: 'The decision is already final or this request is unavailable.',
@@ -164,6 +167,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: '同意条款并确认已阅读声明',
     activityHelp:
       '告诉我您想记录什么，我会根据您的评分指南保存。您也可以修改规则、编辑或删除记录。要登录网站，请打开网站提供的Telegram链接。',
+    requestTimedOut: '请求在120秒后超时。已完成的更改已保存。请先检查日历和设置，再重试。',
     requestFailed: '未能完成此请求。已完成的更改已保存，请先检查日历再要求重试。',
     rateLimited: '消息发送过于频繁，请稍等一分钟后再试。',
     signInExpired: '此登录请求已过期，请在网站重新发起请求。',
@@ -181,7 +185,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: '此请求已过期，请在网站重新发起请求。',
     telegramAlreadyHasCalendar:
       '此Telegram账户已有日历。请使用Telegram登录并在设置中添加邮箱；现有日历不会合并。',
-    disconnectCurrentTelegramFirst: '请先断开当前关联的Telegram账户。',
+    disconnectMessengerFirst: '请先断开此聊天应用中已关联的账户。',
     linkAccountChanged: '账户已更改，请重新开始关联。',
     requestDifferentTelegramAccount: '此请求属于另一个Telegram账户。',
     decisionAlreadyFinal: '此决定已最终生效，或该请求已不可用。',
@@ -217,6 +221,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'Acepto y he leído el aviso',
     activityHelp:
       'Dime qué quieres registrar. Usaré tu guía de puntos para guardarlo. También puedes cambiar reglas, editar o eliminar registros. Para acceder a la web, abre su enlace de Telegram.',
+    requestTimedOut:
+      'La solicitud no se completó en 120 segundos. Los cambios realizados se guardaron. Revisa el calendario y los ajustes antes de volver a intentarlo.',
     requestFailed:
       'No pude terminar esta solicitud. Los cambios completados están guardados; revisa el calendario antes de pedir que lo intente de nuevo.',
     rateLimited: 'Demasiados mensajes seguidos. Espera un minuto e inténtalo de nuevo.',
@@ -237,7 +243,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Esta solicitud ha caducado. Crea una nueva en la web.',
     telegramAlreadyHasCalendar:
       'Esta cuenta de Telegram ya tiene un calendario. Inicia sesión con Telegram y añade tu correo en Ajustes; los calendarios existentes no se combinan.',
-    disconnectCurrentTelegramFirst: 'Desconecta primero tu cuenta actual de Telegram.',
+    disconnectMessengerFirst:
+      'Desconecta primero la cuenta que ya vinculaste a esta aplicación de mensajería.',
     linkAccountChanged: 'La cuenta ha cambiado. Inicia la vinculación de nuevo.',
     requestDifferentTelegramAccount: 'Esta solicitud pertenece a otra cuenta de Telegram.',
     decisionAlreadyFinal: 'La decisión ya es definitiva o esta solicitud no está disponible.',
@@ -274,6 +281,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'J’accepte et j’ai lu la notice',
     activityHelp:
       'Dites-moi ce que vous souhaitez enregistrer. J’utiliserai votre barème pour le sauvegarder. Vous pouvez aussi modifier les règles et les activités, ou supprimer des activités. Pour accéder au site, ouvrez son lien Telegram.',
+    requestTimedOut:
+      'Votre demande a expiré après 120 secondes. Les modifications déjà effectuées ont été enregistrées. Vérifiez votre calendrier et vos paramètres avant de réessayer.',
     requestFailed:
       'Je n’ai pas pu terminer cette demande. Les modifications effectuées sont enregistrées\u202f; vérifiez le calendrier avant de demander une nouvelle tentative.',
     rateLimited: 'Trop de messages à la fois. Attendez une minute et réessayez.',
@@ -294,7 +303,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Cette demande a expiré. Créez une nouvelle demande sur le site.',
     telegramAlreadyHasCalendar:
       'Ce compte Telegram possède déjà un calendrier. Connectez-vous avec Telegram et ajoutez votre adresse e-mail dans les paramètres\u202f; les calendriers existants ne sont pas fusionnés.',
-    disconnectCurrentTelegramFirst: 'Déconnectez d’abord votre compte Telegram actuel.',
+    disconnectMessengerFirst: 'Déconnectez d’abord le compte déjà associé à cette messagerie.',
     linkAccountChanged: 'Le compte a changé. Recommencez l’association.',
     requestDifferentTelegramAccount: 'Cette demande appartient à un autre compte Telegram.',
     decisionAlreadyFinal: 'Cette décision est déjà définitive ou la demande n’est plus disponible.',
@@ -331,6 +340,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'Aceito os termos e li o aviso',
     activityHelp:
       'Me conte o que você quer registrar. Vou calcular os pontos de acordo com seu guia. Você também pode mudar as regras, editar registros ou excluir atividades. Para entrar no site, abra o link do Telegram que aparece lá.',
+    requestTimedOut:
+      'Não consegui concluir sua solicitação em 120 segundos. As alterações já feitas foram salvas. Confira o calendário e as configurações antes de tentar de novo.',
     requestFailed:
       'Não consegui terminar. Se concluí alguma alteração, ela ficou salva. Confira o calendário antes de pedir para eu tentar de novo.',
     rateLimited: 'Recebi muitas mensagens de uma vez. Espere um minuto e tente de novo.',
@@ -350,7 +361,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Esta solicitação expirou. Faça outra pelo site.',
     telegramAlreadyHasCalendar:
       'Esta conta do Telegram já tem um calendário. Entre pelo Telegram e adicione seu e-mail em Configurações. Os calendários existentes não são combinados.',
-    disconnectCurrentTelegramFirst: 'Primeiro, desconecte sua conta atual do Telegram.',
+    disconnectMessengerFirst: 'Primeiro, desconecte a conta já vinculada a este app de mensagens.',
     linkAccountChanged: 'A conta mudou. Reinicie a vinculação.',
     requestDifferentTelegramAccount: 'Esta solicitação é de outra conta do Telegram.',
     decisionAlreadyFinal: 'A solicitação já foi respondida ou não está mais disponível.',
@@ -386,6 +397,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'Принимаю условия, политика прочитана',
     activityHelp:
       'Пишите, что хотите зафиксировать. Я подберу правило оценки и сохраню запись. Можно менять правила, исправлять и удалять записи. Для входа на сайт откройте ссылку Telegram на сайте.',
+    requestTimedOut:
+      'Не удалось выполнить запрос за 120 секунд. Уже внесённые изменения сохранены. Перед повторной попыткой проверьте календарь и настройки.',
     requestFailed:
       'Не удалось завершить запрос. Выполненные изменения сохранены. Проверьте календарь, прежде чем просить повторить запрос.',
     rateLimited: 'Слишком много сообщений подряд. Подождите минуту и попробуйте снова.',
@@ -405,7 +418,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Срок действия этого запроса истёк. Создайте новый запрос на сайте.',
     telegramAlreadyHasCalendar:
       'У этого аккаунта Telegram уже есть календарь. Войдите через Telegram и добавьте почту в настройках — существующие календари не объединяются.',
-    disconnectCurrentTelegramFirst: 'Сначала отключите текущий аккаунт Telegram.',
+    disconnectMessengerFirst: 'Сначала отключите уже привязанный аккаунт этого мессенджера.',
     linkAccountChanged: 'Аккаунт изменился. Начните привязку заново.',
     requestDifferentTelegramAccount: 'Этот запрос принадлежит другому аккаунту Telegram.',
     decisionAlreadyFinal: 'Решение уже принято окончательно или этот запрос больше недоступен.',
@@ -442,6 +455,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'Ich stimme zu und habe die Hinweise gelesen',
     activityHelp:
       'Sag mir, was du erfassen möchtest. Ich verwende deine Punkteregeln zum Speichern. Du kannst auch Regeln ändern und Einträge bearbeiten oder entfernen. Öffne zum Anmelden den Telegram-Link der Website.',
+    requestTimedOut:
+      'Deine Anfrage konnte in 120 Sekunden nicht abgeschlossen werden. Bereits vorgenommene Änderungen wurden gespeichert. Prüfe deinen Kalender und deine Einstellungen, bevor du es erneut versuchst.',
     requestFailed:
       'Ich konnte die Anfrage nicht abschließen. Bereits ausgeführte Änderungen sind gespeichert. Prüfe den Kalender, bevor du um einen neuen Versuch bittest.',
     rateLimited: 'Zu viele Nachrichten auf einmal. Bitte warte eine Minute und versuche es erneut.',
@@ -462,7 +477,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Diese Anfrage ist abgelaufen. Erstelle eine neue Anfrage auf der Website.',
     telegramAlreadyHasCalendar:
       'Dieses Telegram-Konto hat bereits einen Kalender. Melde dich mit Telegram an und füge deine E-Mail-Adresse in den Einstellungen hinzu; bestehende Kalender werden nicht zusammengeführt.',
-    disconnectCurrentTelegramFirst: 'Trenne zuerst dein aktuelles Telegram-Konto.',
+    disconnectMessengerFirst: 'Trenne zuerst das bereits verknüpfte Konto dieses Messengers.',
     linkAccountChanged: 'Das Konto hat sich geändert. Starte die Verknüpfung erneut.',
     requestDifferentTelegramAccount: 'Diese Anfrage gehört zu einem anderen Telegram-Konto.',
     decisionAlreadyFinal:
@@ -500,6 +515,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: '規約に同意し、通知を読みました',
     activityHelp:
       '記録したいことを教えてください。スコアガイドを使って保存します。ルールの変更や記録の編集・削除もできます。サイトへのログインには、サイトのTelegramリンクを開いてください。',
+    requestTimedOut:
+      '120秒以内に処理が完了しませんでした。完了した変更は保存されています。再試行する前にカレンダーと設定を確認してください。',
     requestFailed:
       '処理を完了できませんでした。完了した変更は保存されています。再試行を依頼する前にカレンダーを確認してください。',
     rateLimited: 'メッセージが多すぎます。1分ほど待ってからもう一度お試しください。',
@@ -521,7 +538,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
       'このリクエストの有効期限が切れました。サイトで新しいリクエストを作成してください。',
     telegramAlreadyHasCalendar:
       'このTelegramアカウントにはすでにカレンダーがあります。Telegramでログインして設定からメールアドレスを追加してください。既存のカレンダーは統合されません。',
-    disconnectCurrentTelegramFirst: 'まず現在のTelegramアカウントの連携を解除してください。',
+    disconnectMessengerFirst:
+      'まず、このメッセージアプリで連携済みのアカウントの連携を解除してください。',
     linkAccountChanged: 'アカウントが変更されました。連携をやり直してください。',
     requestDifferentTelegramAccount: 'このリクエストは別のTelegramアカウントのものです。',
     decisionAlreadyFinal: 'すでに確定済みか、このリクエストは利用できません。',
@@ -558,6 +576,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'Accetto e ho letto l’informativa',
     activityHelp:
       'Dimmi cosa vuoi registrare. Userò la tua guida ai punti per salvarlo. Puoi anche cambiare le regole, modificare o rimuovere attività. Per accedere al sito, apri il suo link Telegram.',
+    requestTimedOut:
+      'Non è stato possibile completare la richiesta in 120 secondi. Le modifiche già effettuate sono state salvate. Controlla il calendario e le impostazioni prima di riprovare.',
     requestFailed:
       'Non sono riuscito a completare la richiesta. Le modifiche completate sono salvate; controlla il calendario prima di chiedere di riprovare.',
     rateLimited: 'Troppi messaggi in questo momento. Attendi un minuto e riprova.',
@@ -578,7 +598,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Questa richiesta è scaduta. Creane una nuova sul sito.',
     telegramAlreadyHasCalendar:
       'Questo account Telegram ha già un calendario. Accedi con Telegram e aggiungi l’email nelle Impostazioni; i calendari esistenti non vengono uniti.',
-    disconnectCurrentTelegramFirst: 'Scollega prima il tuo account Telegram attuale.',
+    disconnectMessengerFirst:
+      'Scollega prima l’account già collegato per questa app di messaggistica.',
     linkAccountChanged: 'L’account è cambiato. Riavvia il collegamento.',
     requestDifferentTelegramAccount: 'Questa richiesta appartiene a un altro account Telegram.',
     decisionAlreadyFinal: 'La decisione è già definitiva o questa richiesta non è più disponibile.',
@@ -615,6 +636,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     acceptTerms: 'Приймаю умови, політику прочитано',
     activityHelp:
       'Пишіть, що хочете зафіксувати. Я застосую ваш довідник балів і збережу запис. Також можна змінювати правила, редагувати й видаляти записи. Для входу на сайт відкрийте його посилання для Telegram.',
+    requestTimedOut:
+      'Не вдалося виконати запит за 120 секунд. Уже внесені зміни збережено. Перед повторною спробою перевірте календар і налаштування.',
     requestFailed:
       'Не вдалося завершити запит. Виконані зміни збережено. Перевірте календар, перш ніж просити повторити запит.',
     rateLimited: 'Забагато повідомлень поспіль. Зачекайте хвилину й спробуйте ще раз.',
@@ -635,7 +658,8 @@ const catalogs: TranslationResources<BotResourceKey> = {
     authRequestExpired: 'Термін дії цього запиту минув. Створіть новий запит на сайті.',
     telegramAlreadyHasCalendar:
       'У цього акаунта Telegram уже є календар. Увійдіть через Telegram і додайте пошту в налаштуваннях — наявні календарі не об’єднуються.',
-    disconnectCurrentTelegramFirst: 'Спочатку відключіть поточний акаунт Telegram.',
+    disconnectMessengerFirst:
+      'Спочатку від’єднайте вже прив’язаний обліковий запис цього месенджера.',
     linkAccountChanged: 'Акаунт змінився. Почніть прив’язування знову.',
     requestDifferentTelegramAccount: 'Цей запит належить іншому акаунту Telegram.',
     decisionAlreadyFinal: 'Рішення вже остаточне або цей запит більше недоступний.',
@@ -644,9 +668,7 @@ const catalogs: TranslationResources<BotResourceKey> = {
 };
 
 const KNOWN_AUTH_ERROR_KEYS: Readonly<Record<string, BotAuthErrorKey | 'authRequestExpired'>> = {
-  'This Telegram account already has a calendar. Sign in with Telegram and add email in Settings; existing calendars are not merged.':
-    'telegramAlreadyHasCalendar',
-  'Disconnect your current Telegram account first.': 'disconnectCurrentTelegramFirst',
+  'Disconnect the account already linked for this messenger first.': 'disconnectMessengerFirst',
   'The account changed. Start linking again.': 'linkAccountChanged',
   'This request belongs to a different Telegram account.': 'requestDifferentTelegramAccount',
   'The decision is already final or this request is unavailable.': 'decisionAlreadyFinal',
@@ -723,6 +745,9 @@ export function telegramAuthErrorText(error: unknown, language: unknown, purpose
     return translate(code, 'authRequestExpired');
   }
   if (error instanceof HttpError) {
+    if (error.applicationCode === 'MESSENGER_CALENDAR_CONFLICT') {
+      return translate(code, 'telegramAlreadyHasCalendar');
+    }
     const message = error.message.trim();
     if (Object.hasOwn(KNOWN_AUTH_ERROR_KEYS, message)) {
       const key = KNOWN_AUTH_ERROR_KEYS[message];

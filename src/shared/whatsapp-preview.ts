@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 // Meta's test sender supports five verified recipients, including the original tester.
 const recipients = z

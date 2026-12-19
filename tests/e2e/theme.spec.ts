@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { INFO, test, expect } from './support/origins.js';
+import { type Page } from '@playwright/test';
 import type { Theme } from '../../src/shared/theme.js';
 import { accountHeader, deferred, makeProfile, mockBaseRoutes } from './support/api.js';
 
@@ -15,7 +16,7 @@ function option(page: Page, value: Theme) {
 
 test('a manual theme persists across the site and overrides system changes', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto('/landing');
+  await page.goto(`${INFO}/`);
   const toggle = page.locator('#theme');
   await expectTheme(page, 'system', 'dark');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -26,7 +27,7 @@ test('a manual theme persists across the site and overrides system changes', asy
   await toggle.click();
   await expectTheme(page, 'dark', 'dark');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  for (const path of ['/', '/connect', '/terms', '/privacy', '/landing']) {
+  for (const path of [`${INFO}/terms`, `${INFO}/privacy`, `${INFO}/`]) {
     await page.goto(path);
     await expectTheme(page, 'dark', 'dark');
   }
@@ -43,16 +44,9 @@ test('a public tab cannot override the signed-in profile theme', async ({ page, 
   await page.goto('/settings');
   await expect(option(page, 'dark')).toBeChecked();
   const landing = await context.newPage();
-  await landing.goto('/landing');
+  await landing.goto(`${INFO}/?theme=dark`);
   await expectTheme(landing, 'dark', 'dark');
-  const changed = page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        window.addEventListener('storage', () => resolve(), { once: true });
-      }),
-  );
   await landing.locator('#theme').click();
-  await changed;
   await expectTheme(landing, 'light', 'light');
   await expectTheme(page, 'dark', 'dark');
   await expect(option(page, 'dark')).toBeChecked();
@@ -60,18 +54,18 @@ test('a public tab cannot override the signed-in profile theme', async ({ page, 
 
 test('theme previews are temporary and independent of language', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto('/landing?theme=dark&lang=ja');
+  await page.goto(`${INFO}/?theme=dark&lang=ja`);
   await expectTheme(page, 'dark', 'dark');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   await page.locator('header summary').click();
   await page.locator('button[lang="es"]').click();
   await expect(page).toHaveURL(/[?&]theme=dark/);
   await expectTheme(page, 'dark', 'dark');
-  await page.goto('/landing');
+  await page.goto(`${INFO}/`);
   await expectTheme(page, 'system', 'light');
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
   await page.locator('#theme').click();
-  await page.goto('/landing?theme=invalid');
+  await page.goto(`${INFO}/?theme=invalid`);
   await expectTheme(page, 'dark', 'dark');
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
 });
@@ -172,7 +166,7 @@ test('a failed save rolls the optimistic theme back in Settings and on the landi
   await expectTheme(page, 'light', 'light');
   await expect(option(page, 'light')).toBeChecked();
   await expect(option(page, 'dark')).toBeEnabled();
-  await page.goto('/landing');
+  await page.locator('.settings-legal').getByRole('link', { name: 'About Daymerit' }).click();
   await expectTheme(page, 'light', 'light');
 });
 

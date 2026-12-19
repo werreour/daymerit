@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { guide, type Guide } from '../../shared/schemas.js';
 import { requestConditionalJson, type ConditionalResult } from './transport.js';
 

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { timeZoneSchema } from './time-zone.js';
 
 export const SHORTCUT_TOKEN_PREFIX = 'dm_sc_';
@@ -30,4 +30,3 @@ export const shortcutMessageResponseSchema = z.object({
 export type ShortcutStatus = z.infer<typeof shortcutStatusSchema>;
 export type ShortcutIssued = z.infer<typeof shortcutIssueSchema>;
 export type ShortcutMessageRequest = z.infer<typeof shortcutMessageRequestSchema>;
-export type ShortcutMessageResponse = z.infer<typeof shortcutMessageResponseSchema>;

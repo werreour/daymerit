@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en-US" data-booting>
+  <head>
+    <meta charset="utf-8" />
+    <!-- app-icons -->
+    <meta name="theme-color" content="#f7f8ef" data-light="#f7f8ef" data-dark="#15271f" />
+    <script src="/theme.js"></script>
+    <style id="boot-styles">
+      :root {
+        color-scheme: light;
+        background: #f7f8ef;
+        color: #1d2722;
+        font:
+          16px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      :root.dark {
+        color-scheme: dark;
+        background: #15271f;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        opacity: 1;
+        transition: opacity 220ms ease-out;
+      }
+      #app {
+        display: contents;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html[data-booting] body {
+        opacity: 0;
+        visibility: hidden;
+        transition: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        body {
+          transition: none;
+        }
+      }
+    </style>
+    <noscript
+      ><style>
+        html[data-booting] body {
+          opacity: 1;
+          visibility: visible;
+        }
+      </style></noscript
+    >
+
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>__LANDING_TITLE__</title>
+    <meta name="description" content="__LANDING_DESCRIPTION__" />
+    <link rel="canonical" href="__INFO_ORIGIN__/" />
+    <link rel="stylesheet" href="/landing.css" />
+    <script type="module" src="/landing.js"></script>
+  </head>
+  <body class="landing-body">
+    <div id="landing-root"><!-- landing-content --></div>
+  </body>
+</html>

@@ -16,25 +16,30 @@ export function database(onQuery: () => void = () => {}) {
   for (const sql of migrations) {
     sqlite.exec(sql);
   }
+  return bindTestDatabase(sqlite, onQuery);
+}
+
+export function bindTestDatabase(sqlite: DatabaseSync, onQuery: () => void = () => {}) {
+  // Local D1 reports the delta including trigger and foreign-key changes.
+  const totalChanges = () => Number(sqlite.prepare('SELECT total_changes() n').get()?.n);
   const batchExecutors = new WeakMap<D1PreparedStatement, <T>() => D1Result<T>>();
   function statement(sql: string, args: SQLInputValue[] = []): D1PreparedStatement {
-    const result = <T>(rows: T[]): D1Result<T> => ({
-      results: rows,
-      success: true,
-      meta: {
-        duration: 0,
-        size_after: 0,
-        rows_read: rows.length,
-        rows_written: /^\s*(SELECT|PRAGMA|EXPLAIN)\b/i.test(sql)
-          ? 0
-          : Number(sqlite.prepare('SELECT changes() n').get()?.n || 0),
-        last_row_id: 0,
-        changed_db: true,
-        changes: /^\s*(SELECT|PRAGMA|EXPLAIN)\b/i.test(sql)
-          ? 0
-          : Number(sqlite.prepare('SELECT changes() n').get()?.n || 0),
-      },
-    });
+    const result = <T>(before: number, rows: T[]): D1Result<T> => {
+      const changes = totalChanges() - before;
+      return {
+        results: rows,
+        success: true,
+        meta: {
+          duration: 0,
+          size_after: 0,
+          rows_read: rows.length,
+          rows_written: changes,
+          last_row_id: 0,
+          changed_db: changes > 0,
+          changes,
+        },
+      };
+    };
     function raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
     function raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]>;
     async function raw<T = unknown[]>(options?: {
@@ -71,18 +76,19 @@ export function database(onQuery: () => void = () => {}) {
       },
       async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
         onQuery();
-        return result(sqlite.prepare(sql).all(...args) as T[]);
+        return result(totalChanges(), sqlite.prepare(sql).all(...args) as T[]);
       },
       async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
         onQuery();
+        const before = totalChanges();
         sqlite.prepare(sql).run(...args);
-        return result<T>([]);
+        return result<T>(before, []);
       },
       raw: raw,
     };
     batchExecutors.set(prepared, <T>() => {
       onQuery();
-      return result(sqlite.prepare(sql).all(...args) as T[]);
+      return result(totalChanges(), sqlite.prepare(sql).all(...args) as T[]);
     });
     return prepared;
   }

@@ -13,6 +13,16 @@ on:
         type: choice
         required: true
         options: [preview, production]
+      scope:
+        description: Workers to publish (stats and transition are production only)
+        type: choice
+        required: true
+        default: all
+        options: [all, app, site, stats, transition]
+      upgrade_ready:
+        description: Existing production only. I verified compatible Workers and queue consumers are active before schema retirement.
+        type: boolean
+        default: false
       backup_ready:
         description: I verified an empty target or D1 Time Travel and compatibility throughout the online rollout
         type: boolean
@@ -28,6 +38,11 @@ concurrency:
 env:
   HUSKY: '0'
   DEPLOY_TARGET: ${{ inputs.target }}
+  DEPLOY_SCOPE: ${{ inputs.scope }}
+  INFO_URL: ${{ vars.INFO_URL }}
+  PREVIEW_INFO_URL: ${{ vars.PREVIEW_INFO_URL }}
+  STATS_URL: ${{ vars.STATS_URL }}
+  COLLECT_USAGE: ${{ vars.COLLECT_USAGE }}
   WORKER_NAME: ${{ vars.WORKER_NAME }}
   PUBLIC_URL: ${{ vars.PUBLIC_URL }}
   DATABASE_ID: ${{ vars.DATABASE_ID }}
@@ -70,7 +85,7 @@ jobs:
               throw Error('Branch resolution failed');
             }
             const {data:previous} = await github.rest.repos.listDeployments({
-              ...context.repo,environment:target,task:'daymerit-release',per_page:1
+              ...context.repo,environment:target,task:['site','stats'].includes(process.env.DEPLOY_SCOPE)?'daymerit-'+process.env.DEPLOY_SCOPE:'daymerit-release',per_page:1
             });
             core.setOutput('sha',data.object.sha);
             core.setOutput('baseline',previous[0]?.sha || 'initial');
@@ -124,6 +139,14 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
+      - name: Scan all Git refs with pinned Gitleaks
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz -o "$archive"
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --log-opts=--all --redact=100 --no-banner
       - run: npx playwright install --with-deps chromium
       - id: checked
         name: Build once, run all checks, scan and package tested bytes
@@ -185,7 +208,7 @@ jobs:
         with:
           script: |
             const {data} = await github.rest.repos.listDeployments({
-              ...context.repo,environment:process.env.DEPLOY_TARGET,task:'daymerit-release',per_page:1
+              ...context.repo,environment:process.env.DEPLOY_TARGET,task:['site','stats'].includes(process.env.DEPLOY_SCOPE)?'daymerit-'+process.env.DEPLOY_SCOPE:'daymerit-release',per_page:1
             });
             if ((data[0]?.sha || 'initial') !== process.env.BASELINE) {
               throw Error('Release baseline changed during testing.');
@@ -194,6 +217,10 @@ jobs:
         id: publish
         env:
           RELEASE_DIGEST: ${{ needs.check.outputs.digest }}
+          UPGRADE_READY: ${{ inputs.upgrade_ready }}
+          PREVIOUS_STATS_ACCOUNT_ID: ${{ secrets.PREVIOUS_STATS_ACCOUNT_ID }}
+          TUTORIAL_ACCOUNT_ID: ${{ secrets.TUTORIAL_ACCOUNT_ID }}
+          TUTORIAL_ACCOUNT_EMAIL: ${{ secrets.TUTORIAL_ACCOUNT_EMAIL }}
           BACKUP_READY: ${{ inputs.backup_ready }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -232,10 +259,10 @@ jobs:
         with:
           script: |
             const {data} = await github.rest.repos.createDeployment({
-              ...context.repo,ref:process.env.RELEASE_SHA,task:'daymerit-release',
+              ...context.repo,ref:process.env.RELEASE_SHA,task:['site','stats'].includes(process.env.DEPLOY_SCOPE)?'daymerit-'+process.env.DEPLOY_SCOPE:'daymerit-release',
               environment:process.env.DEPLOY_TARGET,auto_merge:false,required_contexts:[],
               production_environment:process.env.DEPLOY_TARGET==='production',
-              payload:{build:process.env.BUILD}
+              payload:{build:process.env.BUILD,scope:process.env.DEPLOY_SCOPE}
             });
             await github.rest.repos.createDeploymentStatus({
               ...context.repo,deployment_id:data.id,state:'success',environment_url:process.env.URL

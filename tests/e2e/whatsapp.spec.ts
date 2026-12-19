@@ -173,7 +173,10 @@ test('WhatsApp Connect stays available before a sender is configured', async ({ 
   });
   await mockBaseRoutes(page, () => profile);
   await page.route('**/api/account/whatsapp', (route) =>
-    route.fulfill({ status: 503, json: { error: 'WhatsApp is not configured.' } }),
+    route.fulfill({
+      status: 503,
+      json: { code: 'WHATSAPP_UNAVAILABLE', error: 'WhatsApp is not configured.' },
+    }),
   );
   await page.goto('/connections/messengers');
   await expect(page.locator('#whatsapp-open-bot')).toHaveCount(0);

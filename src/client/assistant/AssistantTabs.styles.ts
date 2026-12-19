@@ -1,7 +1,7 @@
-import { css } from '@linaria/core';
+import { styled } from '@linaria/react';
 
 /* The indicator tracks the selected tab while labels and card stay anchored. */
-export const assistantTabs = css`
+export const TabList = styled.div`
   position: relative;
   isolation: isolate;
   display: flex;
@@ -9,7 +9,7 @@ export const assistantTabs = css`
   gap: 0;
   padding: 4px;
   background: var(--dark-base, #f0f3ed);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   margin-bottom: 16px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -19,13 +19,13 @@ export const assistantTabs = css`
   }
 `;
 
-export const assistantTabIndicator = css`
+export const AssistantTabIndicator = styled.span`
   position: absolute;
   top: 4px;
   bottom: 4px;
   left: 0;
   width: var(--indicator-width, calc((100% - 8px) / 5));
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--dark-soft, #fff);
   box-shadow:
     0 1px 3px var(--dark-tab-shadow, #1d272214),
@@ -41,18 +41,18 @@ export const assistantTabIndicator = css`
   }
 `;
 
-export const assistantTab = css`
+export const AssistantTab = styled.button`
   position: relative;
   z-index: 1;
   flex: 1 0 auto;
   border: 0;
   background: transparent;
-  min-height: 44px;
-  border-radius: 8px;
+  min-height: var(--control-size);
+  border-radius: var(--radius-small);
   padding: 9px 6px;
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-label);
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;

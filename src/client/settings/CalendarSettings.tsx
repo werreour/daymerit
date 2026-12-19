@@ -16,7 +16,7 @@ import {
 import { getLocale, t } from '../i18n/register.js';
 import { sessionStore } from '../stores/index.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
-import * as styles from './CalendarSettings.styles.js';
+import { Actions, Fields, Form, Preset, Preview } from './CalendarSettings.styles.js';
 
 interface Props {
   open: boolean;
@@ -201,14 +201,14 @@ function CalendarPreview({ zone, format }: { zone: string; format: CalendarForma
   const day = calendarDayFormatter(format.date).format(todayInTimeZone(zone, now));
   const time = clockTime(formatDateTimeInZone(now, zone).slice(-5), format.time);
   return (
-    <div class={styles.preview} aria-live="polite">
+    <Preview aria-live="polite">
       <span>
         {zoneName(zone).split('/').at(-1)} {offset}
       </span>
       <strong>
         {day} · {time}
       </strong>
-    </div>
+    </Preview>
   );
 }
 
@@ -221,37 +221,29 @@ export function CalendarSettings(props: Props) {
     fields.current?.focus({ preventScroll: true });
   }
   return (
-    <form
+    <Form
       id="calendar-settings"
-      class={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
       <CalendarPreview zone={zone} format={format} />
-      <fieldset
-        ref={fields}
-        tabIndex={-1}
-        aria-label={t('Date and time formats')}
-        class={styles.fields}
-        disabled={saving}
-      >
+      <Fields ref={fields} tabIndex={-1} aria-label={t('Date and time formats')} disabled={saving}>
         <ZoneSelect value={zone} change={(next) => setDraft({ zone: next, format })} />
         <FormatFields format={format} change={(next) => setDraft({ zone, format: next })} />
-      </fieldset>
+      </Fields>
 
-      <div class={styles.actions} data-visible={dirty ? 'true' : 'false'}>
+      <Actions data-visible={dirty ? 'true' : 'false'}>
         <button type="button" disabled={saving || !dirty} onClick={reset}>
           {t('Cancel')}
         </button>
         <button type="submit" disabled={saving || !dirty || !isValidTimeZone(zone)}>
           {t(saving ? 'Saving…' : 'Save')}
         </button>
-      </div>
+      </Actions>
 
-      <button
-        class={styles.preset}
+      <Preset
         disabled={!browser.different || saving}
         type="button"
         onClick={() => {
@@ -261,7 +253,7 @@ export function CalendarSettings(props: Props) {
       >
         {t('Use browser settings')}
         <small>{browser.description}</small>
-      </button>
-    </form>
+      </Preset>
+    </Form>
   );
 }

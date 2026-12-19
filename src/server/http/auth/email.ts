@@ -1,11 +1,10 @@
 import { visitDigest } from '../../models/campaign.js';
 import { failCode, fail } from '../../../shared/errors.js';
 
-import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
 import { clientProof, decoySalt, randomSecret, wrapClientHash } from '../../core/passwords.js';
 import type { Env } from '../../core/types.js';
-import { createApprovedSession, SESSION_SECONDS } from '../../models/sessions.js';
+import { createApprovedSession, sessionSeconds } from '../../models/sessions.js';
 import { findUser, languageCode, profileForUser } from '../../models/users.js';
 
 import {
@@ -17,11 +16,11 @@ import { inspectChallenge, completeChallenge } from '../../use-cases/auth/email-
 import { queueMail } from '../../use-cases/auth/mail-queue.js';
 import { localMail } from '../../use-cases/auth/mail.js';
 import { enforceAuthLoginLimits, enforceMailSendLimits } from '../middlewares/rate-limit.js';
-import { browserSession, sessionCookie } from '../middlewares/session.js';
+import { browserSession, sessionHeaders } from '../middlewares/session.js';
 
 import { json, readBody } from '../responses.js';
 
-export async function signIn(
+async function signIn(
   request: Request,
   env: Env,
   userId: string,
@@ -32,14 +31,16 @@ export async function signIn(
   if (!account) {
     failCode('ACCOUNT_UNAVAILABLE', 403);
   }
+  if (env.dashboard && env.dashboard.owner !== userId) {
+    failCode('INVALID_CREDENTIALS', 401);
+  }
   const previous = await browserSession(request, env);
   const cookie = randomSecret();
-  const now = timestamp();
+  const now = Date.now();
   await createApprovedSession(
     env,
     {
       cookieHash: await hash(cookie),
-      requestHash: await hash(randomSecret()),
       now,
       approvedAt: options?.approvedAt,
       userId,
@@ -50,10 +51,12 @@ export async function signIn(
       revokeOtherSessionsForUser: options?.revokeOtherSessions ? userId : undefined,
     },
   );
-  const user = await profileForUser(env, account);
-  return json({ status: 'approved', user }, 200, {
-    'Set-Cookie': sessionCookie(request, cookie, SESSION_SECONDS),
-  });
+  const user = env.dashboard ? undefined : await profileForUser(env, account);
+  return json(
+    { status: 'approved', user },
+    200,
+    sessionHeaders(request, env, cookie, sessionSeconds(env)),
+  );
 }
 
 export async function readEmailPreview(request: Request, env: Env): Promise<Response> {
@@ -68,10 +71,11 @@ export async function inspectEmailChallenge(request: Request, env: Env) {
   return json(await inspectChallenge(env, await readBody(request)));
 }
 export async function completeEmailChallenge(request: Request, env: Env) {
+  const state = await browserSession(request, env);
   const intent = await completeChallenge(
     env,
     await readBody(request),
-    await browserSession(request, env),
+    state && !('status' in state) ? state : null,
   );
   return signIn(request, env, intent.userId, intent.method, intent);
 }
@@ -120,7 +124,8 @@ export async function loginWithEmail(request: Request, env: Env): Promise<Respon
   if (
     !existing ||
     existing.password_scheme !== 'pbkdf2-hmac-v1' ||
-    !sameSecret(digest, existing.password_hash)
+    !sameSecret(digest, existing.password_hash) ||
+    (env.dashboard && !existing.verified_at)
   ) {
     failCode('INVALID_CREDENTIALS', 401);
   }

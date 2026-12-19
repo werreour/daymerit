@@ -1,12 +1,13 @@
+import { INFO, infoHref } from './support/origins.js';
 import appFrench from '../../src/client/i18n/locales/fr.json' with { type: 'json' };
-import { test, expect } from '@playwright/test';
-import { landingCatalogs } from '../../src/client/landing/catalogs.js';
+import { test, expect } from './support/origins.js';
+import { landingCatalogs } from '../../src/site/landing/catalogs.js';
 import { SUPPORTED_LANGUAGES } from '../../src/shared/i18n/languages.js';
 
 for (const language of SUPPORTED_LANGUAGES) {
   test(`landing copy, title, controls and responsive layout in ${language}`, async ({ page }) => {
     const copy = landingCatalogs[language];
-    await page.goto(`/landing?lang=${language}`);
+    await page.goto(`${INFO}/?lang=${language}`);
     const tag = language === 'en' ? 'en-US' : language === 'pt' ? 'pt-BR' : language;
     await expect(page.locator('html')).toHaveAttribute('lang', tag);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(copy['Hero title']);
@@ -46,7 +47,7 @@ for (const language of SUPPORTED_LANGUAGES) {
 test('landing language selection survives reload and follows the user into the app', async ({
   page,
 }) => {
-  await page.goto('/landing?lang=en');
+  await page.goto(`${INFO}/?lang=en`);
   await page.locator('header summary').click();
   await page.locator('button[lang="fr"]').click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
@@ -62,13 +63,13 @@ test('landing language selection survives reload and follows the user into the a
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
   await expect(
     page.getByRole('link', { name: appFrench['About Daymerit'], exact: true }),
-  ).toHaveAttribute('href', '/landing');
+  ).toHaveAttribute('href', `${infoHref}/?lang=fr&theme=system&from=app`);
 });
 
 test('language picker remains open on a null focusout and closes after actual keyboard exit', async ({
   page,
 }) => {
-  await page.goto('/landing?lang=en');
+  await page.goto(`${INFO}/?lang=en`);
   const picker = page.locator('header details');
   await picker.locator('summary').click();
   await picker
@@ -83,7 +84,7 @@ test('language picker remains open on a null focusout and closes after actual ke
 });
 
 test('editing a translated example keeps its key until the visitor types', async ({ page }) => {
-  await page.goto('/landing?lang=en');
+  await page.goto(`${INFO}/?lang=en`);
   const rule = page.locator('#rule-list li').nth(1);
   const field = page.locator('#rule-text');
   await rule.locator('[data-edit]').click();

@@ -1,13 +1,13 @@
-import { landingCatalogs } from '../../src/client/landing/catalogs.js';
-import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../../src/client/site.js';
-import { SOURCE_URL, DEFAULT_PUBLIC_URL } from '../../src/shared/config.js';
-import { test, expect } from '@playwright/test';
+import { INFO, appHref, infoHref } from './support/origins.js';
+import { landingCatalogs } from '../../src/site/landing/catalogs.js';
+import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../../src/browser/site.js';
+import { SOURCE_URL } from '../../src/shared/config.js';
+import { test, expect } from './support/origins.js';
 
 test('landing explains the product without account or third-party requests and adapts to the screen', async ({
   page,
-  baseURL,
 }) => {
-  const origin = new URL(baseURL ?? page.url()).origin;
+  const origin = INFO;
   const unexpectedRequests: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
@@ -15,14 +15,14 @@ test('landing explains the product without account or third-party requests and a
       unexpectedRequests.push(request.url());
     }
   });
-  await page.goto('/landing');
+  await page.goto(`${INFO}/`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     landingCatalogs.en['Hero title'],
   );
   await expect(page.locator('main')).toContainText('Telegram');
   await expect(
     page.getByRole('link', { name: landingCatalogs.en['Start using Daymerit'], exact: true }),
-  ).toHaveAttribute('href', '/');
+  ).toHaveAttribute('href', `${appHref}/?from=info&theme=system&lang=en`);
   await expect(
     page.getByRole('link', { name: landingCatalogs.en['Read privacy'], exact: true }),
   ).toHaveAttribute('href', '/privacy');
@@ -38,7 +38,7 @@ test('landing explains the product without account or third-party requests and a
 });
 
 test('landing serves both font subsets and their licenses locally', async ({ page }) => {
-  await page.goto('/landing');
+  await page.goto(`${INFO}/`);
   const styles = await page.locator('#landing-styles').textContent();
   for (const family of ['Onest', 'Caveat']) {
     const loaded = await page.evaluate(async (name) => {
@@ -52,7 +52,7 @@ test('landing serves both font subsets and their licenses locally', async ({ pag
       ),
     )?.[1];
     expect(license).toBeTruthy();
-    const response = await page.request.get(license!);
+    const response = await page.request.get(INFO + license!);
     expect(response.ok()).toBe(true);
     const notice = await response.text();
     expect(notice).toContain(`The ${family} Project Authors`);
@@ -68,9 +68,9 @@ test('transparent scenes play in view and respect both motion controls', async (
     }
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/landing');
+  await page.goto(`${INFO}/`);
   await expect(page.locator('html')).not.toHaveAttribute('data-booting');
-  await expect(page.locator('.actor video')).toHaveCount(8);
+  await expect(page.locator('[data-actor] video')).toHaveCount(8);
   expect(movies).toEqual([]);
   const chair = page.locator('.chair video');
   await page.locator('#animation').click();
@@ -80,7 +80,7 @@ test('transparent scenes play in view and respect both motion controls', async (
     .toBeGreaterThan(0);
   expect(movies.some((url) => url.includes('/mug-'))).toBe(false);
   await page.locator('.mug').scrollIntoViewIfNeeded();
-  await expect(page.locator('.mug .actor')).toHaveClass(/live/);
+  await expect(page.locator('.mug [data-actor]')).toHaveClass(/live/);
   await expect.poll(() => chair.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
   await page.locator('#animation').click();
   await expect
@@ -104,7 +104,7 @@ test('the chat, editable guide and reflection are local and keep the original we
     }
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/landing?lang=en');
+  await page.goto(`${INFO}/?lang=en`);
   await page.locator('[data-channel="voice"]').click();
   await expect(page.locator('.invocation')).toHaveCount(2);
   await page.locator('[data-award="5"]').click();
@@ -160,7 +160,7 @@ test('the chat, editable guide and reflection are local and keep the original we
 test('the verification answer opens with the keyboard and links to source and self-hosting', async ({
   page,
 }) => {
-  await page.goto('/landing?lang=en');
+  await page.goto(`${INFO}/?lang=en`);
   const summary = page.getByText(landingCatalogs.en['Inspect question'], { exact: true });
   await expect(summary).toBeVisible();
   await summary.press('Enter');
@@ -176,12 +176,11 @@ test('the verification answer opens with the keyboard and links to source and se
 
 test('English landing content and inline styling are available without JavaScript', async ({
   browser,
-  baseURL,
 }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   try {
     const page = await context.newPage();
-    await page.goto(`${baseURL}/landing`);
+    await page.goto(`${INFO}/`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(
       page.getByRole('link', { name: landingCatalogs.en['Get started'], exact: true }),
@@ -192,61 +191,26 @@ test('English landing content and inline styling are available without JavaScrip
   }
 });
 
-test('a warm landing page loads offline from its hard-cached shell and images', async ({
-  page,
-  context,
-}) => {
-  await page.goto('/landing');
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) {
-      await new Promise<void>((resolve) =>
-        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
-          once: true,
-        }),
-      );
-    }
-  });
-  // The initial uncontrolled navigation installs only the index.
-  // Exercise each asset through the controller before testing offline reuse.
-  await page.reload();
-  await page.locator('.chair img').evaluate((image: HTMLImageElement) => image.decode());
-  await expect(page.locator('.chair')).toHaveClass(/live/);
-  await page.evaluate(() => document.fonts.ready);
-  await context.setOffline(true);
-  const response = await page.reload();
-  expect(response?.fromServiceWorker()).toBe(true);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.locator('#animation')).toBeVisible();
-  await expect(page.locator('.chair')).toHaveClass(/live/);
+test('the public site loads without registering an app service worker', async ({ page }) => {
+  await page.goto(`${INFO}/`);
+  await expect(page.locator('html')).not.toHaveAttribute('data-booting');
   expect(
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      return document.fonts.check('16px Onest');
-    }),
-  ).toBe(true);
-  expect(
-    await page
-      .locator('.chair img')
-      .evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth)),
-  ).toBeGreaterThan(0);
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+  ).toBe(0);
+  expect((await page.reload())?.fromServiceWorker()).toBe(false);
 });
-
 test('GitHub and app links are distinct from the landing links on public app pages', async ({
   page,
 }) => {
-  await page.goto('/landing');
+  await page.goto(`${INFO}/`);
   for (const logo of await page.getByRole('link', { name: 'Daymerit', exact: true }).all()) {
-    await expect(logo).toHaveAttribute('href', '/');
+    await expect(logo).toHaveAttribute('href', `${appHref}/?from=info&theme=system&lang=en`);
   }
   await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute(
     'href',
     SOURCE_URL,
   );
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-    'href',
-    `${process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL}/landing`,
-  );
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${infoHref}/`);
   await expect(page.getByRole('link', { name: 'Documentation', exact: true })).toHaveAttribute(
     'href',
     DOCS_SITE_URL,
@@ -255,10 +219,10 @@ test('GitHub and app links are distinct from the landing links on public app pag
     'href',
     `mailto:${SUPPORT_EMAIL}`,
   );
-  for (const route of ['/', '/connect', '/terms', '/privacy']) {
+  for (const route of ['/', `${INFO}/terms`, `${INFO}/privacy`]) {
     await page.goto(route);
     await page.getByRole('link', { name: 'About Daymerit', exact: true }).click();
-    await expect(page).toHaveURL(/\/landing$/);
+    await expect(page).toHaveURL((url) => url.origin === INFO && url.pathname === '/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   }
 });
@@ -267,7 +231,7 @@ test('the mobile timeline marker follows the selected year even after reversing 
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/landing?lang=ru');
+  await page.goto(`${INFO}/?lang=ru`);
   const picker = page.locator('.era-pick');
   await expect(picker).toBeVisible();
   await page.locator('.years').evaluate((strip) => {

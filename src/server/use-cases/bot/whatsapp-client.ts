@@ -1,8 +1,10 @@
+import { sendParts, type ReplyProgress } from '../messaging/reply-progress.js';
 import type { MessageEntity } from 'grammy/types';
 import { z } from 'zod';
-import { sliceSafe } from '../../../shared/text.js';
+import { splitText } from '../messaging/split-text.js';
+import { typingIndicator } from '../messaging/typing.js';
 import type { WhatsAppConfig } from '../../core/messenger.js';
-import { readBoundedBytes } from '../../core/bytes.js';
+import { readBoundedBytes } from '../../../shared/bytes.js';
 import { telegramReply } from './telegram-reply.js';
 import { statisticsPng } from './statistics-renderer.js';
 import type { ChartDelivery } from './scoring-agent.js';
@@ -42,7 +44,7 @@ const marks = new Map([
   ['strikethrough', '~'],
   ['code', '```'],
 ]);
-export function whatsappText(text: string, entities: MessageEntity[]) {
+function whatsappText(text: string, entities: MessageEntity[]) {
   const markers = new Map<number, string>();
   for (const entity of entities) {
     const { offset, length, type } = entity;
@@ -64,21 +66,9 @@ export function whatsappText(text: string, entities: MessageEntity[]) {
 }
 
 function parts(text: string, links: string[], language: string, photo = false) {
-  return telegramReply(text, links, language, photo).flatMap(({ text, entities }) => {
-    const chunks: string[] = [];
-    let body = whatsappText(text, entities);
-    while (body.length > 4096) {
-      const head = sliceSafe(body, 4096);
-      const n = Math.max(head.lastIndexOf('\n'), head.lastIndexOf(' '));
-      const split = n > 2048 ? n : head.length;
-      chunks.push(body.slice(0, split));
-      body = body.slice(split).trimStart();
-    }
-    if (body) {
-      chunks.push(body);
-    }
-    return chunks;
-  });
+  return telegramReply(text, links, language, photo).flatMap(({ text, entities }) =>
+    splitText(whatsappText(text, entities), 4096),
+  );
 }
 
 export class WhatsAppClient {
@@ -162,39 +152,22 @@ export class WhatsAppClient {
     });
   }
   typing(messageId: string) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const controller = new AbortController();
-    const refresh = () => {
-      if (controller.signal.aborted) {
-        return;
-      }
-      clearTimeout(timer);
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]);
-      void this.post(
-        { status: 'read', message_id: messageId, typing_indicator: { type: 'text' } },
-        signal,
-      ).catch((error: unknown) => {
+    // Meta clears the indicator on reply or after 25 seconds.
+    return typingIndicator(20000, async (stop) => {
+      const signal = AbortSignal.any([stop, AbortSignal.timeout(3000)]);
+      try {
+        await this.post(
+          { status: 'read', message_id: messageId, typing_indicator: { type: 'text' } },
+          signal,
+        );
+      } catch (error) {
         if (error instanceof WhatsAppError) {
           console.warn('WhatsApp typing rejected', { status: error.status, code: error.code });
-        } else if (!controller.signal.aborted) {
+        } else if (!stop.aborted) {
           console.warn('WhatsApp typing unavailable', { timeout: signal.aborted });
         }
-      });
-      // Meta clears the indicator on reply or after 25 seconds.
-      timer = setTimeout(refresh, 20000);
-    };
-    return {
-      start: () => {
-        if (timer === undefined) {
-          refresh();
-        }
-      },
-      refresh,
-      stop() {
-        clearTimeout(timer);
-        controller.abort();
-      },
-    };
+      }
+    });
   }
   private async photo(chart: ChartDelivery, language: string, caption: string) {
     const png = statisticsPng(chart.data, language);
@@ -216,7 +189,13 @@ export class WhatsAppClient {
       throw error;
     }
   }
-  async reply(text: string, links: string[], language: string, chart?: ChartDelivery) {
+  async reply(
+    text: string,
+    links: string[],
+    language: string,
+    chart?: ChartDelivery,
+    progress?: ReplyProgress,
+  ) {
     const chunks = parts(text, links, language, Boolean(chart));
     if (chart && (!chunks.length || (chunks[0]?.length ?? 0) > 1024)) {
       chunks.unshift('');
@@ -224,17 +203,11 @@ export class WhatsAppClient {
     if (chart?.reflection) {
       chunks.push(...parts(chart.reflection, [], language));
     }
-    for (const [index, chunk] of chunks.entries()) {
-      if (chart && index < chart.sentParts) {
-        continue;
-      }
+    await sendParts(chunks, progress, async (chunk, index) => {
       const image = chart && index === 0 && (await this.photo(chart, language, chunk));
       if (!image && chunk) {
         await this.text(chunk);
       }
-      if (chart && index + 1 < chunks.length) {
-        await chart.checkpoint(index + 1);
-      }
-    }
+    });
   }
 }

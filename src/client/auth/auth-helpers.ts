@@ -1,7 +1,7 @@
 import { validDiscordUrl } from '../../shared/discord-auth.js';
 import { validWhatsAppUrl } from '../../shared/whatsapp-auth.js';
 import { deriveClientHash } from '../../shared/password-kdf.js';
-import { initEmailPassword, type EmailAuthEndpoint } from '../api/auth.js';
+import type { EmailAuthEndpoint } from '../api/auth.js';
 import { getLanguage } from '../i18n/register.js';
 import type { AuthMode } from '../stores/session-store.js';
 
@@ -88,36 +88,15 @@ export function authEndpoint(mode: AuthMode): EmailAuthEndpoint {
   }
 }
 
-export async function deriveSubmissionHash(params: {
-  mode: AuthMode;
+export async function deriveCompletionHash(params: {
   email: string;
   password: string;
   proofSalt: string;
   settingPassword: boolean;
-  requiresPassword?: boolean;
   pendingEmail: string;
-}): Promise<string | undefined> {
-  const {
-    mode,
-    email,
-    password,
-    proofSalt,
-    settingPassword,
-    requiresPassword = true,
-    pendingEmail,
-  } = params;
-  if (mode !== 'login' && mode !== 'complete') {
-    return undefined;
-  }
-  if (mode === 'complete' && !requiresPassword) {
-    return undefined;
-  }
-  let salt = proofSalt;
-  if (mode === 'login') {
-    const initialized = await initEmailPassword({ email });
-    salt = initialized.salt;
-  }
-  if (mode === 'complete' && settingPassword) {
+}): Promise<string> {
+  const { email, password, proofSalt, settingPassword, pendingEmail } = params;
+  if (settingPassword) {
     if (password.length > 256) {
       throw Error('Use at most 256 characters.');
     }
@@ -126,7 +105,7 @@ export async function deriveSubmissionHash(params: {
       throw Error('Choose a less predictable password or passphrase.');
     }
   }
-  return deriveClientHash(password, salt);
+  return deriveClientHash(password, proofSalt);
 }
 
 export function reserveTelegramWindow(): Window | null {

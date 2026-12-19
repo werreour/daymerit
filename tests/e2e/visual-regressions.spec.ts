@@ -5,8 +5,9 @@ const ERROR_COLOR = 'rgb(163, 70, 50)';
 test('CJK assistant copy buttons stay single-line and Step 4 prompt has bottom spacing', async ({
   page,
 }) => {
+  await page.setExtraHTTPHeaders({ 'x-preview-fixture': 'true' });
   for (const lang of ['zh', 'ja']) {
-    await page.goto(`/connect?lang=${lang}`);
+    await page.goto(`/connections/mcp?lang=${lang}`);
     const topCopy = page.locator('#guide-url + button');
     await expect(topCopy).toBeVisible();
     const beforeBox = await topCopy.boundingBox();
@@ -245,7 +246,10 @@ test('Settings error stays visible at top without scrolling, MCP section omits C
   await page.locator('#settings-trigger').click();
   await expect(page.locator('#settings-dialog')).toBeVisible();
   await page.route('**/api/events**', (route) =>
-    route.fulfill({ status: 409, json: { error: 'Calendar changed. Refresh and try again.' } }),
+    route.fulfill({
+      status: 409,
+      json: { error: 'Calendar changed. Refresh and try again.', code: 'CALENDAR_CHANGED' },
+    }),
   );
   await page.locator('#download-data').click();
   await expect(page.locator('#export-status')).toContainText('Your calendar changed');

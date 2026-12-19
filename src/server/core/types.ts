@@ -3,8 +3,8 @@ import type {
   users,
   events,
   browserSessions,
+  authRequests,
   accountEmails,
-  userRubrics,
   botTurns,
   botThreads,
 } from '../models/orm/schema.js';
@@ -34,32 +34,34 @@ export interface Env {
   WHATSAPP_VERIFY_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;
-  STATS_ACCOUNT_ID?: string;
-  CF_ANALYTICS_API_TOKEN?: string;
-  CF_ANALYTICS_ACCOUNT_ID?: string;
-  CF_ANALYTICS_WORKER?: string;
-  CF_ANALYTICS_DATABASE_ID?: string;
-  analyticsFetch?: typeof fetch;
+  COLLECT_USAGE?: string;
+  // Set only by the dashboard entry point, never from a browser request.
+  dashboard?: { owner: string };
   TELEGRAM_ADMIN_USER_ID?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   XAI_API_KEY?: string;
   XAI_MODEL?: string;
   XAI_ROUTER_MODEL?: string;
   PUBLIC_URL?: string;
+  INFO_URL?: string;
   resendFetch?: typeof fetch;
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   EMAIL_PREVIEW?: string;
 }
-export type User = Omit<
+export type User = Pick<
   typeof users.$inferSelect,
-  'service' | 'terms_accepted' | 'voice_language' | 'calendar_format'
-> &
-  Partial<Pick<typeof users.$inferSelect, 'voice_language' | 'calendar_format'>>;
+  'id' | 'language' | 'time_zone' | 'theme' | 'created_at'
+> & {
+  voice_language?: string | null;
+  calendar_format?: import('../../shared/calendar-format.js').CalendarFormat | null;
+  target?: import('../../shared/targets.js').TargetSettings;
+};
 export type EmailAccount = typeof accountEmails.$inferSelect;
 export type Session = typeof browserSessions.$inferSelect;
-export type { Rule, Guide } from '../../shared/schemas.js';
-export type GuideRow = typeof userRubrics.$inferSelect;
+export type AuthRequest = typeof authRequests.$inferSelect;
+export type BrowserState = Session | (AuthRequest & { cookie_hash: string });
+export type { Guide } from '../../shared/schemas.js';
 export type Activity = typeof events.$inferSelect;
 export interface Profile extends User {
   target: import('../../shared/targets.js').TargetSettings;
@@ -71,8 +73,7 @@ export interface Profile extends User {
   telegramBotUsername?: string;
   whatsappBotPhone?: string;
   discord?: { implemented: boolean; linked: boolean; botId?: string };
-  whatsapp: { implemented: false; linked: false };
-  whatsappConnection: { implemented: boolean; linked: boolean };
+  whatsapp: { implemented: boolean; linked: boolean };
 }
 export type TurnRow = typeof botTurns.$inferSelect;
 export type ThreadRow = typeof botThreads.$inferSelect;

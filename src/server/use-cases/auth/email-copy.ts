@@ -110,10 +110,9 @@ const catalogs: TranslationResources<EmailCopyKey> = {
 
 const translate = await createFixedCatalogTranslator(catalogs);
 
-export function emailCopy(language: string, kind: boolean | EmailCopyKind) {
+export function emailCopy(language: string, kind: EmailCopyKind) {
   const code = languageCode(language);
-  const resolved: EmailCopyKind = typeof kind === 'boolean' ? (kind ? 'reset' : 'verify') : kind;
-  if (resolved === 'change_email') {
+  if (kind === 'change_email') {
     return {
       subject: translate(code, 'changeEmailSubject'),
       intro: translate(code, 'changeEmailIntro'),
@@ -121,8 +120,8 @@ export function emailCopy(language: string, kind: boolean | EmailCopyKind) {
     };
   }
   return {
-    subject: translate(code, resolved === 'reset' ? 'resetSubject' : 'verifySubject'),
-    intro: translate(code, resolved === 'reset' ? 'resetIntro' : 'verifyIntro'),
+    subject: translate(code, kind === 'reset' ? 'resetSubject' : 'verifySubject'),
+    intro: translate(code, kind === 'reset' ? 'resetIntro' : 'verifyIntro'),
     footer: translate(code, 'footer'),
   };
 }

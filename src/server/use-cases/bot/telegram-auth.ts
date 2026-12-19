@@ -30,7 +30,7 @@ export interface TelegramAuthService {
 
 const CALLBACK_PATTERN = /^auth:(approve|deny):([\w-]{43})$/;
 const START_AUTH_COMMAND = /^\/start(?:@\w+)?\s+auth_/;
-const START_AUTH_PATTERN = /^\/start(?:@\w+)?\s+auth_([\w-]{43})$/;
+export const START_AUTH_PATTERN = /^\/start(?:@\w+)?\s+auth_([\w-]{43})$/;
 
 function isClientAuthError(error: unknown): error is HttpError {
   return error instanceof HttpError && error.status >= 400 && error.status < 500;
@@ -43,7 +43,8 @@ export function formatAuthPrompt(result: TelegramAuthInspectResult, language: st
   const consent =
     linking && info.targetEmail ? `\n\n${telegramLinkConsent(language, info.targetEmail)}` : '';
   const details = formatBrowserDetails(info, language);
-  return `${copy.title}${consent}\n\n${details}\n\n${copy.warning}`;
+  const destination = info.dashboard ? `Daymerit · ${info.dashboard}\n` : '';
+  return `${destination}${copy.title}${consent}\n\n${details}\n\n${copy.warning}`;
 }
 
 async function replyForAuthChallenge(

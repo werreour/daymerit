@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 export const calendarFormatSchema = z.strictObject({
   date: z.enum(['dmy', 'mdy', 'ymd']),

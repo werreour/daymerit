@@ -1,6 +1,6 @@
-import { readBoundedBytes } from '../core/bytes.js';
+import { readBoundedBytes } from '../../shared/bytes.js';
 import { HttpError, fail } from '../../shared/errors.js';
-export function object(value: unknown): Record<string, unknown> {
+function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     fail('Object required.');
   }

@@ -1,6 +1,6 @@
-import { calendarFormatSchema } from '../../shared/calendar-format.js';
+import { calendarFormatSchema, type WeekStart } from '../../shared/calendar-format.js';
 import { listQuery } from './list-query.js';
-import { fail } from '../../shared/errors.js';
+import { failCode } from '../../shared/errors.js';
 import { parse } from '../../shared/schemas.js';
 import { json, notModified, readBody } from './responses.js';
 import { Calendar } from '../use-cases/calendar.js';
@@ -14,6 +14,33 @@ import {
   guideUpdateSchema,
   type ActivityListQuery,
 } from '../core/calendar-input.js';
+
+function guideCacheTag(calendar: Calendar, version: number): string {
+  return JSON.stringify(`rubric-${calendar.userId}-${version}`);
+}
+
+function overviewCacheTag(
+  calendar: Calendar,
+  month: string,
+  revision: number,
+  weekStart: WeekStart = 'monday',
+): string {
+  return JSON.stringify(`calendar-${calendar.userId}-${month}-${weekStart}-${revision}`);
+}
+
+function eventsCacheTag(
+  calendar: Calendar,
+  params: {
+    from?: string | undefined;
+    to?: string | undefined;
+    limit: number;
+    revision: number;
+  },
+): string {
+  return JSON.stringify(
+    `events-${calendar.userId}-${params.from ?? ''}-${params.to ?? ''}-${params.limit}-${params.revision}`,
+  );
+}
 
 export async function saveGuide(request: Request, calendar: Calendar) {
   const input = await readBody(request);
@@ -47,7 +74,7 @@ export async function deleteActivity(id: string, version: string | undefined, ca
 
 export async function readGuide(request: Request, calendar: Calendar) {
   const guide = await calendar.getGuide();
-  const tag = calendar.guideCacheTag(guide.version);
+  const tag = guideCacheTag(calendar, guide.version);
   if (request.headers.get('If-None-Match') === tag) {
     return notModified(tag);
   }
@@ -69,7 +96,7 @@ async function conditionalNotModified(
   }
   const revision = await calendar.readRevision();
   if (revision === undefined) {
-    fail('Account is unavailable.', 404);
+    failCode('ACCOUNT_UNAVAILABLE', 404, undefined, 'Account is unavailable.');
   }
   const tag = tagForRevision(revision);
   return requested === tag ? notModified(tag) : null;
@@ -84,14 +111,14 @@ export async function readCalendarOverview(request: Request, calendar: Calendar)
     url.searchParams.get('weekStart') ?? 'monday',
   );
   const cached = await conditionalNotModified(request, calendar, (revision) =>
-    calendar.overviewCacheTag(month, revision, weekStart),
+    overviewCacheTag(calendar, month, revision, weekStart),
   );
   if (cached) {
     return cached;
   }
   const overview = await calendar.readOverview(month, weekStart);
   return json(overview, 200, {
-    ETag: calendar.overviewCacheTag(month, overview.snapshot, weekStart),
+    ETag: overviewCacheTag(calendar, month, overview.snapshot, weekStart),
   });
 }
 
@@ -99,7 +126,7 @@ export async function listActivities(request: Request, calendar: Calendar) {
   const query = parseListActivitiesQuery(new URL(request.url));
   if (!query.cursor && query.snapshot === undefined) {
     const cached = await conditionalNotModified(request, calendar, (revision) =>
-      calendar.eventsCacheTag({ from: query.from, to: query.to, limit: query.limit, revision }),
+      eventsCacheTag(calendar, { from: query.from, to: query.to, limit: query.limit, revision }),
     );
     if (cached) {
       return cached;
@@ -110,7 +137,7 @@ export async function listActivities(request: Request, calendar: Calendar) {
     query.cursor || query.snapshot !== undefined
       ? undefined
       : {
-          ETag: calendar.eventsCacheTag({
+          ETag: eventsCacheTag(calendar, {
             from: query.from,
             to: query.to,
             limit: query.limit,

@@ -1,8 +1,16 @@
+import { Icon } from '../ui/IconLibrary.js';
 import { cx } from '@linaria/core';
 import type { ConnectChannel } from '../calendar/model.js';
 import { t } from '../i18n/register.js';
-import { icon } from '../ui/controls.styles.js';
-import * as styles from './SettingsDialog.styles.js';
+import {
+  ConnectionsHubList,
+  connectionsLinkActive,
+  connectionsLinkCard,
+  ConnectionsLinkCopy,
+  ConnectionsLinkStatus,
+  ConnectionsLinkSubtitle,
+  ConnectionsLinkTitle,
+} from './ConnectionList.styles.js';
 
 interface ChannelEntry {
   id: ConnectChannel;
@@ -32,11 +40,13 @@ export function ConnectionList({
   whatsappConnected = false,
   shortcutConfigured,
   onOpenChannel,
+  active = true,
 }: {
   telegramConnected: boolean;
   discordConnected?: boolean;
   whatsappConnected?: boolean;
   shortcutConfigured: boolean;
+  active?: boolean;
   onOpenChannel?: (channel: ConnectChannel) => void;
 }) {
   const names = messengerNames(telegramConnected, whatsappConnected, discordConnected);
@@ -66,27 +76,22 @@ export function ConnectionList({
   ];
 
   return (
-    <div class={styles.connectionsHubList}>
+    <ConnectionsHubList>
       {channels.map((channel) => {
         const copy = (
-          <span class={styles.connectionsLinkCopy}>
-            <span class={styles.connectionsLinkTitle}>{channel.title}</span>
-            <span class={styles.connectionsLinkSubtitle}>{channel.subtitle}</span>
+          <ConnectionsLinkCopy>
+            <ConnectionsLinkTitle>{channel.title}</ConnectionsLinkTitle>
+            <ConnectionsLinkSubtitle>{channel.subtitle}</ConnectionsLinkSubtitle>
             {channel.status && (
-              <small
-                class={cx(
-                  styles.connectionsLinkStatus,
-                  channel.active && styles.connectionsLinkActive,
-                )}
-              >
+              <ConnectionsLinkStatus class={cx(channel.active && connectionsLinkActive)}>
                 {channel.status}
-              </small>
+              </ConnectionsLinkStatus>
             )}
-          </span>
+          </ConnectionsLinkCopy>
         );
         if (!onOpenChannel) {
           return (
-            <div key={channel.id} class={styles.connectionsLinkCard}>
+            <div key={channel.id} class={connectionsLinkCard}>
               {copy}
             </div>
           );
@@ -95,17 +100,15 @@ export function ConnectionList({
           <button
             key={channel.id}
             type="button"
-            id={channel.buttonId}
-            class={styles.connectionsLinkCard}
-            onClick={() => onOpenChannel(channel.id)}
+            id={active ? channel.buttonId : undefined}
+            class={connectionsLinkCard}
+            onClick={active ? () => onOpenChannel(channel.id) : undefined}
           >
             {copy}
-            <svg class={icon} aria-hidden="true">
-              <use href="#icon-next" />
-            </svg>
+            <Icon name="next" />
           </button>
         );
       })}
-    </div>
+    </ConnectionsHubList>
   );
 }

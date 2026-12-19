@@ -90,7 +90,7 @@ async function merge(binding: Binding, proof?: string): Promise<CommandReply> {
   if (!link?.target_user_id) {
     return { text: proof ? copy.expired : copy.noMerge };
   }
-  const info = metadata.parse(JSON.parse(link.metadata));
+  const info = metadata.parse({ ...JSON.parse(link.metadata), choice: link.choice });
   if (info.choice === 'bothFull' || info.choice === 'separate') {
     return { text: copy[info.choice] };
   }

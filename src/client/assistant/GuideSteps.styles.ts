@@ -1,7 +1,9 @@
+import { GuideCopy } from './guide.styles.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { cleanSummary } from '../styles/mixins/controls.js';
 
-export const guideSteps = css`
+export const StepsContainer = styled.div`
   margin-top: 20px;
 `;
 
@@ -15,7 +17,7 @@ export const stepNumber = css`
   place-items: center;
   background: var(--dark-accent-soft, #f0f4eb);
   color: var(--dark-positive, #57704a);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 650;
   transition:
     background 180ms ease,
@@ -37,11 +39,11 @@ export const guideStep = css`
   summary {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--space-3);
     min-height: 58px;
     outline-offset: -2px;
     padding: 12px 0;
-    font-size: 14px;
+    font-size: var(--text-label);
     font-weight: 650;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
@@ -85,10 +87,10 @@ export const assistantOpen = css`
   justify-content: center;
   min-height: 46px;
   padding: 11px 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-input);
   background: var(--lime);
   font-weight: 650;
-  font-size: 14px;
+  font-size: var(--text-label);
   color: var(--on-lime);
   text-align: center;
   transition:
@@ -123,7 +125,7 @@ export const assistantOpen = css`
 
 export const guideStepContent = css`
   padding: 0 0 20px 36px;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.65;
   color: var(--muted);
 
@@ -136,12 +138,12 @@ export const guideStepContent = css`
   }
 `;
 
-export const guideMenu = css`
+export const GuideMenu = styled.p`
   color: var(--ink);
   font-weight: 550;
 `;
 
-export const guideFields = css`
+export const GuideFields = styled.dl`
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
@@ -160,20 +162,20 @@ export const guideFields = css`
   }
 `;
 
-export const guideFieldValue = css`
+export const GuideFieldValue = styled.dd`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
 `;
 
-export const guideFieldCopy = css`
+export const GuideFieldCopy = styled(GuideCopy)`
   min-height: 36px;
   padding: 6px 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
 `;
 
-export const guidePrompt = css`
+export const GuidePrompt = styled.blockquote`
   margin: 12px 0;
   border-left: 3px solid var(--lime);
   padding: 10px 12px;
@@ -182,10 +184,10 @@ export const guidePrompt = css`
   color: var(--ink);
 `;
 
-export const guideCodeBlock = css`
+export const GuideCodeBlock = styled.div`
   margin: 12px 0;
   border: 1px solid var(--dark-line, #dfe7d9);
-  border-radius: 10px;
+  border-radius: var(--radius-input);
   background: var(--dark-base, #f8faf5);
   overflow: hidden;
 
@@ -194,27 +196,27 @@ export const guideCodeBlock = css`
     padding: 10px 12px;
     overflow-x: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 12px;
+    font-size: var(--text-caption);
     line-height: 1.55;
     color: var(--ink);
   }
 `;
 
-export const guideCodeHeader = css`
+export const GuideCodeHeader = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 6px 8px 6px 12px;
   border-bottom: 1px solid var(--dark-line, #e7eee1);
   background: var(--dark-paper, #f2f6ed);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 600;
   color: var(--muted);
 `;
 
-export const guideCodeCopy = css`
+export const GuideCodeCopy = styled(GuideCopy)`
   min-height: 30px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 `;

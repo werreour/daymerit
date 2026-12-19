@@ -13,9 +13,13 @@
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
+    "paths": { "react": ["./node_modules/preact/compat"] },
     "resolveJsonModule": true
   },
   "include": [
+    "src/browser/**/*",
+    "src/site/**/*",
+    "src/stats/**/*",
     "src/client/**/*.ts",
     "src/client/**/*.tsx",
     "src/server/**/*.ts",

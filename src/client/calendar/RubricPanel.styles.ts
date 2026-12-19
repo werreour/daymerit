@@ -1,3 +1,5 @@
+import { MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
+import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { markdown } from '../ui/Markdown.styles.js';
 
@@ -7,27 +9,27 @@ export const rubricNotes = css`
   white-space: normal;
   overflow-wrap: anywhere;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     &:first-child {
       margin-top: 0;
     }
   }
 `;
 
-export const rubricUnit = css`
+export const RubricUnit = styled.p`
   color: var(--muted);
   margin-top: 3px;
-  font-size: 13px;
+  font-size: var(--text-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 `;
 
-export const rubricRule = css`
+export const RubricRule = styled.section`
   border-top: 1px solid var(--line);
   margin-top: 22px;
   padding-top: 17px;
 
-  @media (max-width: 760px) {
+  @media ${MOBILE_MEDIA} {
     &:first-child {
       border-top: 0;
       margin-top: 0;
@@ -37,7 +39,7 @@ export const rubricRule = css`
 
   h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-body);
     line-height: 24px;
     overflow-wrap: anywhere;
   }
@@ -47,22 +49,22 @@ export const rubricRule = css`
   }
 `;
 
-export const rubricRuleHeading = css`
+export const RubricRuleHeading = styled.div`
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content;
   align-items: start;
-  gap: 12px;
+  gap: var(--space-3);
 `;
 
-export const rubricScore = css`
+export const RubricScore = styled.span`
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
   background: var(--soft);
-  font-size: 14px;
+  font-size: var(--text-label);
   line-height: 20px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -77,19 +79,19 @@ export const rubricScoreNegative = css`
 `;
 
 export const rubricScoreValuePositive = css`
-  color: var(--dark-positive, #36551c);
+  color: var(--selected-text);
 `;
 
 export const rubricScoreValueNegative = css`
-  color: var(--dark-negative, #a34632);
+  color: var(--danger-text);
 `;
 
 export const rubricScoreValueNeutral = css`
   color: var(--ink);
 `;
 
-export const rubricScoreSeparator = css`
+export const RubricScoreSeparator = styled.span`
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 450;
 `;

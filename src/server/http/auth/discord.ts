@@ -1,20 +1,20 @@
+import { discordSender } from '../../core/messenger.js';
+import { discordId } from '../../../shared/discord-auth.js';
 import { z } from 'zod';
-import { calendarConflict } from '../../use-cases/auth/link-telegram.js';
-import { fail, HttpError } from '../../../shared/errors.js';
+import { failCode, HttpError } from '../../../shared/errors.js';
 import { parse } from '../../../shared/schemas.js';
 import { hash } from '../../core/crypto.js';
-import { discordConfig, messengerUrl, type Messenger } from '../../core/messenger.js';
+import { discordConfig } from '../../core/messenger.js';
 import { randomSecret } from '../../core/passwords.js';
 import { sessionStatus } from '../../core/session.js';
 import type { Env } from '../../core/types.js';
-import { denyDiscordRequest, findSessionByRequestHash } from '../../models/sessions.js';
+
+import { denyDiscordRequest, findSessionByRequestHash } from '../../models/auth-requests.js';
 import { inspectTelegramAuth, decideTelegramAuth } from '../../use-cases/auth/telegram-approval.js';
-import { discordSender, snowflake } from '../../use-cases/bot/discord-client.js';
 import { pkceS256Challenge } from '../../use-cases/oauth/validation.js';
 import { browserSession, cookieValue } from '../middlewares/session.js';
 import { json, privateResponse, readBody } from '../responses.js';
 
-export const discordCalendarConflict = calendarConflict.replaceAll('Telegram', 'Discord');
 const callback = '/api/auth/discord/callback';
 const requestSchema = z.object({
   state: z.string().regex(/^[\w-]{43}$/),
@@ -24,7 +24,7 @@ const tokenSchema = z.object({
   access_token: z.string().regex(/^[\w.-]{1,2048}$/),
   token_type: z.literal('Bearer'),
 });
-const profileSchema = z.object({ id: snowflake });
+const profileSchema = z.object({ id: discordId });
 
 // Only the browser holding the HttpOnly cookie can complete the OAuth redirect.
 // The public state, internal approval handle and PKCE verifier must stay distinct.
@@ -34,20 +34,10 @@ async function binding(cookie: string, state: string) {
   return { challenge, verifier };
 }
 
-export async function messengerRequest(
-  request: Request,
-  env: Env,
-  channel: Messenger,
-  language: unknown,
-  cookie = cookieValue(request),
-) {
-  if (channel !== 'discord') {
-    const challenge = randomSecret();
-    return { challenge, botUrl: messengerUrl(env, channel, challenge, language) };
-  }
+export async function discordRequest(request: Request, env: Env, cookie: string) {
   const config = discordConfig(env);
   if (!config || !cookie) {
-    fail('Discord is not configured.', 503);
+    failCode('DISCORD_UNAVAILABLE', 503);
   }
   const state = randomSecret();
   const { challenge, verifier } = await binding(cookie, state);
@@ -80,7 +70,7 @@ async function discordIdentity(app: string, code: string, verifier: string, redi
     }),
   });
   if (!token.ok) {
-    fail('Discord authorization failed.', 401);
+    failCode('DISCORD_AUTH_FAILED', 401, undefined, 'Discord authorization failed.');
   }
   const grant = tokenSchema.parse(await token.json());
   const profile = await fetch('https://discord.com/api/v10/users/@me', {
@@ -88,7 +78,7 @@ async function discordIdentity(app: string, code: string, verifier: string, redi
     headers: { Authorization: `Bearer ${grant.access_token}` },
   });
   if (!profile.ok) {
-    fail('Discord authorization failed.', 401);
+    failCode('DISCORD_AUTH_FAILED', 401, undefined, 'Discord authorization failed.');
   }
   const { id } = profileSchema.parse(await profile.json());
   return id;
@@ -97,7 +87,7 @@ async function discordIdentity(app: string, code: string, verifier: string, redi
 export async function completeDiscord(request: Request, env: Env) {
   const config = discordConfig(env);
   if (!config) {
-    fail('Discord is not configured.', 503);
+    failCode('DISCORD_UNAVAILABLE', 503);
   }
   const { state, code } = parse(requestSchema, await readBody(request, 2048));
   const { challenge, verifier } = await binding(cookieValue(request), state);
@@ -106,14 +96,16 @@ export async function completeDiscord(request: Request, env: Env) {
   const browser = await browserSession(request, env);
   if (
     !pending ||
-    pending.auth_method !== 'discord' ||
+    pending.provider !== 'discord' ||
     sessionStatus(pending) !== 'pending' ||
     !browser ||
     (pending.purpose === 'login'
       ? browser.cookie_hash !== pending.cookie_hash
-      : sessionStatus(browser) !== 'approved' || browser.user_id !== pending.target_user_id)
+      : sessionStatus(browser) !== 'approved' ||
+        browser.cookie_hash !== pending.session_hash ||
+        browser.user_id !== pending.target_user_id)
   ) {
-    fail('This sign-in request has expired.', 410);
+    failCode('SIGN_IN_EXPIRED', 410);
   }
   if (!code) {
     await denyDiscordRequest(env, requestHash);
@@ -127,7 +119,7 @@ export async function completeDiscord(request: Request, env: Env) {
       new URL(callback, request.url).href,
     );
     if (env.DEPLOY_ENV === 'preview' && env.DISCORD_ADMIN_USER_ID !== id) {
-      fail('Account unavailable.', 403);
+      failCode('ACCOUNT_UNAVAILABLE', 403, undefined, 'Account unavailable.');
     }
     const sender = await discordSender(config.appId, id);
     const inspected = await inspectTelegramAuth(env, challenge, sender);
@@ -140,10 +132,10 @@ export async function completeDiscord(request: Request, env: Env) {
     const conflict =
       pending.purpose === 'link' &&
       error instanceof HttpError &&
-      error.message === calendarConflict;
+      error.applicationCode === 'MESSENGER_CALENDAR_CONFLICT';
     await denyDiscordRequest(env, requestHash, conflict);
     if (conflict) {
-      fail(discordCalendarConflict, 409);
+      failCode('DISCORD_CALENDAR_CONFLICT', 409);
     }
     throw error;
   }

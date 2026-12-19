@@ -104,6 +104,14 @@ jobs:
           APPLE_SHORTCUT_URL: https://www.icloud.com/shortcuts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         run: npm run test:e2e -- tests/e2e/shortcuts.spec.ts
       - run: npm run scan:publication
+      - name: Scan all Git refs with pinned Gitleaks
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz -o "$archive"
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --log-opts=--all --redact=100 --no-banner
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
@@ -124,6 +132,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.target.outputs.pull_request != '' && format('refs/pull/{0}/head', needs.target.outputs.pull_request) || needs.target.outputs.sha }}
+          fetch-depth: 0
+          lfs: true
           persist-credentials: false
       - name: Verify the approved checkout
         env:

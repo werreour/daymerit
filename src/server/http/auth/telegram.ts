@@ -1,4 +1,4 @@
-import { messengerRequest } from './discord.js';
+import { messengerRequest } from './messenger-request.js';
 import { finishTelegramLogin } from '../../use-cases/auth/telegram-approval.js';
 import { visitDigest } from '../../models/campaign.js';
 import {
@@ -7,28 +7,35 @@ import {
   discordConfig,
   type Messenger,
 } from '../../core/messenger.js';
-import { fail, HttpError } from '../../../shared/errors.js';
+import { failCode, HttpError } from '../../../shared/errors.js';
 import { sliceSafe } from '../../../shared/text.js';
-import { timestamp } from '../../core/clock.js';
-import { hash } from '../../core/crypto.js';
+import { hash, sameSecret } from '../../core/crypto.js';
 import { randomSecret } from '../../core/passwords.js';
-import type { Env, Profile, Session } from '../../core/types.js';
-import {
-  cancelTelegramRegistration,
-  createPendingLoginSession,
-  deleteAllSessionsForUser,
-  deleteSessionByCookieHash,
-  PENDING_SECONDS,
-  SESSION_SECONDS,
-} from '../../models/sessions.js';
+import type { Env, Profile, BrowserState } from '../../core/types.js';
+import { createPendingLoginSession, PENDING_MS } from '../../models/sessions.js';
+import { cancelMessengerRegistration } from '../../models/auth-requests.js';
 import { findUser, profileForUser } from '../../models/users.js';
-import { browserSession, cookieValue, sessionCookie } from '../middlewares/session.js';
+import {
+  browserSession,
+  claimLogin,
+  endBrowserSessions,
+  sessionHeaders,
+} from '../middlewares/session.js';
 import { sessionStatus, sessionUserId } from '../../core/session.js';
 import { json, readBody } from '../responses.js';
 
-async function loadApprovedProfile(env: Env, session: Session | null): Promise<Profile | null> {
+async function loadApprovedProfile(
+  env: Env,
+  session: BrowserState | null,
+): Promise<Profile | null> {
   const userId = sessionUserId(session);
-  const user = userId ? await findUser(env, userId, session?.auth_method !== 'email') : null;
+  const user = userId
+    ? await findUser(
+        env,
+        userId,
+        !session || 'status' in session || session.auth_method !== 'email',
+      )
+    : null;
   return user ? profileForUser(env, user) : null;
 }
 
@@ -36,45 +43,42 @@ function trimText(value: unknown, limit = 250): string {
   return typeof value === 'string' ? sliceSafe(value, limit) : '';
 }
 
+// First match wins because several browser families also identify as Chrome or Safari.
+const browsers: [RegExp, string][] = [
+  [/Edg[A-Za-z]*\//, 'Edge'],
+  [/Firefox|FxiOS/, 'Firefox'],
+  [/OPR\//, 'Opera'],
+  [/Chrome|CriOS/, 'Chrome'],
+  [/Safari/, 'Safari'],
+];
+const systems: [RegExp, string][] = [
+  [/iPhone|iPad|iPod/, 'iOS'],
+  [/Android/, 'Android'],
+  [/Windows/, 'Windows'],
+  [/Mac OS/, 'macOS'],
+  [/Linux/, 'Linux'],
+];
+
+function clientFamily(ua: string, families: [RegExp, string][]) {
+  return families.find(([pattern]) => pattern.test(ua))?.[1] ?? '';
+}
+
 export function requestMetadata(request: Request, client: Record<string, unknown>) {
   const cf = (request as Request & { cf?: Record<string, unknown> }).cf ?? {};
   const ua = trimText(request.headers.get('User-Agent'), 500);
-  // Report only a coarse client family. Keep unrecognized agents unavailable.
-  const browser = /Edg[A-Za-z]*\//.test(ua)
-    ? 'Edge'
-    : /Firefox|FxiOS/.test(ua)
-      ? 'Firefox'
-      : /OPR\//.test(ua)
-        ? 'Opera'
-        : /Chrome|CriOS/.test(ua)
-          ? 'Chrome'
-          : /Safari/.test(ua)
-            ? 'Safari'
-            : '';
-  const os = /iPhone|iPad|iPod/.test(ua)
-    ? 'iOS'
-    : /Android/.test(ua)
-      ? 'Android'
-      : /Windows/.test(ua)
-        ? 'Windows'
-        : /Mac OS/.test(ua)
-          ? 'macOS'
-          : /Linux/.test(ua)
-            ? 'Linux'
-            : '';
   return {
     uiLanguage: trimText(client.language, 10),
     ip: trimText(request.headers.get('CF-Connecting-IP'), 100),
     country: trimText(cf.country),
     region: trimText(cf.region),
     city: trimText(cf.city),
-    browser,
-    os,
+    browser: clientFamily(ua, browsers),
+    os: clientFamily(ua, systems),
   };
 }
 
-async function agreementId(session: Session | null) {
-  return session && sessionStatus(session) === 'agreement'
+async function agreementId(session: BrowserState | null) {
+  return session && 'status' in session && sessionStatus(session) === 'agreement'
     ? hash(`agreement:${session.request_hash}`)
     : undefined;
 }
@@ -90,61 +94,54 @@ export async function readAuthOptions(request: Request, env: Env): Promise<Respo
   });
 }
 
+function requireMessenger(env: Env, channel: Messenger) {
+  if (channel === 'discord' && !discordConfig(env)) {
+    failCode('DISCORD_UNAVAILABLE', 503);
+  }
+  if (channel === 'whatsapp' && !whatsappConfig(env)) {
+    failCode('WHATSAPP_UNAVAILABLE', 503);
+  }
+  if (
+    channel === 'telegram' &&
+    (!env.TELEGRAM_BOT_USERNAME || (!env.dashboard && !env.TELEGRAM_BOT_TOKEN))
+  ) {
+    failCode('TELEGRAM_UNAVAILABLE', 503, undefined, 'Telegram sign-in is not configured.');
+  }
+}
+
 export async function createLoginRequest(
   request: Request,
   env: Env,
   channel: Messenger = 'telegram',
 ): Promise<Response> {
-  if (channel === 'discord' && !discordConfig(env)) {
-    fail('Discord is not configured.', 503);
-  }
-  if (channel === 'whatsapp' && !whatsappConfig(env)) {
-    fail('WhatsApp is not configured.', 503);
-  }
-  if (channel === 'telegram' && (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN)) {
-    fail('Telegram sign-in is not configured.', 503);
-  }
+  requireMessenger(env, channel);
   const client = await readBody(request);
   const existing = await browserSession(request, env);
-  if (sessionStatus(existing) === 'approved') {
+  if (!env.dashboard && sessionStatus(existing) === 'approved') {
     const user = await loadApprovedProfile(env, existing);
     if (user) {
       return json({ status: 'approved', user });
     }
   }
-  // Reuse an unclaimed pending browser request without rotating the browser cookie.
-  if (
-    channel !== 'discord' &&
-    existing &&
-    existing.auth_method === channel &&
-    sessionStatus(existing) === 'pending' &&
-    !existing.telegram_user_id
-  ) {
-    const challenge = (await hash(`login-request:${cookieValue(request)}`)).slice(0, 43);
-    return json({
-      status: 'pending',
-      expiresAt: existing.pending_until * 1000,
-      botUrl: messengerUrl(env, channel, challenge, client.language),
-    });
-  }
-  const cookie = randomSecret();
+  const cookie = `p.${randomSecret()}`;
   const discord =
     channel === 'discord'
       ? await messengerRequest(request, env, channel, client.language, cookie)
       : null;
   const challenge = discord?.challenge ?? (await hash(`login-request:${cookie}`)).slice(0, 43);
-  const now = timestamp();
-  const visit = await visitDigest(env, client.campaign);
+  const now = Date.now();
+  const visit = env.dashboard ? null : await visitDigest(env, client.campaign);
   await createPendingLoginSession(
     env,
     {
       channel,
-      cookieHash: await hash(cookie),
+      cookieHash: `p.${await hash(cookie)}`,
       requestHash: await hash(challenge),
       now,
+      visit,
       metadata: JSON.stringify({
         ...requestMetadata(request, client),
-        ...(visit ? { visit } : {}),
+        ...(env.dashboard ? { dashboard: new URL(request.url).hostname } : {}),
       }),
     },
     { replaceCookieHash: existing?.cookie_hash },
@@ -152,74 +149,82 @@ export async function createLoginRequest(
   return json(
     {
       status: 'pending',
-      expiresAt: (now + PENDING_SECONDS) * 1000,
+      expiresAt: now + PENDING_MS,
       botUrl:
         channel === 'discord'
           ? discord?.botUrl
           : messengerUrl(env, channel, challenge, client.language),
     },
     201,
-    { 'Set-Cookie': sessionCookie(request, cookie, SESSION_SECONDS) },
+    sessionHeaders(request, env, cookie, PENDING_MS / 1000),
   );
 }
 
 export async function submitTelegramAgreement(request: Request, env: Env) {
   const input = await readBody(request);
   if (input.termsAccepted !== true && input.cancel !== true) {
-    fail('Agree to the Terms of use and Privacy notice to register.');
+    failCode('AGREEMENT_REQUIRED', 400);
   }
   const session = await browserSession(request, env);
   const expected = await agreementId(session);
-  if (!session || !expected || input.agreementId !== expected) {
-    fail('This sign-in request has expired.', 409);
+  if (
+    !session ||
+    !('status' in session) ||
+    !expected ||
+    typeof input.agreementId !== 'string' ||
+    !sameSecret(input.agreementId, expected)
+  ) {
+    failCode('SIGN_IN_EXPIRED', 409);
   }
   if (input.cancel === true) {
-    await cancelTelegramRegistration(env, session);
+    await cancelMessengerRegistration(env, session);
     return json({ status: 'cancelled' });
   }
   try {
     await finishTelegramLogin(env, session);
   } catch (error) {
     if (error instanceof HttpError && error.status === 409) {
-      await cancelTelegramRegistration(env, session);
+      await cancelMessengerRegistration(env, session);
     }
     throw error;
   }
-  return json({ status: 'approved' });
+  const claimed = await claimLogin(request, env);
+  if (!claimed.session) {
+    failCode('SIGN_IN_EXPIRED', 409);
+  }
+  return json({ status: 'approved' }, 200, claimed.headers);
 }
 
 export async function readAuthStatus(request: Request, env: Env): Promise<Response> {
-  const session = await browserSession(request, env);
+  const { session, headers } = await claimLogin(request, env);
   const status = sessionStatus(session);
   if (status === 'approved') {
     const user = await loadApprovedProfile(env, session);
     if (!user) {
       return json({ status: 'expired', expiresAt: null, user: null });
     }
-    return json({
-      status: 'approved',
-      expiresAt: session ? session.pending_until * 1000 : null,
-      user,
-    });
+    return json(
+      {
+        status: 'approved',
+        expiresAt: session
+          ? 'status' in session
+            ? session.pending_until
+            : session.expires_at
+          : null,
+        user,
+      },
+      200,
+      headers,
+    );
   }
   return json({
     status,
-    expiresAt: session ? session.pending_until * 1000 : null,
+    expiresAt: session ? ('status' in session ? session.pending_until : session.expires_at) : null,
     user: null,
   });
 }
 
 export async function logoutSession(request: Request, env: Env): Promise<Response> {
-  const session = await browserSession(request, env);
-  if (session) {
-    const userId = sessionStatus(session) === 'approved' ? sessionUserId(session) : null;
-    if (userId) {
-      await deleteAllSessionsForUser(env, userId, session.cookie_hash);
-    } else {
-      await deleteSessionByCookieHash(env, session.cookie_hash);
-    }
-  }
-  return json({ ok: true }, 200, {
-    'Set-Cookie': sessionCookie(request, '', 0),
-  });
+  await endBrowserSessions(request, env);
+  return json({ ok: true }, 200, sessionHeaders(request, env, '', 0));
 }
