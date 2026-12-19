@@ -8,7 +8,13 @@ import { type Target, type WorkerConfig, targetConfig } from './worker-config.js
 import { releaseScope, surfaceConfig } from './surfaces.js';
 import { dashboardValues, runtimeValues } from './configuration.js';
 import { ReleaseError, required } from './installation.js';
-import { conversionSettings, expandSchema, prepareUpgrade } from './schema-upgrade.js';
+import {
+  conversionSettings,
+  expandSchema,
+  prepareCalendarExpansion,
+  prepareUpgrade,
+  type UpgradeDatabase,
+} from './schema-upgrade.js';
 import { artifact, wrangler } from './artifact.js';
 
 type Values = ReturnType<typeof runtimeValues>;
@@ -271,14 +277,9 @@ export async function webhook(config: WorkerConfig, env: NodeJS.ProcessEnv) {
   await register(bot, values, liveAdapter);
 }
 
-async function prepareConversion(
-  api: Cloudflare,
-  config: WorkerConfig,
-  env: NodeJS.ProcessEnv,
-  botId: number,
-) {
+function upgradeDatabase(api: Cloudflare, config: WorkerConfig): UpgradeDatabase {
   const path = `d1/database/${config.d1_databases[0].database_id}/query`;
-  const database = {
+  return {
     async execute(sql: string, params: string[]) {
       const result = await api(path, sql, params);
       z.array(z.object({ success: z.literal(true) }))
@@ -290,7 +291,9 @@ async function prepareConversion(
       return flags.length > 0;
     },
   };
+}
 
+async function prepareConversion(database: UpgradeDatabase, env: NodeJS.ProcessEnv, botId: number) {
   const oversized = await database.blocked(
     `SELECT 1 FROM user_rubrics WHERE NOT json_valid(document) OR length(CAST(document AS BLOB))>60000`,
   );
@@ -361,6 +364,14 @@ async function migrateSchema(
   const args = ['d1', 'migrations', 'apply', 'DB', '--remote'];
   const stage = releaseScope(target, env) === 'transition';
   const previous = present.includes('users') && transitionState(applied) === 'previous';
+  const database = upgradeDatabase(api, config);
+  const expanded = applied.includes('0039_expand_calendar.sql');
+  async function expand() {
+    if (!expanded) {
+      await prepareCalendarExpansion(database);
+    }
+    await expandSchema(config, root, async (path) => adapter.command(args, true, path));
+  }
   if (stage) {
     if (!previous || env.UPGRADE_READY === 'true') {
       throw new ReleaseError(
@@ -371,12 +382,12 @@ async function migrateSchema(
       adapter.progress('Set NEXT_STATS_ACCOUNT_ID before the dashboard owner conversion.');
     }
     adapter.progress('Expanding account storage without retiring existing readers');
-    await expandSchema(config, root, async (path) => adapter.command(args, true, path));
+    await expand();
     return;
   }
   if (previous) {
     if (target === 'production') {
-      if (env.UPGRADE_READY !== 'true' || !applied.includes('0039_expand_calendar.sql')) {
+      if (env.UPGRADE_READY !== 'true' || !expanded) {
         throw new ReleaseError(
           'Stage the transition first and verify all active consumers before conversion.',
         );
@@ -385,10 +396,10 @@ async function migrateSchema(
       await checkInfo(runtimeValues(config, target, env), adapter);
     } else {
       adapter.progress('Expanding account storage for preview');
-      await expandSchema(config, root, async (path) => adapter.command(args, true, path));
+      await expand();
     }
     adapter.progress('Preparing account conversion');
-    await prepareConversion(api, config, target === 'production' ? env : {}, botId);
+    await prepareConversion(database, target === 'production' ? env : {}, botId);
     const path = `d1/database/${config.d1_databases[0].database_id}/query`;
     const conversion = cutoverSql(root);
     adapter.progress('Converting D1 through migration 0051');

@@ -28,6 +28,25 @@ export interface UpgradeDatabase {
   blocked(sql: string): Promise<boolean>;
 }
 
+export async function prepareCalendarExpansion(db: UpgradeDatabase) {
+  const imprecise = await db.blocked(
+    'SELECT 1 FROM user_targets WHERE points<>round(points*100)/100.0',
+  );
+  if (imprecise) {
+    throw new ReleaseError('A calendar target cannot be represented in exact hundredths.');
+  }
+  // Before 0039 the event delete trigger could recreate a revision counter
+  // during account removal. Keep the migration guard for any surviving calendar.
+  await db.execute(
+    `DELETE FROM user_revisions
+     WHERE NOT EXISTS (SELECT 1 FROM users WHERE id=user_revisions.user_id)
+       AND NOT EXISTS (SELECT 1 FROM events WHERE user_id=user_revisions.user_id)
+       AND NOT EXISTS (SELECT 1 FROM user_daily_summaries WHERE user_id=user_revisions.user_id)
+       AND NOT EXISTS (SELECT 1 FROM user_monthly_summaries WHERE user_id=user_revisions.user_id)`,
+    [],
+  );
+}
+
 // Bind all installation-specific values. The runner receives no records, even
 // on a retry after the exclusion succeeded but the schema change failed.
 export async function prepareUpgrade(db: UpgradeDatabase, env: NodeJS.ProcessEnv, botId: string) {
