@@ -209,27 +209,24 @@ function bundleSurfaces(config: WorkerConfig, site: ReturnType<typeof siteSettin
   }
 }
 
-// Build outside the secret-bearing job. Reject changes to tested bytes before packaging.
-export async function checkAndBundle(sha: string, target: Target) {
-  const config = targetConfig(target, process.env);
-  const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
-  const env = { ...releaseEnvironment(process.env), ...site };
-  const npm = (script: string, releaseTests = false) =>
-    execFileSync('npm', ['run', script], {
-      env: releaseTests ? { ...env, DAYMERIT_RELEASE_TESTS: '1' } : env,
-      stdio: 'inherit',
-    });
+function verifyCheckout(sha: string) {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   if (shaSchema.parse(sha) !== head) {
     throw new ReleaseError('Checkout is not the selected release commit');
   }
+}
+
+// Produce a single candidate for all checks and the publish job.
+export async function buildPackage(sha: string, target: Target) {
+  const config = targetConfig(target, process.env);
+  const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
+  const env = { ...releaseEnvironment(process.env), ...site };
+  verifyCheckout(sha);
   for (const path of [artifact, 'output/release-bundle']) {
     rmSync(path, { recursive: true, force: true });
   }
   mkdirSync(join(artifact, 'server'), { recursive: true });
-  npm('check:commit');
-  npm('test', true);
-  npm('build');
+  execFileSync('npm', ['run', 'build'], { env, stdio: 'inherit' });
   const transition = releaseScope(target, process.env) === 'transition';
   if (transition) {
     buildTransition(sha, env);
@@ -245,22 +242,57 @@ export async function checkAndBundle(sha: string, target: Target) {
   );
   cpSync('migrations', join(artifact, 'migrations'), { recursive: true });
   bundleSurfaces(config, site);
-  const assets = await Promise.all(Object.values(roots).map(contentsDigest));
-  npm('test:e2e', true);
-  for (const [index, [dest, source]] of Object.entries(roots).entries()) {
-    const out = join(artifact, dest);
-    cpSync(source, out, { recursive: true });
-    const digest = await contentsDigest(out);
-    if (assets[index] !== digest) {
-      throw new ReleaseError('Public files changed during release checks');
-    }
+  for (const [dest, source] of Object.entries(roots)) {
+    cpSync(source, join(artifact, dest), { recursive: true });
   }
   if (transition) {
     cpSync('output/previous/dist', join(artifact, 'dist/previous'), { recursive: true });
     rmSync(join(artifact, 'dist/previous/_headers'), { force: true });
   }
-  npm('scan:publication');
+  execFileSync('npm', ['run', 'scan:publication'], { env, stdio: 'inherit' });
   const metadata = await manifest(artifact, sha, target, config, site);
   writeFileSync(join(artifact, 'manifest.json'), JSON.stringify(metadata));
   return contentsDigest(artifact);
+}
+
+export const checkLane = z.enum(['desktop', 'mobile', 'unit', 'other']);
+
+export async function checkPackage(
+  sha: string,
+  target: Target,
+  digest: string,
+  lane?: z.infer<typeof checkLane>,
+) {
+  const config = targetConfig(target, process.env);
+  const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
+  verifyCheckout(sha);
+  await verifyPackage(artifact, sha, target, config, digest, site);
+  const env = { ...releaseEnvironment(process.env), ...site };
+  const npm = (script: string, ...args: string[]) => {
+    const isTest = script === 'test' || script === 'test:e2e';
+    execFileSync('npm', ['run', script, ...args], {
+      env: isTest ? { ...env, DAYMERIT_RELEASE_TESTS: '1' } : env,
+      stdio: 'inherit',
+    });
+  };
+  // The verified package can include assets added after the local build.
+  for (const [source, dest] of Object.entries(roots)) {
+    cpSync(join(artifact, source), dest, { recursive: true });
+  }
+  if (!lane || lane === 'other') {
+    npm('check:commit');
+  }
+  if (!lane || lane === 'unit') {
+    npm('test');
+  }
+  if (!lane || lane === 'desktop' || lane === 'mobile') {
+    npm('test:e2e', ...(lane ? ['--', `--project=${lane}`] : []));
+  }
+  for (const [source, dest] of Object.entries(roots)) {
+    const checked = await contentsDigest(dest);
+    const expected = await contentsDigest(join(artifact, source));
+    if (expected !== checked) {
+      throw new ReleaseError('Public files changed during release checks');
+    }
+  }
 }

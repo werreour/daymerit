@@ -179,7 +179,7 @@
   "Safety question": "I miei dati sono al sicuro?",
   "Safety hosting": "Cloudflare, il nostro fornitore di hosting, cifra i dati quando sono archiviati nel database. [Non c’è crittografia end-to-end.] Per risponderti, Daymerit e il servizio di IA possono elaborare i tuoi messaggi e le voci collegate. Se scrivi al bot da un’app di messaggistica, i messaggi passano anche per quel servizio.",
   "Safety records": "Oltre a quanto ci invii, conserviamo dati tecnici necessari al funzionamento e alla sicurezza del servizio. Per esempio, al momento dell’accesso possiamo registrare il tuo indirizzo IP. [Non vendiamo i tuoi dati e non lo faremo mai.]",
-  "Safety stats": "Per capire come viene usato Daymerit guardiamo solo statistiche anonime e aggregate, come il numero di richieste e di errori. Non includono il contenuto delle attività o delle conversazioni. Per saperne di più, leggi [l’informativa sulla privacy].",
+  "Safety stats": "Contiamo le richieste e gli errori. Se le statistiche di utilizzo sono attive, registriamo ogni giorno per ciascun account se il calendario è stato consultato, quante attività sono state aggiunte e quanto è costato l’uso dell’IA. Queste statistiche escludono il testo delle attività e delle conversazioni. Per saperne di più, leggi [l’informativa sulla privacy].",
   "Inspect question": "Posso verificarlo di persona?",
   "Inspect code": "Sì. Puoi consultare il [codice sorgente] o chiedere al tuo agente IA di esaminarlo. Chiedigli quali dati raccoglie Daymerit, dove li conserva e a chi li invia.",
   "Inspect host": "Puoi persino [avviare la tua versione di Daymerit]. È più semplice di quanto sembri. Così hai il pieno controllo della tua installazione, del database e degli accessi.",

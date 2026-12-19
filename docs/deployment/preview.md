@@ -87,7 +87,7 @@ The [preview policy](https://github.com/werreour/daymerit/blob/main/src/server/c
 
 ## Run the release
 
-Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter the application branch, select `preview` and leave both readiness inputs unchecked. Use `all` to publish the app, information site and dashboard in that order. Confirm that the data can be discarded. Follow the [three jobs](github-actions.md#follow-the-run) through **publish**.
+Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter the application branch, select `preview` and leave both readiness inputs unchecked. Use `all` to publish the app, information site and dashboard in that order. Confirm that the data can be discarded. Follow the [workflow](github-actions.md#follow-the-run) through **publish**.
 
 With `all`, the information site publishes after the app has activated. If the site upload fails, the preview app may already be running with an empty database. After confirming the app build and generation, retry with `site`. Check its landing, Terms and Privacy pages directly. Then run `stats` because the failed site upload stopped the dashboard release. If only the dashboard failed, retry just `stats`. Use the same reviewed commit. When Discord is enabled, [register commands separately](#messenger-apps) after either recovery. Standalone releases skip app activation and command registration.
 

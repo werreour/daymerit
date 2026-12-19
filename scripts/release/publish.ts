@@ -1,4 +1,10 @@
-import { transitionState, cutoverSql, UpgradeInProgress, whenIdle } from './transition/cutover.js';
+import {
+  conversionError,
+  transitionState,
+  cutoverSql,
+  UpgradeInProgress,
+  whenIdle,
+} from './transition/cutover.js';
 import { mkdtempSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,17 +48,24 @@ function cloudflare(env: NodeJS.ProcessEnv, adapter: Adapter) {
       },
     );
     const body: unknown = await response.json().catch(() => null);
-    const busy = z
+    const failure = z
       .object({
         success: z.literal(false),
-        errors: z.array(z.object({ message: z.string() })).length(1),
+        errors: z.array(z.object({ message: z.string() })),
       })
       .safeParse(body);
     if (
-      busy.success &&
-      busy.data.errors[0]?.message.includes('CHECK constraint failed: upgrade_in_progress')
+      failure.success &&
+      failure.data.errors.length === 1 &&
+      failure.data.errors[0]?.message.includes('CHECK constraint failed: upgrade_in_progress')
     ) {
       throw new UpgradeInProgress();
+    }
+    if ((!response.ok || failure.success) && sql?.startsWith('CREATE TABLE check_quiescence ')) {
+      throw conversionError(
+        response.status,
+        failure.success ? (failure.data.errors[0]?.message ?? '') : '',
+      );
     }
     if (!response.ok) {
       throw new ReleaseError('Cloudflare request failed.');

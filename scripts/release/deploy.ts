@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { checkAndBundle, preflightPackage } from './artifact.js';
+import { buildPackage, checkLane, checkPackage, preflightPackage } from './artifact.js';
 import { targetConfig, targetSchema } from './worker-config.js';
 import { dashboardValues, runtimeValues } from './configuration.js';
 import { checkReleaseContext, ReleaseError, required } from './installation.js';
@@ -19,13 +19,20 @@ async function main() {
     return;
   }
   const remote = mode === 'publish';
-  if (!['deploy', 'package', 'publish', 'dry-run'].includes(mode)) {
+  if (!['deploy', 'package', 'publish', 'dry-run', 'bundle', 'check'].includes(mode)) {
     throw new ReleaseError('Invalid release command');
   }
   const sha =
     process.env.RELEASE_SHA ||
     execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const digest = remote ? required('RELEASE_DIGEST') : await checkAndBundle(sha, target);
+  if (mode === 'check') {
+    await checkPackage(sha, target, required('RELEASE_DIGEST'), checkLane.parse(process.argv[3]));
+    return;
+  }
+  const digest = remote ? required('RELEASE_DIGEST') : await buildPackage(sha, target);
+  if (!remote && mode !== 'bundle') {
+    await checkPackage(sha, target, digest);
+  }
   const metadata = await preflightPackage(sha, target, digest);
   const { scope, site } = metadata;
   const app = scope === 'all' || scope === 'app' || scope === 'transition';
@@ -42,7 +49,7 @@ async function main() {
       `digest=${digest}\nbuild=${metadata.buildId}\nurl=${url}\n`,
     );
   }
-  if (mode === 'package') {
+  if (mode === 'package' || mode === 'bundle') {
     return;
   }
   if (mode === 'dry-run') {

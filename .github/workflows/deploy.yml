@@ -122,12 +122,12 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  check:
+  bundle:
     needs: target
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
-      digest: ${{ steps.checked.outputs.digest }}
+      digest: ${{ steps.bundle.outputs.digest }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -140,26 +140,11 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
-      - name: Scan all Git refs with pinned Gitleaks
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz -o "$archive"
-          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $archive" | sha256sum --check -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" git --log-opts=--all --redact=100 --no-banner
-      - run: npx playwright install --with-deps chromium
-      - id: checked
-        name: Build once, run all checks, scan and package tested bytes
+      - id: bundle
+        name: Build and package the pinned release once
         env:
           RELEASE_SHA: ${{ needs.target.outputs.sha }}
-        run: npm run release:package
-      - name: Flag retries in the release summary
-        if: always()
-        run: |
-          if [[ -s output/release-tests/vitest.jsonl ]] || [[ -n "$(find output/playwright -name trace.zip -print -quit 2>/dev/null)" ]]; then
-            echo 'Some checks failed or needed a retry. See test-diagnostics for the affected tests and failed attempts.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: node --import tsx scripts/release/deploy.ts bundle
       - id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -167,17 +152,66 @@ jobs:
           path: output/release/
           if-no-files-found: error
           retention-days: 1
+
+  check:
+    needs: [target, bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [desktop, mobile, unit, other]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.bundle.outputs.artifact }}
+          merge-multiple: true
+          path: output/release/
+      - name: Scan all Git refs with pinned Gitleaks
+        if: matrix.lane == 'other'
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz -o "$archive"
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --log-opts=--all --redact=100 --no-banner
+      - if: matrix.lane == 'desktop' || matrix.lane == 'mobile'
+        run: npx playwright install --with-deps chromium
+      - name: Check packaged release
+        env:
+          RELEASE_SHA: ${{ needs.target.outputs.sha }}
+          RELEASE_DIGEST: ${{ needs.bundle.outputs.digest }}
+          LANE: ${{ matrix.lane }}
+        run: node --import tsx scripts/release/deploy.ts check "$LANE"
+      - name: Flag retries in the release summary
+        if: always()
+        run: |
+          if [[ -s output/release-tests/vitest.jsonl ]] || [[ -n "$(find output/playwright -name trace.zip -print -quit 2>/dev/null)" ]]; then
+            echo 'Some checks failed or needed a retry. See test-diagnostics-${{ matrix.lane }} for the affected tests and failed attempts.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: test-diagnostics
+          name: test-diagnostics-${{ matrix.lane }}
           path: |
             output/release-tests/
             output/playwright/
+          if-no-files-found: ignore
           retention-days: 7
 
   publish:
-    needs: [target, check]
+    needs: [target, bundle, check]
     if: github.run_attempt == 1 && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -199,7 +233,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: ${{ needs.check.outputs.artifact }}
+          artifact-ids: ${{ needs.bundle.outputs.artifact }}
           merge-multiple: true
           path: output/release/
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
@@ -217,7 +251,7 @@ jobs:
       - name: Verify artifact, migrate, deploy, smoke test and initialize preview
         id: publish
         env:
-          RELEASE_DIGEST: ${{ needs.check.outputs.digest }}
+          RELEASE_DIGEST: ${{ needs.bundle.outputs.digest }}
           UPGRADE_READY: ${{ inputs.upgrade_ready }}
           NEXT_STATS_ACCOUNT_ID: ${{ secrets.NEXT_STATS_ACCOUNT_ID }}
           TUTORIAL_ACCOUNT_ID: ${{ secrets.TUTORIAL_ACCOUNT_ID }}

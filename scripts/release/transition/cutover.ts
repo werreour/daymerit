@@ -33,6 +33,36 @@ export class UpgradeInProgress extends ReleaseError {
   }
 }
 
+// Only report known schema checks. D1 may include statement text or
+// values in its error messages, so never log the raw response.
+const checks = [
+  'incomplete_handoff',
+  'missing_receipt_parent',
+  'unresolved_initial_state',
+  'reporting_owner_missing',
+  'pending_work.provider',
+  'owned_receipts.turn_id',
+  'owned_receipts.user_id',
+  'turns.channel',
+  'messenger_deliveries.external_key',
+  'FOREIGN KEY constraint failed',
+  'NOT NULL constraint failed',
+  'UNIQUE constraint failed',
+  'CHECK constraint failed',
+  'no such table',
+  'no such column',
+  'too many SQL statements',
+  'too many SQL variables',
+  'too big',
+  'syntax error',
+  'SQLITE_BUSY',
+];
+
+export function conversionError(status: number, message: string) {
+  const reason = checks.find((check) => message.includes(check));
+  return new ReleaseError(`D1 conversion failed (HTTP ${status}, ${reason ?? 'unclassified'}).`);
+}
+
 // Retry only the named precondition, before any migration can run. Never
 // replay a query on a network timeout or an ambiguous database response.
 export async function whenIdle(submit: () => Promise<unknown>) {

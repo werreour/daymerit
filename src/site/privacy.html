@@ -76,15 +76,15 @@
             </li>
             <li>
               <strong>Messaging connections:</strong> when you link a messaging account, we store
-              the identifiers needed to recognize you and route replies, along with available
-              profile information. For Telegram, these include your user and chat IDs. We store a
-              hash of your WhatsApp business-scoped ID or phone number and a hash of your Discord
-              user ID scoped to our app. While processing messages, we may temporarily store your
-              WhatsApp number or business-scoped ID, Discord user and channel IDs and attachment
-              links in the work queue. We clear the queued payload when processing ends. The Discord
-              chat service stores the channel, hashed sender ID, Daymerit account ID, language and
-              connection state to resume active conversations. Sessions expire after 15 minutes of
-              inactivity.
+              the identifiers needed to recognize you and route replies. For Telegram, these include
+              your user and chat IDs. We store a hash of your WhatsApp business-scoped ID or phone
+              number and a hash of your Discord user ID scoped to our app. While processing a
+              message, we temporarily store its contents and delivery details in a work queue. These
+              may include your Telegram name and username, WhatsApp number or business-scoped ID,
+              Discord user and channel IDs, attachment links and file IDs. We clear this queued copy
+              when processing ends. The Discord chat service stores the channel, hashed sender ID,
+              Daymerit account ID, language and connection state to resume active conversations.
+              Sessions expire after 15 minutes of inactivity.
             </li>
             <li>
               <strong>Your records:</strong> activity dates, times, points, titles, context,
@@ -166,7 +166,8 @@
               discard the token after that check.
             </li>
             <li>
-              <strong>AI providers.</strong> Daymerit may use xAI,
+              <strong>AI providers.</strong> Daymerit may use
+              <a href="https://x.ai/legal/privacy-policy" rel="noopener noreferrer">xAI</a>,
               <a href="https://policies.google.com/privacy" rel="noopener noreferrer"
                 >Google Gemini</a
               >
@@ -175,13 +176,22 @@
                 >OpenAI</a
               >
               (the company behind ChatGPT) to process messages you send through our bots or Apple
-              Shortcuts. To understand your request and generate a reply, the provider may receive
-              relevant conversation history, scoring rules and activity details. Simply viewing your
-              calendar sends none of this information to AI providers. We disable saved response
-              history for text generation with xAI. Under its
+              Shortcuts. To understand your request and generate a reply, the provider may also
+              receive relevant conversation history and summaries, your scoring guide, activity
+              details, preferred language, time zone, local time, calendar format and point target.
+              Simply viewing your calendar sends none of this information to AI providers. When a
+              provider offers an option to disable saved response history for a request, we use it.
+              Providers may still keep records for safety or operational purposes. See the
               <a href="https://x.ai/legal/terms-of-service-enterprise" rel="noopener noreferrer"
-                >API terms</a
-              >, xAI may retain safety or operational records.
+                >xAI API terms</a
+              >,
+              <a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer"
+                >Google Gemini API terms</a
+              >
+              and
+              <a href="https://openai.com/policies/services-agreement/" rel="noopener noreferrer"
+                >OpenAI API terms</a
+              >.
             </li>
             <li>
               <strong>Voice messages and audio files.</strong> Any of these providers may also
@@ -189,10 +199,12 @@
               audio in memory and keeps the transcript as a bot message.
             </li>
             <li>
-              <strong>Assistants you authorize.</strong> An assistant you connect through MCP can
-              read or change your calendar and scoring guide within the permissions you grant. Its
-              provider’s own policies apply. Disconnecting the assistant ends access through that
-              connection. It does not erase copies the provider has already received.
+              <strong>Assistants you authorize.</strong> Within the permissions you grant, an
+              assistant you connect through MCP can read your calendar, scoring guide, point target,
+              preferred language, time zone and calendar format. It can change your calendar,
+              scoring guide and point target. Its provider’s own policies apply. Disconnecting the
+              assistant ends access through that connection. It does not erase copies the provider
+              has already received.
             </li>
             <li>
               <strong>Fastmail:</strong> hosts our support mailbox and processes correspondence you
@@ -221,15 +233,16 @@
             highest AI costs without names or account IDs.
           </p>
           <p>
-            For arrivals at the landing page or app, we count visits by referring domain for up to
-            30 days. These counters store only a date, a domain or source category, and a count.
-            They contain no full referring URLs, IP addresses or user identifiers.
+            When product statistics are enabled, we count visits to the landing page or app by
+            referring domain for up to 30 days. These counters store only a date, a domain or source
+            category, and a count. They contain no full referring URLs, IP addresses or user
+            identifiers.
           </p>
           <p>
             A tagged link can carry a campaign label and a random visit code from the landing page
-            to registration. We use a digest of the code to count a new registration within 24 hours
-            of the visit. We report campaign totals over 30 days. This measurement adds no tracking
-            cookies.
+            to registration. When product statistics are enabled, we use a digest of the code to
+            count a new registration within 24 hours of the visit. We report campaign totals over 30
+            days. This measurement adds no tracking cookies.
           </p>
           <p>
             We do not browse private entries for curiosity or use their contents for product
@@ -252,11 +265,13 @@
           <p>
             We use an essential session cookie to keep you signed in. Your browser saves your
             language and appearance preferences locally. It also stores account IDs to remember who
-            has seen the introductory tour or dismissed the first-day guide. These settings can
-            remain after sign-out. Clear site data in your browser to remove them from this device.
-            A service worker caches public application files for fast loading. Private activity
-            records, bot conversations and API responses are not stored in the service-worker cache.
-            No advertising or cross-site tracking cookies are added by the application.
+            has seen the introductory tour or dismissed the first-day guide. The calendar app clears
+            those IDs in this browser when you sign out there or when it detects that you’re signed
+            out. Language and appearance settings can remain after sign-out. Clear site data in your
+            browser to remove them from this device. A service worker caches public application
+            files for fast loading. Private activity records, bot conversations and API responses
+            are not stored in the service-worker cache. No advertising or cross-site tracking
+            cookies are added by the application.
           </p>
         </section>
         <section>
@@ -264,16 +279,19 @@
           <p>
             Activity records and scoring guides remain while your account is active unless you
             delete records or request account deletion. Bot messages outside a conversation thread
-            and empty threads become eligible for daily cleanup after seven days. Completed messages
-            in a thread and associated write receipts become eligible after 14 days. Incomplete
-            requests and summaries still needed for follow-ups may stay longer. To show the bot
-            introduction once, we keep the request and answer identifiers and your decision until
-            account deletion. To prevent duplicate changes, we keep a digest of expired Shortcuts
-            request keys until account deletion. After deletion we may send one final notification
-            to a verified email address. Account and authorization information remains as needed to
-            provide access. Verification and recovery links expire; expiration stops their use and
-            does not mean every related database record is immediately erased. Security records and
-            provider-held data can have separate retention periods.
+            and empty threads become eligible for cleanup after seven days. Completed messages in a
+            thread and associated write receipts become eligible after 14 days. Unfinished requests
+            in a thread and its summary may remain until account deletion. Cleared queue records
+            become eligible for cleanup after seven days. To prevent duplicate processing, we keep
+            delivery identifiers for 30 days after processing ends, or longer while a related
+            message or job still needs them. To show the bot introduction once, we keep the request
+            and answer identifiers and your decision until account deletion. To prevent duplicate
+            changes, we keep a digest of expired Shortcuts request keys until account deletion.
+            After deletion we may send one final notification to a verified email address. Account
+            and authorization information remains as needed to provide access. Verification and
+            recovery links expire; expiration stops their use and does not mean every related
+            database record is immediately erased. Security records and provider-held data can have
+            separate retention periods.
           </p>
           <p>
             Before deleting an account for inactivity, or a planned permanent shutdown, we will give

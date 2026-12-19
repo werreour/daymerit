@@ -17,6 +17,7 @@ import { parse } from 'yaml';
 import { test } from 'vitest';
 import { z } from 'zod';
 import {
+  checkLane,
   contentsDigest,
   releaseEnvironment,
   verifyPackage,
@@ -646,13 +647,20 @@ const workflow = z
     on: z.record(z.string(), z.unknown()),
     jobs: z.object({
       target: job,
-      check: job,
+      bundle: job,
+      check: job.extend({
+        needs: z.array(z.string()),
+        strategy: z.object({
+          'fail-fast': z.boolean(),
+          matrix: z.object({ lane: z.array(checkLane) }),
+        }),
+      }),
       publish: job.extend({ needs: z.array(z.string()), environment: z.string() }),
     }),
   })
   .parse(parse(await readFile('.github/workflows/deploy.yml', 'utf8')));
 
-test('the release workflow exposes the documented public installation settings to both jobs', async () => {
+test('the release workflow exposes the documented public installation settings to all jobs', async () => {
   const example = await readFile('.env.production.example', 'utf8');
   for (const name of [
     'WORKER_NAME',
@@ -678,11 +686,14 @@ test('the release workflow exposes the documented public installation settings t
 });
 
 test('one owner dispatch pins a repository branch before checks and isolates deployment credentials', async () => {
-  const { target, check, publish } = workflow.jobs;
+  const { target, bundle, check, publish } = workflow.jobs;
   assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
-  assert.deepEqual(publish.needs, ['target', 'check']);
+  assert.deepEqual(check.needs, ['target', 'bundle']);
+  assert.deepEqual(check.strategy.matrix.lane, checkLane.options);
+  assert.equal(check.strategy['fail-fast'], false);
+  assert.deepEqual(publish.needs, ['target', 'bundle', 'check']);
   assert.equal(publish.environment, '${{ inputs.target }}');
-  assert.equal(JSON.stringify([target, check]).includes('secrets.'), false);
+  assert.equal(JSON.stringify([target, bundle, check]).includes('secrets.'), false);
   assert.equal(publish.steps.filter((step) => JSON.stringify(step).includes('secrets.')).length, 1);
   const script = target.steps[0]!.with!.script!;
   const outputs = new Map<string, string>();

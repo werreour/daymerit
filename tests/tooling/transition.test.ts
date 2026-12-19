@@ -12,6 +12,7 @@ import {
 } from '../../scripts/release/transition/gate.js';
 import {
   cutoverSql,
+  conversionError,
   transitionState,
   whenIdle,
   UpgradeInProgress,
@@ -336,3 +337,64 @@ for (const kind of ['authorization code', 'shortcut lock']) {
     }
   });
 }
+
+test('the first calendar handoff keeps the current guide, events and revision, or stops atomically', ({
+  onTestFinished,
+}) => {
+  const db = new DatabaseSync(':memory:');
+  onTestFinished(() => db.close());
+  migrate(db, '', '0040');
+  db.exec(`CREATE TABLE d1_migrations(name TEXT UNIQUE);
+    INSERT INTO users(id) VALUES('412'),('413');
+    INSERT INTO user_rubrics(user_id,version,document) SELECT '413',version,document FROM scoring_rubric;
+    INSERT INTO migration_state VALUES('legacy_owner','412');
+    UPDATE event_revision SET version=25;
+    UPDATE scoring_rubric SET version=4,document='{"notes":"first","rules":[]}';
+    INSERT INTO user_rubrics(user_id,version,document) VALUES('412',4,'{"notes":"edited","rules":[]}');
+    INSERT INTO events(id,date,time,title,points,user_id) VALUES('kept','2026-03-04','12:00','Walk',3,'412');
+    INSERT INTO bot_operations(id,arguments,result,created_at)
+      VALUES('old','{"userId":"412","name":"add_event"}','{}',datetime('now','-9 days'));
+    INSERT INTO bot_turns(id,chat_id,user_id,user_text) VALUES('telegram-99','412','412','unfinished');`);
+  const sql = cutoverSql('migrations');
+  function blocked(reason: RegExp) {
+    db.exec('BEGIN');
+    assert.throws(() => db.exec(sql), reason);
+    db.exec('ROLLBACK');
+    assert.equal(db.prepare('SELECT count(*) n FROM d1_migrations').get()?.n, 0);
+    assert.ok(db.prepare('SELECT 1 FROM migration_state').get());
+    assert.ok(db.prepare('SELECT 1 FROM bot_operations').get());
+  }
+  blocked(/incomplete_handoff/);
+  db.exec("UPDATE user_rubrics SET version=5 WHERE user_id='412'");
+  blocked(/missing_receipt_parent/);
+  db.exec(
+    'UPDATE bot_turns SET delivered=1; UPDATE bot_operations SET created_at=CURRENT_TIMESTAMP',
+  );
+  blocked(/missing_receipt_parent/);
+  db.exec(
+    "UPDATE bot_operations SET created_at=datetime('now','-9 days'); INSERT INTO migration_state VALUES('unknown','123')",
+  );
+  blocked(/unresolved_initial_state/);
+  db.exec("DELETE FROM migration_state WHERE name='unknown'");
+  db.exec(`BEGIN;${sql};COMMIT;`);
+  assert.equal(
+    db.prepare("SELECT calendar_revision FROM users WHERE replay_scope='412'").get()
+      ?.calendar_revision,
+    25,
+  );
+  const guide = db.prepare(
+    'SELECT document FROM user_rubrics r JOIN users u ON u.id=r.user_id WHERE replay_scope=?',
+  );
+  assert.equal(guide.get('412')?.document, '{"notes":"edited","rules":[]}');
+  assert.equal(guide.get('413')?.document, '{"notes":"","rules":[]}');
+  assert.equal(db.prepare('SELECT title FROM events').get()?.title, 'Walk');
+  assert.equal(db.prepare('SELECT count(*) n FROM bot_turns').get()?.n, 1);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('conversion errors expose only recognized check names', () => {
+  const known = conversionError(400, 'CHECK constraint failed: incomplete_handoff sample');
+  assert.match(known.message, /incomplete_handoff/);
+  assert.doesNotMatch(known.message, /sample/);
+  assert.doesNotMatch(conversionError(400, 'sample').message, /sample/);
+});

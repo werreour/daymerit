@@ -30,6 +30,8 @@ Before 0039, Deploy checks that every target fits in exact hundredths. It then r
 
 **If conversion stops**, inspect the migration names and check service health before another dispatch. A guide over 60,000 UTF-8 bytes or an unfinished delivery with no verifiable provider needs resolution first. Do not truncate a guide or assign a guessed provider. Terminal receipts retain their digests. Cleanup removes obsolete proof requests, OAuth codes and Shortcut locks for missing owners, scrubbed completed jobs without a turn and unused message reservations. The selected tutorial account is excluded separately before conversion, so its removal can survive a failed attempt.
 
+The one-time conversion recognizes the original `legacy_owner` marker only after the owner has a matching or newer scoring guide and no calendar events or threads remain under the legacy placeholder. The account keeps its current guide and the higher revision counter. Unexpected markers or conflicting documents stop the transaction. Unattached operation receipts from before 0024 can be retired after seven days only if their account has no unfinished turns. A receipt still needed for a retry blocks conversion. Read the reported check name and verify the applied migration names before a new dispatch.
+
 Through 0039 the transition Worker uses the old schema. Legacy reporting is disabled during this interval. The packaged legacy handlers use the same `COLLECT_USAGE` switch as the new handlers. Configured usage, cost and referral counters continue without dashboard credentials. Deploy retries a confirmed busy guard up to five times. If work stays active, retry later. After a timeout, check migration history first. Static GET and HEAD requests for known files read the migration marker without creating work records. Dynamic HTTP requests renew a one-minute marker every 15 seconds, including while deferred work is pending. Background jobs renew a 20-minute marker every five minutes. Keep the transition cleanup step before 0050. It removes orphaned shortcut locks that cannot be converted to the new schema. If an intermediate migration from 0040 through 0050 is the latest applied migration, stop and investigate recovery. After 0051, leave the transition Worker serving the current schema if the final upload fails. Retry the current release. Never roll back to the original 0034 Worker on that schema. Verify transactional failure and request latency on a synthetic target before authorizing a live cutover.
 
 ### Bot scoring checkpoints
@@ -74,7 +76,7 @@ Upgrade from 0031 through [messenger and calendar migrations 0032–0034](../ope
 
 Open **Actions → Deploy → Run workflow**. Keep **Use workflow from** on `main`. Enter the reviewed application branch, choose `production` and check `backup_ready` only when required preparations are complete. For the first deployment, confirm the verified empty target before checking the box.
 
-Watch **target**, **check** and **publish**. Confirm that the pinned SHA and migration summary match the review. The workflow continues automatically. If you interrupt a run, inspect its [last completed phase](recovery.md) before assuming any remote operation was prevented.
+Watch **target**, **bundle**, all four **check** jobs and **publish**. Confirm that the pinned SHA and migration summary match the review. The workflow continues automatically. If you interrupt a run, inspect its [last completed phase](recovery.md) before assuming any remote operation was prevented.
 
 ## Verify the live service
 

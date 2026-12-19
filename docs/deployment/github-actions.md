@@ -48,7 +48,16 @@ Later pushes to the selected branch do not change the pinned build. Use a new ru
 
 ### 2. Check
 
-An isolated runner fetches the pinned checkout and Git LFS media. It installs dependencies, checks the code and runs Vitest. It builds public assets and bundles the Worker once. Desktop and mobile Playwright use those public assets. The runner scans the publication, checks that the public files stayed unchanged and uploads a package containing the public files, Worker, migrations and a manifest with the target configuration. The job records a SHA-256 digest for verification.
+The **bundle** job checks out the pinned commit with Git LFS, builds the three Workers and their public assets once and packages them with the migrations and configuration. It scans the source, Git history and generated files before uploading the package, then records the artifact ID and a SHA-256 digest. The four **check** jobs run in parallel on separate runners. Each verifies the same package and uses the selected commit. They check that the public files match the package after testing.
+
+| Job       | Work                                                                        |
+| --------- | --------------------------------------------------------------------------- |
+| `desktop` | Desktop Playwright project with an isolated test server                     |
+| `mobile`  | Mobile Playwright project with its own test server                          |
+| `unit`    | All Vitest suites, including API, database and tooling tests                |
+| `other`   | Formatting, lint, types, configuration, architecture and Git history checks |
+
+A failure leaves the other jobs running for diagnostics. Publication waits for all four jobs to succeed.
 
 | Runner             | Automatic retries per failed test | Maximum attempts |
 | ------------------ | --------------------------------- | ---------------- |
@@ -56,7 +65,7 @@ An isolated runner fetches the pinned checkout and Git LFS media. It installs de
 | Playwright desktop | 2                                 | 3                |
 | Playwright mobile  | 2                                 | 3                |
 
-Persistent failures stop the release. A passing retry permits publication. Open **Artifacts → test-diagnostics** when available to inspect the failed attempts. Diagnostics have seven-day retention. Treat retained traces as potentially public. Include only synthetic test data. Test retries never repeat migrations or uploads.
+Persistent failures stop the release. A passing retry permits publication. Open **Artifacts** and select the lane’s diagnostic archive (for example, `test-diagnostics-mobile`) when available to inspect the failed attempts. Diagnostics have seven-day retention. Treat retained traces as potentially public. Include only synthetic test data. Test retries never repeat migrations or uploads.
 
 ### 3. Publish
 

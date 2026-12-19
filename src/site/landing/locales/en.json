@@ -179,7 +179,7 @@
   "Safety question": "Is my data safe?",
   "Safety hosting": "Our hosting provider, Cloudflare, encrypts the database at rest. [There’s no end-to-end encryption.] Daymerit and its AI provider may process your messages and relevant entries to answer you. Messages you send through a chat app also pass through that service.",
   "Safety records": "Along with what you send us, we store technical information to run and protect the service. For example, we may record your IP address at sign-in. [We don’t sell your data and we never will.]",
-  "Safety stats": "To understand how people use Daymerit, we look only at anonymous, aggregate stats like request and error counts. They don’t include the text of your entries or chats. Read our [privacy notice] for details.",
+  "Safety stats": "We count requests and errors. When usage statistics are enabled, we also record whether each account viewed the calendar, how many activities it added and its AI costs each day. These statistics exclude the text of your entries and chats. Read our [privacy notice] for details.",
   "Inspect question": "Can I check for myself?",
   "Inspect code": "Yes. Look at the [source code] or ask your AI agent to review it. Ask what Daymerit collects, where it stores the data, and who it sends it to.",
   "Inspect host": "You can even [run your own copy of Daymerit]. It’s easier than it sounds. You’ll have full control over your instance, its database, and who can access it.",

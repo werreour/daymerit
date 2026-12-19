@@ -28,9 +28,17 @@ test('public notices are accessible before sign-in and independent of the applic
   const processing =
     'may use xAI, Google Gemini or OpenAI (the company behind ChatGPT) to process messages';
   const transcription = 'Any of these providers may also transcribe voice messages and audio files';
-  const botTerms = terms.filter({ hasText: 'Apple Shortcuts' });
+  const botTerms = terms.filter({ hasText: 'may use xAI' });
   await expect(botTerms).toContainText(processing);
   await expect(botTerms).toContainText(transcription);
+  const apiTerms = [
+    ['xAI', 'https://x.ai/legal/terms-of-service-enterprise'],
+    ['Google Gemini', 'https://ai.google.dev/gemini-api/terms'],
+    ['OpenAI', 'https://openai.com/policies/services-agreement/'],
+  ] as const;
+  for (const [name, url] of apiTerms) {
+    await expect(botTerms.getByRole('link', { name, exact: true })).toHaveAttribute('href', url);
+  }
   const connection = terms.filter({ hasText: 'through MCP' });
   await expect(connection).toBeVisible();
   await expect(connection).not.toContainText(providers);
@@ -44,6 +52,14 @@ test('public notices are accessible before sign-in and independent of the applic
   const recipients = page.getByRole('main').getByRole('listitem');
   const ai = recipients.filter({ hasText: 'AI providers.' });
   await expect(ai).toContainText(processing);
+  await expect(ai).toContainText(
+    'When a provider offers an option to disable saved response history for a request, we use it.',
+  );
+  for (const [provider, url] of apiTerms) {
+    await expect(
+      ai.getByRole('link', { name: `${provider} API terms`, exact: true }),
+    ).toHaveAttribute('href', url);
+  }
   await expect(recipients.filter({ hasText: 'Voice messages and audio files.' })).toContainText(
     transcription,
   );
@@ -54,6 +70,7 @@ test('public notices are accessible before sign-in and independent of the applic
     ['Telegram', 'https://telegram.org/privacy'],
     ['WhatsApp', 'https://www.whatsapp.com/legal/privacy-policy'],
     ['Discord', 'https://discord.com/privacy'],
+    ['xAI', 'https://x.ai/legal/privacy-policy'],
     ['OpenAI', 'https://openai.com/policies/privacy-policy/'],
     ['Google Gemini', 'https://policies.google.com/privacy'],
   ] as const) {
