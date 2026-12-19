@@ -27,12 +27,12 @@ Only the repository owner can start this [workflow](https://github.com/werreour/
 4. Choose **Destination** and the Workers to publish. Check the production confirmation using the table below.
 5. Read the selected branch and target back before pressing **Run workflow**. Open the new run to follow its progress.
 
-| Destination  | Branch example     | `backup_ready`                                         | Effect                                                                       |
-| ------------ | ------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `preview`    | `release/calendar` | Leave unchecked                                        | Replaces the preview build and clears preview application data on activation |
-| `production` | `main`             | Required for pending migrations, including an empty D1 | Applies production migrations and publishes the app to the configured host   |
+| Destination  | Branch example     | `backup_ready`                                         | Effect                                                                     |
+| ------------ | ------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `preview`    | `release/calendar` | Leave unchecked                                        | Only `app` and `all` clear preview application data on activation          |
+| `production` | `main`             | Required for pending migrations, including an empty D1 | Applies production migrations and publishes the app to the configured host |
 
-The default scope `all` releases the app and public site, plus the dashboard in production. `app` runs the calendar release and its migrations alone. `site` publishes only the public site, with its binding to an already deployed app. `stats` publishes only the production dashboard after checking the shared database and session migration. Neither standalone release resets data, migrates the app, registers commands or changes webhooks. Preview resets apply to app releases only.
+The default scope `all` releases the app, public site and dashboard in sequence on either target. `app` runs the calendar release and its migrations alone. `site` publishes only the public site, with its binding to an already deployed app. `stats` publishes only the selected target’s dashboard after checking the shared database and session migration. Neither standalone release resets data, migrates the app, registers commands or changes webhooks. Preview resets apply to app releases only.
 
 Only the **publish** job in Deploy may apply production migrations. The [production checklist](production.md) explains how to verify readiness using Cloudflare metadata and synthetic tests. Never copy user data.
 

@@ -14,7 +14,7 @@ import {
 import { database } from './orm/client.js';
 
 export function collectUsage(env: Env) {
-  return env.DEPLOY_ENV !== 'preview' && env.COLLECT_USAGE === 'true';
+  return env.COLLECT_USAGE === 'true';
 }
 export class Usage {
   constructor(

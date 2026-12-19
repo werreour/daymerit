@@ -53,7 +53,7 @@ For a production rehearsal, change the export to `DEPLOY_TARGET=production` in t
 
 A preview release requires preview credentials, including `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Check the target against [preview](preview.md) and make sure no GitHub release is running. Local commands operate outside GitHub's concurrency and deployment history. The next Deploy summary will still compare against the last release recorded by GitHub. Include the local release in your own comparison.
 
-**Preview** clears application data after verification.
+Activating `app` or `all` clears preview application data. Standalone `site` and `stats` releases preserve it.
 
 ```sh
 DEPLOY_TARGET=preview npm run deploy

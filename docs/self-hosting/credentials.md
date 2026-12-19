@@ -55,7 +55,7 @@ Follow [Email delivery](email-delivery.md) to verify the sender after deployment
 
 ## Preview access
 
-[Provision the preview resources](../deployment/preview.md#provision-independent-resources) and [set a separate preview pepper and webhook secret](../deployment/preview.md#keep-preview-secrets-separate) before setting these four values. Each successful preview deployment clears the preview database.
+[Provision the preview resources](../deployment/preview.md#provision-independent-resources) and [set a separate preview pepper and webhook secret](../deployment/preview.md#keep-preview-secrets-separate) before setting these four values. Activating `app` or `all` clears preview application data. Standalone `site` and `stats` releases preserve it.
 
 | Setting                            | Where to save it           | Where to get it                                                                                                  |
 | ---------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |

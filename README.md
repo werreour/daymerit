@@ -108,7 +108,7 @@ The release generates the target configuration and builds the support links, leg
 2. [Set the GitHub secrets and variables](docs/deployment/environments.md) for each target. Restrict each environment to the workflow branch `main`. Preserve the existing password pepper on upgrades.
 3. Verify the [email sender](docs/self-hosting/email-delivery.md) and [check the settings inventory](docs/deployment/environments.md#check-the-inventory) before dispatch.
 
-[Preview](docs/deployment/preview.md) uses a separate database, Worker, queues, Telegram bot, AI credentials and access restrictions. Every successful preview deployment clears its application data.
+[Preview](docs/deployment/preview.md) uses a separate database, Worker, queues, Telegram bot, AI credentials and access restrictions. Activating `app` or `all` clears preview application data. Standalone `site` and `stats` releases preserve it.
 
 ## 5. Check, then deploy
 

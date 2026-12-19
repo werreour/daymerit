@@ -73,7 +73,18 @@ function previewSettings(env: NodeJS.ProcessEnv, username: string) {
   if (username.toLowerCase() === liveUsername.toLowerCase()) {
     throw new ReleaseError('Preview requires a dedicated Telegram bot.');
   }
-  return { PREVIEW_ALLOWED_EMAIL_DOMAIN: domain };
+  return { PREVIEW_ALLOWED_EMAIL_DOMAIN: domain, ...telegramAdmin('preview', env) };
+}
+
+function telegramAdmin(target: Target, env: NodeJS.ProcessEnv) {
+  const admin =
+    target === 'preview'
+      ? required('TELEGRAM_ADMIN_USER_ID', env)
+      : env.TELEGRAM_ADMIN_USER_ID?.trim();
+  if (admin && !/^[1-9]\d{0,19}$/.test(admin)) {
+    throw new ReleaseError('TELEGRAM_ADMIN_USER_ID must be one positive numeric Telegram user ID.');
+  }
+  return admin ? { TELEGRAM_ADMIN_USER_ID: admin } : {};
 }
 
 export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.ProcessEnv) {
@@ -94,17 +105,12 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
     throw new ReleaseError('Invalid EMAIL_FROM sender.');
   }
   const username = read('TELEGRAM_BOT_USERNAME').replace(/^@/, '');
-  const adminId =
-    target === 'preview' ? read('TELEGRAM_ADMIN_USER_ID') : env.TELEGRAM_ADMIN_USER_ID?.trim();
-  if (adminId && !/^[1-9]\d{0,19}$/.test(adminId)) {
-    throw new ReleaseError('TELEGRAM_ADMIN_USER_ID must be one positive numeric Telegram user ID.');
-  }
   const statsId = target === 'production' ? statsOwner(env) : undefined;
   return {
-    ...(target === 'preview' ? previewSettings(env, username) : {}),
+    ...(target === 'preview' ? previewSettings(env, username) : telegramAdmin(target, env)),
     ...messengerSecrets(target, env),
     COLLECT_USAGE:
-      target === 'production' && (env.COLLECT_USAGE || String(Boolean(statsId))) === 'true'
+      target === 'preview' || (env.COLLECT_USAGE || String(Boolean(statsId))) === 'true'
         ? 'true'
         : 'false',
     // Clear legacy production secrets on upgrade. Only the dashboard receives live values.
@@ -114,7 +120,6 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
     DEPLOY_ENV: target,
     TELEGRAM_BOT_TOKEN: read('TELEGRAM_BOT_TOKEN'),
     TELEGRAM_BOT_USERNAME: username,
-    ...(adminId ? { TELEGRAM_ADMIN_USER_ID: adminId } : {}),
     TELEGRAM_WEBHOOK_SECRET: read('TELEGRAM_WEBHOOK_SECRET'),
     XAI_API_KEY: read('XAI_API_KEY'),
     PASSWORD_PEPPER: read('PASSWORD_PEPPER'),
@@ -127,8 +132,23 @@ export function runtimeValues(config: WorkerConfig, target: Target, env: NodeJS.
   };
 }
 
-export function dashboardValues(config: WorkerConfig, env: NodeJS.ProcessEnv) {
+export function dashboardValues(config: WorkerConfig, target: Target, env: NodeJS.ProcessEnv) {
   const read = (key: string) => required(key, env);
+  const username = read('TELEGRAM_BOT_USERNAME').replace(/^@/, '');
+  if (target === 'preview') {
+    const pepper = read('PASSWORD_PEPPER');
+    if (pepper.length < 32) {
+      throw new ReleaseError('Invalid password pepper.');
+    }
+    return {
+      ...previewSettings(env, username),
+      DEPLOY_ENV: target,
+      TELEGRAM_BOT_USERNAME: username,
+      PASSWORD_PEPPER: pepper,
+      STATS_ACCOUNT_ID: 'disabled',
+      CF_ANALYTICS_API_TOKEN: 'disabled',
+    };
+  }
   const statsId = statsOwner(env);
   // Wrangler preserves omitted secrets. Overwrite a previously deployed token on removal.
   const analytics: Record<string, string> = { CF_ANALYTICS_API_TOKEN: 'disabled' };
@@ -148,6 +168,6 @@ export function dashboardValues(config: WorkerConfig, env: NodeJS.ProcessEnv) {
     DEPLOY_ENV: 'production',
     STATS_ACCOUNT_ID: statsId || 'disabled',
     PASSWORD_PEPPER: statsId ? read('PASSWORD_PEPPER') : 'disabled',
-    TELEGRAM_BOT_USERNAME: read('TELEGRAM_BOT_USERNAME').replace(/^@/, ''),
+    TELEGRAM_BOT_USERNAME: username,
   };
 }

@@ -69,6 +69,49 @@ async function dashboardSignIn(env: Env, email: string, password: string) {
   return request('/api/auth/login', { data: { email, clientHash } });
 }
 
+test('preview reports follow the linked tester across account resets and share app sign-out', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite, request, loginWithTelegram } = createHarness();
+  onTestFinished(() => sqlite.close());
+  const other = await loginWithTelegram('422');
+  const stats: Env = {
+    ...env,
+    DEPLOY_ENV: 'preview',
+    PREVIEW_ALLOWED_EMAIL_DOMAIN: 'daymerit.example',
+    TELEGRAM_ADMIN_USER_ID: '421',
+    STATS_ACCOUNT_ID: other.user.id,
+    COLLECT_USAGE: 'true',
+  };
+  const report = reportRequest(stats);
+  sqlite.exec("INSERT OR REPLACE INTO preview_release VALUES(1,'current')");
+  assert.equal((await report('/api/stats')).status, 409);
+  const owner = await loginWithTelegram('421');
+  const admin = {
+    cookie: await telegramDashboard({ ...stats, PREVIEW_GENERATION: 'current' }, '421'),
+  };
+  await new Usage(stats, owner.user.id, 'web').record('read');
+  const data = await expectReply(await report('/api/stats', admin), serviceStats);
+  assert.equal(data.active, 1);
+  assert.equal(data.totals.find((item) => item.channel === 'web')?.readers, 1);
+  await request('/api/auth/logout', { method: 'POST', cookie: owner.sessionCookie });
+  assert.equal((await report('/api/stats', admin)).status, 401);
+  const renewed = {
+    cookie: await telegramDashboard({ ...stats, PREVIEW_GENERATION: 'current' }, '421'),
+  };
+  sqlite.exec(
+    "DELETE FROM linked_accounts WHERE provider_id='421'; UPDATE preview_release SET generation='next'",
+  );
+  assert.equal((await report('/api/stats', renewed)).status, 409);
+  const next = await loginWithTelegram('421');
+  assert.notEqual(next.user.id, owner.user.id);
+  const current = {
+    cookie: await telegramDashboard({ ...stats, PREVIEW_GENERATION: 'next' }, '421'),
+  };
+  assert.equal((await report('/api/stats', current)).status, 200);
+  assert.equal((await report('/api/stats', renewed)).status, 404);
+});
+
 test('the dashboard owns its sessions, verifies each report, and rejects app cookies even under the admin name', async ({
   onTestFinished,
 }) => {

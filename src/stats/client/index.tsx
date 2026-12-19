@@ -229,7 +229,7 @@ let preview: string | null = null;
 let displayed: ServiceStats | undefined;
 let signingIn = false;
 let signingOut = false;
-function show(state: 'loading' | 'login' | 'retry' | ServiceStats, pending?: Period) {
+function show(state: 'loading' | 'login' | 'retry' | 'setup' | ServiceStats, pending?: Period) {
   signingIn = state === 'login';
   displayed = typeof state === 'object' ? state : undefined;
   render(
@@ -256,6 +256,11 @@ function show(state: 'loading' | 'login' | 'retry' | ServiceStats, pending?: Per
       )}
       {typeof state === 'object' ? (
         <Dashboard data={state} pending={pending} />
+      ) : state === 'setup' ? (
+        <p role="status">
+          First, <a href={APP_ORIGIN}>open the preview app</a>, sign in with Telegram and accept the
+          terms. Then return here and select Refresh.
+        </p>
       ) : state === 'login' ? (
         <SignIn onSuccess={signedIn} onCancel={() => void signOut()} />
       ) : (
@@ -313,9 +318,11 @@ async function refresh(next?: Period) {
     });
     const state = response.ok
       ? serviceStats.parse(await response.json())
-      : [401, 403, 404].includes(response.status)
-        ? 'login'
-        : 'retry';
+      : response.status === 409
+        ? 'setup'
+        : [401, 403, 404].includes(response.status)
+          ? 'login'
+          : 'retry';
     if (!request.signal.aborted) {
       preview = response.headers.get('X-Daymerit-Preview');
       show(state);

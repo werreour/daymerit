@@ -19,7 +19,7 @@ Only approved sessions enter `browser_sessions`. The [request model](https://git
 
 ### Service report access
 
-The separate dashboard at `STATS_URL` signs in with verified email and password or the owner's linked Telegram identity. Its host-only `__Host-daymerit_stats` cookie uses `Secure`, `HttpOnly`, `Path=/` and `SameSite=Strict`. Both report endpoints verify session scope, live credentials and `STATS_ACCOUNT_ID` on every request. Stats sessions last 12 hours. Signing out ends both kinds of session. The app has no reporting API. Preview and installations without an owner deny access.
+The separate dashboard at `STATS_URL` signs in with verified email and password or the owner's linked Telegram identity. Its host-only `__Host-daymerit_stats` cookie uses `Secure`, `HttpOnly`, `Path=/` and `SameSite=Strict`. Both report endpoints verify session scope, live credentials and the current owner on every request. Stats sessions last 12 hours. Signing out ends both kinds of session. The app has no reporting API. Production requires `STATS_ACCOUNT_ID`. [Preview](../deployment/preview.md#test-the-dashboard) requires a current account linked to the configured Telegram tester.
 
 ### WhatsApp and Discord sign-in
 

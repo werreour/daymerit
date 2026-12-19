@@ -11,7 +11,8 @@ import { requestError } from '../../server/http/request-error.js';
 import { json } from '../../server/http/responses.js';
 import type { StatsEnv } from './env.js';
 import { readCloudflare } from './cloudflare.js';
-import { isStatsTelegramOwner, readServiceStats } from './reports.js';
+import { previewConfigured } from '../../server/core/preview.js';
+import { isStatsTelegramOwner, previewDashboard, readServiceStats } from './reports.js';
 
 type Context = AppContext & { Bindings: StatsEnv };
 const dashboard = new Hono<Context>();
@@ -80,6 +81,23 @@ dashboard.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default {
   async fetch(request: Request, env: StatsEnv) {
+    if (env.DEPLOY_ENV === 'preview' && env.TELEGRAM_ADMIN_USER_ID) {
+      if (!new URL(request.url).pathname.startsWith('/api/')) {
+        return env.ASSETS.fetch(request);
+      }
+      const account = await previewDashboard(env, env.TELEGRAM_ADMIN_USER_ID);
+      const preview = { ...env, PREVIEW_GENERATION: account?.generation ?? '' };
+      if (!account || !previewConfigured(preview)) {
+        return json(
+          {
+            error: 'Sign in to the preview app with Telegram first.',
+            code: 'PREVIEW_SETUP_REQUIRED',
+          },
+          409,
+        );
+      }
+      return dashboard.fetch(request, { ...preview, dashboard: { owner: account.owner } });
+    }
     const owner = statsAccountId.safeParse(env.STATS_ACCOUNT_ID);
     if (!owner.success || env.DEPLOY_ENV === 'preview') {
       return json({ error: 'Route not found.', code: 'REQUEST_FAILED' }, 404);

@@ -99,12 +99,16 @@ export function siteSettings(env: NodeJS.ProcessEnv, target: Target, origin: str
   const stats = env.STATS_URL
     ? setting(httpsOrigin, 'STATS_URL', env)
     : `https://stats.${new URL(production).hostname}`;
+  const previewStats = env.PREVIEW_STATS_URL
+    ? setting(httpsOrigin, 'PREVIEW_STATS_URL', env)
+    : `https://stats.preview.${new URL(production).hostname}`;
   if (origin.startsWith('https://') && !new URL(production).hostname.startsWith('preview.')) {
     const preview = targetOrigin('preview', { PUBLIC_URL: production });
     const domains = [
       production,
       preview,
       stats,
+      previewStats,
       infoOrigin(production, env.INFO_URL),
       infoOrigin(preview, env.PREVIEW_INFO_URL),
     ];
@@ -120,7 +124,7 @@ export function siteSettings(env: NodeJS.ProcessEnv, target: Target, origin: str
   return {
     PUBLIC_URL: origin,
     INFO_URL: info,
-    STATS_URL: stats,
+    STATS_URL: target === 'preview' ? previewStats : stats,
     SUPPORT_EMAIL: setting(z.email(), 'SUPPORT_EMAIL', env),
     DOCS_SITE_URL: env.DOCS_SITE_URL
       ? setting(httpsOrigin, 'DOCS_SITE_URL', env)

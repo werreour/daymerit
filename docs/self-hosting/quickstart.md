@@ -9,7 +9,7 @@ The tracked Wrangler file is for local development. Create your own resources an
 
 This guide covers a new installation. Already configured the repository? Go straight to [Deploy with GitHub Actions](../deployment/github-actions.md) or the [production upgrade checklist](../deployment/production.md).
 
-For a walkthrough without credentials or external services, [run the isolated local demo](local-development.md). A deployed [preview](../deployment/preview.md) uses real services and clears its database on every successful release.
+For a walkthrough without credentials or external services, [run the isolated local demo](local-development.md). A deployed [preview](../deployment/preview.md) uses real services. Activating `app` or `all` clears preview application data. Standalone `site` and `stats` releases preserve it.
 
 ## Prerequisites
 
@@ -63,7 +63,7 @@ SUPPORT_EMAIL=help@example.com
 
 Use a domain in your Cloudflare zone and a mailbox you monitor. If your D1 name matches your Worker, omit `DATABASE_NAME`. The app uses the published Daymerit docs unless you set `DOCS_SITE_URL`. To offer one-click Siri installation, publish your own token-free template and set `APPLE_SHORTCUT_URL`. Otherwise the app explains manual setup.
 
-Keep the local Wrangler bindings and tests unchanged. Deploy generates the Worker settings from your installation variables. The app, public site and dashboard need distinct hostnames. By default the public site uses `info.` and the dashboard uses `stats.` before the app hostname. Configure `INFO_URL`, `PREVIEW_INFO_URL` and `STATS_URL` for custom hostnames.
+Keep the local Wrangler bindings and tests unchanged. Deploy generates the Worker settings from your installation variables. The app, public site and dashboard need distinct hostnames. By default the public site uses `info.` and the dashboard uses `stats.` before the app hostname. Configure `INFO_URL`, `PREVIEW_INFO_URL`, `STATS_URL` and `PREVIEW_STATS_URL` for custom hostnames.
 
 Before release, review the [Terms](https://github.com/werreour/daymerit/blob/main/src/site/terms.html) and [Privacy notice](https://github.com/werreour/daymerit/blob/main/src/site/privacy.html). You can leave the application code unchanged and still edit these English pages. For example, explain restricted registration if only invited users can join. Check references to Daymerit, Fastmail, other processors, retention and support against your actual setup.
 

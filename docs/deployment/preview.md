@@ -6,7 +6,7 @@ description: Provision a disposable Cloudflare installation, restrict who can us
 Use preview when you need to test a trusted branch with live Telegram, email or AI. For a walkthrough without external traffic, [run the isolated local demo](../self-hosting/local-development.md).
 
 :::caution[Preview app activation clears application data]
-Both `app` and `all` clear preview application data on activation, even for the same commit. A `site` release leaves the app and database alone. Use only synthetic fixtures. Never seed preview with real user data.
+Both `app` and `all` clear preview application data on activation, even for the same commit. A `site` or `stats` release leaves the app and database alone. Use only synthetic fixtures. Never seed preview with real user data.
 :::
 
 ## Provision independent resources
@@ -38,6 +38,16 @@ npx wrangler queues create calendar-preview-mail
 - Check the derived host in your active zone. For `example.org` the host is `preview.example.org`. Confirm it is free of conflicting records and that Cloudflare can serve HTTPS there. The deploy config uses a [Worker custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). The helper leaves `workers.dev` and Workers preview URLs disabled.
 - Use a separate bot from BotFather and an independent AI key. Set the production bot's username as the repository variable `PRODUCTION_TELEGRAM_BOT_USERNAME`. Verify the preview bot is free or already points to this installation's `/webhook`.
 - Fill in the [preview environment](environments.md). Supply the verified sender and Resend key explicitly.
+
+## Test the dashboard
+
+The dashboard uses `https://stats.preview.<app-host>` by default. Set `PREVIEW_STATS_URL` to a separate HTTPS origin if needed. The dashboard shares the preview app’s D1 database. Preview always records product counters. The optional Cloudflare analytics panel has no live data in preview.
+
+1. Sign in to the preview app with the Telegram tester identified by `TELEGRAM_ADMIN_USER_ID` and accept the terms. Alternatively, link that Telegram identity to a verified preview email account.
+2. Open the dashboard and sign in separately with that Telegram identity or the same account’s verified email and password. The dashboard resolves the current linked account after each reset. It ignores production’s `STATS_ACCOUNT_ID`.
+3. Add a synthetic calendar entry in the app, refresh the dashboard and check today’s web activity. Sign out on either host and reload both to verify that both sessions have ended.
+
+Use the `stats` scope to update just the dashboard once the app schema is current. This preserves test entries, account links and the active preview generation. After an app reset, repeat step 1.
 
 ## Keep preview secrets separate
 
@@ -77,9 +87,9 @@ The [preview policy](https://github.com/werreour/daymerit/blob/main/src/server/c
 
 ## Run the release
 
-Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter the application branch, select `preview` and leave both readiness inputs unchecked. Use `all` to publish the app and information site together. Confirm that the data can be discarded. Follow the [three jobs](github-actions.md#follow-the-run) through **publish**.
+Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter the application branch, select `preview` and leave both readiness inputs unchecked. Use `all` to publish the app, information site and dashboard in that order. Confirm that the data can be discarded. Follow the [three jobs](github-actions.md#follow-the-run) through **publish**.
 
-With `all`, the information site publishes after the app has activated. If the site upload fails, the preview app may already be running with an empty database. After confirming the app build and generation, use `site` to retry only the site. Check its landing, Terms and Privacy pages directly. A site-only deployment skips migrations, app version checks and activation.
+With `all`, the information site publishes after the app has activated. If the site upload fails, the preview app may already be running with an empty database. After confirming the app build and generation, retry with `site`. Check its landing, Terms and Privacy pages directly. Then run `stats` because the failed site upload stopped the dashboard release. If only the dashboard failed, retry just `stats`. Use the same reviewed commit. When Discord is enabled, [register commands separately](#messenger-apps) after either recovery. Standalone releases skip app activation and command registration.
 
 ## What a reset does
 
@@ -102,8 +112,8 @@ If the public page loads but the API reports `Preview is unavailable.`, follow [
 Use a separate Discord application and WhatsApp test sender for each environment. Set the following GitHub environment secrets independently. Leave an entire group unset to disable it.
 
 - Discord uses `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY` and `DISCORD_BOT_TOKEN`. Preview also requires `DISCORD_ADMIN_USER_ID`, the numeric Discord user ID allowed to sign in and chat. Enable User Install with `applications.commands` and Guild Install. The GitHub Actions **Deploy** workflow registers `/start`, `/merge` and `/unlink` for the configured target app after publication and, for preview, activation. Use OAuth2 with S256 PKCE and no client secret. Check the Public Client setting if Discord rejects that exchange. Set the OAuth2 redirect to the target origin plus `/api/auth/discord/callback`. After deployment set the interactions endpoint to that origin plus `/webhook/discord`.
-- WhatsApp uses `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_PHONE_NUMBER`. Use at least 32 random characters for `WHATSAPP_VERIFY_TOKEN`. Enter `WHATSAPP_PHONE_NUMBER` as 7–15 digits without a plus or spaces. Preview requires `WHATSAPP_ADMIN_PHONE`, the primary tester's international number in digits only. To keep this tester and add up to four others, set the preview environment secret `WHATSAPP_EXTRA_PHONES` to comma-separated international numbers in digits only. Verify each recipient in the matching Meta test app. Deploy preview to apply changes to the list. This resets preview data. The release combines both settings into the Worker's `WHATSAPP_ADMIN_PHONE` binding. The webhook and queued jobs both check the sender's phone against the list. Deploying a single-tester build restores the primary number alone from the preview secret. Older Workers disable preview WhatsApp if they receive a list. Duplicate numbers count toward the five slots. Configure the target origin plus `/webhook/whatsapp` in Meta and subscribe to messages after deployment. Keep each app, test account and sender isolated.
+- WhatsApp uses `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_PHONE_NUMBER`. Use at least 32 random characters for `WHATSAPP_VERIFY_TOKEN`. Enter `WHATSAPP_PHONE_NUMBER` as 7–15 digits without a plus or spaces. Preview requires `WHATSAPP_ADMIN_PHONE`, the primary tester's international number in digits only. To keep this tester and add up to four others, set the preview environment secret `WHATSAPP_EXTRA_PHONES` to comma-separated international numbers in digits only. Verify each recipient in the matching Meta test app. Deploy the preview app to apply changes to the list. This resets preview data. The release combines both settings into the Worker's `WHATSAPP_ADMIN_PHONE` binding. The webhook and queued jobs both check the sender's phone against the list. Deploying a single-tester build restores the primary number alone from the preview secret. Older Workers disable preview WhatsApp if they receive a list. Duplicate numbers count toward the five slots. Configure the target origin plus `/webhook/whatsapp` in Meta and subscribe to messages after deployment. Keep each app, test account and sender isolated.
 
 For a local preview deployment or a manual retry, supply the matching app’s `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` through the process environment. Run `node --import tsx scripts/dev/discord-commands.ts` from the repository root. This updates the three private commands without redeploying or resetting data. Reserve `npm run discord:commands` and its `.env` file for the [local test app](../self-hosting/local-development.md#local-discord-bot).
 
-Only the configured Discord tester can use the preview Discord bot. Other Discord users may receive a private prompt to open a direct chat, but their requests do not reach the scoring assistant. Releasing preview clears the calendar and account links. Reconnect in the new preview before testing.
+Only the configured Discord tester can use the preview Discord bot. Other Discord users may receive a private prompt to open a direct chat, but their requests do not reach the scoring assistant. Activating the preview app clears the calendar and account links. Reconnect in the new preview before testing.

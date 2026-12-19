@@ -149,6 +149,12 @@ export function checkWorkerConfig(): WorkerConfig {
   return config;
 }
 
+export function offsetPreviewLimits(bindings: { namespace_id: string }[]) {
+  for (const binding of bindings) {
+    binding.namespace_id = String(Number(binding.namespace_id) + 1000);
+  }
+}
+
 export function targetConfig(target: Target, env: NodeJS.ProcessEnv) {
   const config = checkWorkerConfig();
   const settings = productionSettings(env);
@@ -161,9 +167,7 @@ export function targetConfig(target: Target, env: NodeJS.ProcessEnv) {
   const origin = targetOrigin(target, env);
   config.routes[0].pattern = new URL(origin).hostname;
   if (preview) {
-    for (const binding of config.ratelimits) {
-      binding.namespace_id = String(Number(binding.namespace_id) + 1000);
-    }
+    offsetPreviewLimits(config.ratelimits);
   }
   for (const binding of [...config.queues.producers, ...config.queues.consumers]) {
     const kind = binding.queue.endsWith('-mail') ? 'mail' : 'scoring';

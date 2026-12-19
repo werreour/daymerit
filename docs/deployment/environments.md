@@ -38,14 +38,15 @@ In **Settings → Secrets and variables → Actions → Variables**, add reposit
 
 The calendar uses `PUBLIC_URL`. Configure separate HTTPS origins for the following Workers. All production and preview domains must be distinct.
 
-| Repository variable | Default and purpose                                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `INFO_URL`          | `https://info.<app-host>` for Landing, Terms and Privacy                                                                |
-| `PREVIEW_INFO_URL`  | `https://info.preview.<app-host>` for the preview site                                                                  |
-| `STATS_URL`         | `https://stats.<app-host>` for the production dashboard                                                                 |
-| `COLLECT_USAGE`     | Optional `true` or `false`. Production collection defaults to enabled when an owner is set. Preview always disables it. |
+| Repository variable | Default and purpose                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `INFO_URL`          | `https://info.<app-host>` for Landing, Terms and Privacy                                                               |
+| `PREVIEW_INFO_URL`  | `https://info.preview.<app-host>` for the preview site                                                                 |
+| `STATS_URL`         | `https://stats.<app-host>` for the production dashboard                                                                |
+| `PREVIEW_STATS_URL` | `https://stats.preview.<app-host>` for the preview dashboard                                                           |
+| `COLLECT_USAGE`     | Optional `true` or `false`. Production collection defaults to enabled when an owner is set. Preview always enables it. |
 
-Check DNS and certificate coverage for nested hostnames or set a different site hostname. The public Worker uses `<worker>-info` and calls the app through a service binding. The production dashboard uses `<worker>-stats`. It shares D1, the password pepper and the Telegram bot username. Only the dashboard receives the read-only analytics token.
+Check DNS and certificate coverage for nested hostnames or set separate site and dashboard hostnames. The public Worker uses `<worker>-info` and calls the app through a service binding. The dashboard uses `<worker>-stats` in production and `<worker>-preview-stats` in preview. It shares D1, the password pepper and the Telegram bot username. Only the dashboard receives the read-only analytics token.
 
 ### Existing installations
 
@@ -80,7 +81,7 @@ Under **Environment secrets** in each target, use the names below exactly. For e
 
 ### Optional production statistics
 
-Set `STATS_ACCOUNT_ID` in the **production** environment to the top-level `id` from the signed-in owner's `/api/profile`. Both verified email and linked Telegram sign-in work for that account. The separate `users.service` reporting flag grants no access. Preview disables the report and needs no analytics credentials.
+Set `STATS_ACCOUNT_ID` in the **production** environment to the top-level `id` from the signed-in owner's `/api/profile`. Both verified email and linked Telegram sign-in work for that account. The separate `users.service` reporting flag grants no access. [Preview reports](preview.md#test-the-dashboard) use the linked Telegram tester and need no analytics credentials.
 
 To include live Cloudflare metrics, store a dedicated Account Analytics Read token in the production secret `CF_ANALYTICS_API_TOKEN`. Deploy uses the analytics token only when `STATS_ACCOUNT_ID` is set. Never reuse the deployment token. Deploy after changing or removing secrets. See [product statistics and referrals](../self-hosting/configuration.md#product-statistics-and-referrals).
 

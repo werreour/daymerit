@@ -49,8 +49,8 @@ async function main() {
     if (app) {
       runtimeValues(metadata.config, target, env);
     }
-    if (target === 'production' && (scope === 'all' || scope === 'stats')) {
-      dashboardValues(metadata.config, env);
+    if (scope === 'all' || scope === 'stats') {
+      dashboardValues(metadata.config, target, env);
     }
     console.log(`Validated ${target} package ${digest}. No remote changes made.`);
     return;

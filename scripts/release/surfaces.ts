@@ -2,13 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import ts from 'typescript';
 import { z } from 'zod';
 import { ReleaseError, type siteSettings } from './installation.js';
-import type { Target, WorkerConfig } from './worker-config.js';
+import { offsetPreviewLimits, type Target, type WorkerConfig } from './worker-config.js';
 
 const selection = z.enum(['all', 'app', 'site', 'stats', 'transition']);
 export function releaseScope(target: Target, env: NodeJS.ProcessEnv) {
   const scope = selection.parse(env.DEPLOY_SCOPE || 'all');
-  if (target === 'preview' && (scope === 'stats' || scope === 'transition')) {
-    throw new ReleaseError('Dashboard and transition releases require production.');
+  if (target === 'preview' && scope === 'transition') {
+    throw new ReleaseError('Transition releases require production.');
   }
   return scope;
 }
@@ -31,7 +31,7 @@ const siteWorker = z.strictObject({
   ratelimits: z.tuple([
     z.strictObject({
       name: z.literal('RL_SITE_METRICS'),
-      namespace_id: z.literal('2021'),
+      namespace_id: z.string().regex(/^2021$/),
       simple: z.strictObject({ limit: z.literal(20), period: z.literal(60) }),
     }),
   ]),
@@ -95,6 +95,10 @@ export function localSurfaces() {
 
 export function surfaces(config: WorkerConfig, origins: ReturnType<typeof siteSettings>) {
   const { site, stats } = localSurfaces();
+  // The installation validator reserves this suffix for preview Workers.
+  if (config.name.endsWith('-preview')) {
+    offsetPreviewLimits([...site.ratelimits, ...stats.ratelimits]);
+  }
   const { binding, database_id, database_name } = config.d1_databases[0];
   return {
     site: {

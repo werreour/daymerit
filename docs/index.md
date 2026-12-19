@@ -14,7 +14,7 @@ Daymerit is a private activity calendar. Record activities, keep a personal scor
 
 ## Choose a destination
 
-- **[Preview](deployment/preview.md)** uses live integrations with restricted access. Choose `preview` in Deploy. Each successful release clears the preview database's application data.
+- **[Preview](deployment/preview.md)** uses live integrations with restricted access. Choose `preview` in Deploy. Activating `app` or `all` clears preview application data. Standalone `site` and `stats` releases preserve it.
 - **[Production](deployment/production.md)** serves real users. Review migrations and D1 recovery readiness before choosing `production` in Deploy.
 - **[Documentation](deployment/github-pages.md)** goes to GitHub Pages. Push to `main` and follow Quality.
 

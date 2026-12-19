@@ -7,7 +7,7 @@ Daymerit offers two local run modes depending on whether you are working on the 
 
 ## Option 1: Isolated In-Memory Preview (`npm run dev:test`)
 
-This local demo uses simulated services. The [deployed preview](../deployment/preview.md) uses live integrations and resets its own database on each successful release.
+This local demo uses simulated services. The [deployed preview](../deployment/preview.md) uses live integrations. Activating `app` or `all` clears preview application data. Standalone `site` and `stats` releases preserve it.
 
 The fastest way to run the application locally requires **no `.env` file, no Cloudflare login, no Resend key, no Telegram bot, and no xAI key**:
 

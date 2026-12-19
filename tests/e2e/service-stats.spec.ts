@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { INFO, STATS } from './support/origins.js';
+import { appHref, INFO, STATS } from './support/origins.js';
 import { deferred } from './support/api.js';
 import { test, expect } from './support/origins.js';
 import { statsRange } from '../../src/shared/stats.js';
@@ -193,6 +193,22 @@ function switchTabs(page: Page) {
     document.dispatchEvent(new Event('visibilitychange'));
   });
 }
+
+test('a fresh preview explains setup and offers sign-in after the tester links Telegram', async ({
+  page,
+}) => {
+  let linked = false;
+  await page.route('**/api/stats?*', (route) => route.fulfill({ status: linked ? 401 : 409 }));
+  await page.goto(STATS);
+  await expect(page.getByRole('link', { name: 'open the preview app' })).toHaveAttribute(
+    'href',
+    appHref,
+  );
+  await expect(page.getByRole('status')).toContainText('sign in with Telegram');
+  linked = true;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Continue with Telegram' })).toBeVisible();
+});
 
 test('dashboard signs in independently and its cookie never signs the user into the calendar', async ({
   page,

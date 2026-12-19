@@ -128,7 +128,7 @@ test('stats accept one Daymerit account ID only in production', () => {
     });
   assert.equal(values().STATS_ACCOUNT_ID, 'disabled');
   assert.equal(
-    dashboardValues(targetConfig('production', installation), {
+    dashboardValues(targetConfig('production', installation), 'production', {
       ...credentials(),
       STATS_ACCOUNT_ID: '',
     }).PASSWORD_PEPPER,
@@ -138,7 +138,7 @@ test('stats accept one Daymerit account ID only in production', () => {
   for (const id of ['102', account]) {
     assert.equal(values(id).STATS_ACCOUNT_ID, 'disabled');
     assert.equal(values(id).COLLECT_USAGE, 'true');
-    assert.equal(values(id, 'preview').COLLECT_USAGE, 'false');
+    assert.equal(values(id, 'preview').COLLECT_USAGE, 'true');
   }
   for (const invalid of ['101,102', '0', '0101', '@admin', 'acct_', 'acct_fake', '*']) {
     assert.throws(() => values(invalid), /STATS_ACCOUNT_ID/);
@@ -153,7 +153,7 @@ test('analytics credentials stay specific to the production runtime', () => {
   };
   const values = (target: 'production' | 'preview') =>
     runtimeValues(targetConfig(target, installation), target, env);
-  const production = dashboardValues(targetConfig('production', installation), env);
+  const production = dashboardValues(targetConfig('production', installation), 'production', env);
   assert.equal(Reflect.get(values('production'), 'CF_ANALYTICS_API_TOKEN'), 'disabled');
   assert.equal(Reflect.has(production, 'TELEGRAM_BOT_TOKEN'), false);
   assert.equal(Reflect.get(production, 'CF_ANALYTICS_API_TOKEN'), env.CF_ANALYTICS_API_TOKEN);
@@ -168,7 +168,7 @@ test('analytics credentials stay specific to the production runtime', () => {
   assert.equal(Reflect.get(values('production'), 'CF_ANALYTICS_API_TOKEN'), 'disabled');
   env.CF_ANALYTICS_API_TOKEN = env.CLOUDFLARE_API_TOKEN;
   assert.throws(
-    () => dashboardValues(targetConfig('production', installation), env),
+    () => dashboardValues(targetConfig('production', installation), 'production', env),
     /dedicated read-only/,
   );
 });
@@ -475,7 +475,7 @@ function simulate(target: Target, fault = '', scope = 'all') {
         files.push(file);
         assert.deepEqual(
           JSON.parse(await readFile(file, 'utf8')),
-          admin ? dashboardValues(config, env) : runtimeValues(config, target, env),
+          admin ? dashboardValues(config, target, env) : runtimeValues(config, target, env),
         );
       }
       if (args[0] === fault) {
@@ -508,7 +508,7 @@ test.each(['production', 'preview'] as const)('isolated %s deployment dry run', 
     assert.deepEqual(
       steps,
       preview
-        ? ['d1', 'deploy', 'registered', 'reset', 'site']
+        ? ['d1', 'deploy', 'registered', 'reset', 'site', 'stats']
         : ['d1', 'deploy', 'registered', 'site', 'stats'],
     );
     for (const name of ['users', 'request_limits']) {
@@ -543,6 +543,42 @@ test.each(['site', 'stats'])(
   },
 );
 
+test('standalone preview dashboard uses preview D1, bot and hostname without resetting the app', async () => {
+  const { run, steps, sqlite } = simulate('preview', '', 'stats');
+  try {
+    await run();
+    assert.deepEqual(steps, ['stats']);
+    assert.equal(sqlite.prepare('SELECT generation FROM preview_release').get()?.generation, 'old');
+  } finally {
+    sqlite.close();
+  }
+  const config = targetConfig('preview', installation);
+  const origin = `https://${config.routes[0].pattern}`;
+  const site = siteSettings(installation, 'preview', origin);
+  const { stats, site: info } = surfaces(config, site);
+  assert.equal(info.ratelimits[0].namespace_id, '3021');
+  assert.deepEqual(
+    stats.ratelimits.map((rule) => rule.namespace_id),
+    ['3011', '3012', '3013'],
+  );
+  assert.equal(stats.name, 'calendar-preview-stats');
+  assert.equal(stats.routes[0]?.pattern, 'stats.preview.calendar.example.test');
+  assert.equal(stats.d1_databases[0]?.database_id, installation.PREVIEW_DATABASE_ID);
+  const env = { ...credentials(), STATS_ACCOUNT_ID: '444', CF_ANALYTICS_API_TOKEN: 'live' };
+  const values = dashboardValues(config, 'preview', env);
+  assert.equal(values.DEPLOY_ENV, 'preview');
+  assert.equal(values.STATS_ACCOUNT_ID, 'disabled');
+  assert.equal(Reflect.get(values, 'TELEGRAM_ADMIN_USER_ID'), env.TELEGRAM_ADMIN_USER_ID);
+  assert.equal(Reflect.get(values, 'CF_ANALYTICS_API_TOKEN'), 'disabled');
+  assert.throws(() => dashboardValues(config, 'preview', { ...env, TELEGRAM_ADMIN_USER_ID: '' }));
+  assert.throws(() =>
+    dashboardValues(config, 'preview', {
+      ...env,
+      TELEGRAM_BOT_USERNAME: env.PRODUCTION_TELEGRAM_BOT_USERNAME,
+    }),
+  );
+});
+
 test('public information has no D1 binding and dashboard uses the app database on a distinct host', () => {
   const config = targetConfig('production', installation);
   const origins = siteSettings(installation, 'production', installation.PUBLIC_URL);
@@ -551,10 +587,16 @@ test('public information has no D1 binding and dashboard uses the app database o
   assert.equal(site.services[0]?.service, config.name);
   assert.equal(stats.assets.run_worker_first, true);
   assert.equal(site.ratelimits[0].name, 'RL_SITE_METRICS');
+  assert.equal(site.ratelimits[0].namespace_id, '2021');
+  assert.deepEqual(
+    stats.ratelimits.map((rule) => rule.namespace_id),
+    ['2011', '2012', '2013'],
+  );
   assert.equal(stats.d1_databases[0]?.database_id, config.d1_databases[0].database_id);
   assert.notEqual(stats.routes[0]?.pattern, site.routes[0]?.pattern);
-  assert.throws(() => releaseScope('preview', { DEPLOY_SCOPE: 'stats' }));
-  for (const field of ['STATS_URL', 'INFO_URL', 'PREVIEW_INFO_URL']) {
+  assert.equal(releaseScope('preview', { DEPLOY_SCOPE: 'stats' }), 'stats');
+  assert.throws(() => releaseScope('preview', { DEPLOY_SCOPE: 'transition' }));
+  for (const field of ['STATS_URL', 'PREVIEW_STATS_URL', 'INFO_URL', 'PREVIEW_INFO_URL']) {
     assert.throws(() =>
       siteSettings(
         { ...installation, [field]: installation.PUBLIC_URL },
@@ -622,6 +664,7 @@ test('the release workflow exposes the documented public installation settings t
     'INFO_URL',
     'PREVIEW_INFO_URL',
     'STATS_URL',
+    'PREVIEW_STATS_URL',
     'COLLECT_USAGE',
     'SUPPORT_EMAIL',
     'DOCS_SITE_URL',

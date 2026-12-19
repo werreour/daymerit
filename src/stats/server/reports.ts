@@ -4,12 +4,28 @@ import type { Env } from '../../server/core/types.js';
 import {
   accountEmails,
   linkedAccounts,
+  previewRelease,
   users,
   dailyUsage as usage,
   dailyCampaigns as campaigns,
   dailyReferrers as referrals,
 } from '../../server/models/orm/schema.js';
 import { database } from '../../server/models/orm/client.js';
+
+// App-only releases reset preview accounts and generation together. Resolve both
+// from the active database so a standalone dashboard never pins an old account.
+export function previewDashboard(env: Env, admin: string) {
+  return database(env)
+    .select({ owner: users.id, generation: previewRelease.generation })
+    .from(previewRelease)
+    .innerJoin(
+      linkedAccounts,
+      and(eq(linkedAccounts.provider, 'telegram'), eq(linkedAccounts.provider_id, admin)),
+    )
+    .innerJoin(users, eq(users.id, linkedAccounts.user_id))
+    .where(and(eq(previewRelease.id, 1), eq(users.terms_accepted, true)))
+    .get();
+}
 
 export async function isStatsTelegramOwner(env: Env, sender: string | null) {
   const owner = env.dashboard?.owner;

@@ -250,7 +250,7 @@ async function deployBundle(
     const path = join(dir, 'secrets.json');
     writeFileSync(path, JSON.stringify(values), { mode: 0o600 });
     const args = ['deploy', '--no-bundle', '--secrets-file', path];
-    if (values.DEPLOY_ENV === 'preview') {
+    if (values.DEPLOY_ENV === 'preview' && !config) {
       args.push('--var', `PREVIEW_GENERATION:${required('PREVIEW_GENERATION', env)}`);
     }
     await adapter.command(args, true, config);
@@ -443,9 +443,7 @@ export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter:
   const { config, target } = release;
   const scope = releaseScope(target, env);
   const dashboard =
-    target === 'production' && (scope === 'all' || scope === 'stats')
-      ? dashboardValues(config, env)
-      : null;
+    scope === 'all' || scope === 'stats' ? dashboardValues(config, target, env) : null;
   if (scope === 'all' || scope === 'app' || scope === 'transition') {
     await publishApp(release, env, adapter);
   }

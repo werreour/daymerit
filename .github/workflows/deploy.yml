@@ -9,12 +9,12 @@ on:
         default: main
         type: string
       target:
-        description: Destination (preview resets its database after verification)
+        description: Destination (app and all reset preview data on activation)
         type: choice
         required: true
         options: [preview, production]
       scope:
-        description: Workers to publish (stats and transition are production only)
+        description: Workers to publish (transition is production only)
         type: choice
         required: true
         default: all
@@ -41,6 +41,7 @@ env:
   DEPLOY_SCOPE: ${{ inputs.scope }}
   INFO_URL: ${{ vars.INFO_URL }}
   PREVIEW_INFO_URL: ${{ vars.PREVIEW_INFO_URL }}
+  PREVIEW_STATS_URL: ${{ vars.PREVIEW_STATS_URL }}
   STATS_URL: ${{ vars.STATS_URL }}
   COLLECT_USAGE: ${{ vars.COLLECT_USAGE }}
   WORKER_NAME: ${{ vars.WORKER_NAME }}
