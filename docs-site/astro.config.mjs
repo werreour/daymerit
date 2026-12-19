@@ -3,11 +3,12 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { unified } from '@astrojs/markdown-remark';
 import { remarkDocLinks } from './src/remark-doc-links.mjs';
+import { remarkMermaid } from './src/remark-mermaid.mjs';
 
 export default defineConfig({
   site: process.env.DOCS_SITE_URL || 'https://docs.daymerit.io',
   trailingSlash: 'always',
-  markdown: { processor: unified({ remarkPlugins: [remarkDocLinks] }) },
+  markdown: { processor: unified({ remarkPlugins: [remarkDocLinks, remarkMermaid] }) },
   integrations: [
     starlight({
       title: 'Daymerit Docs',

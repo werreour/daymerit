@@ -98,7 +98,7 @@ Migration [0021_shortcut_tokens.sql](https://github.com/werreour/daymerit/blob/m
 
 ## Upgrading across migrations 0022–0026
 
-These [migrations](../architecture/storage-and-schema.md#migrations-0022-and-0023-for-account-identity) invalidate existing sessions and pending logins. Pending email changes must restart. An older Worker lacks the new approval checks. Before upgrading a legacy installation, prepare intermediate releases that enforce the approval rules, provision both queues and their dead-letter queues, and support pending jobs from the previous release. Verify Time Travel readiness and rehearse each stage with synthetic fixtures. Defer the upgrade if any intermediate state would bypass approvals or interrupt service.
+These migrations invalidate existing [sessions and pending logins](../architecture/storage-and-schema.md#sign-in-sessions-and-credentials). Pending email changes must restart. An older Worker lacks the new approval checks. Before upgrading a legacy installation, prepare intermediate releases that enforce the approval rules, provision both queues and their dead-letter queues, and support pending jobs from the previous release. Verify Time Travel readiness and rehearse each stage with synthetic fixtures. Defer the upgrade if any intermediate state would bypass approvals or interrupt service.
 
 Monitor the five-minute and 03:00 UTC handlers, queue backlog and dead letters. Cleanup saturation logs indicate that eligible rows remain for later passes. Preview app activation (`app` or `all`) clears application rows and changes the generation after verification.
 

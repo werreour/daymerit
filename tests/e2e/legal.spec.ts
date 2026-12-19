@@ -20,17 +20,20 @@ test('public notices are accessible before sign-in and independent of the applic
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of use');
   await expect(page.getByRole('main')).toContainText('at least one month');
   await expect(page.getByRole('main')).toContainText('inactivity');
-  for (const name of [
-    'Telegram',
-    'WhatsApp',
-    'Meta',
-    'Discord',
-    'xAI',
-    'OpenAI',
-    'Google (Gemini)',
-  ]) {
+  for (const name of ['Telegram', 'WhatsApp', 'Meta', 'Discord']) {
     await expect(page.getByRole('main')).toContainText(name);
   }
+  const providers = /xAI|OpenAI|ChatGPT|Anthropic|Gemini/i;
+  const terms = page.getByRole('main').locator('p');
+  const processing =
+    'may use xAI, Google Gemini or OpenAI (the company behind ChatGPT) to process messages';
+  const transcription = 'Any of these providers may also transcribe voice messages and audio files';
+  const botTerms = terms.filter({ hasText: 'Apple Shortcuts' });
+  await expect(botTerms).toContainText(processing);
+  await expect(botTerms).toContainText(transcription);
+  const connection = terms.filter({ hasText: 'through MCP' });
+  await expect(connection).toBeVisible();
+  await expect(connection).not.toContainText(providers);
   await expect(page.getByRole('main')).toContainText('Nothing here excludes rights');
   await page
     .getByRole('navigation', { name: 'Legal pages' })
@@ -38,13 +41,21 @@ test('public notices are accessible before sign-in and independent of the applic
     .click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy notice');
   await expect(page.getByRole('main')).toContainText('not end-to-end encrypted');
-  await expect(page.getByRole('main')).toContainText('xAI');
+  const recipients = page.getByRole('main').getByRole('listitem');
+  const ai = recipients.filter({ hasText: 'AI providers.' });
+  await expect(ai).toContainText(processing);
+  await expect(recipients.filter({ hasText: 'Voice messages and audio files.' })).toContainText(
+    transcription,
+  );
+  const assistants = recipients.filter({ hasText: 'Assistants you authorize' });
+  await expect(assistants).toContainText('through MCP');
+  await expect(assistants).not.toContainText(providers);
   for (const [name, policy] of [
     ['Telegram', 'https://telegram.org/privacy'],
     ['WhatsApp', 'https://www.whatsapp.com/legal/privacy-policy'],
     ['Discord', 'https://discord.com/privacy'],
     ['OpenAI', 'https://openai.com/policies/privacy-policy/'],
-    ['Google (Gemini)', 'https://policies.google.com/privacy'],
+    ['Google Gemini', 'https://policies.google.com/privacy'],
   ] as const) {
     await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', policy);
   }

@@ -3,7 +3,7 @@ import { useContext, useLayoutEffect, useState } from 'preact/hooks';
 import type { Theme } from '../../shared/theme.js';
 import { activeTheme, clearThemePreview, rememberTheme } from './theme.js';
 
-export type ThemeControl = 'settings' | 'calendar' | 'auth' | 'connect' | 'landing';
+export type ThemeControl = 'settings' | 'auth' | 'connect' | 'landing';
 
 interface ThemeActions {
   saving: boolean;

@@ -166,29 +166,33 @@
               discard the token after that check.
             </li>
             <li>
-              <strong>xAI:</strong> processes relevant bot messages, conversation context and
-              scoring-guide or activity information to interpret your request and produce a reply.
-              When you send a Daymerit bot a voice message or audio file, Daymerit sends the audio
-              to xAI for transcription. Daymerit processes the audio in memory and keeps the
-              transcript as a bot message. Viewing the calendar alone does not send this information
-              to xAI. These requests use the API under the provider’s
-              <a href="https://x.ai/legal/terms-of-service-enterprise" rel="noopener noreferrer"
-                >API terms</a
-              >. For text generation we disable saved response history. The provider may keep safety
-              or operational records.
-            </li>
-            <li>
-              <strong>Assistants you authorize:</strong> receive information through MCP within
-              their granted permissions and may send changes back. Your provider’s own policies also
-              apply. Examples include Anthropic, xAI,
+              <strong>AI providers.</strong> Daymerit may use xAI,
+              <a href="https://policies.google.com/privacy" rel="noopener noreferrer"
+                >Google Gemini</a
+              >
+              or
               <a href="https://openai.com/policies/privacy-policy/" rel="noopener noreferrer"
                 >OpenAI</a
               >
-              and
-              <a href="https://policies.google.com/privacy" rel="noopener noreferrer"
-                >Google (Gemini)</a
-              >. Disconnecting stops future authorized access. It does not erase copies already
-              received by a provider.
+              (the company behind ChatGPT) to process messages you send through our bots or Apple
+              Shortcuts. To understand your request and generate a reply, the provider may receive
+              relevant conversation history, scoring rules and activity details. Simply viewing your
+              calendar sends none of this information to AI providers. We disable saved response
+              history for text generation with xAI. Under its
+              <a href="https://x.ai/legal/terms-of-service-enterprise" rel="noopener noreferrer"
+                >API terms</a
+              >, xAI may retain safety or operational records.
+            </li>
+            <li>
+              <strong>Voice messages and audio files.</strong> Any of these providers may also
+              transcribe voice messages and audio files you send to our bots. Daymerit processes the
+              audio in memory and keeps the transcript as a bot message.
+            </li>
+            <li>
+              <strong>Assistants you authorize.</strong> An assistant you connect through MCP can
+              read or change your calendar and scoring guide within the permissions you grant. Its
+              provider’s own policies apply. Disconnecting the assistant ends access through that
+              connection. It does not erase copies the provider has already received.
             </li>
             <li>
               <strong>Fastmail:</strong> hosts our support mailbox and processes correspondence you

@@ -1,9 +1,9 @@
 ---
 title: Storage and Schema
-description: D1 account ownership, calendar indexes, sign-in requests, delivery receipts, retention and upgrade rules.
+description: D1 account ownership, calendar indexes, sign-in requests, delivery receipts, retention and account deletion.
 ---
 
-Both the calendar and owner dashboard bind the same Cloudflare D1 database as `DB`. The information site has no database binding. The ordered [SQL migrations](https://github.com/werreour/daymerit/tree/main/migrations) define the physical schema and triggers. The [Drizzle mappings](https://github.com/werreour/daymerit/tree/main/src/server/models/orm) give application queries typed columns and references. The current schema ends at `0051_session_applications.sql`.
+Both the calendar and owner dashboard bind the same Cloudflare D1 database as `DB`. The information site has no database binding. The ordered [SQL migrations](https://github.com/werreour/daymerit/tree/main/migrations) define the physical schema and triggers. The [Drizzle mappings](https://github.com/werreour/daymerit/tree/main/src/server/models/orm) give application queries typed columns and references.
 
 ## Data conventions
 
@@ -20,26 +20,42 @@ The [conditional insert helper](https://github.com/werreour/daymerit/blob/main/s
 
 ## Reading the schema
 
-Start with the operation you want to understand. The arrows below describe data flow. The [deletion rules](#expiry-and-account-deletion) distinguish foreign keys from links maintained by the application.
+Each diagram shows the columns involved in one operation. Read the symbols at each end of a line. Two bars mean exactly one, a circle and bar mean zero or one, and a fork means many. A circle beside the fork allows zero and a bar requires at least one. For example, an account can have several linked providers but only one email address.
 
-```text
-provider + sender ── linked_accounts ──┐
-verified email ───── account_emails ───┴── users
-                                           ├── events → user_daily_summaries → calendar_months
-                                           ├── user_rubrics
-                                           ├── browser_sessions → identity_approvals
-                                           ├── oauth_grants → oauth_tokens
-                                           ├── daily_usage
-                                           └── bot_threads ← bot_turns → bot_operations
-                                                                ↑
-messenger_deliveries ──────────── scoring_work ─────────────────┘
-```
-
-An account can have many events and sessions, at most one scoring guide and one email address, and at most one linked identity per provider. A session, turn or event ID in a request does not confer access. Resolve the authenticated owner first and keep it in the lookup and any resulting mutation.
+A solid line means the parent key forms part of the child’s primary key. A dashed line shows a relationship independent of the child’s primary key. **PK** marks the columns of a primary key. **UK** marks a unique value. Lines show how records relate, including links the application maintains. The [deletion rules](#deleting-an-account) explain which rows D1 removes automatically. In the diagrams, **DATE** means INTEGER/DATE, **BOOLEAN** means INTEGER/BOOLEAN and **JSON** means a document stored as TEXT.
 
 ## Core tables
 
 ### Identity and access
+
+```mermaid
+erDiagram
+    %% An account may have one email address and several linked providers. Each provider and sender pair identifies one account.
+    users ||--o| account_emails : uses
+    users ||..o{ linked_accounts : links
+    users {
+        TEXT id PK
+        TEXT language
+        TEXT time_zone
+        TEXT theme
+        BOOLEAN terms_accepted
+        BOOLEAN service
+        DATE created_at
+    }
+    account_emails {
+        TEXT user_id PK
+        TEXT email UK
+        DATE verified_at
+        TEXT password_scheme
+    }
+    linked_accounts {
+        TEXT provider PK
+        TEXT provider_id PK
+        TEXT user_id
+    }
+```
+
+Look up a sender by `(provider, provider_id)`. The unique pair `(user_id, provider)` also lets the app find that account’s link for a particular messenger. The same account can sign in through an email address and several messengers without duplicating its calendar. The application maintains both links to `users`.
 
 | Table                 | What it stores and how it is used                                                                                                                                                                                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -62,6 +78,43 @@ An account can have many events and sessions, at most one scoring guide and one 
 | `request_limits`      | Keyed rate counters with an indexed reset time.                                                                                                                                                                                                                                |
 
 ### Calendar and scoring guide
+
+```mermaid
+erDiagram
+    %% One calendar contains many events and at most one scoring guide. An event ID is unique within its owner’s calendar.
+    users ||--o{ events : owns
+    users ||--o| user_rubrics : configures
+    users {
+        TEXT id PK
+        INTEGER calendar_revision
+        TEXT date_format
+        TEXT time_format
+        TEXT week_start
+        TEXT target_period
+        INTEGER target_hundredths
+    }
+    events {
+        TEXT user_id PK
+        TEXT id PK
+        TEXT date
+        TEXT time
+        TEXT title
+        INTEGER points
+        TEXT context
+        TEXT description
+        INTEGER version
+        DATE created_at
+        DATE updated_at
+    }
+    user_rubrics {
+        TEXT user_id PK
+        JSON document
+        INTEGER version
+        DATE updated_at
+    }
+```
+
+D1 checks the event owner against `users.id`. Two owners can reuse an event ID, so a detail query must match both parts of the key. Guide edits use `user_rubrics.version`, independently of the event version and the calendar revision.
 
 | Table                  | What it stores and how it is used                                                                                                               |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -107,6 +160,31 @@ The version and update time are separate columns. The application reads and repl
 | `preview_release`         | Active generation marker used to isolate the deployed preview from old work.                                                                                                                     |
 
 ## How one calendar edit reaches every view
+
+```mermaid
+erDiagram
+    %% Each nonempty month has a summary for each occupied day. Each summary counts the events on that day and sums their points.
+    user_daily_summaries ||..|{ events : counts
+    user_daily_summaries }|..|| calendar_months : "falls in"
+    user_daily_summaries {
+        TEXT user_id PK
+        TEXT date PK
+        INTEGER points
+        INTEGER count
+    }
+    events {
+        TEXT user_id PK
+        TEXT id PK
+        TEXT date
+        INTEGER points
+    }
+    calendar_months {
+        TEXT user_id PK
+        TEXT month PK
+    }
+```
+
+Read these links by owner and civil date. A summary groups events for one day. Its first seven date characters give the month key. Triggers maintain both relationships, so a calendar read can skip the event rows.
 
 `events` is the source of truth. A row has an account-local ID, a `YYYY-MM-DD` date, `HH:mm` time, title, signed points, context, description, version and creation/update instants. The shared input schema validates the civil date and time, trims titles to 1–300 characters and limits context and description to 50,000 characters each. D1 checks integer points from −999 through 999 and a positive integer version. The version protects an individual edit. The account revision protects a sequence of reads across many events.
 
@@ -163,6 +241,44 @@ OAuth connections use a similar cursor on creation time and ID. Recent conversat
 
 ## Sign-in, sessions and credentials
 
+```mermaid
+erDiagram
+    %% An approved messenger login creates a browser session. A session can have several short-lived identity approvals.
+    browser_sessions |o..o| auth_requests : "issued for"
+    browser_sessions ||..o{ identity_approvals : authorizes
+    browser_sessions {
+        TEXT cookie_hash PK
+        TEXT user_id
+        TEXT auth_method
+        TEXT sender_id
+        DATE created_at
+        DATE approved_at
+        DATE expires_at
+        TEXT application
+    }
+    auth_requests {
+        TEXT request_hash PK
+        TEXT cookie_hash UK
+        TEXT application
+        TEXT provider
+        TEXT purpose
+        TEXT status
+        TEXT user_id
+        TEXT target_user_id
+        JSON metadata
+        DATE pending_until
+    }
+    identity_approvals {
+        TEXT id PK
+        TEXT user_id
+        TEXT cookie_hash
+        INTEGER attempts
+        DATE expires_at
+    }
+```
+
+The first link describes messenger **login** requests. Email sign-in creates a session directly. A request can still be waiting for approval, and a session can outlive the request. Approvals reference both the account and its session through foreign keys.
+
 1. A Telegram sign-in starts a pending `auth_requests` row. The request hash identifies the approval. A distinct cookie hash identifies the browser. The `metadata` JSON provides context for the approval prompt, including `uiLanguage`, `ip`, `country`, `region`, `city`, `browser` and `os`. A dashboard request adds `dashboard` and a linking request can include `targetEmail`. Treat this as private, temporary data.
 2. When a messenger login becomes approved, `login_handoff` inserts a temporary `browser_sessions` row in the same transaction. Both the cookie and its stored hash have a `p.` prefix. The row expires at `pending_until`. Ordinary account queries only accept the final cookie format. The polling browser exchanges the temporary key for a new random one in a D1 batch. The update checks the original key, application, approval and deadline before returning the row. It sets the session lifetime to 30 days for the app or 12 hours for stats. The matching request keeps the new hash until the original request deadline so repeated messenger callbacks see the same decision.
 3. Session lookup uses the unique cookie hash, checks expiry and matches `application`. The dashboard accepts email or Telegram sessions for the configured owner. A dashboard Telegram request must target an account and can only be approved for that account. The same D1 binding supports both applications without a shared cookie.
@@ -170,9 +286,112 @@ OAuth connections use a similar cursor on creation time and ID. Recent conversat
 
 The partial `auth_requests_user`, `auth_requests_target`, `auth_requests_merge`, `auth_requests_sender` and `auth_requests_session` indexes cover distinct ways a pending operation can refer to an identity. The hash alone cannot find all pending work for a deleted account. Likewise, `email_challenges_user_active` narrows the lookup for an unused challenge while `email_challenges_user` includes consumed challenges for cleanup.
 
-OAuth clients may have many registrations across accounts through grants. `oauth_clients.redirect_uris` is a JSON array of registered URI strings. A code is bound to the exact redirect URI, PKCE challenge, scope and resource. The `oauth_grants_user_revoked_created_id` index lists active connections in creation order. `oauth_tokens_grant` finds the access and refresh credentials to revoke with a grant. See [MCP and OAuth](./mcp-and-oauth.md) for the protocol.
+### Connected clients
+
+```mermaid
+erDiagram
+    %% A registered client can have many one-time codes and many account grants.
+    oauth_clients ||..o{ oauth_grants : receives
+    oauth_clients ||..o{ oauth_codes : requests
+    oauth_codes {
+        TEXT hash PK
+        TEXT user_id
+        TEXT client_id
+        TEXT redirect_uri
+        TEXT challenge
+        DATE expires_at
+        BOOLEAN used
+    }
+    oauth_grants {
+        TEXT id PK
+        TEXT user_id
+        TEXT client_id
+        TEXT scope
+        TEXT resource
+        DATE created_at
+        BOOLEAN revoked
+    }
+    oauth_clients {
+        TEXT id PK
+        TEXT name
+        JSON redirect_uris
+        DATE created_at
+    }
+```
+
+A single client registration can serve many accounts. Each grant records which account authorized the client and which resource it can use. `oauth_clients.redirect_uris` is a JSON array of registered URI strings. A code is bound to the exact redirect URI, PKCE challenge, scope and resource.
+
+```mermaid
+erDiagram
+    %% Each access or refresh token belongs to one grant. Revoking the grant ends that connection.
+    oauth_grants ||..o{ oauth_tokens : groups
+    oauth_grants {
+        TEXT id PK
+        TEXT user_id
+        TEXT client_id
+        BOOLEAN revoked
+    }
+    oauth_tokens {
+        TEXT hash PK
+        TEXT grant_id
+        TEXT kind
+        DATE expires_at
+        BOOLEAN used
+    }
+```
+
+The `oauth_grants_user_revoked_created_id` index lists active connections in creation order. `oauth_tokens_grant` finds the access and refresh credentials to revoke with a grant. See [MCP and OAuth](./mcp-and-oauth.md) for the protocol.
 
 ## What happens when a message is retried
+
+```mermaid
+erDiagram
+    %% A delivery can enqueue one job and identify one turn. Many turns can share a thread, and a turn can exist without a thread.
+    messenger_deliveries ||..o| scoring_work : queues
+    messenger_deliveries |o..o| bot_turns : identifies
+    bot_threads |o..o{ bot_turns : contains
+    bot_threads {
+        TEXT id PK
+        TEXT chat_id
+        TEXT language
+        TEXT summary
+        DATE updated_at
+        TEXT user_id
+        BOOLEAN is_empty
+    }
+    messenger_deliveries {
+        TEXT id PK
+        TEXT provider
+        TEXT external_key
+        TEXT status
+        INTEGER attempts
+        DATE lease_until
+        DATE updated_at
+        BOOLEAN rate_admitted
+    }
+    scoring_work {
+        INTEGER sequence PK
+        TEXT delivery_id UK
+        TEXT generation
+        TEXT user_id
+        TEXT sender_id
+        JSON payload
+        DATE wake_after
+        DATE completed_at
+    }
+    bot_turns {
+        INTEGER sequence PK
+        TEXT id UK
+        TEXT user_id
+        TEXT delivery_id UK
+        TEXT thread_id
+        TEXT channel
+        BOOLEAN delivered
+        DATE completed_at
+    }
+```
+
+Both the job and the turn have a unique `delivery_id` referencing the same receipt. A delivery may stop before scoring begins. A Shortcuts turn has no messenger delivery. The optional thread groups turns from the same owner and chat. The application checks this link when attaching a turn.
 
 A webhook, a queue item, a model turn and a tool mutation have different retry boundaries. Consider a provider delivering the same activity twice after a network interruption.
 
@@ -183,13 +402,86 @@ A webhook, a queue item, a model turn and a tool mutation have different retry b
 | Conversation | `bot_turns` has a unique turn ID and an optional unique delivery reference. `sequence` orders history.            | The owner and chat must match before a thread can be attached. `bot_turns_user_thread` fetches recent turns in descending sequence. A turn can exist without a thread.                                                                                                              |
 | Mutation     | `bot_operations` stores an operation ID, owner, turn, name, serialized `{userId, name, args}` and JSON result.    | The [bot store](https://github.com/werreour/daymerit/blob/main/src/server/models/bot.ts) checks the owner, turn, operation and arguments before returning a stored result. A conflicting repeat fails with HTTP 409. A composite foreign key ties the receipt to that owner's turn. |
 
+### Conversation history and operation receipts
+
+```mermaid
+erDiagram
+    %% A turn can have several operation receipts. Each receipt references both the turn and its owner.
+    bot_turns ||..o{ bot_operations : records
+    bot_turns {
+        INTEGER sequence PK
+        TEXT id UK
+        TEXT user_id
+        TEXT chat_id
+        TEXT thread_id
+        TEXT user_text
+        JSON state
+        JSON routing
+        TEXT reply
+        BOOLEAN memory_saved
+        DATE completed_at
+    }
+    bot_operations {
+        TEXT id PK
+        TEXT user_id
+        TEXT turn_id
+        TEXT operation
+        JSON arguments
+        JSON result
+        DATE created_at
+    }
+```
+
 `bot_turns.state` starts as `[]`. It holds a sequence of [model items](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/bot/ai-types.ts), such as a message with `role` and `content`, a tool call with `call_id`, `name` and `arguments`, or a tool result with `call_id` and `output`. A bound turn's `routing` records `inScope`, `threadId`, `language`, `productHelp` and `calendarLookup`. The reply, delivery flag and memory checkpoint survive retries separately. A failure to send the answer does not undo an already saved event.
 
 Completing or cancelling work sets `completed_at` and clears the owner, sender and payload together. A D1 check rejects a half-cleared row. Unlinking or moving a messenger account cancels matching pending work using `scoring_sender` and expires an unanswered introduction. Shortcuts use a per-account lease and claim ID instead of a provider delivery. When a keyed Shortcuts turn expires, a digest in `expired_shortcut_keys` prevents replay without keeping the original conversation.
 
 ## Reporting costs
 
+```mermaid
+erDiagram
+    %% An account has at most one usage row per UTC day and channel. Each row accumulates reads, additions and cost.
+    users ||--o{ daily_usage : generates
+    users {
+        TEXT id PK
+        BOOLEAN service
+    }
+    daily_usage {
+        TEXT day PK
+        TEXT user_id PK
+        TEXT channel PK
+        BOOLEAN did_read
+        INTEGER additions
+        INTEGER usd_ticks
+    }
+```
+
+Two calendar reads on the same UTC day and channel set a single `did_read` flag. Adding two distinct events increments `additions` twice. Opening the calendar through another channel creates a separate row for the same owner. The dashboard counts distinct owners across channels.
+
 [Dashboard queries](https://github.com/werreour/daymerit/blob/main/src/stats/server/reports.ts) start with UTC reporting days. A calendar date and a usage day can differ. The primary key of `daily_usage` is `(day, user_id, channel)`. One row records a read flag, additions and integer USD ticks (10 billion per dollar). Reads set a flag, so refreshing the same view does not count as another reader. Active counts deduplicate people across channels and exclude service accounts. `daily_usage_user` gives deletion a direct path by owner.
+
+### Campaigns and referrals
+
+```mermaid
+erDiagram
+    %% A daily campaign total counts visits by day and tag. Its temporary visit receipts expire independently.
+    daily_campaigns ||..o{ campaign_visits : counts
+    daily_campaigns {
+        TEXT day PK
+        TEXT tag PK
+        INTEGER views
+        INTEGER signups
+    }
+    campaign_visits {
+        TEXT digest PK
+        TEXT day
+        TEXT tag
+        BOOLEAN converted
+        DATE expires_at
+    }
+```
+
+A visit increments one campaign total. A signup can credit that same day and tag while the receipt is valid. Referral counts use a separate key, `(day, source)`, and have no receipt or owner column.
 
 The information site checks a separate 20-per-minute limit per client address and metric type before sending a metric to the app. A failed metrics call leaves page delivery unaffected. The app looks up the current UTC day and label using the daily table's primary key. Only an unknown label needs a reservation in `request_limits`. Each address bucket can introduce five campaign tags and five referral domains per UTC day. Additional unknown domains count toward `Other`. Additional unknown campaign tags receive no visit receipt. Established labels remain countable. The database stores a hash of the limit key, and the window expires after 24 hours.
 
@@ -229,7 +521,3 @@ Use the repository's synthetic fixtures. Run `npx vitest run tests/data` from th
 The [maintenance plan tests](https://github.com/werreour/daymerit/blob/main/tests/data/maintenance-plans.test.ts) exercise the queries that the scheduler actually prepares. In particular, `delivery_abandoned` indexes only receipts whose status is `received` or `processing`. SQLite can use it when the two fixed statuses appear literally in the predicate. Binding the list as parameters caused a full scan and a temporary sort in the local plan. The cutoff and page size remain bound. The daily reporting tables use composite primary keys, so a batch of 500 can stop partway through a busy day.
 
 For a new hot path, inspect `EXPLAIN QUERY PLAN` on the SQL emitted by Drizzle. Look for an owner or date range search on the intended index, and investigate a full scan or temporary sort on a paged read. Include equal timestamps, a deep cursor, a different owner and a large out-of-range history in the fixture. The plan explains the access path. Measure rows read and written separately, including secondary indexes and trigger work.
-
-## Migrations `0022` and `0023` for account identity
-
-Migration 0022 invalidated the previous session layout and 0023 added identity approvals and the mail outbox. These are historical steps. Migration 0048 splits pending requests from signed-in sessions and 0051 binds both to their issuing application. See [production upgrades](../deployment/production.md) before upgrading an existing deployment. Never edit an applied migration or seed a test from a live database.

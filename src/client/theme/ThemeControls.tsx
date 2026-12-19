@@ -35,7 +35,7 @@ function SaveError({ onDismiss }: { onDismiss?: (() => void) | undefined }) {
   );
 }
 
-export function ThemeToggle({ location }: { location: 'calendar' | 'auth' | 'connect' }) {
+export function ThemeToggle({ location }: { location: 'auth' | 'connect' }) {
   const { dark, choose, saving, failed, dismissError } = useTheme(location);
   const toggle = useRef<HTMLButtonElement>(null);
   const label = t('Dark mode');

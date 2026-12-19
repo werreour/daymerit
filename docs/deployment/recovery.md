@@ -47,6 +47,8 @@ For `Cloudflare request failed.`, check [token permissions](environments.md#clou
 
 Read the helper's progress messages in order. The first message marks the start of a phase, so a failed step may have partially completed it.
 
+**During the one-time production conversion**, check the applied migrations before retrying. If 0051 is applied and you staged `NEXT_STATS_ACCOUNT_ID`, retry `all` with both readiness inputs and the same owner settings. A standalone `stats` release reads only `STATS_ACCOUNT_ID`. Before using that option, set it to the staged UUID and remove `NEXT_STATS_ACCOUNT_ID`.
+
 | Message                                   | What may already have changed                                                                                    | Next check                                                                                                                                                                                                |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Expanding account storage                 | Migrations through 0039 may have started                                                                         | Check applied migration names before resuming the expansion.                                                                                                                                              |

@@ -40,3 +40,20 @@
 .sl-markdown-content .starlight-aside {
   border-radius: 0.75rem;
 }
+
+.sl-markdown-content .mermaid {
+  overflow: auto;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] .mermaid {
+  color-scheme: light;
+}
+
+.sl-markdown-content .mermaid img {
+  width: 100%;
+  min-width: min-content;
+  max-width: none;
+}

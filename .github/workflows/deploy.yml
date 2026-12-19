@@ -219,7 +219,7 @@ jobs:
         env:
           RELEASE_DIGEST: ${{ needs.check.outputs.digest }}
           UPGRADE_READY: ${{ inputs.upgrade_ready }}
-          PREVIOUS_STATS_ACCOUNT_ID: ${{ secrets.PREVIOUS_STATS_ACCOUNT_ID }}
+          NEXT_STATS_ACCOUNT_ID: ${{ secrets.NEXT_STATS_ACCOUNT_ID }}
           TUTORIAL_ACCOUNT_ID: ${{ secrets.TUTORIAL_ACCOUNT_ID }}
           TUTORIAL_ACCOUNT_EMAIL: ${{ secrets.TUTORIAL_ACCOUNT_EMAIL }}
           BACKUP_READY: ${{ inputs.backup_ready }}

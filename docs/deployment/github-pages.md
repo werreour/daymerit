@@ -17,6 +17,10 @@ The [Quality workflow](https://github.com/werreour/daymerit/blob/main/.github/wo
 
 Edit canonical Markdown in `docs/`. Add new pages to the sidebar in `docs-site/astro.config.mjs`. Link to other pages with relative `.md` paths and optional heading fragments. The renderer translates them to site URLs during the build.
 
+Use a `mermaid` code fence for diagrams. Start an entity diagram with `erDiagram` and describe the relationships in a `%%` comment on the next line. The first comment becomes the image’s alternative text. The [storage guide](../architecture/storage-and-schema.md#reading-the-schema) shows the format.
+
+The build uses [Beautiful Mermaid](https://github.com/lukilabs/beautiful-mermaid) to produce static SVG images. Keep related tables in small groups. Put the parent first in one-to-many relationships, for example `users ||--o{ events : owns`. Check the rendered connections in both themes. Wide diagrams scroll within the page.
+
 From the repository root with Node.js 24.20 or newer, run the following commands.
 
 ```sh

@@ -78,6 +78,8 @@ test('a preview can be saved directly from Settings without changing the languag
     onPatchProfile: (route) => route.fulfill({ json: { ...profile, theme: 'dark' } }),
   });
   await page.goto('/month/2026-12?lang=fr&theme=dark#notes');
+  await expect(page.locator('#settings-trigger')).toBeVisible();
+  await expect(page.locator('header [data-switch]')).toHaveCount(0);
   await page.locator('#settings-trigger').click();
   await expect(page).toHaveURL(/\/settings\?lang=fr&theme=dark#notes$/);
   await expect(option(page, 'dark')).toBeChecked();
@@ -177,10 +179,10 @@ test('a failed save preserves a theme preview and returns focus on dismissal', a
   await mockBaseRoutes(page, () => profile, {
     onPatchProfile: (route) => route.fulfill({ status: 500, json: { error: 'Could not save.' } }),
   });
-  await page.goto('/month/2026-12?theme=dark');
-  const toggle = page.locator('#calendar-theme');
+  await page.goto('/connections/mcp?theme=dark');
+  const toggle = page.locator('#connect-theme');
   await toggle.click();
-  const close = page.locator('[data-switch="calendar"] [role="alert"] button');
+  const close = page.locator('[data-switch="connect"] [role="alert"] button');
   await expect(close).toBeVisible();
   await expectTheme(page, 'dark', 'dark');
   await expect(page).toHaveURL(/[?&]theme=dark/);

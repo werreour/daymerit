@@ -1,19 +1,33 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'vitest';
-import { prepareUpgrade, type UpgradeDatabase } from '../../scripts/release/schema-upgrade.js';
+import {
+  conversionSettings,
+  prepareUpgrade,
+  type UpgradeDatabase,
+} from '../../scripts/release/schema-upgrade.js';
 import { hash } from '../../src/server/core/crypto.js';
 import { migrate } from '../helpers/migrations.js';
 
 const id = 'acct_3617419f-7cdc-4fa8-83d9-bc1cb03b4485';
 const address = 'synthetic@example.test';
 const stats = 'acct_8c6485ed-bfca-4b33-a131-c6ef507eabac';
-const settings = {
+const settings = conversionSettings({
   TUTORIAL_ACCOUNT_ID: id,
   TUTORIAL_ACCOUNT_EMAIL: address,
-  STATS_ACCOUNT_ID: stats,
-  PREVIOUS_STATS_ACCOUNT_ID: '555',
-};
+  STATS_ACCOUNT_ID: '555',
+  NEXT_STATS_ACCOUNT_ID: stats,
+});
+
+test('dashboard conversion preserves a UUID and only remaps a configured numeric owner', () => {
+  const existing = { STATS_ACCOUNT_ID: stats };
+  assert.deepEqual(conversionSettings(existing), existing);
+  assert.throws(() => conversionSettings({ NEXT_STATS_ACCOUNT_ID: stats }));
+  assert.throws(() => conversionSettings({ ...existing, NEXT_STATS_ACCOUNT_ID: stats }));
+  assert.throws(() =>
+    conversionSettings({ STATS_ACCOUNT_ID: '555', NEXT_STATS_ACCOUNT_ID: '123' }),
+  );
+});
 
 function expanded() {
   const db = new DatabaseSync(':memory:');

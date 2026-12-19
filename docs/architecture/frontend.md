@@ -58,7 +58,7 @@ All browser API calls flow through [src/client/api/transport.ts](https://github.
 
 ## Appearance
 
-Choose **System**, **Light**, or **Dark** in **Settings → Theme**. System follows each device's color scheme, including changes while the page is open. The sun and moon buttons switch directly between light and dark. On narrow calendar screens the control lives in Settings.
+Choose **System**, **Light**, or **Dark** in **Settings → Theme**. System follows each device's color scheme, including changes while the page is open. The calendar keeps the theme selector in Settings at every screen size. The sign-in screen, connection guides and public site retain a sun or moon button for switching directly between light and dark.
 
 The synchronous `/theme.js` script applies a valid `?theme=system|light|dark` preview, then falls back to the browser's `ritm-theme` preference or System. A preview is temporary. Choosing a theme clears the preview without clearing a language preview. Public pages use only the browser preference. It can remain after sign-out and is shared by public tabs on the same origin. Changes in a public tab cannot override a saved profile theme in an open app tab. The recovery page initializes its own theme so it can recover even if the cached script is missing.
 

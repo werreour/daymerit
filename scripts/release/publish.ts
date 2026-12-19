@@ -8,7 +8,7 @@ import { type Target, type WorkerConfig, targetConfig } from './worker-config.js
 import { releaseScope, surfaceConfig } from './surfaces.js';
 import { dashboardValues, runtimeValues } from './configuration.js';
 import { ReleaseError, required } from './installation.js';
-import { expandSchema, prepareUpgrade } from './schema-upgrade.js';
+import { conversionSettings, expandSchema, prepareUpgrade } from './schema-upgrade.js';
 import { artifact, wrangler } from './artifact.js';
 
 type Values = ReturnType<typeof runtimeValues>;
@@ -367,6 +367,9 @@ async function migrateSchema(
         'Transition requires an existing pre-conversion database and upgrade_ready unchecked.',
       );
     }
+    if (/^[1-9]\d*$/.test(env.STATS_ACCOUNT_ID?.trim() ?? '')) {
+      adapter.progress('Set NEXT_STATS_ACCOUNT_ID before the dashboard owner conversion.');
+    }
     adapter.progress('Expanding account storage without retiring existing readers');
     await expandSchema(config, root, async (path) => adapter.command(args, true, path));
     return;
@@ -439,9 +442,13 @@ async function publishApp(release: Release, env: NodeJS.ProcessEnv, adapter: Ada
   adapter.progress(`Published ${release.sha} to ${values.PUBLIC_URL} at build ${buildId}`);
 }
 
-export async function publish(release: Release, env: NodeJS.ProcessEnv, adapter: Adapter) {
+export async function publish(release: Release, settings: NodeJS.ProcessEnv, adapter: Adapter) {
   const { config, target } = release;
-  const scope = releaseScope(target, env);
+  const scope = releaseScope(target, settings);
+  const env =
+    target === 'production' && scope === 'all' && settings.UPGRADE_READY === 'true'
+      ? conversionSettings(settings)
+      : settings;
   const dashboard =
     scope === 'all' || scope === 'stats' ? dashboardValues(config, target, env) : null;
   if (scope === 'all' || scope === 'app' || scope === 'transition') {

@@ -9,6 +9,20 @@ import type { WorkerConfig } from './worker-config.js';
 
 const accountId = z.templateLiteral(['acct_', z.uuid()]);
 
+// Keep the deployed owner authoritative. The operator can stage a fresh UUID
+// without retrieving the old GitHub secret or looking up any account records.
+export function conversionSettings(env: NodeJS.ProcessEnv) {
+  const next = env.NEXT_STATS_ACCOUNT_ID?.trim();
+  if (!next) {
+    return env;
+  }
+  const previous = env.STATS_ACCOUNT_ID?.trim();
+  if (!previous || !/^[1-9]\d{0,19}$/.test(previous) || !accountId.safeParse(next).success) {
+    throw new ReleaseError('Expected a numeric dashboard owner and a new UUID for conversion.');
+  }
+  return { ...env, PREVIOUS_STATS_ACCOUNT_ID: previous, STATS_ACCOUNT_ID: next };
+}
+
 export interface UpgradeDatabase {
   execute(sql: string, params: string[]): Promise<void>;
   blocked(sql: string): Promise<boolean>;

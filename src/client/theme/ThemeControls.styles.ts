@@ -1,4 +1,3 @@
-import { MOBILE_MEDIA } from '../../browser/styles/breakpoints.js';
 import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
 import { slidingSelection } from '../styles/mixins/controls.js';
@@ -45,11 +44,6 @@ export const Toggle = styled.div`
   @media (max-width: 520px) {
     &[data-switch='connect'] > .${error} {
       right: -100px;
-    }
-  }
-  @media ${MOBILE_MEDIA} {
-    &[data-switch='calendar'] {
-      display: none;
     }
   }
 `;

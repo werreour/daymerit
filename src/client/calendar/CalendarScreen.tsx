@@ -3,7 +3,6 @@ import { messengerNames } from '../settings/ConnectionList.js';
 import { cx } from '@linaria/core';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { ThemeToggle } from '../theme/ThemeControls.js';
 import { Brand, SourceLink } from '../ui/Brand.js';
 import { t } from '../i18n/register.js';
 import { calendarStore, navigationStore, sessionStore } from '../stores/index.js';
@@ -89,7 +88,6 @@ function CalendarTopbar({
       <TopbarActions>
         <SourceLink id="calendar-source-link" />
         {replayButton}
-        <ThemeToggle location="calendar" />
         <LanguageMenu />
         <button
           type="button"
