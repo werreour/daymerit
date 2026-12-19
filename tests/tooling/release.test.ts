@@ -31,6 +31,7 @@ import {
   type Target,
 } from '../../scripts/release/worker-config.js';
 import { database } from '../database.js';
+import { DatabaseSync } from 'node:sqlite';
 
 const sha = 'a'.repeat(40);
 const buildId = 'f'.repeat(64);
@@ -136,12 +137,10 @@ test('stats accept one Daymerit account ID only in production', () => {
     'disabled',
   );
   const account = 'acct_37da34bb-b580-4779-af12-ac2e9909094c';
-  for (const id of ['102', account]) {
-    assert.equal(values(id).STATS_ACCOUNT_ID, 'disabled');
-    assert.equal(values(id).COLLECT_USAGE, 'true');
-    assert.equal(values(id, 'preview').COLLECT_USAGE, 'true');
-  }
-  for (const invalid of ['101,102', '0', '0101', '@admin', 'acct_', 'acct_fake', '*']) {
+  assert.equal(values(account).STATS_ACCOUNT_ID, 'disabled');
+  assert.equal(values(account).COLLECT_USAGE, 'true');
+  assert.equal(values(account, 'preview').COLLECT_USAGE, 'true');
+  for (const invalid of ['102', '101,102', '0', '0101', '@admin', 'acct_', 'acct_fake', '*']) {
     assert.throws(() => values(invalid), /STATS_ACCOUNT_ID/);
   }
 });
@@ -149,7 +148,7 @@ test('stats accept one Daymerit account ID only in production', () => {
 test('analytics credentials stay specific to the production runtime', () => {
   const env = {
     ...credentials(),
-    STATS_ACCOUNT_ID: '101',
+    STATS_ACCOUNT_ID: 'acct_37da34bb-b580-4779-af12-ac2e9909094c',
     CF_ANALYTICS_API_TOKEN: 'analytics-only',
   };
   const values = (target: 'production' | 'preview') =>
@@ -345,12 +344,13 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
         config,
         site,
         workers: surfaces(config, site),
-        scope: releaseScope('production', process.env),
+        scope: releaseScope(process.env),
       }),
     );
     const digest = await contentsDigest(root);
     const verified = await verifyPackage(root, sha, 'production', config, digest, site);
     assert.equal(verified.buildId, buildId);
+    assert.deepEqual(verified.migrations, ['0001_events.sql']);
     await assert.rejects(() =>
       verifyPackage(root, sha, 'preview', targetConfig('preview', installation), digest, site),
     );
@@ -378,9 +378,7 @@ test('release manifest binds checked public bytes, Worker, migrations, target an
   }
 });
 
-function simulate(target: Target, fault = '', scope = 'all') {
-  const config = targetConfig(target, installation);
-  const env = { ...credentials(), DEPLOY_SCOPE: scope };
+function installedDatabase() {
   const { sqlite } = database();
   sqlite.exec(`CREATE TABLE d1_migrations(name TEXT);INSERT INTO d1_migrations VALUES('sentinel');
     INSERT INTO users(id) VALUES('sample');
@@ -390,6 +388,12 @@ function simulate(target: Target, fault = '', scope = 'all') {
   for (const name of readdirSync('migrations').filter((file) => file.endsWith('.sql'))) {
     record.run(name);
   }
+  return sqlite;
+}
+
+function simulate(target: Target, fault = '', scope = 'all', sqlite = installedDatabase()) {
+  const config = targetConfig(target, installation);
+  const env = { ...credentials(), DEPLOY_SCOPE: scope };
   const db = config.d1_databases[0];
   const steps: string[] = [];
   const files: string[] = [];
@@ -493,13 +497,91 @@ function simulate(target: Target, fault = '', scope = 'all') {
       }
     },
   };
+  const migrations = readdirSync('migrations')
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
   return {
-    run: () => publish({ config, sha, target, buildId }, env, adapter),
+    migrations,
+    env,
+    run: () =>
+      publish(
+        {
+          config,
+          sha,
+          target,
+          buildId,
+          migrations,
+        },
+        env,
+        adapter,
+      ),
     sqlite,
     steps,
     files,
   };
 }
+
+test.each(['app', 'stats'])(
+  'a gap in the applied migrations stops the %s release before writes',
+  async (scope) => {
+    const { run, steps, sqlite } = simulate('production', '', scope);
+    try {
+      sqlite.exec("DELETE FROM d1_migrations WHERE name LIKE '0049_%'");
+      await assert.rejects(run(), /history has a gap/);
+      assert.deepEqual(steps, []);
+    } finally {
+      sqlite.close();
+    }
+  },
+);
+
+test.for([
+  'CREATE TABLE events(id TEXT PRIMARY KEY)',
+  "CREATE TABLE d1_migrations(name TEXT);INSERT INTO d1_migrations VALUES('0001_events.sql')",
+])(
+  'a pre-account installation is not an empty database (%s)',
+  async (schema, { onTestFinished }) => {
+    const sqlite = new DatabaseSync(':memory:');
+    onTestFinished(() => sqlite.close());
+    sqlite.exec(schema);
+    const { run, steps } = simulate('production', '', 'app', sqlite);
+    await assert.rejects(run(), /separate upgrade/);
+    assert.deepEqual(steps, []);
+  },
+);
+
+test.for(['fresh', 'forward'])(
+  'a %s migration requires confirmed recovery readiness',
+  async (kind, { onTestFinished }) => {
+    const sqlite = kind === 'fresh' ? new DatabaseSync(':memory:') : installedDatabase();
+    onTestFinished(() => sqlite.close());
+    const { run, steps, env, migrations } = simulate('production', '', 'app', sqlite);
+    if (kind === 'fresh') {
+      sqlite.exec(
+        'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT); CREATE TABLE _cf_KV(key TEXT)',
+      );
+    } else {
+      migrations.push('9999_next.sql');
+    }
+    env.BACKUP_READY = 'false';
+    await assert.rejects(run(), /recovery readiness/);
+    assert.deepEqual(steps, []);
+    env.BACKUP_READY = 'true';
+    await run();
+    assert.deepEqual(steps, ['d1', 'deploy', 'registered']);
+  },
+);
+
+test('an installed legacy schema cannot be migrated by an ordinary release', async () => {
+  const { run, steps, sqlite } = simulate('production');
+  try {
+    sqlite.exec("DELETE FROM d1_migrations WHERE name >= '0040'");
+    await assert.rejects(run(), /separate upgrade/);
+    assert.deepEqual(steps, []);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test.each(['production', 'preview'] as const)('isolated %s deployment dry run', async (target) => {
   const { run, steps, files, sqlite } = simulate(target);
@@ -595,8 +677,8 @@ test('public information has no D1 binding and dashboard uses the app database o
   );
   assert.equal(stats.d1_databases[0]?.database_id, config.d1_databases[0].database_id);
   assert.notEqual(stats.routes[0]?.pattern, site.routes[0]?.pattern);
-  assert.equal(releaseScope('preview', { DEPLOY_SCOPE: 'stats' }), 'stats');
-  assert.throws(() => releaseScope('preview', { DEPLOY_SCOPE: 'transition' }));
+  assert.equal(releaseScope({ DEPLOY_SCOPE: 'stats' }), 'stats');
+  assert.throws(() => releaseScope({ DEPLOY_SCOPE: 'unknown' }));
   for (const field of ['STATS_URL', 'PREVIEW_STATS_URL', 'INFO_URL', 'PREVIEW_INFO_URL']) {
     assert.throws(() =>
       siteSettings(

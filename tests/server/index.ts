@@ -318,7 +318,7 @@ const previewSessionCookie = await seedPreviewDatabase(env, sqlite);
 
 const statsDemo = process.env.DAYMERIT_STATS_PREVIEW === '1';
 const adminEnv: StatsEnv = { ...env, ASSETS: staticAssets('output/build/stats') };
-const statsIdentity = '124';
+const statsIdentity = `acct_${crypto.randomUUID()}`;
 adminEnv.STATS_ACCOUNT_ID = statsIdentity;
 await seedPreviewEmailAccount(
   env,

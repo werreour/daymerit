@@ -62,7 +62,7 @@ Follow the [production rollout sequence](../deployment/production.md#keep-produc
 
 ### Legacy installations
 
-There is no ready-made online upgrade from before [0018](#upgrading-across-migration-0018) or [0022](#upgrading-across-migrations-00220026). Do not deploy current main directly across those boundaries. Deploy applies every pending migration in the selected revision before it uploads the Worker. An intermediate branch must use the current release tooling and package format, include migration history only up to the safe boundary, and ship a Worker that supports both schemas and all pending work. Test each stage on synthetic data. Defer the upgrade until those releases are available and reviewed.
+The notes on migrations 0018–0034 below describe historical upgrades. Current Deploy requires a [continuous history through 0051](../deployment/production.md#new-and-existing-databases) for an existing database on either target. Selecting an older application branch cannot change that requirement. If your installation predates that schema, stop before dispatch. Prepare and review a separate upgrade that supports the running Worker, queued work and all intermediate schemas. Rehearse each stage with synthetic data.
 
 ### Recovery with incompatible writers
 
@@ -75,6 +75,8 @@ For Discord, block new interactions at `/webhook/discord`, including Start and R
 **Deploy registers the webhook again.** Removing it in Telegram alone can allow delivery to resume before you have finished verification. Keep the maintenance rule in place until the database and Worker are ready. Verify the [last completed phase](../deployment/recovery.md#after-migrations-started) before restoring traffic.
 
 ## Upgrading Across Migration `0018`
+
+The sections on migrations 0018–0031 are [historical compatibility notes](#legacy-installations). Current Deploy cannot perform these upgrades on an existing legacy database.
 
 Migration [0018_tenant_event_pk_and_order_indexes.sql](https://github.com/werreour/daymerit/blob/main/migrations/0018_tenant_event_pk_and_order_indexes.sql) rebuilds the `events` table in place to change its primary key from `PRIMARY KEY (id)` to `PRIMARY KEY (user_id, id)` and recreates all `events` indexes and revision/summary triggers.
 
@@ -140,8 +142,10 @@ Prefer self-service deletion in Settings. If that is unavailable, verify ownersh
 
 ## Messenger and calendar migrations 0032–0034
 
+This section documents the [historical 0031 upgrade](#legacy-installations). The old Worker is incompatible with the current schema.
+
 Migrations 0032 and 0034 rebuild the daily usage table to accept additional channels. Both retain the existing columns, counters and channel values. The Worker serving schema 0031 remains compatible after each migration, so keep requests, queues and scheduled jobs running. Migration 0033 adds nullable calendar preferences. Weeks still start on Monday after the upgrade. The browser supplies the initial date and time formats. Users can choose Sunday in Settings, which changes the dates included in weekly totals.
 
-Rehearse on synthetic fixtures. For production, check the D1 identity, migration list and Time Travel bookmark, then use the Deploy workflow. Check counters for each channel in the rehearsal. Keep a Worker compatible with all new channel values, the Discord Durable Object export and its binding when rolling back code. Only in emergency recovery with incompatible consumers, [isolate affected messaging channels and let active Discord chats expire](#recovery-with-incompatible-writers). Let the current Worker drain `scoring_work`. Older consumers cannot handle negative delivery IDs. Do not replay old table definitions over new data.
+For a separate upgrade from this generation, rehearse on synthetic fixtures and check the counters for each channel. Keep a Worker compatible with all new channel values, the Discord Durable Object export and its binding when rolling back code. Only in emergency recovery with incompatible consumers, [isolate affected messaging channels and let active Discord chats expire](#recovery-with-incompatible-writers). Let the current Worker drain `scoring_work`. Older consumers cannot handle negative delivery IDs. Do not replay old table definitions over new data.
 
 After a rollback, open `/?reset-sw=1` to load the shell that matches the Worker. A cached client that requests Sunday weeks can otherwise show incorrect totals at month boundaries against a Monday-only Worker. After an upgrade, use the same reset if an older tab cannot display a WhatsApp or Discord confirmation.

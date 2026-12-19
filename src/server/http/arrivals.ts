@@ -7,12 +7,7 @@ import { countReferrer, sourceDomain } from '../models/referrers.js';
 import { normalizeClientIp } from './middlewares/rate-limit.js';
 import { DEFAULT_PUBLIC_URL } from '../../shared/config.js';
 
-export async function recordSiteMetric(
-  env: Env,
-  ip: string | null,
-  metric: SiteMetric,
-  legacyVisit?: typeof countVisit,
-) {
+export async function recordSiteMetric(env: Env, ip: string | null, metric: SiteMetric) {
   if (!collectUsage(env)) {
     return;
   }
@@ -25,19 +20,14 @@ export async function recordSiteMetric(
     return;
   }
   if (metric.kind === 'campaign') {
-    if (legacyVisit) {
-      await legacyVisit(env, metric.visit);
-    } else {
-      await countVisit(env, metric.visit, bucket);
-    }
+    await countVisit(env, metric.visit, bucket);
     return;
   }
   const source = sourceDomain(
     metric.referrer,
     new URL(env.PUBLIC_URL || DEFAULT_PUBLIC_URL).hostname,
   );
-  // The previous Worker still uses second-based windows until cutover.
-  if (!legacyVisit && source !== 'Internal' && source !== 'Direct / unknown') {
+  if (source !== 'Internal' && source !== 'Direct / unknown') {
     const allowed = await admitMetric(env, 'arrival', source, bucket);
     if (!allowed) {
       await countReferrer(env, 'Other');

@@ -1,4 +1,3 @@
-import { buildTransition } from './transition/build.js';
 import { surfaces, writeSurfaces, surfaceConfig, releaseScope } from './surfaces.js';
 import { readFile } from 'node:fs/promises';
 import { ReleaseError, siteSettings } from './installation.js';
@@ -45,16 +44,14 @@ export function wrangler(args: string[], live = false, config = 'release-wrangle
   );
 }
 
-function writeConfig(config: WorkerConfig, packaged: boolean, transition: boolean) {
+function writeConfig(config: WorkerConfig, packaged: boolean) {
   const base = packaged ? 'release' : '..';
   const database = config.d1_databases[0];
-  const source = transition ? 'transition.ts' : `../${config.main}`;
   const mapped = {
     ...config,
-    main: packaged ? 'release/server/worker.mjs' : source,
+    main: packaged ? 'release/server/worker.mjs' : `../${config.main}`,
     assets: {
       ...config.assets,
-      ...(transition ? { run_worker_first: true } : {}),
       directory: `${base}/dist`,
     },
     d1_databases: [{ ...database, migrations_dir: `${base}/migrations` }],
@@ -132,13 +129,6 @@ async function manifest(
       throw new ReleaseError('Missing release file');
     }
   }
-  const scope = releaseScope(target, process.env);
-  if (scope === 'transition') {
-    const oldVersion = z
-      .object({ buildId: z.string().regex(/^[a-f0-9]{64}$/) })
-      .parse(JSON.parse(await readFile(join(root, 'dist/previous/version.json'), 'utf8')));
-    version.buildId = oldVersion.buildId;
-  }
   return {
     sha: shaSchema.parse(sha),
     target,
@@ -146,7 +136,7 @@ async function manifest(
     config,
     site,
     workers: surfaces(config, site),
-    scope,
+    scope: releaseScope(process.env),
   };
 }
 
@@ -163,13 +153,14 @@ export async function verifyPackage(
     throw new ReleaseError('Release digest mismatch');
   }
   const files = readdirSync(root).sort().join(',');
+  const migrations = readdirSync(join(root, 'migrations')).sort();
   if (
     files !== 'dist,manifest.json,migrations,server,site,stats' ||
     ['site', 'stats'].some(
       (name) => readdirSync(join(root, name)).sort().join(',') !== 'dist,worker.mjs',
     ) ||
     readdirSync(join(root, 'server')).length !== workerModules(join(root, 'server')).length + 1 ||
-    readdirSync(join(root, 'migrations')).some((path) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(path))
+    migrations.some((path) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(path))
   ) {
     throw new ReleaseError('Unexpected artifact content.');
   }
@@ -178,14 +169,14 @@ export async function verifyPackage(
   if (JSON.stringify(metadata) !== saved) {
     throw new ReleaseError('Release source, environment or configuration mismatch');
   }
-  return metadata;
+  return { ...metadata, migrations };
 }
 
 export async function preflightPackage(sha: string, target: Target, digest: string) {
   const config = targetConfig(target, process.env);
   const site = siteSettings(process.env, target, `https://${config.routes[0].pattern}`);
   const metadata = await verifyPackage(artifact, sha, target, config, digest, site);
-  writeConfig(config, true, metadata.scope === 'transition');
+  writeConfig(config, true);
   wrangler(['deploy', '--dry-run', '--no-bundle']);
   writeSurfaces(metadata.workers, true);
   for (const name of ['site', 'stats'] as const) {
@@ -227,27 +218,16 @@ export async function buildPackage(sha: string, target: Target) {
   }
   mkdirSync(join(artifact, 'server'), { recursive: true });
   execFileSync('npm', ['run', 'build'], { env, stdio: 'inherit' });
-  const transition = releaseScope(target, process.env) === 'transition';
-  if (transition) {
-    buildTransition(sha, env);
-  }
-  writeConfig(config, false, transition);
+  writeConfig(config, false);
   wrangler(['deploy', '--dry-run', '--outdir', 'release-bundle']);
   for (const file of workerModules('output/release-bundle')) {
     cpSync(join('output/release-bundle', file), join(artifact, 'server', file));
   }
-  cpSync(
-    transition ? 'output/release-bundle/transition.js' : 'output/release-bundle/worker.js',
-    join(artifact, 'server/worker.mjs'),
-  );
+  cpSync('output/release-bundle/worker.js', join(artifact, 'server/worker.mjs'));
   cpSync('migrations', join(artifact, 'migrations'), { recursive: true });
   bundleSurfaces(config, site);
   for (const [dest, source] of Object.entries(roots)) {
     cpSync(source, join(artifact, dest), { recursive: true });
-  }
-  if (transition) {
-    cpSync('output/previous/dist', join(artifact, 'dist/previous'), { recursive: true });
-    rmSync(join(artifact, 'dist/previous/_headers'), { force: true });
   }
   execFileSync('npm', ['run', 'scan:publication'], { env, stdio: 'inherit' });
   const metadata = await manifest(artifact, sha, target, config, site);

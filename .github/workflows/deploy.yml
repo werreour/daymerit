@@ -14,15 +14,11 @@ on:
         required: true
         options: [preview, production]
       scope:
-        description: Workers to publish (transition is production only)
+        description: Workers to publish
         type: choice
         required: true
         default: all
-        options: [all, app, site, stats, transition]
-      upgrade_ready:
-        description: Existing production only. I verified compatible Workers and queue consumers are active before schema retirement.
-        type: boolean
-        default: false
+        options: [all, app, site, stats]
       backup_ready:
         description: I verified an empty target or D1 Time Travel and compatibility throughout the online rollout
         type: boolean
@@ -252,10 +248,6 @@ jobs:
         id: publish
         env:
           RELEASE_DIGEST: ${{ needs.bundle.outputs.digest }}
-          UPGRADE_READY: ${{ inputs.upgrade_ready }}
-          NEXT_STATS_ACCOUNT_ID: ${{ secrets.NEXT_STATS_ACCOUNT_ID }}
-          TUTORIAL_ACCOUNT_ID: ${{ secrets.TUTORIAL_ACCOUNT_ID }}
-          TUTORIAL_ACCOUNT_EMAIL: ${{ secrets.TUTORIAL_ACCOUNT_EMAIL }}
           BACKUP_READY: ${{ inputs.backup_ready }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

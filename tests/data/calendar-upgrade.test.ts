@@ -2,62 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'vitest';
-import { prepareCalendarExpansion } from '../../scripts/release/schema-upgrade.js';
 import { updateUserPreferences } from '../../src/server/models/users.js';
 import { Calendar } from '../../src/server/use-cases/calendar.js';
 import { ensureUser } from '../helpers/accounts.js';
-import { migrate } from '../helpers/migrations.js';
 import { fixture } from '../support.js';
-
-test('calendar expansion retires only counters left by removed calendars', async ({
-  onTestFinished,
-}) => {
-  const db = new DatabaseSync(':memory:');
-  onTestFinished(() => db.close());
-  migrate(db, '', '0039');
-  const prepare = () =>
-    prepareCalendarExpansion({
-      async execute(sql, params) {
-        db.prepare(sql).run(...params);
-      },
-      async blocked(sql) {
-        return !!db.prepare(sql).get();
-      },
-    });
-  db.exec(`INSERT INTO users(id) VALUES('live'),('gone');
-    INSERT INTO user_targets VALUES('live','week',12.345);
-    INSERT INTO user_revisions VALUES('live',42),('gone',5);
-    INSERT INTO events(id,date,time,title,points,user_id)
-      VALUES('e','2026-03-10','10:00','Walk',2,'gone');
-    DELETE FROM user_revisions WHERE user_id='gone';
-    DELETE FROM events WHERE user_id='gone';
-    DELETE FROM users WHERE id='gone';`);
-  const revisions = () =>
-    db
-      .prepare('SELECT user_id FROM user_revisions ORDER BY user_id')
-      .all()
-      .map((row) => row.user_id);
-  await assert.rejects(prepare(), /exact hundredths/);
-  assert.deepEqual(revisions(), ['gone', 'live']);
-  db.exec(`UPDATE user_targets SET points=12.34;
-    INSERT INTO user_revisions VALUES('daily',7),('monthly',8);
-    INSERT INTO user_daily_summaries VALUES('daily','2026-01-01',3,1);
-    INSERT INTO user_monthly_summaries VALUES('monthly','2026-01',4,1);`);
-  await prepare();
-  await prepare();
-  assert.deepEqual(revisions(), ['daily', 'live', 'monthly']);
-  db.exec('DELETE FROM user_daily_summaries; DELETE FROM user_monthly_summaries;');
-  await prepare();
-  migrate(db, '0039', '0040');
-  assert.equal(
-    db.prepare("SELECT calendar_revision FROM users WHERE id='live'").get()?.calendar_revision,
-    42,
-  );
-  assert.equal(
-    db.prepare("SELECT target_hundredths FROM users WHERE id='live'").get()?.target_hundredths,
-    1234,
-  );
-});
 
 test('calendar bridge keeps both generations in sync until retirement', ({ onTestFinished }) => {
   const db = new DatabaseSync(':memory:');

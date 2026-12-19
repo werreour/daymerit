@@ -2,16 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import ts from 'typescript';
 import { z } from 'zod';
 import { ReleaseError, type siteSettings } from './installation.js';
-import { offsetPreviewLimits, type Target, type WorkerConfig } from './worker-config.js';
+import { offsetPreviewLimits, type WorkerConfig } from './worker-config.js';
 
-const selection = z.enum(['all', 'app', 'site', 'stats', 'transition']);
-export function releaseScope(target: Target, env: NodeJS.ProcessEnv) {
-  const scope = selection.parse(env.DEPLOY_SCOPE || 'all');
-  if (target === 'preview' && scope === 'transition') {
-    throw new ReleaseError('Transition releases require production.');
-  }
-  return scope;
+const selection = z.enum(['all', 'app', 'site', 'stats']);
+export function releaseScope(env: NodeJS.ProcessEnv) {
+  return selection.parse(env.DEPLOY_SCOPE || 'all');
 }
+
 const common = {
   name: z.string(),
   compatibility_date: z.iso.date(),

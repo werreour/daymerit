@@ -1,10 +1,7 @@
 import { campaignTag } from './campaign.js';
 import * as z from 'zod';
 
-export const statsAccountId = z.union([
-  z.string().regex(/^[1-9]\d{0,19}$/),
-  z.templateLiteral(['acct_', z.uuid()]),
-]);
+export const statsAccountId = z.templateLiteral(['acct_', z.uuid()]);
 export const periodSchema = z.enum(['1', '7', '30']);
 export type Period = z.infer<typeof periodSchema>;
 export const periodLabel = { '1': 'Today', '7': 'Last 7 days', '30': 'Last 30 days' };

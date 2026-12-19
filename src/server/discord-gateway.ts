@@ -83,12 +83,6 @@ type GatewayState = Pick<DurableObjectState, 'waitUntil' | 'blockConcurrencyWhil
 // One outbound socket per application. A connection is only useful while
 // at least one signed /start or Resume session is active.
 export class DiscordGateway {
-  protected delivery = {
-    ownsGatewaySession,
-    receiveDiscord,
-    messengerRegistration,
-    shouldSendBotRateLimitNotice,
-  };
   private readonly active = new Map<string, Session>();
   private failedSocket?: WebSocket | undefined;
   private socket?: WebSocket | undefined;
@@ -327,10 +321,8 @@ export class DiscordGateway {
         return false;
       }
     }
-    const current = await this.delivery.messengerRegistration(this.env, chat.senderId);
-    return (
-      current?.accepted && this.delivery.ownsGatewaySession(this.env, current.id, chat.account)
-    );
+    const current = await messengerRegistration(this.env, chat.senderId);
+    return current?.accepted && ownsGatewaySession(this.env, current.id, chat.account);
   }
 
   private async warn(
@@ -338,12 +330,7 @@ export class DiscordGateway {
     chat: Session,
     text: string,
   ) {
-    const allowed = await this.delivery.shouldSendBotRateLimitNotice(
-      this.env,
-      'control',
-      chat.senderId,
-      10,
-    );
+    const allowed = await shouldSendBotRateLimitNotice(this.env, 'control', chat.senderId, 10);
     if (!allowed) {
       return;
     }
@@ -401,12 +388,7 @@ export class DiscordGateway {
       );
       return;
     }
-    const accepted = await this.delivery.receiveDiscord(
-      this.env,
-      config,
-      message.data,
-      current.account,
-    );
+    const accepted = await receiveDiscord(this.env, config, message.data, current.account);
     if (this.active.get(current.channel) !== current) {
       return;
     }

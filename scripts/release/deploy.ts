@@ -35,13 +35,12 @@ async function main() {
   }
   const metadata = await preflightPackage(sha, target, digest);
   const { scope, site } = metadata;
-  const app = scope === 'all' || scope === 'app' || scope === 'transition';
+  const app = scope === 'all' || scope === 'app';
   const url = {
     site: site.INFO_URL,
     stats: site.STATS_URL,
     app: site.PUBLIC_URL,
     all: site.PUBLIC_URL,
-    transition: site.PUBLIC_URL,
   }[scope];
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(

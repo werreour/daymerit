@@ -99,7 +99,6 @@ function listBuiltBrowserAssets(): string[] {
     'output/build/site',
     'output/build/stats',
     'output/release/server',
-    'output/release/dist/previous',
     'output/release/site/worker.mjs',
     'output/release/stats/worker.mjs',
     'docs-site/dist',
@@ -143,8 +142,7 @@ async function scanFiles(paths: readonly string[], known: readonly string[], bui
       problems++;
     }
     if (path.endsWith('.mp4')) {
-      const media =
-        /^(?:public|dist|output\/release\/dist\/previous)\/connect-media\/([^/]+)$/.exec(path)?.[1];
+      const media = /^(?:public|dist)\/connect-media\/([^/]+)$/.exec(path)?.[1];
       if (!media || reviewedMedia.get(media) !== digest) {
         console.error(`Unreviewed walkthrough or missing LFS content: ${label}`);
         problems++;
