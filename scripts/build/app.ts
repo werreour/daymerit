@@ -127,9 +127,10 @@ async function writePagesAndAssets() {
 
   await writeFile(
     'dist/sw-update.html',
+    // Recovery must not depend on the cache it is replacing.
     (await readFile('src/sw/browser/update.html', 'utf8')).replace(
       '<!-- app-icons -->',
-      faviconLinks(),
+      faviconLinks('standalone'),
     ),
   );
   for (const path of PUBLIC_ASSETS) {

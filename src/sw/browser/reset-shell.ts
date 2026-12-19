@@ -1,5 +1,11 @@
 import { currentBuild } from '../shared/version.js';
-import { CACHE_PREFIX, RESET_CACHE, RESET_KEY, SHELL_RESET_LOCK } from '../shared/cache-policy.js';
+import {
+  CACHE_PREFIX,
+  RESET_CACHE,
+  RESET_KEY,
+  SHELL_RESET_LOCK,
+  SHELL_UPDATE_LOCK,
+} from '../shared/cache-policy.js';
 import { shellBuild } from './worker-status.js';
 
 async function shellComplete(build: string): Promise<boolean> {
@@ -54,7 +60,8 @@ function waitForActivation(worker: ServiceWorker): Promise<void> {
   });
 }
 
-async function installFreshShell(resetId: string, build: string): Promise<void> {
+async function registerReplacement(): Promise<ServiceWorker> {
+  const resetId = await prepareReset();
   const script = new URL(`/sw.js?reset=${encodeURIComponent(resetId)}`, location.origin).href;
   const registration = await navigator.serviceWorker.register(script, { updateViaCache: 'none' });
   const worker = [registration.installing, registration.waiting, registration.active].find(
@@ -63,6 +70,15 @@ async function installFreshShell(resetId: string, build: string): Promise<void> 
   if (!worker) {
     throw new Error('The replacement app shell is unavailable.');
   }
+  return worker;
+}
+
+async function installFreshShell(build: string): Promise<void> {
+  // Older workers need this lock for cache misses. Chrome can wait for those
+  // fetches to finish before activating our replacement, even with skipWaiting().
+  const worker = navigator.locks
+    ? await navigator.locks.request(SHELL_RESET_LOCK, registerReplacement)
+    : await registerReplacement();
   await waitForActivation(worker);
   const installed = await shellBuild(worker);
   const complete = await shellComplete(build);
@@ -92,9 +108,8 @@ async function resetShell(force: boolean, failed: string | null): Promise<void> 
     return;
   }
   try {
-    const resetId = await prepareReset();
     // Install here: the old controller can still refuse the application's JS.
-    await installFreshShell(resetId, build);
+    await installFreshShell(build);
   } catch (error) {
     await caches.delete(RESET_CACHE);
     throw error;
@@ -103,7 +118,7 @@ async function resetShell(force: boolean, failed: string | null): Promise<void> 
 
 export async function recoverShell(force = false, failed: string | null = null): Promise<void> {
   if (navigator.locks) {
-    await navigator.locks.request(SHELL_RESET_LOCK, () => resetShell(force, failed));
+    await navigator.locks.request(SHELL_UPDATE_LOCK, () => resetShell(force, failed));
     return;
   }
   await resetShell(force, failed);

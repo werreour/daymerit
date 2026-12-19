@@ -1,5 +1,7 @@
 import { PUBLIC_ASSETS } from '../../src/shared/assets.js';
 import { test, expect } from '@playwright/test';
+import { deferred } from './support/api.js';
+
 for (const missingClient of [false, true]) {
   test(`static shell is cached, private requests always use the network, reset preserves the route (missing client: ${
     missingClient
@@ -416,6 +418,62 @@ for (const retainedRegistration of [false, true]) {
     await background.close();
   });
 }
+
+test('updater assets and another tab can load during worker replacement', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const second = await context.newPage();
+  await second.goto('/terms');
+  const installing = deferred();
+  const resume = deferred();
+  await context.route('**/', async (route) => {
+    if (route.request().serviceWorker()) {
+      installing.resolve();
+      await resume.promise;
+    }
+    await route.continue();
+  });
+  const destination = '/?lang=en#resume';
+  const next = encodeURIComponent('/?reset-sw=1&lang=en#resume');
+  await page.goto(`/sw-update.html#next=${next}`);
+  await installing.promise;
+  try {
+    // Headless Chromium can skip favicon requests. Exercise the actual recovery
+    // links while the old worker controls the page and its cache is gone.
+    const links = await page
+      .locator('link[rel~=icon],link[rel=apple-touch-icon],link[rel=manifest]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')!));
+    expect(links.map((link) => new URL(link, page.url()).pathname)).toEqual(
+      expect.arrayContaining(['/favicon.svg', '/site.webmanifest']),
+    );
+    const assets = await page.evaluate(
+      async (links) =>
+        Promise.all(
+          links.map(
+            async (link) => (await fetch(link, { signal: AbortSignal.timeout(3000) })).status,
+          ),
+        ),
+      links,
+    );
+    expect(assets).toEqual(links.map(() => 200));
+    // A cold navigation in a different tab must reach recovery even while
+    // the first tab is waiting for the replacement to install.
+    await Promise.all([
+      second.waitForRequest('**/sw-update.html', { timeout: 5000 }),
+      second.goto('/privacy', { waitUntil: 'commit', timeout: 5000 }),
+    ]);
+  } finally {
+    resume.resolve();
+  }
+  await expect(page).toHaveURL(destination);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(second).toHaveURL('/privacy');
+  await expect(second.locator('main')).toContainText('Discord');
+  expect((await page.reload())?.fromServiceWorker()).toBe(true);
+});
 
 test('failed replacement installation stays on the updater and a retry recovers', async ({
   page,

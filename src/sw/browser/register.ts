@@ -1,5 +1,5 @@
 import { currentBuild } from '../shared/version.js';
-import { RESET_CACHE, SHELL_RESET_LOCK } from '../shared/cache-policy.js';
+import { RESET_CACHE, SHELL_UPDATE_LOCK } from '../shared/cache-policy.js';
 import { shellBuild } from './worker-status.js';
 
 export function registerAppShell() {
@@ -24,7 +24,7 @@ export function registerAppShell() {
   // Normal tabs share the recovery lock so they cannot replace an installing reset worker.
   const register = () => ensureRegistration(resetId);
   const operation = navigator.locks
-    ? navigator.locks.request(SHELL_RESET_LOCK, { mode: 'shared' }, register)
+    ? navigator.locks.request(SHELL_UPDATE_LOCK, { mode: 'shared' }, register)
     : register();
   void operation.catch(() => undefined);
 }

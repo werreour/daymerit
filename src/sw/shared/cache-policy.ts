@@ -5,6 +5,7 @@ import { PUBLIC_ASSETS } from '../../shared/assets.js';
 export const CACHE_PREFIX = 'daymerit-shell-';
 export const RESET_CACHE = 'daymerit-reset-pending';
 export const RESET_KEY = '/shell-reset';
+export const SHELL_UPDATE_LOCK = 'daymerit-shell-update';
 export const SHELL_RESET_LOCK = 'daymerit-shell-reset';
 export const SHELL_STATUS = 'daymerit:shell-status';
 export const CANONICAL_PAGES: Readonly<Record<string, string>> = {
