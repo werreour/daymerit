@@ -60,7 +60,7 @@ Do not enable workers.dev or paid add-ons.
 
 - Node.js **22.16+** and npm for the application, plus **Git LFS** (`git-lfs`) to fetch the walkthrough videos in `public/connect-media/`. Run `git lfs install --skip-repo` (Husky manages `.husky/pre-push` via `core.hooksPath=.husky/_`, so plain `git lfs install` fails with `Hook already exists: pre-push`). If you cloned before enabling Git LFS, run `git lfs pull` to replace pointer files with the real videos. The optional docs toolchain needs **Node 24.20+**.
 - Your own [Cloudflare account and deployment token](docs/self-hosting/credentials.md#cloudflare-account-and-deployment-token) and a custom domain using Cloudflare DNS.
-- A new Telegram bot from [BotFather](https://t.me/BotFather) and an [xAI API key](https://console.x.ai/team/default/api-keys). The deployment helper requires both, even if you only intend to use email or MCP.
+- A new Telegram bot from [BotFather](https://t.me/BotFather) and an [xAI API key](https://grok.com/dashboard/api-keys) with Chat and Voice enabled. The deployment helper requires both, even if you only intend to use email or MCP.
 - A [verified sender and email credentials](docs/self-hosting/credentials.md#email-sender-and-key) through Resend.
 - A private place to store a stable password pepper, bot token and API keys.
 

@@ -17,7 +17,8 @@ const fileResponse = z.object({
   }),
 });
 const transcript = z.object({
-  text: z.string().trim().max(4000),
+  // Discard unusable text without relaxing duration or response size limits.
+  text: z.string().trim().max(4000).catch(''),
   duration: z.number().nonnegative().optional(),
 });
 
@@ -165,6 +166,11 @@ async function transcribeFile(
       throw new TranscriptionUnavailable(
         `Speech service refused transcription (HTTP ${response.status}).`,
       );
+    }
+    // A provider can reject just one language hint for an otherwise valid clip.
+    if (response.status === 400 || response.status === 422) {
+      await response.body?.cancel();
+      return '';
     }
     const result = await json(response);
     await review.onResponse(result);

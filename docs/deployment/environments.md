@@ -83,7 +83,7 @@ Under **Environment secrets** in each target, use the names below exactly. For e
 
 For both preview and production, enable **Chat** and **Voice** on that environment’s [xAI key](https://grok.com/dashboard/api-keys). Keep the configured chat and router models enabled. Voice notes use two [speech-to-text requests](https://docs.grok.com/developers/model-capabilities/audio/speech-to-text) and one router comparison when there is text to compare. Each request can incur charges.
 
-When publishing the app, Deploy reads the key’s endpoint permissions. A warning does not stop deployment. This check sends no audio and does not verify billing, model availability or the quality of recognition. If typed messages work but voice notes fail, check **Voice** on the key for that environment. Changing permissions on the same key requires no new GitHub secret.
+When publishing the app, Deploy reads the key’s endpoint permissions. If Voice is “not listed”, check that the correct key has Voice enabled. “Could not verify” means Deploy could not read the permissions, so check the key directly in the dashboard. Neither warning stops deployment. This check sends no audio and does not verify billing, model availability or the quality of recognition. If typed messages work but voice notes fail, check **Voice** on the key for that environment. Changing permissions on the same key requires no new GitHub secret.
 
 ### Optional production statistics
 

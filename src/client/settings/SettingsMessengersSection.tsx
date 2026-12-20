@@ -580,13 +580,15 @@ function VoiceLanguage({
         ]}
         onSelect={(value) => void save(value)}
       />
-      {profile.voice_language && (
-        <small class={accountEmptyValue}>
-          {t(
-            'Choose the language you speak in voice messages. Replies use your Daymerit language.',
-          )}
-        </small>
-      )}
+      <small class={accountEmptyValue}>
+        {profile.voice_language
+          ? t(
+              'Choose the language you speak in voice messages. Replies use your Daymerit language.',
+            )
+          : t(
+              'We detect the language you speak. We also try your Daymerit language and prefer it if both transcripts make sense.',
+            )}
+      </small>
     </div>
   );
 }

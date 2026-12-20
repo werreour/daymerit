@@ -370,6 +370,7 @@
   "This Discord account already has a calendar. Sign in with Discord and add email in Settings; existing calendars are not merged.": "Questo account Discord ha già un calendario. Accedi con Discord e aggiungi l’email nelle Impostazioni; i calendari esistenti non vengono uniti.",
   "Discord account": "Account Discord",
   "You can still sign in with Discord.": "Potrai comunque accedere con Discord.",
+  "We detect the language you speak. We also try your Daymerit language and prefer it if both transcripts make sense.": "Rileviamo la lingua che parli e proviamo anche con la lingua di Daymerit. Se entrambe le trascrizioni hanno senso, diamo la precedenza alla lingua di Daymerit.",
   "Choose the language you speak in voice messages. Replies use your Daymerit language.": "Scegli la lingua dei messaggi vocali. Riceverai le risposte nella lingua di Daymerit.",
   "Couldn’t complete Discord authorization. Please try again.": "Non è stato possibile completare l’autorizzazione su Discord. Riprova.",
   "Search time zones": "Cerca fuso orario",

@@ -134,6 +134,20 @@ test('migrated Shortcuts replay delivered turns and reject expired keys without 
   migrate(db, '0049', '0050');
   const owner = allocation(db, legacy);
   migrate(db, '0050', '0052');
+  const deadline = Date.now() + 60000;
+  db.prepare("INSERT INTO shortcut_leases(user_id,claim_id,deadline) VALUES(?,'active',?)").run(
+    owner,
+    deadline,
+  );
+  migrate(db, '0052', '0053');
+  assert.equal(
+    db
+      .prepare("SELECT deadline FROM shortcut_leases WHERE user_id=? AND claim_id='active'")
+      .get(owner)?.deadline,
+    deadline,
+  );
+  assert.equal(db.prepare('SELECT count FROM request_limits WHERE key=?').get(key)?.count, 2);
+  db.prepare('DELETE FROM shortcut_leases WHERE user_id=?').run(owner);
   assert.equal(
     db.prepare("SELECT arguments FROM bot_operations WHERE id='op'").get()?.arguments,
     `{"userId":"${owner}"${args}`,

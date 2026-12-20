@@ -182,6 +182,7 @@ function setup(typingResponse?: () => Response) {
     submit,
     action,
     ai,
+    provider,
     run: (n: number) => consumeScoring(env, queue[n], provider),
   };
 }
@@ -416,6 +417,22 @@ test('WhatsApp links to an existing Telegram account, isolates challenges, prese
   assert.equal(await q.run(2), true);
   assert.equal(q.sent.length, previous);
   assert.equal((await profileForUser(q.env, user)).telegram?.id, '12345');
+});
+
+test('WhatsApp explains speech service refusals without starting scoring', async () => {
+  const q = setup();
+  const { provider } = q;
+  await q.submit('intro', text('Hello'));
+  await q.submit('consent', press(q.action()));
+  await q.submit('audio', { type: 'audio', audio: { id: '555' } });
+  const settled = await consumeScoring(q.env, q.queue[0], async (input, init) =>
+    input === 'https://api.x.ai/v1/stt'
+      ? new Response(null, { status: 403 })
+      : provider(input, init),
+  );
+  assert.equal(settled, true);
+  assert.match(q.sent.at(-1) ?? '', /transcription is unavailable/);
+  assert.deepEqual(q.ai, []);
 });
 
 test('Russian voice on an English account uses English for replies and a private WhatsApp business identity', async () => {

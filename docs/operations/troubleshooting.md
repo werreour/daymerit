@@ -68,6 +68,12 @@ If both calendars have entries, they stay separate. To keep only one, download t
 - **Cause**: `npm run bot:dev` detected a webhook configured on the bot token in `.env`.
 - **Fix**: Use a dedicated BotFather development bot for local polling; never point `bot:dev` at a production bot token.
 
+### Typed messages work but voice notes fail
+
+If Telegram, WhatsApp or Discord says voice transcription is unavailable, look for `Speech service refused transcription (HTTP 403).` in Workers Logs. The same message can report HTTP 401, 402 or 404. Check [Voice access on the affected environment’s xAI key](../deployment/environments.md#voice-recognition), then check billing and model access. Preview and production use separate keys.
+
+If the bot asks you to repeat the recording instead, try a clear voice note under three minutes and 6 MiB. Check the spoken language in **Connections → Messengers**. The bot asks again when neither transcript makes sense or a completed comparison produces no valid choice. If the comparison request fails instead, the bot retries delivery. Check Chat access and the configured router model if those retries fail.
+
 ### Bot stops replying or replies with rate-limit / failure messages
 
 - **Cause**: Per-sender D1 rate limits (`12/60s` for scoring, `30/60s` for control), xAI API failure/timeout (`60s`), turn processing window exceeded (`90s`), execution budget exceeded (`8` steps / `16` tool calls / `150,000` state bytes), or the 120-second delivery deadline elapsed.

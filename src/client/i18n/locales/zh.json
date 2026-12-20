@@ -370,6 +370,7 @@
   "This Discord account already has a calendar. Sign in with Discord and add email in Settings; existing calendars are not merged.": "此Discord账户已有日历。请使用Discord登录并在设置中添加邮箱；现有日历不会合并。",
   "Discord account": "Discord账户",
   "You can still sign in with Discord.": "您仍可通过Discord登录。",
+  "We detect the language you speak. We also try your Daymerit language and prefer it if both transcripts make sense.": "我们会自动识别您说的语言，同时也会用Daymerit的界面语言转写语音。如果两种转写结果都通顺，我们会优先采用界面语言的版本。",
   "Choose the language you speak in voice messages. Replies use your Daymerit language.": "选择语音消息使用的语言。回复将使用Daymerit的界面语言。",
   "Couldn’t complete Discord authorization. Please try again.": "无法完成Discord授权，请重试。",
   "Search time zones": "搜索时区",

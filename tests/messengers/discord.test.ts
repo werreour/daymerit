@@ -593,6 +593,27 @@ test('Discord preview gates OAuth and bot commands by the configured user', asyn
   assert.equal((await q.rawPost(complete, oauth(botUrl, other), cookie(request))).status, 403);
 });
 
+test('Discord explains speech service refusals without starting scoring', async () => {
+  const q = await gateway();
+  const url = 'https://cdn.discordapp.com/attachments/123/456/voice.ogg';
+  await q.send({
+    content: '',
+    attachments: [{ url, duration_secs: 3, size: 1024, content_type: 'audio/ogg' }],
+  });
+  const settled = await consumeScoring(q.env, q.queue[0], async (input, init) => {
+    if (input instanceof URL && input.href === url) {
+      return new Response('synthetic');
+    }
+    if (input === 'https://api.x.ai/v1/stt') {
+      return new Response(null, { status: 403 });
+    }
+    assert.notEqual(input, 'https://api.x.ai/v1/responses');
+    return q.provider(input, init);
+  });
+  assert.equal(settled, true);
+  assert.match(q.sent.at(-1) ?? '', /transcription is unavailable/);
+});
+
 test('Discord explains rejected audio without sending it for scoring', async () => {
   const q = await gateway();
   await q.send({

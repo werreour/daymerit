@@ -71,7 +71,7 @@ Persistent failures stop the release. A passing retry permits publication. Open 
 
 The publisher checks the previous release record again and verifies the package digest, target, SHA and configuration. It uses the tested bytes without rebuilding. The workflow passes deployment secrets only to the step that runs the publish helper.
 
-For app releases the helper verifies the bot, database and all four queues before applying migrations. It uploads the Worker and assets, fetches `/version.json`, tests the Telegram endpoint and registers the webhook. Preview then verifies its binding and activates a [new, empty generation](preview.md#what-a-reset-does). For both production and preview, the publisher then [registers the private commands](preview.md#messenger-apps) if the target has Discord configured. GitHub records the deployment and reports its URL, SHA and build ID.
+For app releases the helper verifies the bot, database and all four queues before applying migrations. It also reports whether the xAI key lists [Voice permission](environments.md#voice-recognition). A warning here lets the release continue. After migrations, the helper uploads the Worker and assets, fetches `/version.json`, tests the Telegram endpoint and registers the webhook. Preview then verifies its binding and activates a [new, empty generation](preview.md#what-a-reset-does). For both production and preview, the publisher then [registers the private commands](preview.md#messenger-apps) if the target has Discord configured. GitHub records the deployment and reports its URL, SHA and build ID.
 
 ## Verify the result
 

@@ -444,6 +444,46 @@ test('both speech requests start together and an empty candidate leaves the othe
 });
 
 test.each([
+  ['preferred', 400],
+  ['automatic', 422],
+  ['preferred', 200],
+  ['automatic', 200],
+] as const)(
+  'one unusable %s pass (HTTP %i) still lets the router judge the other',
+  async (failed, status) => {
+    const text = 'Walked five miles.';
+    const choice = failed === 'preferred' ? 'automatic' : 'preferred';
+    const select = vi.fn(async () => choice);
+    const result = await transcribeTelegramAudio(
+      'mock',
+      'test-token',
+      sampleVoice,
+      async (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.endsWith('/getFile')) {
+          return Response.json({ ok: true, result: { file_path: 'voice/file.oga' } });
+        }
+        if (url.endsWith('.oga')) {
+          return new Response('synthetic');
+        }
+        assert.ok(init?.body instanceof FormData);
+        const pass = init.body.has('language') ? 'preferred' : 'automatic';
+        if (pass !== failed) {
+          return Response.json({ text });
+        }
+        return Response.json(
+          { text: status === 200 ? 'x'.repeat(4001) : 'provider error' },
+          { status },
+        );
+      },
+      { ...noTranscription, select, onResponse: async () => {} },
+    );
+    assert.deepEqual(select.mock.calls, [failed === 'preferred' ? [text, ''] : ['', text]]);
+    assert.equal(result, text);
+  },
+);
+
+test.each([
   [403, 403],
   [400, 403],
   [403, 400],

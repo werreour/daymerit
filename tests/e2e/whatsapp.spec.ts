@@ -62,6 +62,8 @@ test('connect WhatsApp alongside Telegram and set a separate voice language', as
   await page.goto('/connections/messengers');
   await expect(page.locator('#telegram-account-state')).toHaveText('Connected');
   await expect(page.locator('#voice-language')).toContainText('Detect automatically');
+  const autoHint = page.getByText('We detect the language you speak.', { exact: false });
+  await expect(autoHint).toBeVisible();
   const whatsapp = page.locator('#whatsapp-open-bot');
   await expect(whatsapp).toHaveCount(0);
   await expect(page.locator('#telegram-open-bot')).toHaveAttribute('href', 'https://t.me/TestBot');
@@ -70,6 +72,10 @@ test('connect WhatsApp alongside Telegram and set a separate voice language', as
   await expect(picker.locator('button[aria-pressed=true]')).toHaveText('Detect automatically');
   await picker.getByRole('button', { name: 'Русский' }).click();
   await expect.poll(() => profile.voice_language).toBe('ru');
+  await expect(autoHint).toBeHidden();
+  await expect(
+    page.getByText('Replies use your Daymerit language.', { exact: false }),
+  ).toBeVisible();
   await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'Mock chat' }));
   const handoff = page.waitForEvent('popup', { timeout: 4500 });
   await page.locator('#link-whatsapp').click();

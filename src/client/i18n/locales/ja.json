@@ -370,6 +370,7 @@
   "This Discord account already has a calendar. Sign in with Discord and add email in Settings; existing calendars are not merged.": "このDiscordアカウントにはすでにカレンダーがあります。Discordでログインして設定からメールアドレスを追加してください。既存のカレンダーは統合されません。",
   "Discord account": "Discordアカウント",
   "You can still sign in with Discord.": "Discordでのログインは引き続き利用できます。",
+  "We detect the language you speak. We also try your Daymerit language and prefer it if both transcripts make sense.": "話している言語を自動で検出し、Daymeritの表示言語でも文字起こしを行います。どちらも意味が通る場合は、表示言語での文字起こしを優先します。",
   "Choose the language you speak in voice messages. Replies use your Daymerit language.": "音声メッセージで話す言語を選んでください。返信にはDaymeritの表示言語が使われます。",
   "Couldn’t complete Discord authorization. Please try again.": "Discordの認証を完了できませんでした。もう一度お試しください。",
   "Search time zones": "タイムゾーンを検索",
