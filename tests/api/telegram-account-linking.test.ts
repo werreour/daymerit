@@ -7,7 +7,7 @@ import {
   decideTelegramAuth,
   inspectTelegramAuth,
 } from '../../src/server/use-cases/auth/telegram-approval.js';
-import { telegramLinkConsent } from '../../src/server/use-cases/bot/language.js';
+import { telegramLinkConsent } from '../../src/server/i18n/bot.js';
 import { createTelegramRuntime } from '../../src/server/use-cases/bot/runtime.js';
 import { createTestTelegramServices, fixture, sqlRow } from '../support.js';
 

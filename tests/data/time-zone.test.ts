@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { afterAll, describe, test } from 'vitest';
 import { z } from 'zod';
 import type { Ai } from '../../src/server/use-cases/bot/ai-types.js';
-import { modelItem } from '../../src/server/use-cases/bot/ai-types.js';
+import { modelItem } from '../../src/server/integrations/xai/responses.js';
 import { processScoringMessage } from '../../src/server/use-cases/bot/scoring-agent.js';
 import { botToolCallSchema } from '../../src/server/use-cases/bot/tool-definitions.js';
 import { systemPrompt, tools } from '../../src/server/use-cases/bot/xai.js';

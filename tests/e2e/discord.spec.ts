@@ -212,7 +212,10 @@ test('Discord callback runs under its CSP with a warm app shell and clears the c
   await expect(page).toHaveURL(`https://discord.com/users/${bot}`);
 });
 
-test('Discord approval preserves the First day return destination', async ({ page, baseURL }) => {
+test('Discord as a second sign-in finishes First Day and keeps replay in Settings', async ({
+  page,
+  baseURL,
+}) => {
   await page.setViewportSize({ width: 375, height: 667 });
   const discord = { implemented: true, linked: false, botId: '123456789012345678' };
   const profile = makeProfile({ id: 'first-day-discord', discord });
@@ -226,27 +229,19 @@ test('Discord approval preserves the First day return destination', async ({ pag
   });
   await page.goto('/');
   const opener = page.locator('#first-day-connect-messengers');
-  await opener.evaluate((button) => {
-    button.scrollIntoView({ block: 'center' });
-    button.addEventListener(
-      'click',
-      () => {
-        document.documentElement.dataset.openerTop = String(window.scrollY);
-      },
-      { capture: true, once: true },
-    );
-  });
   await opener.click();
-  const top = Number(await page.locator('html').getAttribute('data-opener-top'));
-  expect(top).toBeGreaterThan(0);
   const consent = page.waitForEvent('popup');
   await page.locator('#link-discord').click();
   const popup = await consent;
   await popup.close();
   await expect(page.locator('#discord-account-state')).toHaveText('Connected', { timeout: 8000 });
   await page.getByRole('button', { name: 'Back to calendar' }).click();
-  await expect(opener).toBeFocused();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+  await expect(opener).toBeHidden();
+  await expect(page.locator('#first-day-replay')).toBeHidden();
+  await expect(page.locator('#connections-trigger')).toBeFocused();
+  await page.locator('#settings-trigger').click();
+  await page.locator('#settings-replay-first-day').click();
+  await expect(page.locator('#first-day-spotlight-overlay')).toBeVisible();
 });
 
 test('Discord approval shows a profile refresh failure in the open guide', async ({
@@ -318,4 +313,39 @@ test('unconfigured Discord explains why Connect is disabled', async ({ page }) =
   const row = page.getByRole('group', { name: 'Discord', exact: true });
   await expect(row).toContainText('Discord is not configured.');
   await expect(row.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+});
+
+test('two messengers without email finish First Day and either can be disconnected', async ({
+  page,
+}) => {
+  const profile = makeProfile({
+    id: 'messenger-pair',
+    email: null,
+    emailVerified: false,
+    whatsapp: { implemented: true, linked: true },
+    discord: { implemented: true, linked: true, botId: '123456789012345678' },
+  });
+  await mockBaseRoutes(page, () => profile);
+  await page.goto('/');
+  await expect(page.locator('#calendar-month-label')).toBeVisible();
+  await expect(page.locator('#first-day-guide')).toBeHidden();
+  await expect(page.locator('#first-day-replay')).toBeHidden();
+  await page.goto('/connections/messengers');
+  await expect(page.locator('#link-discord')).toBeEnabled();
+  await expect(page.locator('#link-whatsapp')).toBeEnabled();
+  profile.whatsapp.linked = false;
+  // A stale Telegram link without a configured bot cannot take over sign-in.
+  profile.telegram = { id: '12345' };
+  await page.reload();
+  await expect(page.locator('#link-discord')).toBeDisabled();
+  const hint = page.locator('#discord-disconnect-hint');
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText(
+    'To disconnect, first verify an email or connect another messenger.',
+  );
+  await expect(page.locator('#link-discord')).toHaveAccessibleDescription(
+    /To disconnect, first verify an email/,
+  );
+  await page.goto('/');
+  await expect(page.locator('#first-day-replay')).toBeVisible();
 });

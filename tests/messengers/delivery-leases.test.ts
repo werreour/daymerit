@@ -6,7 +6,7 @@ import { BotStore } from '../../src/server/models/bot.js';
 import { claimDeliveryLease } from '../../src/server/models/deliveries.js';
 import { ensureUser } from '../helpers/accounts.js';
 import { acceptBotRegistration } from '../../src/server/models/users.js';
-import { botText } from '../../src/server/use-cases/bot/language.js';
+import { botText } from '../../src/server/i18n/bot.js';
 import { processScoringMessage } from '../../src/server/use-cases/bot/scoring-agent.js';
 import { createDirectBotService } from '../../src/server/use-cases/bot/service.js';
 

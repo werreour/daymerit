@@ -4,7 +4,7 @@ import { RUBRIC_PATH, SETTINGS_PATH } from '../../../shared/app-routes.js';
 import { parseCivilDate } from '../../../shared/civil-date.js';
 import { localeForLanguage, normalizeLanguageOrName } from '../../../shared/i18n/languages.js';
 import { sliceSafe } from '../../../shared/text.js';
-import { botText } from './language.js';
+import { botText } from '../../i18n/bot.js';
 
 const CHUNK_SIZE = 3800;
 
@@ -30,7 +30,7 @@ function destination(url: string, language: string) {
 
 // Only server-resolved destinations can become Telegram entities.
 // Remove legacy footer lines only when their exact destination is attached.
-function cleanTelegramReply(reply: string, links: string[]): string {
+function cleanReply(reply: string, links: string[]): string {
   return reply
     .split('\n')
     .filter((line) => !links.includes(line.trim()))
@@ -87,7 +87,7 @@ function renderReply(reply: string, links: string[], language: string) {
     }
   }
 
-  const source = cleanTelegramReply(reply, links);
+  const source = cleanReply(reply, links);
   for (const token of Lexer.lexInline(source)) {
     append(token);
   }
@@ -103,11 +103,11 @@ function renderReply(reply: string, links: string[], language: string) {
   return { text, entities };
 }
 
-export function plainTelegramReply(reply: string): string {
+export function plainReply(reply: string): string {
   return renderReply(reply, [], 'en').text;
 }
 
-export function telegramReply(reply: string, links: string[], language: string, photo = false) {
+export function replyParts(reply: string, links: string[], language: string, photo = false) {
   const { text, entities } = renderReply(reply, links, language);
   const chunks = [];
   let start = 0;

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { GrammyError, type Api } from 'grammy/web';
 import type { Update } from 'grammy/types';
-import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
+import { createTelegramApi } from '../../src/server/integrations/telegram/api.js';
 import { z } from 'zod';
 
 function isLivePid(pid: number): boolean {

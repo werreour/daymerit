@@ -1,15 +1,12 @@
-import { sendParts, type ReplyProgress } from '../messaging/reply-progress.js';
 import type { MessageEntity } from 'grammy/types';
 import { z } from 'zod';
-import { splitText } from '../messaging/split-text.js';
-import { typingIndicator } from '../messaging/typing.js';
+import type { DirectClient } from '../messenger.js';
+import { downloadAudio } from './media.js';
+import { typingIndicator } from '../typing.js';
 import type { WhatsAppConfig } from '../../core/messenger.js';
-import { readBoundedBytes } from '../../../shared/bytes.js';
-import { telegramReply } from './telegram-reply.js';
-import { statisticsPng } from './statistics-renderer.js';
-import type { ChartDelivery } from './scoring-agent.js';
+import { discardBody, providerRequest, readJson } from '../http.js';
+import { graph } from './graph.js';
 
-export const graph = 'https://graph.facebook.com/v27.0';
 export class WhatsAppError extends Error {
   constructor(
     readonly status: number,
@@ -20,18 +17,9 @@ export class WhatsAppError extends Error {
 }
 // Graph errors can echo user and credential data. Only retain the numeric code.
 async function graphErrorCode(response: Response) {
-  if (!response.body) {
-    return undefined;
-  }
   try {
-    const bytes = await readBoundedBytes(
-      response.body.getReader(),
-      16384,
-      () => new WhatsAppError(502),
-    );
-    const { error } = z
-      .object({ error: z.object({ code: z.int() }) })
-      .parse(JSON.parse(new TextDecoder().decode(bytes)));
+    const payload = await readJson(response, 16_384, () => new WhatsAppError(502));
+    const { error } = z.object({ error: z.object({ code: z.int() }) }).parse(payload);
     return error.code;
   } catch {
     return undefined;
@@ -65,16 +53,15 @@ function whatsappText(text: string, entities: MessageEntity[]) {
   return text;
 }
 
-function parts(text: string, links: string[], language: string, photo = false) {
-  return telegramReply(text, links, language, photo).flatMap(({ text, entities }) =>
-    splitText(whatsappText(text, entities), 4096),
-  );
-}
-
-export class WhatsAppClient {
+export class WhatsAppClient implements DirectClient {
+  readonly textLimit = 4096;
+  readonly captionLimit = 1024;
+  downloadAudio(id: string) {
+    return downloadAudio(this.config, id, this.fetcher, this.renew);
+  }
   readonly format = whatsappText;
   constructor(
-    private readonly config: WhatsAppConfig,
+    private readonly config: Pick<WhatsAppConfig, 'token' | 'phoneId'>,
     private readonly address: string,
     private readonly fetcher: typeof fetch,
     private readonly renew: () => Promise<void>,
@@ -95,12 +82,11 @@ export class WhatsAppClient {
           ...data,
         });
     const { fetcher } = this;
-    const result = await fetcher(
+    const result = await providerRequest(
+      fetcher,
       `${graph}/${this.config.phoneId}/${media ? 'media' : 'messages'}`,
       {
         method: 'POST',
-        // Workers reject redirect: 'error' by default. Reject 3xx via the response status.
-        redirect: 'manual',
         headers: {
           Authorization: `Bearer ${this.config.token}`,
           ...(!media ? { 'Content-Type': 'application/json' } : {}),
@@ -113,20 +99,11 @@ export class WhatsAppClient {
       throw new WhatsAppError(result.status, await graphErrorCode(result));
     }
     if (!media) {
-      await result.body?.cancel();
+      await discardBody(result);
       return '';
     }
-    if (!result.body) {
-      throw new WhatsAppError(502);
-    }
-    const bytes = await readBoundedBytes(
-      result.body.getReader(),
-      16384,
-      () => new WhatsAppError(502),
-    );
-    return z
-      .object({ id: z.string().regex(/^\d+$/) })
-      .parse(JSON.parse(new TextDecoder().decode(bytes))).id;
+    const payload = await readJson(result, 16_384, () => new WhatsAppError(502));
+    return z.object({ id: z.string().regex(/^\d+$/) }).parse(payload).id;
   }
   async text(body: string) {
     await this.post({ type: 'text', text: { body, preview_url: false } });
@@ -169,11 +146,7 @@ export class WhatsAppClient {
       }
     });
   }
-  private async photo(chart: ChartDelivery, language: string, caption: string) {
-    const png = statisticsPng(chart.data, language);
-    if (!png) {
-      return false;
-    }
+  async photo(png: Uint8Array, caption: string) {
     const form = new FormData();
     form.set('messaging_product', 'whatsapp');
     form.set('type', 'image/png');
@@ -188,26 +161,5 @@ export class WhatsAppClient {
       }
       throw error;
     }
-  }
-  async reply(
-    text: string,
-    links: string[],
-    language: string,
-    chart?: ChartDelivery,
-    progress?: ReplyProgress,
-  ) {
-    const chunks = parts(text, links, language, Boolean(chart));
-    if (chart && (!chunks.length || (chunks[0]?.length ?? 0) > 1024)) {
-      chunks.unshift('');
-    }
-    if (chart?.reflection) {
-      chunks.push(...parts(chart.reflection, [], language));
-    }
-    await sendParts(chunks, progress, async (chunk, index) => {
-      const image = chart && index === 0 && (await this.photo(chart, language, chunk));
-      if (!image && chunk) {
-        await this.text(chunk);
-      }
-    });
   }
 }

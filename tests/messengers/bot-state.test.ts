@@ -14,7 +14,7 @@ import {
 import { botToolCallSchema } from '../../src/server/use-cases/bot/tool-definitions.js';
 
 import { parse } from '../../src/shared/schemas.js';
-import { telegramReply } from '../../src/server/use-cases/bot/telegram-reply.js';
+import { replyParts } from '../../src/server/use-cases/bot/reply.js';
 import { sliceSafe } from '../../src/shared/text.js';
 
 function makeWalkArgs(title: string) {
@@ -154,7 +154,7 @@ test('keeps Unicode pairs intact in text chunks', () => {
   assert.equal(slicedEdge.length, 3999);
   assert.equal(Buffer.from(slicedEdge, 'utf8').toString('utf8'), slicedEdge);
   const chunkEdge = `${'a'.repeat(3799)}😀b`;
-  const chunks = telegramReply(chunkEdge, [], 'English').map((part) => part.text);
+  const chunks = replyParts(chunkEdge, [], 'English').map((part) => part.text);
   assert.deepEqual(chunks, ['a'.repeat(3799), '😀b']);
   assert.equal(chunks.join(''), chunkEdge);
 });

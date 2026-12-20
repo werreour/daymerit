@@ -1,4 +1,4 @@
-import { sliceSafe } from '../../../shared/text.js';
+import { sliceSafe } from '../../shared/text.js';
 
 // Keep boundaries stable for partially delivered replies. Prefer whitespace
 // in the second half of a part and never cut a surrogate pair.

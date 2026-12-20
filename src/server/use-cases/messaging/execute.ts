@@ -1,3 +1,4 @@
+import { withDeadline } from '../../integrations/http.js';
 import type { Env } from '../../core/types.js';
 import type { Messenger } from '../../core/messenger.js';
 import { assertScoringOwner, type PendingScoring } from '../../models/scoring-work.js';
@@ -33,14 +34,6 @@ interface Delivery {
   classify: (error: unknown) => { cause: unknown; terminal: boolean; silent: boolean };
 }
 
-function boundedFetch(send: typeof fetch, deadline: AbortSignal): typeof fetch {
-  return async (url, init) => {
-    deadline.throwIfAborted();
-    const signal = init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
-    return send(url, { ...init, signal });
-  };
-}
-
 // A provider may ignore cancellation. Stop waiting and fence all subsequent work.
 async function until(deadline: AbortSignal, task: () => Promise<void>) {
   deadline.throwIfAborted();
@@ -67,7 +60,7 @@ async function notify(delivery: Delivery, key: Notice, owner?: string) {
           return;
         }
       }
-      await delivery.notify(key, boundedFetch(delivery.fetcher, deadline));
+      await delivery.notify(key, withDeadline(delivery.fetcher, deadline));
     });
   } catch {
     // A notice is best effort. Never replay a settled update.
@@ -162,7 +155,7 @@ export async function executeDelivery(delivery: Delivery): Promise<Outcome> {
     await until(deadline, () =>
       delivery.run({
         renew,
-        fetcher: boundedFetch(delivery.fetcher, deadline),
+        fetcher: withDeadline(delivery.fetcher, deadline),
         delivered: () => {
           attempt.delivered = true;
         },

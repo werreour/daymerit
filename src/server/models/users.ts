@@ -36,21 +36,12 @@ import {
   users,
 } from './orm/schema.js';
 import { failCode, fail } from '../../shared/errors.js';
-import {
-  SUPPORTED_LANGUAGES,
-  normalizeLanguage,
-  type LanguageCode,
-} from '../../shared/i18n/languages.js';
+import { normalizeLanguage } from '../../shared/i18n/languages.js';
 import type { Env, Profile, AuthRequest, User } from '../core/types.js';
 import { DEFAULT_TARGET } from '../../shared/targets.js';
 import type { Theme } from '../../shared/theme.js';
 
-export const languages = SUPPORTED_LANGUAGES;
 export const emptyGuide = initialGuide;
-
-export function languageCode(value: unknown = 'en'): LanguageCode {
-  return normalizeLanguage(value);
-}
 
 export async function findUser(
   env: Env,
@@ -226,7 +217,7 @@ export async function acceptMessengerRegistration(
     if (web?.session.user_id) {
       failCode('SIGN_IN_EXPIRED', 409);
     }
-    await createMessengerAccount(env, sender, createAccountId(), languageCode(language), web);
+    await createMessengerAccount(env, sender, createAccountId(), normalizeLanguage(language), web);
     return;
   }
   if (web && web.session.user_id !== linked.id) {

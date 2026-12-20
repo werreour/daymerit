@@ -56,7 +56,7 @@ After [Deploy](../deployment/github-actions.md) succeeds on preview, register a 
 
 - Verification, registration, email-attachment, and email-change (`change_email`) challenges expire after **24 hours** (`86400` seconds).
 - Password-reset challenges expire after **30 minutes** (`1800` seconds).
-- Email subject, intro, and footer are translated into all ten supported UI languages in [src/server/use-cases/auth/email-copy.ts](https://github.com/werreour/daymerit/blob/main/src/server/use-cases/auth/email-copy.ts).
+- Email subject, intro, and footer are translated in `src/server/i18n/locales/` for all ten languages and selected by [src/server/i18n/email.ts](https://github.com/werreour/daymerit/blob/main/src/server/i18n/email.ts).
 - Registration, resend, forgot-password, email attachment and the second phase of email change return `202 { "status": "check_email" }` for accepted requests after rate-limit checks so callers cannot enumerate existing accounts.
 - Outbound mail sends are rate-limited in D1 before account lookup: 20/hour per IP, 1/minute per email address, and 5/hour per email address. Reset requests also require at least 180 seconds between sends. Email attachment and email change have an additional limit of five requests per hour per account.
 

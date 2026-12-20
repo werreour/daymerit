@@ -1,6 +1,6 @@
 import { insertWhen } from './orm/insert-when.js';
 import { accountCleanup } from './account-cleanup.js';
-import { previewConfigured, previewDomain } from '../core/preview.js';
+import { otherLogin } from './other-login.js';
 import {
   and,
   desc,
@@ -8,7 +8,6 @@ import {
   exists,
   gt,
   inArray,
-  isNotNull,
   isNull,
   ne,
   notExists,
@@ -18,13 +17,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { hash } from '../core/crypto.js';
-import {
-  discordConfig,
-  whatsappConfig,
-  messengerFor,
-  discordSender,
-  whatsappSender,
-} from '../core/messenger.js';
+import { messengerFor } from '../core/messenger.js';
 import { randomSecret } from '../core/passwords.js';
 import type { Env, AuthRequest } from '../core/types.js';
 import { database } from './orm/client.js';
@@ -65,65 +58,6 @@ function owns(db: Db, owner: string, sender: string) {
 function empty(db: Db, owner: string) {
   return notExists(db.select(one).from(events).where(eq(events.user_id, owner)));
 }
-async function otherLogin(env: Env, db: Db, owner: string, sender: string) {
-  const discord = discordConfig(env);
-  const whatsapp = whatsappConfig(env);
-  const configured = [
-    ...(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_USERNAME ? ['telegram'] : []),
-    ...(discord ? ['discord'] : []),
-    ...(whatsapp ? ['whatsapp'] : []),
-  ].filter((channel) => channel !== messengerFor(sender));
-  const preview = env.DEPLOY_ENV === 'preview';
-  if (preview && !previewConfigured(env)) {
-    return sql`0`;
-  }
-  // In preview a provider can stay linked after the permitted tester changes.
-  // Be conservative for opaque WhatsApp identifiers we cannot match to a verified phone.
-  const allowed = preview
-    ? [
-        env.TELEGRAM_ADMIN_USER_ID ?? '',
-        ...(discord && env.DISCORD_ADMIN_USER_ID
-          ? [await discordSender(discord.appId, env.DISCORD_ADMIN_USER_ID)]
-          : []),
-        ...(whatsapp?.previewPhones
-          ? await Promise.all(
-              whatsapp.previewPhones.map((phone) => whatsappSender(whatsapp.businessId, phone)),
-            )
-          : []),
-      ]
-    : undefined;
-  return or(
-    exists(
-      db
-        .select(one)
-        .from(accountEmails)
-        .where(
-          and(
-            eq(accountEmails.user_id, owner),
-            isNotNull(accountEmails.verified_at),
-            preview
-              ? eq(
-                  sql`lower(substr(${accountEmails.email},instr(${accountEmails.email},'@')+1))`,
-                  previewDomain(env),
-                )
-              : undefined,
-          ),
-        ),
-    ),
-    exists(
-      db
-        .select(one)
-        .from(links)
-        .where(
-          and(
-            eq(links.user_id, owner),
-            inArray(links.provider, configured),
-            allowed ? inArray(links.provider_id, allowed) : undefined,
-          ),
-        ),
-    ),
-  )!;
-}
 // A conversation or an introduction alone does not populate a calendar.
 // Never discard other identities, service accounts or independent access grants.
 function removable(db: Db, owner: string, sender: string) {
@@ -153,7 +87,7 @@ export async function botLinkState(env: Env, owner: string, sender: string, web?
   return db
     .select({
       language: users.language,
-      alternate: sql<number>`${await otherLogin(env, db, owner, sender)}`,
+      alternate: sql<number>`${await otherLogin(env, db, owner, messengerFor(sender))}`,
       removable: sql<number>`${removable(db, owner, sender)}`,
       empty: sql<number>`${empty(db, owner)}`,
       webEmpty: web ? sql<number>`${empty(db, web)}` : sql<number>`0`,
@@ -331,7 +265,9 @@ async function unlinkGuard(
     eq(requests.status, 'pending'),
     gt(requests.pending_until, Date.now()),
     owns(db, owner, sender),
-    action === 'detach' ? await otherLogin(env, db, owner, sender) : removable(db, owner, sender),
+    action === 'detach'
+      ? await otherLogin(env, db, owner, messengerFor(sender))
+      : removable(db, owner, sender),
   )!;
 }
 

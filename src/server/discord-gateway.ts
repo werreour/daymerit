@@ -1,3 +1,4 @@
+import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS } from './integrations/audio.js';
 import { discordSender } from './core/messenger.js';
 import { discordId } from '../shared/discord-auth.js';
 import { messengerRegistration, ownsGatewaySession } from './models/users.js';
@@ -9,9 +10,9 @@ import { queueGeneration } from './core/preview.js';
 import { discordConfig } from './core/messenger.js';
 import type { Env } from './core/types.js';
 import { receiveDiscord } from './http/webhooks/discord.js';
-import { DiscordClient, discordMessage } from './use-cases/bot/discord-client.js';
-import { botText, telegramIntroductionCopy } from './use-cases/bot/language.js';
-import { discordCopy } from './use-cases/bot/discord-copy.js';
+import { DiscordClient, discordMessage } from './integrations/discord/client.js';
+import { botText, introductionCopy } from './i18n/bot.js';
+import { discordCopy } from './i18n/catalogs.js';
 
 const idle = 15 * 60_000;
 const session = z.object({
@@ -66,8 +67,8 @@ function dm(data: z.infer<typeof messageSchema>) {
   if (
     !data.content &&
     voice?.content_type?.startsWith('audio/') &&
-    voice.size <= 6 * 1024 * 1024 &&
-    (voice.duration_secs ?? 0) <= 180
+    voice.size <= MAX_AUDIO_BYTES &&
+    (voice.duration_secs ?? 0) <= MAX_AUDIO_SECONDS
   ) {
     return discordMessage.safeParse({ ...base, type: 'audio', audio: { id: voice.url } });
   }
@@ -372,7 +373,7 @@ export class DiscordGateway {
     if (!message.success) {
       if (data.attachments[0]?.content_type?.startsWith('audio/')) {
         this.state.waitUntil(
-          this.warn(config, current, telegramIntroductionCopy(current.language).audioFailed).catch(
+          this.warn(config, current, introductionCopy(current.language).audioFailed).catch(
             () => undefined,
           ),
         );

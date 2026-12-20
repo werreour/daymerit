@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { BotStore } from '../../src/server/models/bot.js';
 import { ensureUser } from '../helpers/accounts.js';
 import type { Ai } from '../../src/server/use-cases/bot/ai-types.js';
-import { modelItem } from '../../src/server/use-cases/bot/ai-types.js';
+import { modelItem } from '../../src/server/integrations/xai/responses.js';
 import { processScoringMessage } from '../../src/server/use-cases/bot/scoring-agent.js';
 import { type BotService } from '../../src/server/use-cases/bot/service.js';
 import { type EventInput } from '../../src/shared/schemas.js';

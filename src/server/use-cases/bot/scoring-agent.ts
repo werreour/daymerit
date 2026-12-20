@@ -4,7 +4,7 @@ import { supportedLanguageOrName } from '../../../shared/i18n/languages.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type { Ai, ModelItem, OpenedTurn, RoutedTurn, Routing } from './ai-types.js';
 import { confirmedChanges, routeSchema } from './ai-types.js';
-import { botText, scopeReply } from './language.js';
+import { botText, scopeReply } from '../../i18n/bot.js';
 import type { BotService } from './service.js';
 import {
   BotExecutionLimitError,
@@ -19,13 +19,13 @@ import {
 } from './state-budget.js';
 import { telegramTools } from './tool-definitions.js';
 import { actionCount, runTool } from './tool-execution.js';
-import { telegramErrorCode } from './telegram-client.js';
+import { telegramErrorCode } from '../../integrations/telegram/api.js';
 import {
   checkpointDelivery,
   replyProgress,
   type ReplyProgress,
 } from '../messaging/reply-progress.js';
-import { plainTelegramReply } from './telegram-reply.js';
+import { plainReply } from './reply.js';
 import { recapContract, unpackRecap } from './statistics-reply.js';
 import { statisticsForReply, type Statistics } from './statistics-card.js';
 import {
@@ -86,7 +86,7 @@ interface TelegramDelivery {
   progress: SendReply;
 }
 
-export interface ScoringMessageInput {
+interface ScoringMessageInput {
   turnId: string;
   chatId: number | string;
   text: string;
@@ -350,7 +350,7 @@ function takeConfirmation(calls: ModelItem[], pending: Receipts) {
 }
 
 async function notifyProgress(context: TurnContext, state: ModelItem[], text: string) {
-  const plain = plainTelegramReply(text);
+  const plain = plainReply(text);
   if (!context.telegram || !plain) {
     return;
   }
@@ -580,7 +580,7 @@ async function deliverReply(
     context.telegram.delivered?.();
     delivered.reply = [
       ...writes(state).map((write) => write.confirmation),
-      plainTelegramReply(delivered.reply),
+      plainReply(delivered.reply),
     ]
       .filter(Boolean)
       .join('\n');

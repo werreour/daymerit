@@ -17,7 +17,7 @@ import {
   approveEmptyAccountAdoption,
   canAdoptEmptyAccount,
   deleteAccountEmail,
-  deleteTelegramLink,
+  deleteMessengerLink,
 } from '../../src/server/models/linking.js';
 import { findAccessTokenGrant, listAccountConnections } from '../../src/server/models/oauth.js';
 import { database as ormDatabase } from '../../src/server/models/orm/client.js';
@@ -1126,19 +1126,25 @@ async function testQueryPlansAndSchemaHygiene(): Promise<void> {
     );
 
     const unlinkSql = await captureCompiledSql(env, () =>
-      deleteTelegramLink(env, 'plan-u1', 'plan-cookie-hash', 'plan-challenge'),
+      deleteMessengerLink(env, 'plan-u1', 'plan-cookie-hash', 'plan-challenge'),
     );
     assert.equal(unlinkSql.length, 3);
     for (const [idx, sqlText] of unlinkSql.entries()) {
-      assertNoFullTableScan(sqlite, `deleteTelegramLink[${idx}]`, sqlText);
+      assertNoFullTableScan(sqlite, `deleteMessengerLink[${idx}]`, sqlText);
     }
 
     const removeEmailSql = await captureCompiledSql(env, () =>
-      deleteAccountEmail(env, 'plan-u1', 'plan-cookie-hash', {
-        email: 'plan@example.test',
-        noticeId: 'plan-notice',
-        challenge: 'plan-challenge',
-      }),
+      deleteAccountEmail(
+        env,
+        'plan-u1',
+        'plan-cookie-hash',
+        {
+          email: 'plan@example.test',
+          noticeId: 'plan-notice',
+          challenge: 'plan-challenge',
+        },
+        { channel: 'telegram', identity: '123' },
+      ),
     );
     assert.equal(removeEmailSql.length, 5);
     for (const [idx, sqlText] of removeEmailSql.entries()) {

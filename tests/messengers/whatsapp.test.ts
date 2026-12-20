@@ -12,22 +12,20 @@ import {
   whatsappChallenge,
   whatsappGreetingLanguage,
 } from '../../src/shared/whatsapp-auth.js';
-import { createHarness } from '../auth-harness.js';
+import { createHarness, interceptNextBatch } from '../auth-harness.js';
 import { cookie, returningTelegramUser } from '../support.js';
 import { timestamp } from '../../src/server/core/clock.js';
-import { botText, scopeReply } from '../../src/server/use-cases/bot/language.js';
+import { botText, scopeReply } from '../../src/server/i18n/bot.js';
 import { botLinkState } from '../../src/server/models/bot-links.js';
-import { whatsappConfig } from '../../src/server/core/messenger.js';
+import { whatsappConfig, whatsappSender } from '../../src/server/core/messenger.js';
 import { whatsappWebhook } from '../../src/server/http/webhooks/whatsapp.js';
 import { consumeScoring } from '../../src/server/http/scoring-queue.js';
 import { startTelegramLink } from '../../src/server/http/auth/linking.js';
 import { createLoginRequest } from '../../src/server/http/auth/telegram.js';
 import { inspectTelegramAuth } from '../../src/server/use-cases/auth/telegram-approval.js';
 import { profileForUser, updateUserPreferences } from '../../src/server/models/users.js';
-import {
-  transcribeTelegramAudio,
-  transcribeWhatsAppAudio,
-} from '../../src/server/use-cases/bot/transcription.js';
+import { recognize, recognizeTelegram } from '../helpers/voice.js';
+import { WhatsAppClient } from '../../src/server/integrations/whatsapp/client.js';
 
 const handles: { close(): void }[] = [];
 afterEach(() => {
@@ -419,6 +417,49 @@ test('WhatsApp links to an existing Telegram account, isolates challenges, prese
   assert.equal((await profileForUser(q.env, user)).telegram?.id, '12345');
 });
 
+for (const concurrent of [false, true]) {
+  test(`Telegram unlink with WhatsApp as the only fallback (concurrent removal: ${concurrent})`, async () => {
+    const q = setup();
+    const account = await q.registerEmailAccount('pair@example.test', 'test-password-for-pair');
+    const { sessionCookie: cookie } = account;
+    await q.linkTelegramToAccount(cookie, '44001');
+    const sender = await whatsappSender('444', phone);
+    q.sqlite
+      .prepare(
+        "INSERT INTO linked_accounts (user_id,provider,provider_id) VALUES (?, 'whatsapp',?)",
+      )
+      .run(account.user.id, sender);
+    const unlink = { method: 'DELETE', cookie };
+    q.resetRateLimits();
+    const removed = await q.approvedEmailRequest('/api/account/email', unlink);
+    assert.equal(removed.status, 200);
+    const headers = await q.unlinkApproval(cookie, '44001');
+    const restore = concurrent
+      ? interceptNextBatch(q.env, () => {
+          q.sqlite
+            .prepare("DELETE FROM linked_accounts WHERE user_id=? AND provider='whatsapp'")
+            .run(account.user.id);
+        })
+      : undefined;
+    try {
+      const result = await q.request('/api/account/telegram', { ...unlink, headers });
+      assert.equal(result.status, concurrent ? 409 : 200);
+    } finally {
+      restore?.();
+    }
+    const remaining = q.sqlite
+      .prepare('SELECT provider FROM linked_accounts WHERE user_id=?')
+      .all(account.user.id);
+    assert.deepEqual(
+      remaining.map((row) => row.provider),
+      [concurrent ? 'telegram' : 'whatsapp'],
+    );
+    if (concurrent) {
+      assert.equal((await q.request('/api/account/telegram', unlink)).status, 400);
+    }
+  });
+}
+
 test('WhatsApp explains speech service refusals without starting scoring', async () => {
   const q = setup();
   const { provider } = q;
@@ -669,11 +710,12 @@ test('both voice adapters use the explicit spoken language independently from th
     renew: async () => {},
     onResponse: async () => {},
   };
-  assert.equal(await transcribeWhatsAppAudio(config, '123', provider, review), null);
+  const client = new WhatsAppClient(config, phone, provider, review.renew);
+  assert.equal(await recognize(client, '123', provider, review), null);
   url = 'https://lookaside.fbsbx.com/whatsapp_business/media';
-  assert.equal(await transcribeWhatsAppAudio(config, '123', provider, review), 'Добавь прогулку');
+  assert.equal(await recognize(client, '123', provider, review), 'Добавь прогулку');
   assert.equal(
-    await transcribeTelegramAudio('mock', 'mock', { file_id: 'a', duration: 2 }, provider, review),
+    await recognizeTelegram('mock', { file_id: 'a', duration: 2 }, provider, review),
     'Добавь прогулку',
   );
   assert.deepEqual(langs, [null, 'ru', null, 'ru']);

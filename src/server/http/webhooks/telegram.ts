@@ -1,3 +1,4 @@
+import { sendNotice } from '../../integrations/telegram/client.js';
 import { START_AUTH_PATTERN } from '../../use-cases/bot/telegram-auth.js';
 import { readQueued } from './queued.js';
 import { receiveDelivery, telegramKey } from '../../models/deliveries.js';
@@ -19,7 +20,7 @@ import { executeDelivery, type Execution } from '../../use-cases/messaging/execu
 import { acceptBotRegistration, messengerRegistration } from '../../models/users.js';
 import { accountCommand, accountReply } from '../../use-cases/bot/account-commands.js';
 import { decideTelegramAuth, inspectTelegramAuth } from '../../use-cases/auth/telegram-approval.js';
-import { botText } from '../../use-cases/bot/language.js';
+import { botText } from '../../i18n/bot.js';
 import { createTelegramRuntime, type TelegramBotServices } from '../../use-cases/bot/runtime.js';
 import {
   telegramUpdate,
@@ -34,14 +35,10 @@ import {
   PostDeliveryError,
 } from '../../use-cases/bot/scoring-agent.js';
 import { prepareTelegramMessage } from '../../use-cases/bot/introduction.js';
-import { transcribeTelegramAudio } from '../../use-cases/bot/transcription.js';
+import { transcribeAudio } from '../../use-cases/bot/transcription.js';
 import { createDirectBotService } from '../../use-cases/bot/service.js';
 import { BotExecutionLimitError } from '../../use-cases/bot/state-budget.js';
-import {
-  createTelegramApi,
-  telegramErrorCode,
-  unwrapBotError,
-} from '../../use-cases/bot/telegram-client.js';
+import { telegramErrorCode, unwrapBotError } from '../../integrations/telegram/api.js';
 import {
   botLimitEntry,
   notifyLimit,
@@ -217,22 +214,9 @@ function createWebhookRuntime(
         return {
           ...createDirectBotService(bound, profile, renew),
           voiceLanguageSet: Boolean(profile.voice_language),
-          transcribe: async (audio) => {
+          transcribe: async (source, audio) => {
             await renew();
-            const review = {
-              voiceLanguage: profile.voice_language,
-              language: profile.language,
-              select: ai.selectTranscript,
-              renew,
-              onResponse,
-            };
-            const result = await transcribeTelegramAudio(
-              config.xaiApiKey,
-              config.botToken,
-              audio,
-              fetcher,
-              review,
-            );
+            const result = await transcribeAudio(source, audio, ai, profile, renew);
             await renew();
             return result;
           },
@@ -301,9 +285,13 @@ async function handoffScoring(
     return false;
   }
   if (result) {
-    const api = createTelegramApi(config.botToken, { timeoutSeconds: 5, fetcher });
     await notifyLimit(env, 'scoring', actionable.senderId, result.retryAfter, () =>
-      api.sendMessage(actionable.chatId, botText(actionable.languageCode, 'rateLimited')),
+      sendNotice(
+        config.botToken,
+        actionable.chatId,
+        botText(actionable.languageCode, 'rateLimited'),
+        fetcher,
+      ),
     );
   }
   return true;
@@ -384,13 +372,11 @@ async function executeTelegram(
     classify,
     async run(execution) {
       if (pastedLogin(actionable)) {
-        const api = createTelegramApi(config.botToken, {
-          timeoutSeconds: 5,
-          fetcher: execution.fetcher,
-        });
-        await api.sendMessage(
+        await sendNotice(
+          config.botToken,
           actionable.chatId,
           botText(actionable.languageCode, 'authRequestInvalid'),
+          execution.fetcher,
         );
         return;
       }
@@ -398,8 +384,12 @@ async function executeTelegram(
       await runtime.handle(actionable.update);
     },
     async notify(key, send) {
-      const api = createTelegramApi(config.botToken, { timeoutSeconds: 5, fetcher: send });
-      await api.sendMessage(actionable.chatId, botText(actionable.languageCode, key));
+      await sendNotice(
+        config.botToken,
+        actionable.chatId,
+        botText(actionable.languageCode, key),
+        send,
+      );
     },
   });
 }

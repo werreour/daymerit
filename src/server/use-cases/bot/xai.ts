@@ -1,7 +1,8 @@
 import { prompts } from '#prompts';
 export { systemPrompt } from './system-prompt.js';
 import { z } from 'zod';
-import { readBoundedBytes } from '../../../shared/bytes.js';
+import { createXaiClient, type XaiClientOptions } from '../../integrations/xai/client.js';
+export { DEFAULT_XAI_MODEL, DEFAULT_XAI_ROUTER_MODEL } from '../../integrations/xai/client.js';
 import { sliceSafe } from '../../../shared/text.js';
 import type {
   Ai,
@@ -11,17 +12,12 @@ import type {
   ModelResponse,
   Routing,
 } from './ai-types.js';
-import { changeClaims, introductionIntent, modelResponse, routeSchema } from './ai-types.js';
-import type { SelectTranscript } from './transcription.js';
+import { changeClaims, introductionIntent, routeSchema } from './ai-types.js';
+import type { SelectTranscript, Speech } from './transcription.js';
 import { buildSummarizeInput } from './state-budget.js';
 import { advertisedBotTools, toStrictJsonSchema } from './tool-definitions.js';
 
-const XAI_RESPONSES_URL = 'https://api.x.ai/v1/responses';
-const XAI_TIMEOUT_MS = 60_000;
 const SUMMARY_MAX_LENGTH = 3500;
-export const DEFAULT_XAI_MODEL = 'grok-4.7';
-export const DEFAULT_XAI_ROUTER_MODEL = 'grok-4.20-0309-non-reasoning';
-export const MAX_AI_RESPONSE_BYTES = 256_000;
 
 const messengerAnswer = z.strictObject({
   reply: z
@@ -57,15 +53,6 @@ const SCOPE_ROUTE_FORMAT = {
   schema: toStrictJsonSchema(routeSchema),
 };
 
-export interface XaiOptions {
-  key: string;
-  model?: string;
-  routerModel?: string;
-  fetcher?: typeof fetch;
-  onResponse?: (payload: unknown) => Promise<void>;
-  beforeRequest?: () => Promise<void>;
-}
-
 export const tools = advertisedBotTools;
 
 export function outputText(response: ModelResponse): string {
@@ -91,28 +78,6 @@ function buildRouteInput(input: Parameters<Ai['route']>[0]): string {
     message: input.message,
     preferredLanguage: input.preferredLanguage,
   });
-}
-
-async function cancelBody(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel();
-  } catch {
-    /* Best-effort stream cleanup on rejected or oversized responses. */
-  }
-}
-
-async function readJsonResponse(response: Response, maxBytes: number): Promise<unknown> {
-  const contentLength = Number(response.headers.get('Content-Length') || 0);
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    await cancelBody(response);
-    throw Error('AI response is too large.');
-  }
-  const reader = response.body?.getReader();
-  if (!reader) {
-    throw Error('AI response body is empty.');
-  }
-  const bytes = await readBoundedBytes(reader, maxBytes, () => Error('AI response is too large.'));
-  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
 const openingSchema = z.strictObject({ hasTask: z.boolean() });
@@ -210,43 +175,8 @@ function messengerResponder(
   };
 }
 
-export function createXai({
-  key,
-  model = 'grok-4.7',
-  routerModel = 'grok-4.20-0309-non-reasoning',
-  fetcher = fetch,
-  onResponse,
-  beforeRequest = async () => {},
-}: XaiOptions): Ai & IntroductionAi & { selectTranscript: SelectTranscript } {
-  async function respond(
-    options: Record<string, unknown>,
-    selectedModel = model,
-  ): Promise<ModelResponse> {
-    await beforeRequest();
-    const result = await fetcher(XAI_RESPONSES_URL, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: selectedModel,
-        store: false,
-        ...(selectedModel === model ? { reasoning: { effort: 'low' } } : {}),
-        ...options,
-      }),
-      signal: AbortSignal.timeout(XAI_TIMEOUT_MS),
-    });
-    if (!result.ok) {
-      await cancelBody(result);
-      throw Error(`AI request failed (${result.status}).`);
-    }
-    const payload = await readJsonResponse(result, MAX_AI_RESPONSE_BYTES);
-    await onResponse?.(payload);
-    const data = modelResponse.parse(payload);
-    if (data.status === 'incomplete') {
-      throw Error('AI response was incomplete.');
-    }
-    return data;
-  }
+export function createXai(options: XaiClientOptions): Ai & IntroductionAi & Speech {
+  const { respond, routerModel, transcribe } = createXaiClient(options);
 
   async function route(input: Parameters<Ai['route']>[0]): Promise<Routing> {
     const result = await respond(
@@ -300,6 +230,7 @@ export function createXai({
     summarize,
     classifyIntroduction,
     hasIntroductionTask,
+    transcribe,
     selectTranscript,
   };
 }

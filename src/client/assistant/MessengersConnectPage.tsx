@@ -22,6 +22,7 @@ export function MessengersConnectPage({
     <ConnectShell
       dataChannel="messengers"
       title="Messengers"
+      reassurance="Keep at least one way to sign in."
       subtitle="Send activities in a quick message. Daymerit scores and logs them for you."
       {...controls}
     >

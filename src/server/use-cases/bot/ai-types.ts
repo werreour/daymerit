@@ -1,3 +1,5 @@
+import type { ModelItem, ModelResponse } from '../../integrations/xai/responses.js';
+export type { ModelItem, ModelResponse } from '../../integrations/xai/responses.js';
 import { isoDateSchema } from '../../../shared/calendar-api.js';
 import { pointTargetSchema } from '../../../shared/targets.js';
 import { z } from 'zod';
@@ -16,26 +18,6 @@ export const changeClaims = z.array(
 export const confirmedChanges = changeClaims.describe(
   'For confirmation list each change that message says was saved, one per successful individual operation, including batch items. Use [] when confirmation is null.',
 );
-
-export const modelItem = z.looseObject({
-  type: z.string().optional(),
-  role: z.string().optional(),
-  content: z
-    .union([z.string(), z.array(z.looseObject({ type: z.string(), text: z.string().optional() }))])
-    .optional(),
-  call_id: z.string().optional(),
-  name: z.string().optional(),
-  arguments: z.string().optional(),
-  output: z.string().optional(),
-});
-export type ModelItem = z.infer<typeof modelItem>;
-
-export const modelResponse = z.looseObject({
-  output: z.array(modelItem).default([]),
-  status: z.string().optional(),
-  incomplete_details: z.object({ reason: z.string().optional() }).nullable().optional(),
-});
-export type ModelResponse = z.infer<typeof modelResponse>;
 
 export const recapSchema = z.strictObject({
   period: z.union([pointTargetSchema.shape.period, z.int().min(1).max(31)]),

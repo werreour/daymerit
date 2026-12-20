@@ -18,6 +18,8 @@ import { sessionStore } from '../stores/index.js';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   attachAccountEmail,
+  signInMessengers,
+  type Messenger,
   removeAccountEmail,
   requestEmailChange,
   type Profile,
@@ -82,12 +84,8 @@ function useEmailChangeAndRemove(
   const [removingEmail, setRemovingEmail] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const wasOpenRef = useRef(false);
-  const canRemoveEmail = Boolean(
-    profile?.email &&
-    (profile.telegram ||
-      (profile.discord?.implemented && profile.discord.linked) ||
-      (profile.whatsapp.implemented && profile.whatsapp.linked)),
-  );
+  const fallback = profile?.email ? signInMessengers(profile)[0] : undefined;
+  const canRemoveEmail = Boolean(fallback);
 
   useLayoutEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -153,6 +151,7 @@ function useEmailChangeAndRemove(
     confirmingRemove,
     setConfirmingRemove,
     canRemoveEmail,
+    fallback,
     submitChangeEmail,
     confirmRemoveEmail,
   };
@@ -303,16 +302,14 @@ function ChangeEmailDisclosure({
 }
 
 function RemoveEmailConfirmBox({
-  discord,
-  whatsapp,
+  fallback,
   busy,
   confirmButtonRef,
   cancelButtonRef,
   onCancel,
   onConfirm,
 }: {
-  discord: boolean;
-  whatsapp: boolean;
+  fallback: Messenger;
   busy: boolean;
   confirmButtonRef: { current: HTMLButtonElement | null };
   cancelButtonRef: { current: HTMLButtonElement | null };
@@ -323,9 +320,9 @@ function RemoveEmailConfirmBox({
     <RemoveEmailConfirm id="remove-email-confirm-box">
       <RemoveConfirmText>
         {t(
-          discord
+          fallback === 'discord'
             ? 'You can still sign in with Discord.'
-            : whatsapp
+            : fallback === 'whatsapp'
               ? 'You can still sign in with WhatsApp.'
               : 'You can still sign in with Telegram.',
         )}
@@ -657,12 +654,9 @@ function EmailAccountBlock({
           {t('Connect a messenger before removing your email.')}
         </RemoveEmailNote>
       )}
-      {hasEmail && email.confirmingRemove && email.canRemoveEmail && (
+      {hasEmail && email.confirmingRemove && email.fallback && (
         <RemoveEmailConfirmBox
-          discord={Boolean(
-            !profile?.telegram && profile?.discord?.implemented && profile.discord.linked,
-          )}
-          whatsapp={!profile?.telegram}
+          fallback={email.fallback}
           busy={email.removingEmail}
           confirmButtonRef={removeControls.confirmRemoveButtonRef}
           cancelButtonRef={removeControls.cancelRemoveButtonRef}

@@ -1,7 +1,8 @@
+import { modelItem } from '../../integrations/xai/responses.js';
 import { z } from 'zod';
 import { fail } from '../../../shared/errors.js';
 import type { TurnRow, User } from '../../core/types.js';
-import { modelItem, partialRouteSchema, type OpenedTurn, type RoutedTurn } from './ai-types.js';
+import { partialRouteSchema, type OpenedTurn, type RoutedTurn } from './ai-types.js';
 import type { BotStore } from '../../models/bot.js';
 import type {
   BotRoutePayload,

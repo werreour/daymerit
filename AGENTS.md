@@ -8,6 +8,8 @@ These instructions apply throughout this repository. Read the relevant [architec
 - `src/browser/` holds shared UI, language and theme code. `src/site/` builds the pre-rendered landing and English legal pages. The public Worker uses only static assets and the narrow metrics binding.
 - `src/stats/` has a separate owner dashboard, host-only session cookie and same-origin API on the same D1. Keep the analytics token there. Only the app registers a service worker.
 - `src/server/`: Hono HTTP handlers/middleware, application use cases, and account-scoped Drizzle models.
+- Keep external HTTP calls and provider formats in `src/server/integrations/`. Reuse the messenger interfaces and shared HTTP helpers. Keep Cloudflare analytics in `src/stats/server/cloudflare.ts` and delivery decisions in use cases.
+- Backend translations live in `src/server/i18n/locales/`, one JSON file per language. Keep translations used by both server and browser in `src/shared/i18n/`.
 - `src/server/routes.ts`: the app HTTP route map. The dashboard routes live in `src/stats/server/routes.ts`. Keep authentication, authorization, origin checks, and rate limits visible here.
 - `src/shared/`: browser/server contracts and Zod validation. `src/sw/`: separate browser, worker, and shared service-worker modules.
 - `migrations/`: authoritative, ordered D1 schema history. `scripts/`: build, development, checks, and release tools.

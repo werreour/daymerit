@@ -1,7 +1,7 @@
-import { Api, BotError, GrammyError, type ApiClientOptions } from 'grammy/web';
+import { Api, Bot, BotError, GrammyError, type ApiClientOptions } from 'grammy/web';
 import type { BotFullInfo } from 'grammy/types';
 
-export interface TelegramClientConfig {
+interface TelegramClientConfig {
   timeoutSeconds: number;
   fetcher?: typeof fetch;
 }
@@ -25,7 +25,7 @@ function botIdFromToken(token: string): number {
   return Number.isSafeInteger(id) ? id : 0;
 }
 
-export function createTelegramClientOptions(config: TelegramClientConfig): ApiClientOptions {
+function createTelegramClientOptions(config: TelegramClientConfig): ApiClientOptions {
   return {
     timeoutSeconds: config.timeoutSeconds,
     canUseWebhookReply: () => false,
@@ -38,7 +38,7 @@ export function createTelegramApi(token: string, config: TelegramClientConfig): 
   return new Api(token, createTelegramClientOptions(config));
 }
 
-export function createBotInfo(token: string, username?: string): BotFullInfo {
+function createBotInfo(token: string, username?: string): BotFullInfo {
   const clean = username?.replace(/^@/, '').trim();
   return {
     id: botIdFromToken(token),
@@ -67,4 +67,19 @@ export function unwrapBotError(error: unknown): unknown {
 export function telegramErrorCode(error: unknown): number {
   const cause = unwrapBotError(error);
   return cause instanceof GrammyError ? cause.error_code : 0;
+}
+
+export function createTelegramBot(options: {
+  token: string;
+  botUsername?: string;
+  botInfo?: BotFullInfo;
+  fetcher?: typeof fetch;
+}) {
+  return new Bot(options.token, {
+    botInfo: options.botInfo ?? createBotInfo(options.token, options.botUsername),
+    client: createTelegramClientOptions({
+      timeoutSeconds: 35,
+      ...(options.fetcher ? { fetcher: options.fetcher } : {}),
+    }),
+  });
 }

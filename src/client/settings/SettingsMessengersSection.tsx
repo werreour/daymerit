@@ -13,6 +13,9 @@ import { cx } from '@linaria/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   disconnectTelegram,
+  isLinked,
+  signInMessengers,
+  type Messenger,
   getProfile,
   getTelegramLinkStatus,
   startTelegramLink,
@@ -40,14 +43,6 @@ export interface SettingsMessengersSectionProps {
   onClearError?: (() => void) | undefined;
 }
 
-type Messenger = 'telegram' | 'whatsapp' | 'discord';
-function isLinked(profile: Profile, channel: Messenger) {
-  return channel === 'discord'
-    ? Boolean(profile.discord?.linked)
-    : channel === 'whatsapp'
-      ? profile.whatsapp.linked
-      : Boolean(profile.telegram);
-}
 interface MessengerPollerState {
   channel: Messenger;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -398,24 +393,21 @@ const messengerLabel = {
   telegram: {
     name: 'Telegram',
     pending: 'Confirm in Telegram',
-    verify: 'Verify an email before disconnecting Telegram.',
   },
   discord: {
     name: 'Discord',
     pending: 'Confirm in Discord',
-    verify: 'Verify an email before disconnecting Discord.',
   },
   whatsapp: {
     name: 'WhatsApp',
     pending: 'Confirm in WhatsApp',
-    verify: 'Verify an email before disconnecting WhatsApp.',
   },
 } as const;
 
 function MessengerRow({
   channel,
   connected,
-  emailVerified,
+  hasFallback,
   busy,
   botUrl,
   hint,
@@ -424,7 +416,7 @@ function MessengerRow({
 }: {
   channel: Messenger;
   connected: boolean;
-  emailVerified: boolean;
+  hasFallback: boolean;
   busy: boolean;
   botUrl: string | null;
   hint: string;
@@ -437,7 +429,7 @@ function MessengerRow({
     : hint && channel === 'discord' && directUrl
       ? directUrl
       : botUrl;
-  const needsVerification = connected && !emailVerified;
+  const lastSignIn = connected && !hasFallback;
   const status = connected ? 'Connected' : pendingUrl ? label.pending : 'Not connected';
   return (
     <div class={accountRow} role="group" aria-labelledby={`messenger-${channel}-name`}>
@@ -458,9 +450,12 @@ function MessengerRow({
           id={`link-${channel}`}
           aria-busy={busy || undefined}
           data-pending={pendingUrl ? 'true' : undefined}
-          disabled={busy || needsVerification}
-          title={needsVerification ? t(label.verify) : undefined}
-          aria-describedby={`${channel}-account-state`}
+          disabled={busy || lastSignIn}
+          aria-describedby={
+            lastSignIn
+              ? `${channel}-account-state ${channel}-disconnect-hint`
+              : `${channel}-account-state`
+          }
           onClick={() => {
             if (pendingUrl) {
               window.open(pendingUrl, '_blank', 'noopener,noreferrer');
@@ -472,6 +467,11 @@ function MessengerRow({
           <span>{t(connected ? 'Disconnect linked account' : 'Connect')}</span>
         </LinkedAccountButton>
       </LinkedAccount>
+      {lastSignIn && (
+        <p id={`${channel}-disconnect-hint`} class={accountEmptyValue}>
+          {t('To disconnect, first verify an email or connect another messenger.')}
+        </p>
+      )}
       {connected && channel === 'discord' && directUrl && (
         <p class={accountEmptyValue}>
           {t(
@@ -527,7 +527,10 @@ function MessengerConnection({
     <MessengerRow
       channel={channel}
       connected={Boolean(profile && isLinked(profile, channel))}
-      emailVerified={Boolean(profile?.emailVerified)}
+      hasFallback={Boolean(
+        profile &&
+        (profile.emailVerified || signInMessengers(profile).some((other) => other !== channel)),
+      )}
       busy={messengerBusy}
       hint={messengerLink.hint}
       botUrl={messengerLink.botUrl}

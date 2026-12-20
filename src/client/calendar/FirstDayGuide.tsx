@@ -2,7 +2,7 @@ import { DISMISSED_STORAGE_KEY, TOUR_SEEN_STORAGE_KEY } from '../stores/guide-st
 import { Icon } from '../ui/IconLibrary.js';
 import { cx } from '@linaria/core';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { Profile } from '../api/account.js';
+import { hasMultipleSignIns, type Profile } from '../api/account.js';
 import { t } from '../i18n/register.js';
 import { ExampleButtons, type TourExample } from './FirstDayExamples.js';
 import {
@@ -78,7 +78,7 @@ export function qualifiesForFirstDay(profile: Profile | null, monthCount: number
   return Boolean(
     profile &&
     monthCount === 0 &&
-    (!profile.telegram || !profile.email) &&
+    !hasMultipleSignIns(profile) &&
     !profile.shortcut?.configured &&
     !profile.hasMcpConnection,
   );
@@ -246,7 +246,7 @@ export const HIGHLIGHT_OPTIONS: readonly {
     id: 'connections',
     examples: ['connections'],
     label: 'Connections',
-    body: 'Manage Telegram, Apple Shortcuts & Siri, and AI assistants any time from the highlighted Connections icon above.',
+    body: 'Use the highlighted Connections icon above to manage messengers, Apple Shortcuts & Siri, and AI assistants.',
   },
 ];
 

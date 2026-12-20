@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { createTelegramApi } from '../../src/server/use-cases/bot/telegram-client.js';
+import { createTelegramApi } from '../../src/server/integrations/telegram/api.js';
 import { type Target, type WorkerConfig, targetConfig } from './worker-config.js';
 import { releaseScope, surfaceConfig } from './surfaces.js';
 import { dashboardValues, runtimeValues } from './configuration.js';

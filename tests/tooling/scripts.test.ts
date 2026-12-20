@@ -277,6 +277,18 @@ describe('architecture checks use the project TypeScript resolver', () => {
   test('rejects extensionless cross-layer imports and runtime imports of JSX modules', () => {
     const fixtures: Record<string, string>[] = [
       {
+        'src/server/integrations/telegram/client.ts': "import '../../models/users';",
+        'src/server/models/users.ts': 'export const value = 1;',
+      },
+      {
+        'src/server/models/users.ts': "import '../integrations/resend';",
+        'src/server/integrations/resend.ts': 'export const value = 1;',
+      },
+      {
+        'src/server/i18n/bot.ts': "import '../models/users';",
+        'src/server/models/users.ts': 'export const value = 1;',
+      },
+      {
         'package.json': JSON.stringify({
           imports: {
             '#prompts': {
@@ -301,6 +313,40 @@ describe('architecture checks use the project TypeScript resolver', () => {
       const result = scan(sourceFixture(files), checker);
       assert.equal(result.status, 1, result.output);
       assert.match(result.output, /cannot (import|depend on)/);
+    }
+  });
+
+  test('keeps provider calls inside clients and permits internal routing', () => {
+    const allowed = {
+      'src/server/integrations/http.ts': 'fetcher(url, options)',
+      'src/server/http/page.ts': 'env.ASSETS.fetch(request); app.fetch(request);',
+      'src/stats/server/cloudflare.ts': 'providerRequest(fetch, url, options);',
+      'src/client/app.ts': 'fetch("/api");',
+    };
+    const valid = scan(sourceFixture(allowed), checker);
+    assert.equal(valid.status, 0, valid.output);
+    const invalid = scan(
+      sourceFixture({
+        ...allowed,
+        'src/server/use-cases/bot/raw.ts': 'globalThis.fetch(url);',
+        'src/stats/server/routes.ts': '(env.analyticsFetch ?? fetch)(url);',
+        'src/server/http/webhook.ts': 'fetcher(url);',
+        'src/site/worker.ts': 'fetch(url);',
+        'src/server/http/custom.ts': '(custom || fetch)(url);',
+        'src/server/http/choice.ts': '(custom ? custom : fetch)(url);',
+      }),
+      checker,
+    );
+    assert.equal(invalid.status, 1, invalid.output);
+    for (const file of [
+      'raw.ts',
+      'routes.ts',
+      'webhook.ts',
+      'worker.ts',
+      'custom.ts',
+      'choice.ts',
+    ]) {
+      assert.ok(invalid.output.includes(`${file} must call external providers`), invalid.output);
     }
   });
 

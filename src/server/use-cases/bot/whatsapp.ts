@@ -20,8 +20,8 @@ import { hash, sameSecret } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
 import type { WhatsAppConfig } from '../../core/messenger.js';
 import { acceptMessengerRegistration } from '../../models/users.js';
-import { botText } from './language.js';
-import type { WhatsAppClient } from './whatsapp-client.js';
+import { botText } from '../../i18n/bot.js';
+import type { WhatsAppClient } from '../../integrations/whatsapp/client.js';
 
 const base = z.object({
   id: z.string().min(1).max(512),
@@ -73,14 +73,13 @@ export async function identity(config: WhatsAppConfig, message: Incoming) {
   return { address: message.from ?? identityKey, senderId };
 }
 
-export interface WhatsAppTurn {
+interface WhatsAppTurn {
   env: Env;
   config: WhatsAppConfig;
   message: Incoming;
   senderId: string;
   client: WhatsAppClient;
   renew: () => Promise<void>;
-  fetcher: typeof fetch;
 }
 export function isControl(
   message: Incoming | { type: 'text'; text: { body: string } } | { type: 'audio' },

@@ -4,10 +4,10 @@ import { formatDateTimeInZone, isValidTimeZone } from '../../../shared/time-zone
 import type { User, TurnRow } from '../../core/types.js';
 import type { BotStore } from '../../models/bot.js';
 import type { IntroductionAi } from './ai-types.js';
-import { TranscriptionUnavailable } from './transcription.js';
-import { telegramIntroductionCopy } from './language.js';
+import { TranscriptionUnavailable } from '../../integrations/xai/transcription.js';
+import { introductionCopy } from '../../i18n/bot.js';
 import { checkpointDelivery } from '../messaging/reply-progress.js';
-import { telegramReply } from './telegram-reply.js';
+import { replyParts } from './reply.js';
 
 export interface TelegramRequest {
   id: string;
@@ -18,13 +18,13 @@ export interface TelegramRequest {
 }
 
 export function introductionMessage(language: string, text?: string) {
-  const copy = telegramIntroductionCopy(language);
+  const copy = introductionCopy(language);
   const sections: string[] = [copy.hello, copy.entry, copy.history, copy.recap];
   if (!text) {
     sections.push(copy.invite);
   }
   const prefix = sections.join('\n\n');
-  const [body] = telegramReply(prefix, [], language);
+  const [body] = replyParts(prefix, [], language);
   if (!body) {
     throw Error('Missing Telegram introduction.');
   }
@@ -150,7 +150,7 @@ async function answerIntroduction(
 ) {
   const { store, request, profile, ai, renew, text } = message;
   const { id, chatId } = request;
-  const copy = telegramIntroductionCopy(profile.language);
+  const copy = introductionCopy(profile.language);
   if (intro.turn_id === id) {
     const message = introductionMessage(profile.language, intro.answer_id ? undefined : text);
     return replyOnce(store, request, text, message, intro.answer_id === id);
@@ -211,7 +211,7 @@ export async function prepareTelegramMessage(
   if (existing?.thread_id || existing?.reply || (existing && existing.state !== '[]')) {
     return existing.user_text;
   }
-  const copy = telegramIntroductionCopy(profile.language);
+  const copy = introductionCopy(profile.language);
   let text: string | null | undefined = existing?.user_text;
   if (text === undefined) {
     try {

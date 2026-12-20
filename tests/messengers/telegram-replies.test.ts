@@ -1,14 +1,12 @@
+import { sendDirectReply } from '../../src/server/use-cases/bot/direct-reply.js';
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { DiscordClient } from '../../src/server/use-cases/bot/discord-client.js';
+import { DiscordClient } from '../../src/server/integrations/discord/client.js';
 import { SUPPORTED_LANGUAGES } from '../../src/shared/i18n/languages.js';
-import { recapCount } from '../../src/server/use-cases/bot/language.js';
+import { recapCount } from '../../src/server/i18n/bot.js';
 import { introductionMessage } from '../../src/server/use-cases/bot/introduction.js';
 import { createXai, processScoringMessage } from '../../src/server/use-cases/bot/scoring-agent.js';
-import {
-  plainTelegramReply,
-  telegramReply,
-} from '../../src/server/use-cases/bot/telegram-reply.js';
+import { plainReply, replyParts } from '../../src/server/use-cases/bot/reply.js';
 import { runTool } from '../../src/server/use-cases/bot/tool-execution.js';
 import { changeLinks } from '../../src/server/use-cases/bot/write-receipts.js';
 import { createTestBotService, fixture } from '../support.js';
@@ -47,7 +45,7 @@ test('all localized greetings format three sections and quote the first message 
 
 test('Telegram uses receipt links once, keeps arbitrary markup inert, and strips old URL footers', () => {
   const text = `😊 I moved [A & B <3](2026-12-10) to [Thursday](${day}). [Look](https://other.example.test) [here](settings)\n\n${day}\n${day}\n${guide}`;
-  const [reply] = telegramReply(text, [day, guide], 'Spanish');
+  const [reply] = replyParts(text, [day, guide], 'Spanish');
   assert.ok(reply);
   assert.equal(reply.text, '😊 I moved A & B <3 to Thursday. Look here\n\nGuía de puntos');
   assert.deepEqual(
@@ -65,14 +63,14 @@ test('Telegram uses receipt links once, keeps arbitrary markup inert, and strips
 
 test('long Telegram replies keep links and emoji intact across chunk boundaries', () => {
   const prefix = 'x'.repeat(3799);
-  const chunks = telegramReply(`${prefix}[😊 Thursday](2026-12-10)!`, [day], 'English');
+  const chunks = replyParts(`${prefix}[😊 Thursday](2026-12-10)!`, [day], 'English');
   assert.equal(chunks.length, 2);
   assert.equal(chunks[0]?.text, prefix);
   assert.deepEqual(chunks[1], {
     text: '😊 Thursday!',
     entities: [{ type: 'text_link', url: day, offset: 0, length: '😊 Thursday'.length }],
   });
-  const crossing = telegramReply(`${prefix}[Thursday](2026-12-10)`, [day], 'English');
+  const crossing = replyParts(`${prefix}[Thursday](2026-12-10)`, [day], 'English');
   assert.equal(crossing[1]?.text, 'Thursday');
   assert.equal(crossing[1]?.entities[0]?.offset, 0);
 });
@@ -82,19 +80,19 @@ test('Telegram renders a day total as native bold and keeps each activity on its
     'Сегодня, 14 декабря, шесть записей, вместе **22** балла.\n\n- Бассейн, 8 × 200 м — +6\n- Чай на балконе — 0';
   const expected =
     'Сегодня, 14 декабря, шесть записей, вместе 22 балла.\n\n• Бассейн, 8 × 200 м — +6\n• Чай на балконе — 0';
-  assert.deepEqual(telegramReply(source, [], 'Russian'), [
+  assert.deepEqual(replyParts(source, [], 'Russian'), [
     {
       text: expected,
       entities: [{ type: 'bold', offset: expected.indexOf('22'), length: 2 }],
     },
   ]);
-  assert.equal(plainTelegramReply(source), expected);
+  assert.equal(plainReply(source), expected);
 });
 
 test('inline formatting preserves trusted nested links, emoji offsets and literal punctuation', () => {
   const source =
     '😊 **[Thursday](2026-12-10) · +6** and [*the guide*](rubric). A & B <3, 3 * 2, test_id.';
-  const [reply] = telegramReply(source, [day, guide], 'English');
+  const [reply] = replyParts(source, [day, guide], 'English');
   assert.ok(reply);
   assert.equal(reply.text, '😊 Thursday · +6 and the guide. A & B <3, 3 * 2, test_id.');
   assert.deepEqual(
@@ -110,12 +108,12 @@ test('inline formatting preserves trusted nested links, emoji offsets and litera
       ['text_link', 'the guide', guide],
     ],
   );
-  assert.equal(plainTelegramReply(source), reply.text);
+  assert.equal(plainReply(source), reply.text);
 });
 
 test('long emphasis spans Telegram chunks without splitting a nested link', () => {
   const text = 'x'.repeat(3799);
-  const chunks = telegramReply(`**${text}[Thursday](2026-12-10) and Friday**`, [day], 'English');
+  const chunks = replyParts(`**${text}[Thursday](2026-12-10) and Friday**`, [day], 'English');
   assert.equal(chunks.length, 2);
   assert.deepEqual(chunks[0]?.entities, [{ type: 'bold', offset: 0, length: 3799 }]);
   assert.deepEqual(chunks[1]?.entities, [
@@ -312,7 +310,7 @@ test('a failed intermediate message leaves its result available to the final rep
 
 test('photo caption overflow breaks at a paragraph and keeps the remaining entities', () => {
   const detail = 'More details. '.repeat(80).trim();
-  const chunks = telegramReply(`**First** paragraph.\n\n**Next** ${detail}`, [], 'en', true);
+  const chunks = replyParts(`**First** paragraph.\n\n**Next** ${detail}`, [], 'en', true);
   assert.deepEqual(chunks, [
     { text: 'First paragraph.', entities: [{ type: 'bold', offset: 0, length: 5 }] },
     { text: `Next ${detail}`, entities: [{ type: 'bold', offset: 0, length: 4 }] },
@@ -320,10 +318,10 @@ test('photo caption overflow breaks at a paragraph and keeps the remaining entit
 });
 
 test('read-only help preserves URLs and receipt cleanup removes only matching footer lines', () => {
-  assert.equal(telegramReply(guide, [], 'en')[0]?.text, guide);
+  assert.equal(replyParts(guide, [], 'en')[0]?.text, guide);
   const help = 'Open https://another.example.test/settings.';
-  assert.equal(telegramReply(help, [guide], 'en')[0]?.text, `${help}\n\nScoring guide`);
-  assert.equal(plainTelegramReply(help), help);
+  assert.equal(replyParts(help, [guide], 'en')[0]?.text, `${help}\n\nScoring guide`);
+  assert.equal(plainReply(help), help);
 });
 
 test('a later update only links its own write if the prior notification failed', async ({
@@ -398,12 +396,16 @@ test('a later update only links its own write if the prior notification failed',
 });
 
 test('inline code and escaped characters remain literal in Telegram', () => {
-  const [message] = telegramReply('`<&>` \\< \\&', [], 'en');
+  const [message] = replyParts('`<&>` \\< \\&', [], 'en');
   assert.equal(message?.text, '<&> < &');
   assert.deepEqual(message.entities, [{ type: 'code', offset: 0, length: 3 }]);
 });
 
 test('recap labels handle regional language names and empty periods', () => {
+  assert.equal(recapCount('ru', 2, 'entries'), '2 записи');
+  assert.equal(recapCount('ru', 2, 'points'), '2 балла');
+  assert.equal(recapCount('uk', 2, 'entries'), '2 записи');
+  assert.equal(recapCount('uk', 2, 'points'), '2 бали');
   assert.equal(recapCount('pt-BR', 1234, 'entries'), '1.234 registros');
   assert.equal(recapCount('American English', 1234, 'points'), '1,234 points');
   assert.equal(recapCount('Brazilian Portuguese', 0, 'points'), '0 pontos');
@@ -505,7 +507,7 @@ test('Discord read-only follow-ups deliver working day and guide links from the 
     text: 'Links to that day and my guide?',
     publicUrl: 'https://calendar.example.test',
     telegram: { channel: 'discord' as const, start: () => {}, progress: async () => {} },
-    send: client.reply.bind(client),
+    send: sendDirectReply.bind(null, client),
     ai: {
       ...provider,
       route: async () => ({ inScope: true, language: 'en', threadId: null }),

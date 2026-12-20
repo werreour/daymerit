@@ -59,12 +59,68 @@ function isForbiddenServerImport(file: string, target: string): boolean {
   const targetParts = path.relative(SRC_ROOT, target).split(path.sep);
   const area = sourceParts[1];
   const targetArea = targetParts[1];
-  const storageToApplication =
-    (area === 'core' || area === 'models') && (targetArea === 'use-cases' || targetArea === 'http');
-  const applicationToHttp = area === 'use-cases' && targetArea === 'http';
-  const httpToOrm = area === 'http' && targetArea === 'models' && targetParts[2] === 'orm';
-  const coreToModels = area === 'core' && targetArea === 'models';
-  return storageToApplication || applicationToHttp || httpToOrm || coreToModels;
+  if (area === 'integrations') {
+    return targetArea !== 'core' && targetArea !== 'integrations';
+  }
+  if (area === 'i18n') {
+    return targetArea !== 'i18n';
+  }
+  if (area === 'core' || area === 'models') {
+    return (
+      (area === 'core' && targetArea === 'models') ||
+      targetArea === 'integrations' ||
+      targetArea === 'use-cases' ||
+      targetArea === 'http'
+    );
+  }
+  return (
+    (area === 'use-cases' && targetArea === 'http') ||
+    (area === 'http' && targetArea === 'models' && targetParts[2] === 'orm')
+  );
+}
+
+// Match direct calls by name without resolving aliases. Worker bindings
+// (ASSETS.fetch, Durable Objects) and browser scripts in HTML are separate.
+function isProviderCall(expression: ts.Expression): boolean {
+  if (ts.isConditionalExpression(expression)) {
+    return isProviderCall(expression.whenTrue) || isProviderCall(expression.whenFalse);
+  }
+  if (ts.isParenthesizedExpression(expression)) {
+    return isProviderCall(expression.expression);
+  }
+  if (
+    ts.isBinaryExpression(expression) &&
+    (expression.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      expression.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  ) {
+    return isProviderCall(expression.right) || isProviderCall(expression.left);
+  }
+  if (ts.isIdentifier(expression)) {
+    return ['fetch', 'fetcher', 'providerRequest'].includes(expression.text);
+  }
+  if (!ts.isPropertyAccessExpression(expression)) {
+    return false;
+  }
+  return (
+    /^(fetcher|providerRequest|\w+Fetch)$/.test(expression.name.text) ||
+    (expression.name.text === 'fetch' &&
+      ts.isIdentifier(expression.expression) &&
+      expression.expression.text === 'globalThis')
+  );
+}
+
+function checkProviderCall(file: string, problems: string[]) {
+  const relative = path.relative(SRC_ROOT, file).split(path.sep).join('/');
+  if (relative.startsWith('server/integrations/') || relative === 'stats/server/cloudflare.ts') {
+    return;
+  }
+  if (
+    relative.startsWith('server/') ||
+    relative.startsWith('stats/server/') ||
+    relative === 'site/worker.ts'
+  ) {
+    problems.push(`${relative} must call external providers through an integration client`);
+  }
 }
 
 function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
@@ -140,6 +196,9 @@ function inspectNode(
   dependencies: string[],
   problems: string[],
 ): void {
+  if (ts.isCallExpression(node) && isProviderCall(node.expression)) {
+    checkProviderCall(file, problems);
+  }
   if (
     ts.isPropertyAccessExpression(node) &&
     node.name.text === 'prepare' &&

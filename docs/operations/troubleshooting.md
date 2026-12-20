@@ -85,9 +85,9 @@ Check the scoring producer and consumer bindings, oldest queued message age, the
 
 ### A linked messenger cannot be disconnected
 
-In **Connections → Messengers**, disconnecting requires a verified email, a recent session and approval in the messenger being removed. If that provider is disabled, restore its configuration and webhook for the same app and sender before trying again. A verified email alone cannot approve removal. Keep an alternative sign-in method and disconnect a phone-based account before giving up its number.
+In **Connections → Messengers**, disconnecting requires a recent session and approval in the messenger being removed. Keep a verified email or another linked and available messenger for sign-in. If the messenger you want to disconnect is disabled, restore its configuration and webhook for the same app and sender before trying again. Only that messenger can approve its removal. Disconnect a phone-based account before giving up its number.
 
-In a private chat, `/unlink` requires confirmation and leaves the calendar available through another sign-in method. If this is the only sign-in and the calendar has entries, add a verified email first. For an eligible empty calendar, the bot can offer permanent account deletion after an additional confirmation.
+In a private chat, `/unlink` requires confirmation and leaves the calendar available through another sign-in method. If this is the only sign-in and the calendar has entries, add a verified email or connect another messenger first. For an eligible empty calendar, the bot can offer permanent account deletion after an additional confirmation.
 
 ## Apple Shortcuts & Siri issues
 

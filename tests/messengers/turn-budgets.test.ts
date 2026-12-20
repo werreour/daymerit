@@ -3,7 +3,7 @@ import { describe, test } from 'vitest';
 import { z } from 'zod';
 import { hash } from '../../src/server/core/crypto.js';
 import type { Ai } from '../../src/server/use-cases/bot/ai-types.js';
-import { modelItem } from '../../src/server/use-cases/bot/ai-types.js';
+import { modelItem } from '../../src/server/integrations/xai/responses.js';
 import { createXai, processScoringMessage } from '../../src/server/use-cases/bot/scoring-agent.js';
 import {
   buildSummarizeInput,
@@ -15,7 +15,7 @@ import {
   utf8Bytes,
 } from '../../src/server/use-cases/bot/state-budget.js';
 import { botToolCallSchema } from '../../src/server/use-cases/bot/tool-definitions.js';
-import { MAX_AI_RESPONSE_BYTES } from '../../src/server/use-cases/bot/xai.js';
+import { MAX_AI_RESPONSE_BYTES } from '../../src/server/integrations/xai/responses.js';
 import { parse } from '../../src/shared/schemas.js';
 
 import { sqlRow } from '../support.js';

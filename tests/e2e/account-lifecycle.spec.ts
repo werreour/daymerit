@@ -204,6 +204,7 @@ test('remove email is guarded without Telegram and succeeds when Telegram is lin
     email: 'typo@example.test' as string | null,
     emailVerified: false,
     telegram: { id: 'tg-555' },
+    telegramBotUsername: 'TestBot',
     whatsapp: { implemented: false as const, linked: false as const },
   };
   let deleteCalls = 0;
@@ -305,6 +306,7 @@ test('email change and remove confirmation stay mutually exclusive and preserve 
         email: 'both@example.test',
         emailVerified: true,
         telegram: { id: 'tg-900' },
+        telegramBotUsername: 'TestBot',
         whatsapp: { implemented: false, linked: false },
       },
     }),

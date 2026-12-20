@@ -1,3 +1,4 @@
+import { otherLogin } from './other-login.js';
 import { accountCleanup } from './account-cleanup.js';
 import { RECENT_AUTH_MS } from '../core/session.js';
 import { linkEmailMatches, mergeGuard } from './bot-links.js';
@@ -121,16 +122,7 @@ export async function hasAccountEmail(env: Env, userId: string): Promise<boolean
   return Boolean(row);
 }
 
-export async function hasVerifiedEmail(env: Env, userId: string): Promise<boolean> {
-  const row = await database(env)
-    .select({ user_id: accountEmails.user_id })
-    .from(accountEmails)
-    .where(and(eq(accountEmails.user_id, userId), isNotNull(accountEmails.verified_at)))
-    .get();
-  return Boolean(row);
-}
-
-export async function deleteTelegramLink(
+export async function deleteMessengerLink(
   env: Env,
   userId: string,
   session: string,
@@ -139,6 +131,7 @@ export async function deleteTelegramLink(
 ): Promise<boolean> {
   const db = database(env);
   const now = Date.now();
+  const alternate = await otherLogin(env, db, userId, channel);
   const proof = exists(
     db
       .select({ one: sql`1` })
@@ -152,7 +145,6 @@ export async function deleteTelegramLink(
           eq(linkedAccounts.user_id, authRequests.user_id),
         ),
       )
-      .innerJoin(accountEmails, eq(accountEmails.user_id, authRequests.user_id))
       .innerJoin(
         browserSessions,
         and(
@@ -168,7 +160,7 @@ export async function deleteTelegramLink(
           eq(authRequests.user_id, userId),
           gt(authRequests.pending_until, now),
           eq(authRequests.session_hash, session),
-          isNotNull(accountEmails.verified_at),
+          alternate,
           eq(browserSessions.application, 'app'),
           gte(browserSessions.approved_at, now - RECENT_AUTH_MS),
           gt(browserSessions.expires_at, now),
@@ -208,7 +200,7 @@ export async function deleteAccountEmail(
   userId: string,
   currentSessionCookieHash: string,
   { email, noticeId, challenge }: { email: string; noticeId: string; challenge: string },
-  channel: Messenger = 'telegram',
+  { channel, identity }: { channel: Messenger; identity: string },
 ): Promise<boolean> {
   const db = database(env);
   // Deleting the address consumes the approval through the removal trigger.
@@ -224,6 +216,7 @@ export async function deleteAccountEmail(
         and(
           eq(linkedAccounts.user_id, accountEmails.user_id),
           eq(linkedAccounts.provider, channel),
+          eq(linkedAccounts.provider_id, identity),
         ),
       )
       .innerJoin(

@@ -88,11 +88,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: [
-      'src/client/i18n/**',
-      'src/server/use-cases/bot/language.ts',
-      'src/server/use-cases/auth/email-copy.ts',
-    ],
+    ignores: ['src/client/i18n/**'],
     plugins: { source: sourceRules },
     rules: { 'source/english-text': 'error' },
   },

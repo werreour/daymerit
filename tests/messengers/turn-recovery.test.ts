@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { z } from 'zod';
 import type { Ai } from '../../src/server/use-cases/bot/ai-types.js';
-import { modelItem } from '../../src/server/use-cases/bot/ai-types.js';
+import { modelItem } from '../../src/server/integrations/xai/responses.js';
 import {
   BotExecutionLimitError,
   processScoringMessage,

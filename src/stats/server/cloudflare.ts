@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { databaseTotals, workerTotals, type CloudflareStats } from '../../shared/cloudflare.js';
 import { periodStart, type Period } from '../../shared/stats.js';
-import { readBoundedBytes } from '../../shared/bytes.js';
+import { providerRequest, readJson, discardBody } from '../../server/integrations/http.js';
 import type { StatsEnv } from './env.js';
 
 type AnalyticsEnv = Pick<
@@ -22,12 +22,11 @@ async function query(
   query: string,
   variables: Record<string, string | undefined>,
 ) {
-  const response = await (env.analyticsFetch ?? fetch)(
+  const response = await providerRequest(
+    env.analyticsFetch ?? fetch,
     'https://api.cloudflare.com/client/v4/graphql',
     {
       method: 'POST',
-      // workerd supports manual redirects. Reject 3xx below without forwarding the token.
-      redirect: 'manual',
       headers: {
         Authorization: `Bearer ${env.CF_ANALYTICS_API_TOKEN}`,
         'Content-Type': 'application/json',
@@ -39,13 +38,14 @@ async function query(
       }),
     },
   );
-  if (!response.ok || !response.body) {
+  if (!response.ok) {
+    await discardBody(response);
     throw Error('Analytics unavailable');
   }
-  const bytes = await readBoundedBytes(response.body.getReader(), 64000, () =>
-    Error('Oversized report'),
+  const data = await readJson(response, 64000, (reason) =>
+    Error(reason === 'empty' ? 'Analytics unavailable' : 'Oversized report'),
   );
-  return envelope.parse(JSON.parse(new TextDecoder().decode(bytes))).data.viewer.accounts[0];
+  return envelope.parse(data).data.viewer.accounts[0];
 }
 
 const sumRows = <T extends z.ZodType>(sum: T) => z.array(z.object({ sum })).max(1);

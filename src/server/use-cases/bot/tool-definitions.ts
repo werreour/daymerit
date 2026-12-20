@@ -184,7 +184,7 @@ export const botToolCallSchema = z.discriminatedUnion('name', [
 ]);
 export type BotToolCall = z.infer<typeof botToolCallSchema>;
 
-export interface ModelToolParameters extends Record<string, unknown> {
+interface ModelToolParameters extends Record<string, unknown> {
   type: 'object';
   properties: Record<string, unknown>;
   required: string[];

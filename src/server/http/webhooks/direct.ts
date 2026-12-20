@@ -3,10 +3,10 @@ import type { Env } from '../../core/types.js';
 import { enqueueScoring, type PendingScoring } from '../../models/scoring-work.js';
 import { claimDeliveryLease } from '../../models/deliveries.js';
 import { findUser, messengerRegistration } from '../../models/users.js';
-import { botText } from '../../use-cases/bot/language.js';
+import { botText } from '../../i18n/bot.js';
 import { executeDelivery, type Execution } from '../../use-cases/messaging/execute.js';
 import { handleControl, isControl, type Incoming } from '../../use-cases/bot/whatsapp.js';
-import { WhatsAppClient, WhatsAppError } from '../../use-cases/bot/whatsapp-client.js';
+import { WhatsAppClient, WhatsAppError } from '../../integrations/whatsapp/client.js';
 import { botLimitEntry, notifyLimit } from '../../use-cases/messaging/intake.js';
 
 import { scoreDirect } from '../../use-cases/bot/direct.js';
@@ -14,7 +14,7 @@ import {
   DiscordError,
   DiscordClient,
   type DiscordMessage,
-} from '../../use-cases/bot/discord-client.js';
+} from '../../integrations/discord/client.js';
 
 type Delivery = (
   | { channel: 'whatsapp'; config: WhatsAppConfig; message: Incoming }
@@ -46,7 +46,7 @@ async function run(d: Delivery, execution: Execution, work?: PendingScoring, lan
         ...execution,
         channel: d.channel,
         env: d.env,
-        config: d.config,
+        key: d.config.key,
         client,
         message: d.message,
         senderId: d.senderId,
@@ -56,7 +56,7 @@ async function run(d: Delivery, execution: Execution, work?: PendingScoring, lan
     );
   } else if (d.channel === 'whatsapp') {
     const client = new WhatsAppClient(d.config, d.address, fetcher, renew);
-    await handleControl({ ...d, client, fetcher, renew }, language);
+    await handleControl({ ...d, client, renew }, language);
   }
 }
 

@@ -1,23 +1,22 @@
 import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import { HttpError } from '../../../shared/errors.js';
 import type { Env } from '../../core/types.js';
-import type { DiscordConfig, WhatsAppConfig } from '../../core/messenger.js';
 import { BotStore } from '../../models/bot.js';
 import { recordCharge } from '../../models/usage.js';
 import { findUser } from '../../models/users.js';
 import { inspectTelegramAuth, decideTelegramAuth } from '../auth/telegram-approval.js';
-import { formatAuthPrompt } from './telegram-auth.js';
-import { telegramAuthCopy, telegramAuthErrorText } from './language.js';
+import { formatAuthPrompt } from './account-commands.js';
+import { telegramAuthCopy, telegramAuthErrorText } from '../../i18n/bot.js';
 import { prepareTelegramMessage } from './introduction.js';
 import { createXai, processScoringMessage } from './scoring-agent.js';
 import { createDirectBotService } from './service.js';
-import { transcribeMessengerAudio } from './transcription.js';
-import type { WhatsAppClient } from './whatsapp-client.js';
-import type { DiscordClient } from './discord-client.js';
+import { transcribeAudio } from './transcription.js';
+import type { DirectClient } from '../../integrations/messenger.js';
+import { sendDirectReply } from './direct-reply.js';
 export async function approval(
   turn: {
     env: Env;
-    client: Pick<WhatsAppClient, 'text' | 'buttons'>;
+    client: Pick<DirectClient, 'text' | 'buttons'>;
     senderId: string;
   },
   challenge: string,
@@ -70,9 +69,9 @@ export async function scoreDirect(
     env: Env;
     channel: 'whatsapp' | 'discord';
     delivered: () => void;
-    config: WhatsAppConfig | DiscordConfig;
+    key: string;
     senderId: string;
-    client: WhatsAppClient | DiscordClient;
+    client: DirectClient;
     renew: () => Promise<void>;
     fetcher: typeof fetch;
     message: { id: string } & (
@@ -82,7 +81,7 @@ export async function scoreDirect(
   accountId: string,
   delivery: string,
 ) {
-  const { env, config, message, senderId, client, renew, fetcher } = turn;
+  const { env, key, message, senderId, client, renew, fetcher } = turn;
   const profile = await findUser(env, accountId, true);
   if (!profile) {
     throw Error('Invalid scoring request');
@@ -91,7 +90,7 @@ export async function scoreDirect(
   const store = new BotStore(env, accountId, channel, { deliveryId: delivery });
   const onResponse = (payload: unknown) => recordCharge(store.usage, payload);
   const ai = createXai({
-    key: config.key,
+    key,
     fetcher,
     beforeRequest: renew,
     onResponse,
@@ -112,14 +111,7 @@ export async function scoreDirect(
         text:
           message.type === 'text'
             ? message.text.body
-            : () =>
-                transcribeMessengerAudio(config, message.audio.id, fetcher, {
-                  language: profile.language,
-                  voiceLanguage: profile.voice_language,
-                  select: ai.selectTranscript,
-                  renew,
-                  onResponse,
-                }),
+            : () => transcribeAudio(client, message.audio.id, ai, profile, renew),
         reply: (body, entities = []) => client.text(client.format(body, entities)),
       },
       ai,
@@ -136,7 +128,7 @@ export async function scoreDirect(
       ai,
       publicUrl: env.PUBLIC_URL,
       send: async (...args) => {
-        await client.reply(...args);
+        await sendDirectReply(client, ...args);
         typing.stop();
       },
       telegram: {
@@ -145,7 +137,7 @@ export async function scoreDirect(
         preferAccountLanguage: Boolean(message.type === 'audio' && profile.voice_language),
         start: () => typing.start(),
         progress: async (...args) => {
-          await client.reply(...args);
+          await sendDirectReply(client, ...args);
           typing.refresh();
         },
       },

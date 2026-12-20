@@ -1,4 +1,4 @@
-import { DiscordClient } from '../../src/server/use-cases/bot/discord-client.js';
+import { DiscordClient } from '../../src/server/integrations/discord/client.js';
 import { expectReply, replies } from '../helpers/replies.js';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { afterEach, test, vi } from 'vitest';
 import { consumeScoring } from '../../src/server/http/scoring-queue.js';
 import { discordInteraction } from '../../src/server/http/webhooks/discord.js';
 import { discordConfig } from '../../src/server/core/messenger.js';
-import { transcribeMessengerAudio } from '../../src/server/use-cases/bot/transcription.js';
+import { recognize } from '../helpers/voice.js';
 import { discordSender } from '../../src/server/core/messenger.js';
 import { DiscordGateway } from '../../src/server/discord-gateway.js';
 import { sweepExpired } from '../../src/server/models/expiry.js';
@@ -228,6 +228,42 @@ test('Discord link, status and unlink proofs are channel specific', async () => 
   assert.equal(profile.discord?.linked, false);
   assert.equal(profile.telegram?.id, '44444');
   assert.equal(q.wake.mock.calls.length, 0);
+});
+test('Discord alone can replace email and keep the calendar accessible', async () => {
+  const q = setup();
+  const { sessionCookie: cookie } = await q.registerEmailAccount(
+    'discord-only@example.test',
+    'test-password-for-discord',
+  );
+  const link = await expectReply(
+    await q.request('/api/account/discord', { method: 'POST', cookie, data: {} }),
+    replies.link,
+  );
+  assert.equal((await q.rawPost(complete, oauth(link.botUrl), cookie)).status, 200);
+  q.resetRateLimits();
+  const unlink = { method: 'DELETE', cookie };
+  const result = await q.approvedEmailRequest('/api/account/email', unlink);
+  const profile = await expectReply(result, replies.profile);
+  assert.equal(profile.email, null);
+  assert.equal(profile.discord?.linked, true);
+  assert.equal((await q.request('/api/profile', { cookie })).status, 200);
+  assert.equal((await q.request('/api/account/discord', unlink)).status, 400);
+});
+test('Discord refusal ends the pending sign-in and returns the app error code', async () => {
+  const q = setup();
+  const request = await q.rawPost('/api/auth/discord/request', {});
+  const { botUrl } = await expectReply(request, replies.login, 201);
+  const grant = oauth(botUrl);
+  const current = cookie(request);
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({ error: 'invalid_grant' }, { status: 400 }),
+  );
+  const result = await q.rawPost(complete, grant, current);
+  const failure = await expectReply(result, replies.error, 401);
+  assert.equal(failure.code, 'DISCORD_AUTH_FAILED');
+  const status = await q.request('/api/auth/status', { cookie: current });
+  assert.equal((await expectReply(status, replies.status)).status, 'denied');
+  assert.equal(vi.mocked(fetch).mock.calls.length, 1);
 });
 test('Discord cancellation stops the pending login without exchanging a code', async () => {
   const q = setup();
@@ -532,9 +568,10 @@ test('Discord voice notes confine the signed attachment and respect a separate s
     assert.equal(init.body.get('language'), calls === 2 ? null : 'ru');
     return Response.json({ text: 'Прочитал книгу', language: 'ru', duration: 3 });
   };
+  const client = new DiscordClient(config, channel, provider, review.renew);
   assert.equal(
-    await transcribeMessengerAudio(
-      config,
+    await recognize(
+      client,
       source.replace('discordapp.com', 'discordapp.com.example'),
       provider,
       review,
@@ -542,7 +579,7 @@ test('Discord voice notes confine the signed attachment and respect a separate s
     null,
   );
   assert.equal(calls, 0);
-  assert.equal(await transcribeMessengerAudio(config, source, provider, review), 'Прочитал книгу');
+  assert.equal(await recognize(client, source, provider, review), 'Прочитал книгу');
   assert.equal(calls, 3);
 });
 test('unlink during Discord admission leaves no unprunable delivery or message digest', async () => {

@@ -1,4 +1,4 @@
-import identityCopy from '../../src/shared/i18n/identity.json' with { type: 'json' };
+import { catalogs as serverCatalogs } from '../../src/server/i18n/catalogs.js';
 import assert from 'node:assert/strict';
 import { expect, vi } from 'vitest';
 import { applicationErrors } from '../../src/shared/api-errors.js';
@@ -21,8 +21,8 @@ import {
   type DocumentLike,
   type LanguageStorage,
 } from '../../src/client/i18n/register.js';
-import { languageCode, languages as serverLanguages } from '../../src/server/models/users.js';
-import { emailCopy } from '../../src/server/use-cases/auth/email-copy.js';
+
+import { emailCopy } from '../../src/server/i18n/email.js';
 import bootstrapCopy from '../../src/shared/i18n/bootstrap.json' with { type: 'json' };
 import {
   botText,
@@ -30,7 +30,7 @@ import {
   telegramLinkConsent,
   telegramLinkTitle,
   type BotMessageKey,
-} from '../../src/server/use-cases/bot/language.js';
+} from '../../src/server/i18n/bot.js';
 import {
   createI18nInstance,
   translateWith,
@@ -196,7 +196,7 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
 
     assert.deepEqual(Object.keys(languages), [...EXPECTED_ORDER]);
     assert.deepEqual([...SUPPORTED_LANGUAGES], [...EXPECTED_ORDER]);
-    assert.deepEqual([...serverLanguages], [...EXPECTED_ORDER]);
+    assert.deepEqual(Object.keys(serverCatalogs), [...EXPECTED_ORDER]);
     for (const code of EXPECTED_ORDER) {
       assert.equal(isSupportedLanguage(code), true);
       assert.equal(localeForLanguage(code), EXPECTED_LOCALES[code]);
@@ -212,8 +212,8 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
     assert.equal(normalizeLanguage('unsupported'), 'en');
     assert.equal(normalizeLanguage(null), 'en');
     assert.equal(normalizeLanguage(42), 'en');
-    assert.equal(languageCode('ja-JP'), 'ja');
-    assert.equal(languageCode('__proto__'), 'en');
+    assert.equal(normalizeLanguage('ja-JP'), 'ja');
+    assert.equal(normalizeLanguage('__proto__'), 'en');
 
     const englishLanguageNames: Readonly<Record<string, LanguageCode>> = {
       English: 'en',
@@ -291,8 +291,30 @@ describe('i18n engine, snapshots, rich-text helper, and error normalization', ()
         assert.deepEqual(placeholders(part), [], `Unexpected email placeholder in ${code}`);
       }
       assert.equal(verify.footer, reset.footer);
-      assert.deepEqual(Object.keys(identityCopy[code]).sort(), Object.keys(identityCopy.en).sort());
-      expect({ verify, reset, identity: identityCopy[code] }).toMatchSnapshot(`email-${code}`);
+      const locale = serverCatalogs[code];
+      assert.deepEqual(Object.keys(locale).sort(), Object.keys(serverCatalogs.en).sort());
+      for (const group of [
+        locale.discord,
+        locale.introduction,
+        locale.units.entries,
+        locale.units.points,
+      ]) {
+        for (const message of Object.values(group)) {
+          assert.ok(message.trim(), `Empty backend translation in ${code}`);
+        }
+      }
+      for (const [section, values] of Object.entries(serverCatalogs.en)) {
+        const actual = Object.entries(serverCatalogs[code]).find(([key]) => key === section);
+        assert.ok(actual);
+        assert.deepEqual(
+          Object.keys(actual[1]).sort(),
+          Object.keys(values).sort(),
+          `${code}.${section}`,
+        );
+      }
+      expect({ verify, reset, identity: serverCatalogs[code].identity }).toMatchSnapshot(
+        `email-${code}`,
+      );
     }
 
     // Verify frontend catalog does not pull in backend-only keys.

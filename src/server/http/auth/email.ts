@@ -1,3 +1,4 @@
+import { normalizeLanguage } from '../../../shared/i18n/languages.js';
 import { visitDigest } from '../../models/campaign.js';
 import { failCode, fail } from '../../../shared/errors.js';
 
@@ -5,7 +6,7 @@ import { hash, sameSecret } from '../../core/crypto.js';
 import { clientProof, decoySalt, randomSecret, wrapClientHash } from '../../core/passwords.js';
 import type { Env } from '../../core/types.js';
 import { createApprovedSession, sessionSeconds } from '../../models/sessions.js';
-import { findUser, languageCode, profileForUser } from '../../models/users.js';
+import { findUser, profileForUser } from '../../models/users.js';
 
 import {
   emailValue,
@@ -85,7 +86,7 @@ export async function sendRegistrationOrVerification(
 ): Promise<Response> {
   const input = await readBody(request);
   const email = emailValue(input.email, env);
-  const language = languageCode(input.language);
+  const language = normalizeLanguage(input.language);
   await enforceMailSendLimits(request, env, email, false);
   await queueMail(env, {
     email,
@@ -99,7 +100,7 @@ export async function sendRegistrationOrVerification(
 export async function sendPasswordReset(request: Request, env: Env): Promise<Response> {
   const input = await readBody(request);
   const email = emailValue(input.email, env);
-  const language = languageCode(input.language);
+  const language = normalizeLanguage(input.language);
   // Apply identical send limits before account lookup so unknown addresses share the same quota.
   await enforceMailSendLimits(request, env, email, true);
   await queueMail(env, { email, language, kind: 'reset' });

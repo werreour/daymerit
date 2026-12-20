@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, vi } from 'vitest';
-import { typingIndicator } from '../../src/server/use-cases/messaging/typing.js';
-import { splitText } from '../../src/server/use-cases/messaging/split-text.js';
+import { typingIndicator } from '../../src/server/integrations/typing.js';
+import { splitText } from '../../src/server/integrations/split-text.js';
 import { z } from 'zod';
 import { channels, isReply, modelReply, queued } from './queued-fixture.js';
 import { replyProgress } from '../../src/server/use-cases/messaging/reply-progress.js';

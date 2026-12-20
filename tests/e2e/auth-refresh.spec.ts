@@ -27,12 +27,13 @@ test('A9: Telegram login handles missing expiresAt and preserves an in-flight po
   await page.route('**/api/profile', (route) =>
     authenticated
       ? route.fulfill({
-          json: {
-            ...makeProfile('user-1'),
+          json: makeProfile('user-1', {
             email: null,
+            emailVerified: false,
             telegram: { id: '123' },
+            telegramBotUsername: 'TestBot',
             hasMcpConnection: false,
-          },
+          }),
         })
       : route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
   );

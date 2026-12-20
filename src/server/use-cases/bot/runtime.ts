@@ -2,16 +2,22 @@ import { sendParts, type ReplyProgress } from '../messaging/reply-progress.js';
 import { DEFAULT_PUBLIC_URL, infoOrigin } from '../../../shared/config.js';
 import { timestamp } from '../../core/clock.js';
 import { hash, sameSecret } from '../../core/crypto.js';
-import type { Statistics } from './statistics-card.js';
 import { statisticsPng } from './statistics-renderer.js';
-import { Bot, InputFile, InlineKeyboard, type Api, type Context, type Filter } from 'grammy/web';
+import type { Context, Filter } from 'grammy/web';
 import type { BotFullInfo } from 'grammy/types';
-import { telegramReply } from './telegram-reply.js';
-import { telegramTyping } from './telegram-typing.js';
+import { replyParts } from './reply.js';
+import {
+  createTelegramClient,
+  type TelegramClient,
+  reply,
+  acknowledgeCallback,
+  clearReplyKeyboard,
+} from '../../integrations/telegram/client.js';
+import type { AudioSource } from '../../integrations/messenger.js';
 import type { Ai } from './ai-types.js';
 import type { TelegramRequest } from './introduction.js';
-import type { TelegramAudio } from './transcription.js';
-import { botText } from './language.js';
+import type { TelegramAudio } from '../../integrations/telegram/media.js';
+import { botText } from '../../i18n/bot.js';
 import {
   TELEGRAM_USER_ID,
   toActionableTelegramUpdate,
@@ -21,14 +27,7 @@ import { createXai, processScoringMessage, type ChartDelivery } from './scoring-
 import type { BotService } from './service.js';
 import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import { createTelegramAuthComposer, type TelegramAuthService } from './telegram-auth.js';
-import {
-  createBotInfo,
-  createTelegramClientOptions,
-  telegramErrorCode,
-  unwrapBotError,
-} from './telegram-client.js';
-
-const TELEGRAM_API_TIMEOUT_SECONDS = 35;
+import { createTelegramBot, unwrapBotError } from '../../integrations/telegram/api.js';
 
 export interface TelegramBotServices {
   registration?: {
@@ -43,13 +42,16 @@ export interface TelegramBotServices {
   ) => Promise<
     BotService & {
       voiceLanguageSet?: boolean;
-      transcribe?: (audio: TelegramAudio) => Promise<string | null>;
+      transcribe?: (
+        source: AudioSource<TelegramAudio>,
+        audio: TelegramAudio,
+      ) => Promise<string | null>;
       prepareTelegram?: (request: TelegramRequest) => Promise<string | null>;
     }
   >;
 }
 
-export interface TelegramRuntimeOptions {
+interface TelegramRuntimeOptions {
   deliveryId?: string;
   token: string;
   allowedIds: string[] | null;
@@ -76,33 +78,8 @@ function isAllowedPrivateUpdate(ctx: Context, allowedIds: string[] | null): bool
   return TELEGRAM_USER_ID.test(senderId) && (!allowedIds || allowedIds.includes(senderId));
 }
 
-async function sendStatistics(
-  api: Api,
-  chatId: number,
-  statistics: Statistics,
-  language: string,
-  caption: ReturnType<typeof telegramReply>[number],
-) {
-  const png = statisticsPng(statistics, language);
-  if (!png) {
-    return false;
-  }
-  try {
-    await api.sendPhoto(chatId, new InputFile(png, 'daymerit.png'), {
-      caption: caption.text,
-      caption_entities: caption.entities,
-    });
-    return true;
-  } catch (error) {
-    if (telegramErrorCode(error) !== 400) {
-      throw error;
-    }
-    return false;
-  }
-}
-
-function telegramDelivery(api: Api, chatId: number, options: TelegramRuntimeOptions) {
-  const typing = telegramTyping(options.token, chatId, options.fetcher);
+function telegramDelivery(client: TelegramClient, messageId: string) {
+  const typing = client.typing(messageId);
 
   async function send(
     text: string,
@@ -112,24 +89,21 @@ function telegramDelivery(api: Api, chatId: number, options: TelegramRuntimeOpti
     progress?: ReplyProgress,
     interim = false,
   ) {
-    const chunks = telegramReply(text, links, language, Boolean(chart));
+    const chunks = replyParts(text, links, language, Boolean(chart));
     if (!chunks.length) {
       throw Error('Empty Telegram reply.');
     }
     if (chart?.reflection) {
-      chunks.push(...telegramReply(chart.reflection, [], language));
+      chunks.push(...replyParts(chart.reflection, [], language));
     }
     await sendParts(chunks, progress, async (chunk, index) => {
-      const photo =
+      const png =
         chart && index === 0 && chunk.text.length <= 1024
-          ? await sendStatistics(api, chatId, chart.data, language, chunk)
-          : false;
+          ? statisticsPng(chart.data, language)
+          : null;
+      const photo = png && (await client.photo(png, chunk.text, chunk.entities));
       if (!photo) {
-        await api.sendMessage(chatId, chunk.text, {
-          entities: chunk.entities,
-          link_preview_options: { is_disabled: true },
-          disable_notification: interim || (Boolean(chart) && index > 0),
-        });
+        await client.text(chunk.text, chunk.entities, interim || (Boolean(chart) && index > 0));
       }
       if (interim || index + 1 < chunks.length) {
         typing.refresh();
@@ -158,16 +132,16 @@ async function agreementButton(token: string, sender: string, expires: number) {
 async function requestAgreement(
   ctx: Context,
   options: TelegramRuntimeOptions,
-  sender: string,
+  chatId: number,
   language: string,
 ) {
   const site = infoOrigin(options.publicUrl || DEFAULT_PUBLIC_URL, options.infoUrl);
   const links = ['/terms', '/privacy'].map((path) => new URL(path, site).href);
-  const data = await agreementButton(options.token, sender, timestamp() + 600);
-  await ctx.reply([botText(language, 'agreement'), ...links].join('\n\n'), {
-    reply_markup: new InlineKeyboard().text(botText(language, 'acceptTerms'), data),
-    link_preview_options: { is_disabled: true },
-  });
+  const data = await agreementButton(options.token, String(chatId), timestamp() + 600);
+  const client = createTelegramClient(ctx.api, chatId, options.token, options.fetcher);
+  await client.buttons([botText(language, 'agreement'), ...links].join('\n\n'), [
+    { title: botText(language, 'acceptTerms'), id: data },
+  ]);
 }
 
 async function handleMessage(
@@ -181,7 +155,8 @@ async function handleMessage(
   const command = ctx.message.text ?? '';
   // Resolve and bind the authenticated account once outside the model/tool layer.
   const accountService = await services.account(senderId, language);
-  const delivery = telegramDelivery(ctx.api, ctx.chat.id, options);
+  const client = createTelegramClient(ctx.api, ctx.chat.id, options.token, options.fetcher);
+  const delivery = telegramDelivery(client, String(ctx.message.message_id));
   try {
     const turnId = `telegram-${options.deliveryId ?? ctx.update.update_id}`;
     const audio = ctx.message.voice ?? ctx.message.audio;
@@ -191,7 +166,7 @@ async function handleMessage(
       text: audio
         ? async () => {
             delivery.telegram.start();
-            const spoken = await accountService.transcribe?.(audio);
+            const spoken = await accountService.transcribe?.(client, audio);
             if (!spoken) {
               return null;
             }
@@ -200,9 +175,7 @@ async function handleMessage(
           }
         : command,
       startTyping: delivery.telegram.start,
-      reply: async (message, entities = []) => {
-        await ctx.reply(message, { entities, link_preview_options: { is_disabled: true } });
-      },
+      reply: (body, entities) => client.text(body, entities),
     };
     const text = accountService.prepareTelegram
       ? await accountService.prepareTelegram(request)
@@ -234,14 +207,7 @@ async function handleMessage(
 export function createTelegramRuntime(options: TelegramRuntimeOptions) {
   const ai = options.ai ?? createXai({ key: '' });
   const { services } = options;
-  const client = createTelegramClientOptions({
-    timeoutSeconds: TELEGRAM_API_TIMEOUT_SECONDS,
-    ...(options.fetcher ? { fetcher: options.fetcher } : {}),
-  });
-  const bot = new Bot(options.token, {
-    botInfo: options.botInfo ?? createBotInfo(options.token, options.botUsername),
-    client,
-  });
+  const bot = createTelegramBot(options);
 
   const privateBot = bot.filter((ctx) => isAllowedPrivateUpdate(ctx, options.allowedIds));
   // Authentication must run before account resolution so sign-in or linking never registers an account before consent.
@@ -252,17 +218,17 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
     const language = ctx.from.language_code ?? 'en';
     const expires = Number(ctx.match[1]);
     const expected = await agreementButton(options.token, sender, expires);
-    await ctx.answerCallbackQuery().catch(() => undefined);
+    await acknowledgeCallback(ctx);
     if (!registration || !sameSecret(ctx.callbackQuery.data, expected)) {
       return;
     }
     if (expires <= timestamp()) {
-      await requestAgreement(ctx, options, sender, language);
+      await requestAgreement(ctx, options, ctx.from.id, language);
       return;
     }
     await registration.accept(sender, language);
-    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => undefined);
-    await ctx.reply(botText(language, 'activityHelp'));
+    await clearReplyKeyboard(ctx);
+    await reply(ctx, botText(language, 'activityHelp'));
   });
   privateBot.on(['message:text', 'message:voice', 'message:audio'], async (ctx) => {
     const command = ctx.message.text ?? '';
@@ -271,17 +237,17 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
     const language = sender.language_code ?? 'en';
     const needsAgreement = await services.registration?.required(senderId);
     if (needsAgreement) {
-      await requestAgreement(ctx, options, senderId, language);
+      await requestAgreement(ctx, options, ctx.chat.id, language);
       return;
     }
     if (/^\/start(?:@\w+)?(?:\s|$)/.test(command)) {
-      await ctx.reply(`${botText(language, 'activityHelp')}\n\n${linkCopy(language).hint}`);
+      await reply(ctx, `${botText(language, 'activityHelp')}\n\n${linkCopy(language).hint}`);
       return;
     }
     // A first message can race acceptance or be redelivered after a failed prompt.
     // Once admitted as a control, never replay its text as a scoring request.
     if (services.registration?.controlOnly) {
-      await ctx.reply(botText(language, 'activityHelp'));
+      await reply(ctx, botText(language, 'activityHelp'));
       return;
     }
     await handleMessage(ctx, options, ai);
@@ -299,5 +265,5 @@ export function createTelegramRuntime(options: TelegramRuntimeOptions) {
     }
   }
 
-  return { handle, api: bot.api };
+  return { handle };
 }

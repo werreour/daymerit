@@ -19,13 +19,13 @@ import {
 import { SCORING_LIFETIME, type PendingScoring } from '../../models/scoring-work.js';
 import { claimDeliveryLease } from '../../models/deliveries.js';
 import { accountButton, accountReply, sendCommand } from '../../use-cases/bot/account-commands.js';
-import { botText } from '../../use-cases/bot/language.js';
+import { botText } from '../../i18n/bot.js';
 import {
   DiscordClient,
   discordMessage,
   type DiscordMessage,
-} from '../../use-cases/bot/discord-client.js';
-import { discordCopy } from '../../use-cases/bot/discord-copy.js';
+} from '../../integrations/discord/client.js';
+import { discordCopy } from '../../i18n/catalogs.js';
 import { admitBotUpdateRateLimit } from '../../use-cases/messaging/intake.js';
 import { execute, receiveDirect } from './direct.js';
 

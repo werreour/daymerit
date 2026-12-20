@@ -3,7 +3,7 @@ import { localeForLanguage, normalizeLanguageOrName } from '../../../shared/i18n
 import { confirmedChanges } from './ai-types.js';
 import { claimsMatchReceipts, type Receipts } from './write-receipts.js';
 import type { ModelResponse } from './ai-types.js';
-import { recapCount } from './language.js';
+import { recapCount } from '../../i18n/bot.js';
 import { parseJsonObject } from './state-budget.js';
 import { periodLabel, type Statistics } from './statistics-card.js';
 import { toStrictJsonSchema } from './tool-definitions.js';

@@ -1,3 +1,4 @@
+import { SUPPORTED_LANGUAGES } from '../../shared/i18n/languages.js';
 import { calendarFormatSchema } from '../../shared/calendar-format.js';
 import { z } from 'zod';
 import { failCode, fail } from '../../shared/errors.js';
@@ -5,13 +6,13 @@ import { parse } from '../../shared/schemas.js';
 import { timeZoneSchema } from '../../shared/time-zone.js';
 import { THEMES } from '../../shared/theme.js';
 import { pointTargetSchema } from '../../shared/targets.js';
-import { languages, profileForUser, updateUserPreferences } from '../models/users.js';
+import { profileForUser, updateUserPreferences } from '../models/users.js';
 import { json, readBody } from './responses.js';
 import type { Env, User } from '../core/types.js';
 
 const profileChange = z.strictObject({
-  language: z.enum(languages).optional(),
-  voiceLanguage: z.enum(languages).nullable().optional(),
+  language: z.enum(SUPPORTED_LANGUAGES).optional(),
+  voiceLanguage: z.enum(SUPPORTED_LANGUAGES).nullable().optional(),
   theme: z.enum(THEMES).optional(),
   timeZone: timeZoneSchema.optional(),
   calendarFormat: calendarFormatSchema.optional(),

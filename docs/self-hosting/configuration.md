@@ -103,7 +103,7 @@ Preview uses separate Worker, D1, queue, email, Telegram and AI settings. Missin
 
 Sign in to the production app as the owner and open `/api/profile` on that origin. Copy only the top-level `id` into the GitHub production environment secret `STATS_ACCOUNT_ID`. This is the Daymerit `users.id`, in the form `acct_<uuid>`. Deploy to enable the counters and report. Removing the secret and redeploying the dashboard causes the Worker to return `404` for the whole dashboard, including the sign-in page, static assets and API. Update the secret if the owner's account ID changes.
 
-Open the dashboard root on `STATS_URL`. Sign in separately with verified email and password or the owner's linked Telegram account. The app and bots have no service-report endpoints or commands. The service flag grants no access.
+Open the dashboard root on `STATS_URL`. Sign in separately with verified email and password or the owner's linked Telegram account. Keep at least one of these methods on the owner account. WhatsApp and Discord can still open the calendar, but neither can open the dashboard. The app and bots have no service-report endpoints or commands. The service flag grants no access.
 
 An operator can set `users.service` to `1` to count an account separately and exclude it from usage and AI rankings. The default is `0`. Accounts without an email or a linked messenger identity are omitted entirely. See [storage and schema](../architecture/storage-and-schema.md).
 

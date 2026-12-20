@@ -1,13 +1,12 @@
-import { sendParts, type ReplyProgress } from '../messaging/reply-progress.js';
 import type { MessageEntity } from 'grammy/types';
 import { z } from 'zod';
-import { splitText } from '../messaging/split-text.js';
-import { typingIndicator } from '../messaging/typing.js';
+import type { DirectClient } from '../messenger.js';
+import { downloadAudio } from './media.js';
+import { splitText } from '../split-text.js';
+import { typingIndicator } from '../typing.js';
 import type { DiscordConfig } from '../../core/messenger.js';
 import { discordId } from '../../../shared/discord-auth.js';
-import { telegramReply } from './telegram-reply.js';
-import { statisticsPng } from './statistics-renderer.js';
-import type { ChartDelivery } from './scoring-agent.js';
+import { discardBody, providerRequest } from '../http.js';
 
 const base = z.object({
   discord: z.literal(true),
@@ -62,14 +61,17 @@ function format(text: string, entities: MessageEntity[]) {
   return result + literal(text.slice(start));
 }
 
-function parts(body: string, links: string[], language: string) {
-  return telegramReply(body, links, language).flatMap(({ text, entities }) =>
-    splitText(format(text, entities), 2000),
-  );
-}
-
 const discordApi = 'https://discord.com/api/v10';
-export class DiscordClient {
+export class DiscordClient implements DirectClient {
+  readonly textLimit = 2000;
+  readonly captionLimit = 2000;
+  downloadAudio(id: string) {
+    return downloadAudio(id, this.fetcher, this.renew);
+  }
+  async photo(png: Uint8Array, caption: string) {
+    await this.send({ content: caption }, png);
+    return true;
+  }
   readonly format = format;
   constructor(
     private readonly config: Pick<DiscordConfig, 'token' | 'appId'>,
@@ -90,9 +92,8 @@ export class DiscordClient {
     const path = interactionToken
       ? `webhooks/${config.appId}/${encodeURIComponent(interactionToken)}/messages/@original`
       : `channels/${channel}/messages`;
-    const response = await fetcher(`${discordApi}/${path}`, {
+    const response = await providerRequest(fetcher, `${discordApi}/${path}`, {
       method: interactionToken ? 'PATCH' : 'POST',
-      redirect: 'manual',
       signal: AbortSignal.timeout(15000),
       headers: {
         ...(!interactionToken ? { Authorization: `Bot ${config.token}` } : {}),
@@ -100,13 +101,13 @@ export class DiscordClient {
       },
       body: png ? form : json,
     });
-    await response.body?.cancel();
+    await discardBody(response);
     if (!response.ok) {
       throw new DiscordError(response.status);
     }
   }
   async text(body: string) {
-    for (const content of splitText(body, 2000)) {
+    for (const content of splitText(body, this.textLimit)) {
       await this.send({ content });
     }
   }
@@ -129,34 +130,12 @@ export class DiscordClient {
   typing(_id: string) {
     const { fetcher, config, channel } = this;
     return typingIndicator(8000, async (signal) => {
-      const result = await fetcher(`${discordApi}/channels/${channel}/typing`, {
+      const result = await providerRequest(fetcher, `${discordApi}/channels/${channel}/typing`, {
         method: 'POST',
-        redirect: 'manual',
         headers: { Authorization: `Bot ${config.token}` },
         signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
       });
-      await result.body?.cancel();
-    });
-  }
-  async reply(
-    body: string,
-    links: string[],
-    language: string,
-    chart?: ChartDelivery,
-    progress?: ReplyProgress,
-  ) {
-    const chunks = parts(body, links, language);
-    if (chart && !chunks.length) {
-      chunks.push('');
-    }
-    if (chart?.reflection) {
-      chunks.push(...parts(chart.reflection, [], language));
-    }
-    await sendParts(chunks, progress, async (content, index) => {
-      const png = chart && index === 0 ? statisticsPng(chart.data, language) : null;
-      if (png || content) {
-        await this.send({ content }, png ?? undefined);
-      }
+      await discardBody(result);
     });
   }
 }

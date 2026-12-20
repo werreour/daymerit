@@ -1,7 +1,8 @@
+import { normalizeLanguage } from '../../src/shared/i18n/languages.js';
 import type { Env, User } from '../../src/server/core/types.js';
 import { database } from '../../src/server/models/orm/client.js';
 import { users, userRubrics } from '../../src/server/models/orm/schema.js';
-import { emptyGuide, findUser, languageCode } from '../../src/server/models/users.js';
+import { emptyGuide, findUser } from '../../src/server/models/users.js';
 
 export async function ensureUser(env: Env, userId: string, language = 'en'): Promise<User> {
   const existing = await findUser(env, userId);
@@ -12,7 +13,7 @@ export async function ensureUser(env: Env, userId: string, language = 'en'): Pro
   await db.batch([
     db
       .insert(users)
-      .values({ id: userId, language: languageCode(language) })
+      .values({ id: userId, language: normalizeLanguage(language) })
       .onConflictDoNothing({ target: users.id }),
     db
       .insert(userRubrics)

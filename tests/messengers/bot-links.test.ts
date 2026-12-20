@@ -12,6 +12,7 @@ import {
   inspectTelegramAuth,
 } from '../../src/server/use-cases/auth/telegram-approval.js';
 import { acceptBotRegistration } from '../../src/server/models/users.js';
+import { linkedMessenger } from '../../src/server/http/auth/reauth.js';
 import { createHarness } from '../auth-harness.js';
 const sender = '11004';
 function button(reply: CommandReply, index = 0) {
@@ -198,7 +199,10 @@ test('a stale preview identity cannot leave the user locked out', async ({ onTes
     .run(q.chat.id, await discordSender(app, '987654321012345678'));
   const choice = await q.ask('/unlink');
   assert.match(choice.text, /Disconnect/);
+  const session = { auth_method: 'discord' } as const;
+  assert.equal((await linkedMessenger(q.env, q.chat, session))?.channel, 'discord');
   q.env.DISCORD_ADMIN_USER_ID = '123456789098765432';
+  assert.equal((await linkedMessenger(q.env, q.chat, session))?.channel, 'telegram');
   assert.match((await q.ask(button(choice))).text, /expired/);
   assert.match((await q.ask('/unlink')).text, /verified email/);
   assert.equal(q.owner(), q.chat.id);

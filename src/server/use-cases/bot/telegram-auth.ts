@@ -1,22 +1,22 @@
+import {
+  reply,
+  acknowledgeCallback,
+  clearReplyKeyboard,
+} from '../../integrations/telegram/client.js';
 import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import {
   accountButton,
   accountCommand,
-  formatBrowserDetails,
+  formatAuthPrompt,
   type CommandReply,
 } from './account-commands.js';
 import { HttpError } from '../../../shared/errors.js';
-import { Composer, InlineKeyboard, type Context } from 'grammy/web';
+import { Composer, type Context } from 'grammy/web';
 import type {
   TelegramAuthDecisionResult,
   TelegramAuthInspectResult,
 } from '../auth/telegram-approval.js';
-import {
-  botText,
-  telegramLinkConsent,
-  telegramAuthCopy,
-  telegramAuthErrorText,
-} from './language.js';
+import { botText, telegramAuthCopy, telegramAuthErrorText } from '../../i18n/bot.js';
 
 export interface TelegramAuthService {
   account?: (sender: string, command: string, language: string) => Promise<CommandReply>;
@@ -36,17 +36,6 @@ function isClientAuthError(error: unknown): error is HttpError {
   return error instanceof HttpError && error.status >= 400 && error.status < 500;
 }
 
-export function formatAuthPrompt(result: TelegramAuthInspectResult, language: string): string {
-  const info = result.metadata;
-  const linking = result.purpose === 'link';
-  const copy = telegramAuthCopy(language, result.purpose);
-  const consent =
-    linking && info.targetEmail ? `\n\n${telegramLinkConsent(language, info.targetEmail)}` : '';
-  const details = formatBrowserDetails(info, language);
-  const destination = info.dashboard ? `Daymerit · ${info.dashboard}\n` : '';
-  return `${destination}${copy.title}${consent}\n\n${details}\n\n${copy.warning}`;
-}
-
 async function replyForAuthChallenge(
   ctx: Context,
   auth: TelegramAuthService,
@@ -61,73 +50,53 @@ async function replyForAuthChallenge(
     if (!isClientAuthError(error)) {
       throw error;
     }
-    await ctx.reply(telegramAuthErrorText(error, initialLanguage));
+    await reply(ctx, telegramAuthErrorText(error, initialLanguage));
     return;
   }
   const language = result.metadata.uiLanguage || initialLanguage;
   const copy = telegramAuthCopy(language, result.purpose);
   if (result.status !== 'pending') {
-    await ctx.reply(result.status === 'approved' ? copy.alreadyApproved : copy.alreadyDeclined);
+    await reply(ctx, result.status === 'approved' ? copy.alreadyApproved : copy.alreadyDeclined);
     return;
   }
   if (result.choice) {
-    await ctx.reply(linkCopy(language)[result.choice]);
+    await reply(ctx, linkCopy(language)[result.choice]);
     return;
   }
-  const keyboard = new InlineKeyboard()
-    .text(copy.approveButton, `auth:approve:${challenge}`)
-    .text(copy.declineButton, `auth:deny:${challenge}`);
-  await ctx.reply(formatAuthPrompt(result, language), { reply_markup: keyboard });
-}
-
-async function acknowledgeCallback(ctx: Context, text: string): Promise<void> {
-  try {
-    await ctx.answerCallbackQuery({ text, show_alert: true });
-  } catch {
-    /* Callback acknowledgement is best-effort once the decision is persisted or handled. */
-  }
-}
-
-async function clearReplyKeyboard(ctx: Context, chatId: number, messageId: number): Promise<void> {
-  if (messageId <= 0) {
-    return;
-  }
-  try {
-    await ctx.api.editMessageReplyMarkup(chatId, messageId, {
-      reply_markup: new InlineKeyboard([]),
-    });
-  } catch {
-    /* Keyboard removal is best-effort once the decision is persisted and acknowledged. */
-  }
+  await reply(ctx, formatAuthPrompt(result, language), [
+    { title: copy.approveButton, id: `auth:approve:${challenge}` },
+    { title: copy.declineButton, id: `auth:deny:${challenge}` },
+  ]);
 }
 
 export function createTelegramAuthComposer(auth: TelegramAuthService): Composer<Context> {
   const composer = new Composer<Context>();
 
-  const reply = async (ctx: Context, sender: string, command: string, language: string) => {
+  const replyToCommand = async (
+    ctx: Context,
+    sender: string,
+    command: string,
+    language: string,
+  ) => {
     const result = await auth.account?.(sender, command, language);
     if (!result) {
       return;
     }
-    const keyboard = new InlineKeyboard();
-    for (const button of result.buttons ?? []) {
-      keyboard.text(button.title, button.id);
-    }
-    await ctx.reply(result.text, result.buttons ? { reply_markup: keyboard } : {});
+    await reply(ctx, result.text, result.buttons);
   };
   composer
     .on('message:text')
     .hears(accountCommand, (ctx) =>
-      reply(ctx, String(ctx.from.id), ctx.message.text, ctx.from.language_code ?? 'en'),
+      replyToCommand(ctx, String(ctx.from.id), ctx.message.text, ctx.from.language_code ?? 'en'),
     );
   composer.callbackQuery(accountButton, async (ctx) => {
     const { message, from, data } = ctx.callbackQuery;
     if (!message) {
       return;
     }
-    await ctx.answerCallbackQuery().catch(() => undefined);
-    await reply(ctx, String(from.id), data, from.language_code ?? 'en');
-    await clearReplyKeyboard(ctx, message.chat.id, message.message_id);
+    await acknowledgeCallback(ctx);
+    await replyToCommand(ctx, String(from.id), data, from.language_code ?? 'en');
+    await clearReplyKeyboard(ctx);
   });
 
   composer.callbackQuery(CALLBACK_PATTERN, async (ctx) => {
@@ -151,7 +120,7 @@ export function createTelegramAuthComposer(auth: TelegramAuthService): Composer<
       text = telegramAuthErrorText(error, language);
     }
     await acknowledgeCallback(ctx, text);
-    await clearReplyKeyboard(ctx, message.chat.id, message.message_id);
+    await clearReplyKeyboard(ctx);
   });
 
   composer.on('message:text').hears(START_AUTH_COMMAND, async (ctx) => {
@@ -159,7 +128,7 @@ export function createTelegramAuthComposer(auth: TelegramAuthService): Composer<
     const initialLanguage = sender.language_code ?? 'en';
     const match = ctx.message.text.match(START_AUTH_PATTERN);
     if (!match) {
-      await ctx.reply(botText(initialLanguage, 'activityHelp'));
+      await reply(ctx, botText(initialLanguage, 'activityHelp'));
       return;
     }
     await replyForAuthChallenge(ctx, auth, String(sender.id), initialLanguage, match[1] ?? '');

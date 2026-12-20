@@ -1,3 +1,5 @@
+import { hasOtherLogin } from '../../models/other-login.js';
+import { normalizeLanguage } from '../../../shared/i18n/languages.js';
 import { confirmAccountDeletion } from '../../use-cases/auth/mail.js';
 import { messengerRequest } from './messenger-request.js';
 import {
@@ -13,15 +15,14 @@ import { hash } from '../../core/crypto.js';
 import type { Env, Session, User } from '../../core/types.js';
 import {
   deleteAccountEmail,
-  deleteTelegramLink,
+  deleteMessengerLink,
   findTelegramIdForUser,
   hasAccountEmail,
-  hasVerifiedEmail,
 } from '../../models/linking.js';
 import { PENDING_MS } from '../../models/sessions.js';
 import { findLinkSessionStatus, insertPendingLinkSession } from '../../models/auth-requests.js';
 import { pendingEmailChange, refundApprovedAttempt } from '../../models/identity-approvals.js';
-import { deleteAccount, languageCode, profileForUser, profileEmail } from '../../models/users.js';
+import { deleteAccount, profileForUser, profileEmail } from '../../models/users.js';
 import { emailValue, findAccountEmailByUserId } from '../../use-cases/auth/email-challenges.js';
 import { enforceEmailAttachLimits } from '../middlewares/rate-limit.js';
 import { sessionHeaders } from '../middlewares/session.js';
@@ -50,7 +51,7 @@ export async function startEmailAttachment(
   await queueMail(env, {
     kind: 'attach',
     email,
-    language: languageCode(input.language),
+    language: normalizeLanguage(input.language),
     user_id: user.id,
   });
   return json({ status: 'check_email' }, 202);
@@ -117,20 +118,21 @@ export async function disconnectTelegram(
   session: Session,
   channel: Messenger = 'telegram',
 ): Promise<Response> {
-  const missingEmail = {
+  // Keep the existing per-channel error codes for cached clients.
+  const missingFallback = {
     telegram: 'EMAIL_REQUIRED',
     discord: 'DISCORD_EMAIL_REQUIRED',
     whatsapp: 'WHATSAPP_EMAIL_REQUIRED',
   } as const;
-  const verified = await hasVerifiedEmail(env, user.id);
-  if (!verified) {
-    failCode(missingEmail[channel]);
+  const fallback = await hasOtherLogin(env, user.id, channel);
+  if (!fallback) {
+    failCode(missingFallback[channel]);
   }
   const challenge = request.headers.get('Daymerit-Approval');
   if (!challenge) {
     return beginUnlinkProof(request, env, user, session, channel);
   }
-  const unlinked = await deleteTelegramLink(
+  const unlinked = await deleteMessengerLink(
     env,
     user.id,
     session.cookie_hash,
@@ -138,9 +140,9 @@ export async function disconnectTelegram(
     channel,
   );
   if (!unlinked) {
-    const stillVerified = await hasVerifiedEmail(env, user.id);
-    if (!stillVerified) {
-      failCode(missingEmail[channel], 409);
+    const stillHasFallback = await hasOtherLogin(env, user.id, channel);
+    if (!stillHasFallback) {
+      failCode(missingFallback[channel], 409);
     }
     failCode('APPROVAL_EXPIRED', 410);
   }
@@ -176,11 +178,11 @@ export async function removeEmail(
       noticeId,
       challenge: approval.challenge,
     },
-    channel,
+    fallback,
   );
   if (!removed) {
     const linked = await findTelegramIdForUser(env, user.id, channel);
-    if (!linked) {
+    if (linked !== fallback.identity) {
       failCode('TELEGRAM_MISSING', 409);
     }
     failCode('APPROVAL_EXPIRED', 410);
@@ -234,7 +236,7 @@ export async function startEmailChange(
     userId: user.id,
     email,
     source: current.email,
-    language: languageCode(input.language ?? user.language),
+    language: normalizeLanguage(input.language ?? user.language),
   });
   return json({ status: 'check_email' }, 202);
 }

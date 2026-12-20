@@ -53,8 +53,11 @@ Daymerit enforces directional module boundaries and forbids runtime import cycle
 
 Inside `src/server/`, additional server-internal rules are enforced statically:
 
-- `core/` cannot depend on `models/`, `use-cases/`, or `http/`.
-- `models/` cannot depend on `use-cases/` or `http/`.
+- `core/` cannot depend on `models/`, `integrations/`, `use-cases/`, or `http/`.
+- `models/` cannot depend on `integrations/`, `use-cases/` or `http/`.
+- `integrations/` can use its own modules, `core/` and shared code. Each provider client owns URLs, payloads, response validation, timeouts and provider errors. Telegram uses grammY plus a bounded download for audio. Discord and WhatsApp share the direct reply flow. The application owns delivery order, retry decisions, usage accounting and transcript selection.
+- Application code calls clients for external HTTP requests. The dashboard keeps its Cloudflare GraphQL client in `src/stats/server/cloudflare.ts` and shares HTTP helpers with the app. Worker bindings and internal routing stay in their respective handlers.
+- `i18n/` depends only on its own modules and shared code. Backend messages live in `src/server/i18n/locales/<language>.json` under bot, email, identity, Discord, introduction and unit sections. Copy also used by the browser stays in `src/shared/i18n/`.
 - `use-cases/` cannot depend on `http/`.
 - Direct `env.DB.prepare()` statements belong in `models/`. The architecture check flags these calls elsewhere on the server. Application operations may still submit atomic batches built by the models.
 - `http/` cannot import `models/orm/` directly (HTTP handlers go through models and use cases).

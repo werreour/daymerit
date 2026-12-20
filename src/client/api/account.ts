@@ -55,6 +55,26 @@ const telegramLinkStatusSchema = z.object({
 });
 
 export type Profile = z.infer<typeof profileSchema>;
+
+const messengers = ['telegram', 'whatsapp', 'discord'] as const;
+export type Messenger = (typeof messengers)[number];
+
+export function isLinked(profile: Profile, channel: Messenger) {
+  return channel === 'telegram' ? Boolean(profile.telegram) : Boolean(profile[channel]?.linked);
+}
+
+export function hasMultipleSignIns(profile: Profile) {
+  return signInMessengers(profile).length + Number(profile.emailVerified) >= 2;
+}
+
+export function signInMessengers(profile: Profile) {
+  return messengers.filter(
+    (channel) =>
+      isLinked(profile, channel) &&
+      (channel === 'telegram' ? profile.telegramBotUsername : profile[channel]?.implemented),
+  );
+}
+
 export type TelegramLinkStart = z.infer<typeof telegramLinkStartSchema>;
 export type TelegramLinkStatus = z.infer<typeof telegramLinkStatusSchema>;
 
@@ -157,7 +177,7 @@ export function deleteAccount(params: {
 }
 
 export function startTelegramLink(params: {
-  channel?: 'telegram' | 'whatsapp' | 'discord';
+  channel?: Messenger;
   expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<TelegramLinkStart> {
@@ -173,7 +193,7 @@ export function startTelegramLink(params: {
 // Empty-account adoption legitimately migrates the session to the adopted account;
 // the server binds this read to both the authenticated session and the challenge token.
 export function getTelegramLinkStatus(params: {
-  channel?: 'telegram' | 'whatsapp' | 'discord';
+  channel?: Messenger;
   challenge: string;
   signal?: AbortSignal | undefined;
 }): Promise<TelegramLinkStatus> {
@@ -187,7 +207,7 @@ export function getTelegramLinkStatus(params: {
 }
 
 export function disconnectTelegram(params: {
-  channel?: 'telegram' | 'whatsapp' | 'discord';
+  channel?: Messenger;
   expectedAccount: string;
   signal?: AbortSignal | undefined;
 }): Promise<Profile> {

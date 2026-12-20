@@ -6,7 +6,7 @@ import bootstrapCopy from '../../src/shared/i18n/bootstrap.json' with { type: 'j
 import { SUPPORTED_LANGUAGES, type LanguageCode } from '../../src/shared/i18n/languages.js';
 import { pointSummary } from '../../src/client/calendar/model.js';
 import { catalogs, createClientI18n, setLanguage, t } from '../../src/client/i18n/register.js';
-import { emailCopy } from '../../src/server/use-cases/auth/email-copy.js';
+import { emailCopy } from '../../src/server/i18n/email.js';
 import {
   decideTelegramAuth,
   inspectTelegramAuth,
@@ -19,7 +19,7 @@ import {
   telegramAuthErrorText,
   telegramLinkConsent,
   telegramLinkTitle,
-} from '../../src/server/use-cases/bot/language.js';
+} from '../../src/server/i18n/bot.js';
 import { createTelegramRuntime } from '../../src/server/use-cases/bot/runtime.js';
 import { fixture } from '../support.js';
 

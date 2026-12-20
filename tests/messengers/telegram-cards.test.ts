@@ -1,3 +1,4 @@
+import { sendDirectReply } from '../../src/server/use-cases/bot/direct-reply.js';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -5,14 +6,14 @@ import { SUPPORTED_LANGUAGES } from '../../src/shared/i18n/languages.js';
 import { beforeAll, test, vi } from 'vitest';
 import { createTestBotService, createTestTelegramServices, fixture } from '../support.js';
 import { processScoringMessage } from '../../src/server/use-cases/bot/scoring-agent.js';
-import { DiscordClient } from '../../src/server/use-cases/bot/discord-client.js';
-import { WhatsAppClient } from '../../src/server/use-cases/bot/whatsapp-client.js';
+import { DiscordClient } from '../../src/server/integrations/discord/client.js';
+import { WhatsAppClient } from '../../src/server/integrations/whatsapp/client.js';
 import { periodStats } from '../../src/server/use-cases/bot/period-stats.js';
 import { createTelegramRuntime } from '../../src/server/use-cases/bot/runtime.js';
 import { statisticsSvg } from '../../src/server/use-cases/bot/statistics-card.js';
 import { statisticsPng } from '../../src/server/use-cases/bot/statistics-renderer.js';
 import { unpackRecap } from '../../src/server/use-cases/bot/statistics-reply.js';
-import { telegramReply } from '../../src/server/use-cases/bot/telegram-reply.js';
+import { replyParts } from '../../src/server/use-cases/bot/reply.js';
 import { outputText } from '../../src/server/use-cases/bot/xai.js';
 import { runTool } from '../../src/server/use-cases/bot/tool-execution.js';
 
@@ -513,7 +514,7 @@ test('caption dates, totals and daily scores come from the same receipt as the c
     weekStats,
     'ru',
   );
-  const [photo] = telegramReply(outputText(week), [], 'ru', true);
+  const [photo] = replyParts(outputText(week), [], 'ru', true);
   assert.ok(photo);
   assert.equal(
     photo.text.replace('2026\u202fг.', '2026 г.'),
@@ -1042,13 +1043,13 @@ test('Discord delivers a PNG with a caption and separate reflection without ping
       checkpoints.push(n);
     },
   };
-  await client.reply('**Weekly** @everyone', [], 'en', chart, progress);
+  await sendDirectReply(client, '**Weekly** @everyone', [], 'en', chart, progress);
   assert.equal(delivered.length, 2);
   assert.match(delivered[0] ?? '', /\*\*Weekly\*\*/);
   assert.ok(delivered[0]?.includes('"allowed_mentions":{"parse":[]}'));
   assert.ok(delivered[1]?.includes('Reflection'));
   assert.deepEqual(checkpoints, [1]);
-  await client.reply('Summary', [], 'en', chart, { ...progress, sentParts: 1 });
+  await sendDirectReply(client, 'Summary', [], 'en', chart, { ...progress, sentParts: 1 });
   assert.equal(delivered.length, 3);
   assert.equal(delivered[2], delivered[1]);
 });
@@ -1063,13 +1064,8 @@ test('WhatsApp delivers a captionless chart before the separate reflection', asy
   const delivered: string[] = [];
   const client = new WhatsAppClient(
     {
-      phone: '15550000000',
       phoneId: '23',
-      businessId: '24',
       token: 'test',
-      secret: 'test',
-      verify: 'test',
-      key: 'test',
     },
     '15550000001',
     async (_url, init) => {
@@ -1084,7 +1080,8 @@ test('WhatsApp delivers a captionless chart before the separate reflection', asy
     async () => {},
   );
   const checkpoint = vi.fn(async () => {});
-  await client.reply(
+  await sendDirectReply(
+    client,
     '',
     [],
     'en',
@@ -1268,10 +1265,7 @@ test('a monthly recap keeps every section and the separate reflection across mes
   assert.ok(typeof reflection === 'string');
   const chart = { data, reflection };
   const expected = [...sections.flatMap(({ topic, items }) => [topic, ...items]), ...paragraphs];
-  const telegram = [
-    ...telegramReply(caption, [], 'en', true),
-    ...telegramReply(reflection, [], 'en'),
-  ];
+  const telegram = [...replyParts(caption, [], 'en', true), ...replyParts(reflection, [], 'en')];
   const messages: string[] = [];
   const provider: typeof fetch = async (_url, init) => {
     if (init?.body instanceof FormData) {
@@ -1293,13 +1287,8 @@ test('a monthly recap keeps every section and the separate reflection across mes
   );
   const whatsapp = new WhatsAppClient(
     {
-      phone: '15550000000',
       phoneId: '23',
-      businessId: '24',
       token: 'test',
-      secret: 'test',
-      verify: 'test',
-      key: 'test',
     },
     '15550000001',
     provider,
@@ -1307,7 +1296,7 @@ test('a monthly recap keeps every section and the separate reflection across mes
   );
   const outputs = [telegram.map(({ text }) => text)];
   for (const client of [discord, whatsapp]) {
-    await client.reply(caption, [], 'en', chart);
+    await sendDirectReply(client, caption, [], 'en', chart);
     outputs.push(messages.splice(0));
   }
   for (const chunks of outputs) {

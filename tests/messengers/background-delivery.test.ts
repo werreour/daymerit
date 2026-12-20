@@ -10,7 +10,7 @@ import { recoverScoring } from '../../src/server/models/scoring-work.js';
 import { pruneBotHistory } from '../../src/server/models/retention.js';
 import { ensureUser } from '../helpers/accounts.js';
 import { deleteAccount, acceptBotRegistration } from '../../src/server/models/users.js';
-import { transcribeTelegramAudio } from '../../src/server/use-cases/bot/transcription.js';
+import { recognizeTelegram } from '../helpers/voice.js';
 import { BotStore } from '../../src/server/models/bot.js';
 import { fixture, returningTelegramUser } from '../support.js';
 
@@ -337,8 +337,7 @@ test('one router call selects a verbatim transcript before adding the caption or
 
 test('matching transcriptions still reach the router together after one file download', async () => {
   let calls = 0;
-  const text = await transcribeTelegramAudio(
-    'mock',
+  const text = await recognizeTelegram(
     'test-token',
     sampleVoice,
     async (input) => {
@@ -401,8 +400,7 @@ test('both speech requests start together and an empty candidate leaves the othe
   const languages: FormDataEntryValue[] = [];
   let comparisons = 0;
   let responses = 0;
-  const result = await transcribeTelegramAudio(
-    'mock',
+  const result = await recognizeTelegram(
     'test-token',
     sampleVoice,
     async (input, init) => {
@@ -454,8 +452,7 @@ test.each([
     const text = 'Walked five miles.';
     const choice = failed === 'preferred' ? 'automatic' : 'preferred';
     const select = vi.fn(async () => choice);
-    const result = await transcribeTelegramAudio(
-      'mock',
+    const result = await recognizeTelegram(
       'test-token',
       sampleVoice,
       async (input, init) => {
@@ -530,8 +527,7 @@ test.each([
   [429, 400],
 ])('mixed speech errors (%i, %i) preserve delivery retries', async (automatic, preferred) => {
   await assert.rejects(
-    transcribeTelegramAudio(
-      'mock',
+    recognizeTelegram(
       'test-token',
       sampleVoice,
       async (input, init) => {
@@ -606,8 +602,7 @@ test('audio downloads reject redirects and excessive bytes even without a Telegr
     new Response(new Uint8Array(6 * 1024 * 1024 + 1)),
   ]) {
     const redirects: (RequestRedirect | undefined)[] = [];
-    const result = await transcribeTelegramAudio(
-      'mock',
+    const result = await recognizeTelegram(
       'test-token',
       sampleVoice,
       async (_, init) => {
@@ -1424,8 +1419,7 @@ test('midnight applies only to a known local date when confirming a recent reque
 
 test('retryable audio failures never include the Telegram URL in their cause', async () => {
   await assert.rejects(
-    transcribeTelegramAudio(
-      'mock',
+    recognizeTelegram(
       'secret-token',
       sampleVoice,
       async (url) => {

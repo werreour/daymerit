@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test, vi } from 'vitest';
-import { botText } from '../../src/server/use-cases/bot/language.js';
+import { botText } from '../../src/server/i18n/bot.js';
 import { channels, isReply, modelReply, queued } from './queued-fixture.js';
 
 afterEach(() => {

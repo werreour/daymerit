@@ -7,7 +7,7 @@ import { admitBotUpdateRateLimit } from '../../src/server/use-cases/messaging/in
 import { telegramWebhook } from '../../src/server/http/webhooks/telegram.js';
 import { claimDeliveryLease, receiveDelivery } from '../../src/server/models/deliveries.js';
 import type { ModelItem } from '../../src/server/use-cases/bot/ai-types.js';
-import { botText } from '../../src/server/use-cases/bot/language.js';
+import { botText } from '../../src/server/i18n/bot.js';
 import {
   changeLinks,
   processScoringMessage,

@@ -1,3 +1,4 @@
+import type { DirectClient } from '../../integrations/messenger.js';
 import { z } from 'zod';
 import { linkCopy } from '../../../shared/i18n/bot-links.js';
 import { HttpError } from '../../../shared/errors.js';
@@ -15,9 +16,11 @@ import {
 } from '../../models/bot-links.js';
 import { findUserIdForTelegram } from '../../models/linking.js';
 import { approveTelegramLink } from '../auth/link-telegram.js';
-import { identityCopy } from '../auth/identity-copy.js';
-import { botText } from './language.js';
-export function formatBrowserDetails(info: Record<string, string>, language: string): string {
+import { identityCopy } from '../../i18n/catalogs.js';
+import { botText, telegramLinkConsent, telegramAuthCopy } from '../../i18n/bot.js';
+import type { TelegramAuthInspectResult } from '../auth/telegram-approval.js';
+
+function formatBrowserDetails(info: Record<string, string>, language: string): string {
   const fields: [string, string | undefined][] = [
     [
       botText(language, 'locationLabel'),
@@ -29,6 +32,17 @@ export function formatBrowserDetails(info: Record<string, string>, language: str
   ];
   const unavailable = botText(language, 'unavailable');
   return fields.map(([label, value]) => `${label} · ${value || unavailable}`).join('\n');
+}
+
+export function formatAuthPrompt(result: TelegramAuthInspectResult, language: string): string {
+  const info = result.metadata;
+  const linking = result.purpose === 'link';
+  const copy = telegramAuthCopy(language, result.purpose);
+  const consent =
+    linking && info.targetEmail ? `\n\n${telegramLinkConsent(language, info.targetEmail)}` : '';
+  const details = formatBrowserDetails(info, language);
+  const destination = info.dashboard ? `Daymerit · ${info.dashboard}\n` : '';
+  return `${destination}${copy.title}${consent}\n\n${details}\n\n${copy.warning}`;
 }
 
 export const accountCommand = /^\/(unlink|merge)(?:@\w+)?\s*$/i;
@@ -47,10 +61,7 @@ interface Binding {
 }
 
 export async function sendCommand(
-  client: {
-    text: (text: string) => Promise<void>;
-    buttons: (text: string, buttons: { title: string; id: string }[]) => Promise<void>;
-  },
+  client: Pick<DirectClient, 'text' | 'buttons'>,
   reply: CommandReply,
 ) {
   if (reply.buttons) {

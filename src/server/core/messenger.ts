@@ -98,3 +98,26 @@ export async function discordSender(app: string, user: string) {
 export async function whatsappSender(business: string, identity: string) {
   return `wa:${await hash(`${business}:${identity}`)}`;
 }
+
+export async function previewSignInIds(
+  env: Env,
+  discord = discordConfig(env),
+  whatsapp = whatsappConfig(env),
+) {
+  if (!previewConfigured(env)) {
+    return [];
+  }
+  // In preview a provider can stay linked after the permitted tester changes.
+  // Be conservative for opaque WhatsApp identifiers we cannot match to a verified phone.
+  return [
+    env.TELEGRAM_ADMIN_USER_ID ?? '',
+    ...(discord && env.DISCORD_ADMIN_USER_ID
+      ? [await discordSender(discord.appId, env.DISCORD_ADMIN_USER_ID)]
+      : []),
+    ...(whatsapp?.previewPhones
+      ? await Promise.all(
+          whatsapp.previewPhones.map((phone) => whatsappSender(whatsapp.businessId, phone)),
+        )
+      : []),
+  ];
+}

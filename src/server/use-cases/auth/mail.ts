@@ -1,22 +1,13 @@
 import { allowPreviewEmail } from '../../core/preview.js';
 import { mailSender } from '../../../shared/mail-sender.js';
-import { z } from 'zod';
+import { sendWithResend } from '../../integrations/resend.js';
 import { failCode } from '../../../shared/errors.js';
 import { mailSecret } from '../../core/passwords.js';
-import { hash } from '../../core/crypto.js';
 import type { Env } from '../../core/types.js';
 import { saveLocalEmailPreview } from '../../models/email-preview.js';
 import type { MailJob } from '../../models/mail.js';
-import { identityCopy } from './identity-copy.js';
-import { emailCopy, type EmailCopyKind } from './email-copy.js';
-
-interface AccountMessage {
-  from: { name: string; email: string };
-  to: string;
-  subject: string;
-  text: string;
-  html: string;
-}
+import { identityCopy } from '../../i18n/catalogs.js';
+import { emailCopy, type EmailCopyKind } from '../../i18n/email.js';
 
 export function localMail(request: Request, env: Env): boolean {
   return (
@@ -95,7 +86,7 @@ async function sendMessage(
   if (!env.RESEND_API_KEY || !from) {
     failCode('MAIL_UNAVAILABLE', 503);
   }
-  const message: AccountMessage = {
+  const message = {
     from,
     to,
     subject,
@@ -107,33 +98,6 @@ async function sendMessage(
   } catch {
     failCode('MAIL_SEND_FAILED', 503);
   }
-}
-
-async function sendWithResend(
-  apiKey: string,
-  message: AccountMessage,
-  fetcher: typeof fetch,
-  id?: string,
-) {
-  const key = await hash(
-    JSON.stringify([message.from.email, message.to, message.subject, message.text, id]),
-  );
-  const response = await fetcher('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'Idempotency-Key': `account-${key}`,
-    },
-    body: JSON.stringify({ ...message, from: `${message.from.name} <${message.from.email}>` }),
-    signal: AbortSignal.timeout(10_000),
-    redirect: 'manual',
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error('Email provider rejected the request.');
-  }
-  z.object({ id: z.string().uuid() }).parse(await response.json());
 }
 
 // Deletion has already committed. Never write the recipient to the outbox or preview.

@@ -5,7 +5,7 @@ import { hash } from '../../src/server/core/crypto.js';
 import { RECENT_AUTH_MS } from '../../src/server/core/session.js';
 import { BotStore } from '../../src/server/models/bot.js';
 import { TargetStore } from '../../src/server/models/targets.js';
-import { emailCopy } from '../../src/server/use-cases/auth/email-copy.js';
+import { emailCopy } from '../../src/server/i18n/email.js';
 
 import { Calendar } from '../../src/server/use-cases/calendar.js';
 import { pkceS256Challenge } from '../../src/server/use-cases/oauth/validation.js';

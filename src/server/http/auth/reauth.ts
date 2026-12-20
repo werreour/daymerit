@@ -9,7 +9,12 @@ import {
 } from '../../models/identity-approvals.js';
 import { z } from 'zod';
 import { parse } from '../../../shared/schemas.js';
-import { whatsappConfig, discordConfig, type Messenger } from '../../core/messenger.js';
+import {
+  whatsappConfig,
+  discordConfig,
+  previewSignInIds,
+  type Messenger,
+} from '../../core/messenger.js';
 import { failCode } from '../../../shared/errors.js';
 import { hash, sameSecret } from '../../core/crypto.js';
 import { clientProof, mailSecret, wrapClientHash } from '../../core/passwords.js';
@@ -105,8 +110,13 @@ export async function readProofStatus(request: Request, env: Env, user: User, se
   return json({ status: row?.status ?? 'expired' });
 }
 
-export async function linkedMessenger(env: Env, user: User, session: Session) {
+export async function linkedMessenger(
+  env: Env,
+  user: Pick<User, 'id'>,
+  session: Pick<Session, 'auth_method'>,
+) {
   const links = await profileMessengers(env, user.id);
+  const allowed = env.DEPLOY_ENV === 'preview' ? await previewSignInIds(env) : undefined;
   const preferred = session.auth_method;
   const order: Messenger[] = ['telegram', 'whatsapp', 'discord'];
   if (preferred === 'discord' || preferred === 'whatsapp') {
@@ -114,7 +124,7 @@ export async function linkedMessenger(env: Env, user: User, session: Session) {
   }
   for (const channel of new Set(order)) {
     const identity = links.find((link) => link.provider === channel)?.provider_id;
-    if (identity && available(env, channel, identity)) {
+    if (identity && (!allowed || allowed.includes(identity)) && available(env, channel, identity)) {
       return { channel, identity };
     }
   }
