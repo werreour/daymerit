@@ -115,7 +115,7 @@ test('abandoned Shortcuts cleanup seeks the partial expiry index and the exact l
     const plan = plans.join('\n');
     assert.match(plan, /SEARCH bot_turns USING (?:COVERING )?INDEX unlinked_age/);
     assert.match(plan, /SEARCH bot_turns USING (?:COVERING )?INDEX bot_turns_expiry/);
-    assert.match(plan, /SEARCH request_limits .*key=/);
+    assert.doesNotMatch(plan, /request_limits/);
     assert.match(plan, /SEARCH shortcut_leases .*user_id=/);
     assert.doesNotMatch(plan, /SCAN bot_turns|TEMP B-TREE/);
   } finally {
@@ -127,15 +127,9 @@ test('only the current claim can release a lease, and deleted owners cannot reac
   const { env, sqlite } = fixture();
   try {
     await ensureUser(env, 'a');
-    const oldWorker = sqlite.prepare(
-      "INSERT INTO request_limits(key,count,reset_at) VALUES('shortcut-inflight:a',1,(unixepoch()+60)*1000)",
-    );
-    oldWorker.run();
-    assert.equal(await claimShortcutTurnLease(env, 'a', 60), null);
-    sqlite.exec('DELETE FROM request_limits');
     const stale = await claimShortcutTurnLease(env, 'a', 60);
     assert.ok(stale);
-    assert.equal(oldWorker.run().changes, 0);
+    assert.equal(await claimShortcutTurnLease(env, 'a', 60), null);
     sqlite.exec('UPDATE shortcut_leases SET deadline=0');
     const current = await claimShortcutTurnLease(env, 'a', 60);
     assert.ok(current);
@@ -145,7 +139,6 @@ test('only the current claim can release a lease, and deleted owners cannot reac
     await deleteAccount(env, 'a');
     assert.equal(sqlite.prepare('SELECT * FROM shortcut_leases').get(), undefined);
     assert.equal(await claimShortcutTurnLease(env, 'a', 60), null);
-    assert.equal(oldWorker.run().changes, 0);
   } finally {
     sqlite.close();
   }

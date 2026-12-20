@@ -41,9 +41,11 @@ node -p "require('node:crypto').randomBytes(32).toString('hex')"
 
 ## xAI
 
-Open [API Keys in the xAI console](https://console.x.ai/team/default/api-keys), select the team for this deployment and [create an API key](https://docs.x.ai/developers/quickstart). Save it as `XAI_API_KEY`. Check that the team has API access and the key can use the Responses API with both [configured models](configuration.md#environment-variables-and-secrets). Leave `XAI_MODEL` and `XAI_ROUTER_MODEL` unset to use the defaults.
+Open [API keys in the Grok dashboard](https://grok.com/dashboard/api-keys), select the team for this deployment and [create an API key](https://docs.x.ai/developers/quickstart). Save it as `XAI_API_KEY`. Enable **Chat** and **Voice**. Allow both [configured models](configuration.md#environment-variables-and-secrets) for chat and routing. Leave `XAI_MODEL` and `XAI_ROUTER_MODEL` unset to use the defaults.
 
-The release helper requires the bot and xAI settings even for an installation that plans to use only email and MCP. Telegram scoring, voice and audio transcription, and Apple Shortcuts can incur API charges. The same xAI key needs access to `grok-voice-transcribe-2.0` for transcription. If text works but every recording fails, check model access and the [audio limits](../reference/limits.md). Users see the same retry prompt for rejected credentials and unreadable audio.
+The release helper requires the bot and xAI settings even for an installation that plans to use only email and MCP. Messenger scoring, voice transcription and Apple Shortcuts can incur API charges. The [voice permission check](../deployment/environments.md#voice-recognition) uses the same key as the app.
+
+If text works but every recording fails, check **Voice** on the key for that environment. Speech recognition uses `grok-voice-transcribe-2.0`. When the provider returns HTTP 401, 402, 403 or 404, Daymerit asks users to type or try later. Unreadable audio and recordings outside the [audio limits](../reference/limits.md) prompt users to send a short voice note or type their message.
 
 ## Email sender and key
 

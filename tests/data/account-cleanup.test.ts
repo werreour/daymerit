@@ -79,13 +79,7 @@ async function seed({ env, sqlite }: Fixture, owner: string, start: number) {
       "INSERT INTO mail_jobs(user_id,id,email,language,kind,generation,created_at,expires_at) VALUES(?,?,?,'en','removed','production',1,(unixepoch()+500)*1000)",
     )
     .run(owner, id, `${owner}-old@example.test`);
-  sqlite.prepare('INSERT INTO shortcut_leases VALUES(?,?,0)').run(owner, id);
-  sqlite
-    .prepare('INSERT INTO request_limits VALUES(?,1,(unixepoch()+100)*1000)')
-    .run(`shortcut-inflight:${owner}`);
-  sqlite
-    .prepare('UPDATE shortcut_leases SET deadline=(unixepoch()+60)*1000 WHERE user_id=?')
-    .run(owner);
+  sqlite.prepare('INSERT INTO shortcut_leases VALUES(?,?,(unixepoch()+60)*1000)').run(owner, id);
   const keys = accountQuotaKeys(owner);
   await reserveD1Limits(
     env,
@@ -210,7 +204,6 @@ test('deletion removes each owner reference, including detached work, while pres
   assert.equal(late.allowed, false);
   const expected = [
     untouched,
-    'shortcut-inflight:neighbor',
     ...(await Promise.all(accountQuotaKeys('neighbor').map((key) => hash(key)))),
   ];
   assert.deepEqual(

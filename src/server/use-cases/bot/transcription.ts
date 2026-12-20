@@ -1,7 +1,7 @@
 import type { DiscordConfig, WhatsAppConfig } from '../../core/messenger.js';
 import { graph } from './whatsapp-client.js';
 import { z } from 'zod';
-import { isSupportedLanguage, supportedLanguageOrName } from '../../../shared/i18n/languages.js';
+import { normalizeLanguageOrName } from '../../../shared/i18n/languages.js';
 import { readBoundedBytes } from '../../../shared/bytes.js';
 
 const MAX_AUDIO_BYTES = 6 * 1024 * 1024;
@@ -16,17 +16,15 @@ const fileResponse = z.object({
     file_size: z.int().nonnegative().max(MAX_AUDIO_BYTES).optional(),
   }),
 });
-const SHORT_CLIP_SECONDS = 10;
 const transcript = z.object({
-  text: z.string().trim().min(1).max(4000),
-  language: z.string().max(40).optional(),
+  text: z.string().trim().max(4000),
   duration: z.number().nonnegative().optional(),
 });
 
 export type SelectTranscript = (
   automatic: string,
-  hinted: string,
-) => Promise<'automatic' | 'hinted' | 'unclear'>;
+  preferred: string,
+) => Promise<'automatic' | 'preferred' | 'unclear'>;
 
 interface TranscriptionReview {
   voiceLanguage?: string | null | undefined;
@@ -37,6 +35,7 @@ interface TranscriptionReview {
 }
 
 class InvalidAudio extends Error {}
+export class TranscriptionUnavailable extends Error {}
 
 async function bounded(response: Response, limit: number) {
   if (!response.ok || !response.body || Number(response.headers.get('Content-Length')) > limit) {
@@ -77,57 +76,12 @@ export interface TelegramAudio {
   file_size?: number | undefined;
 }
 
-function comparable(text: string) {
-  return text
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/\s+/gu, ' ')
-    .replace(/[.。!！]+$/u, '');
-}
-
-async function resolveTranscript(
-  audio: TelegramAudio,
-  recognize: (language?: string) => Promise<z.infer<typeof transcript>>,
-  review?: TranscriptionReview,
-) {
-  // The explicit spoken language is independent of the UI and reply languages.
-  if (isSupportedLanguage(review?.voiceLanguage)) {
-    return (await recognize(review.voiceLanguage)).text;
-  }
-  const first = await recognize();
-  const detected = first.language?.trim();
-  const duration = first.duration ?? audio.duration;
-  if (
-    !review ||
-    !isSupportedLanguage(review.language) ||
-    duration > SHORT_CLIP_SECONDS ||
-    !detected ||
-    supportedLanguageOrName(detected) === review.language
-  ) {
-    return first.text;
-  }
-
-  // Auto-detection has turned a two-second Russian logging request into
-  // fluent Portuguese. Forcing the UI language also breaks bilingual use.
-  // Only retry a short mismatch, and never act on conflicting quantities.
-  await review.renew();
-  const second = await recognize(review.language);
-  if (comparable(first.text) === comparable(second.text)) {
-    return first.text;
-  }
-  const choice = await review.select(first.text, second.text);
-  if (choice === 'unclear') {
-    return null;
-  }
-  return choice === 'automatic' ? first.text : second.text;
-}
-
 export async function transcribeTelegramAudio(
   key: string,
   token: string,
   audio: TelegramAudio,
   fetcher: typeof fetch,
-  review?: TranscriptionReview,
+  review: TranscriptionReview,
 ) {
   if (audio.duration > MAX_AUDIO_SECONDS || (audio.file_size ?? 0) > MAX_AUDIO_BYTES) {
     return null;
@@ -145,8 +99,11 @@ export async function transcribeTelegramAudio(
     const details = fileResponse.parse(await json(metadata));
     const path = details.result.file_path.split('/').map(encodeURIComponent).join('/');
     const file = await fetcher(`https://api.telegram.org/file/bot${token}/${path}`, options);
-    return await transcribeFile(key, file, details.result.file_path, audio, fetcher, review);
+    return await transcribeFile(key, file, details.result.file_path, fetcher, review);
   } catch (error) {
+    if (error instanceof TranscriptionUnavailable) {
+      throw error;
+    }
     if (error instanceof InvalidAudio || error instanceof z.ZodError) {
       return null;
     }
@@ -157,13 +114,29 @@ export async function transcribeTelegramAudio(
   }
 }
 
+// A service refusal affects the whole recording. Otherwise retry a temporary
+// failure before asking the speaker for a new recording, in either pass order.
+function rejectRecognition(...results: PromiseSettledResult<string>[]): never {
+  const failures = results.filter((result) => result.status === 'rejected');
+  const refusal = failures.find(({ reason }) => reason instanceof TranscriptionUnavailable);
+  if (refusal) {
+    throw refusal.reason;
+  }
+  const retry = failures.find(
+    ({ reason }) => !(reason instanceof InvalidAudio || reason instanceof z.ZodError),
+  );
+  if (retry) {
+    throw retry.reason;
+  }
+  throw new InvalidAudio();
+}
+
 async function transcribeFile(
   key: string,
   file: Response,
   path: string,
-  audio: TelegramAudio,
   fetcher: typeof fetch,
-  review?: TranscriptionReview,
+  review: TranscriptionReview,
 ) {
   const bytes = await bounded(file, MAX_AUDIO_BYTES);
   if (!bytes.length) {
@@ -187,17 +160,37 @@ async function transcribeFile(
       headers: { Authorization: `Bearer ${key}` },
       body: form,
     });
+    if ([401, 402, 403, 404].includes(response.status)) {
+      await response.body?.cancel();
+      throw new TranscriptionUnavailable(
+        `Speech service refused transcription (HTTP ${response.status}).`,
+      );
+    }
     const result = await json(response);
-    await review?.onResponse(result);
+    await review.onResponse(result);
     const parsed = transcript.parse(result);
     // Providers may report whole seconds while the transcription includes a fractional tail.
     if (Math.floor(parsed.duration ?? 0) > MAX_AUDIO_SECONDS) {
       throw new InvalidAudio();
     }
-    return parsed;
+    return parsed.text;
   }
-  const selected = await resolveTranscript(audio, recognize, review);
-  return selected;
+
+  const language = normalizeLanguageOrName(review.voiceLanguage ?? review.language);
+  await review.renew();
+  // Settle both requests before releasing the delivery or retrying the recording.
+  const [automatic, preferred] = await Promise.allSettled([recognize(), recognize(language)]);
+  if (automatic.status === 'rejected' || preferred.status === 'rejected') {
+    rejectRecognition(automatic, preferred);
+  }
+  if (!automatic.value && !preferred.value) {
+    return null;
+  }
+  const choice = await review.select(automatic.value, preferred.value);
+  if (choice === 'unclear') {
+    return null;
+  }
+  return (choice === 'preferred' ? preferred.value : automatic.value) || null;
 }
 
 const mediaResponse = z.object({
@@ -246,14 +239,7 @@ export async function transcribeWhatsAppAudio(
     }
     await review.renew();
     const file = await fetcher(url, options);
-    return await transcribeFile(
-      config.key,
-      file,
-      `voice.${ext}`,
-      { file_id: mediaId, duration: MAX_AUDIO_SECONDS },
-      fetcher,
-      review,
-    );
+    return await transcribeFile(config.key, file, `voice.${ext}`, fetcher, review);
   } catch (error) {
     if (error instanceof InvalidAudio || error instanceof z.ZodError) {
       return null;
@@ -280,14 +266,7 @@ export async function transcribeMessengerAudio(
   await review.renew();
   try {
     const file = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
-    return await transcribeFile(
-      config.key,
-      file,
-      `voice.${match[1]}`,
-      { file_id: 'discord', duration: MAX_AUDIO_SECONDS },
-      fetcher,
-      review,
-    );
+    return await transcribeFile(config.key, file, `voice.${match[1]}`, fetcher, review);
   } catch (error) {
     if (error instanceof InvalidAudio || error instanceof z.ZodError) {
       return null;

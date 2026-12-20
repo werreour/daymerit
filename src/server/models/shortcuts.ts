@@ -1,5 +1,5 @@
 import { asUser, userFields } from './orm/user-fields.js';
-import { and, eq, isNull, lte, notExists, gt, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, notExists, sql } from 'drizzle-orm';
 import {
   SHORTCUT_TOKEN_PREFIX,
   type ShortcutIssued,
@@ -9,22 +9,12 @@ import { hash } from '../core/crypto.js';
 import { randomSecret } from '../core/passwords.js';
 import type { Env, User } from '../core/types.js';
 import { database } from './orm/client.js';
-import {
-  accountEmails,
-  requestLimits,
-  shortcutLeases,
-  shortcutTokens,
-  users,
-} from './orm/schema.js';
+import { accountEmails, shortcutLeases, shortcutTokens, users } from './orm/schema.js';
 
 export interface ShortcutPrincipal {
   user: User;
   tokenHash: string;
   replayScope: string;
-}
-
-export function legacyLeaseKey(userId: string) {
-  return `shortcut-inflight:${userId}`;
 }
 
 export async function issueShortcutToken(
@@ -125,10 +115,6 @@ export async function claimShortcutTurnLease(
   const now = Date.now();
   const claimId = crypto.randomUUID();
   const deadline = now + leaseSeconds * 1000;
-  const legacyLock = db
-    .select({ key: requestLimits.key })
-    .from(requestLimits)
-    .where(and(eq(requestLimits.key, legacyLeaseKey(userId)), gt(requestLimits.reset_at, now)));
   const acquired = await db
     .insert(shortcutLeases)
     .select((qb) =>
@@ -139,7 +125,7 @@ export async function claimShortcutTurnLease(
           deadline: sql<number>`${deadline}`.as('deadline'),
         })
         .from(users)
-        .where(and(eq(users.id, userId), notExists(legacyLock))),
+        .where(eq(users.id, userId)),
     )
     .onConflictDoUpdate({
       target: shortcutLeases.user_id,

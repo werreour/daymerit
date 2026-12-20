@@ -79,6 +79,12 @@ Under **Environment secrets** in each target, use the names below exactly. For e
 | `EMAIL_FROM`                                                                                                                                                 | Verified sender, for example `Daymerit Preview <preview@notify.example.org>`. Required in both environments.                                       |
 | `RESEND_API_KEY`                                                                                                                                             | Sending key for that domain. Required in both environments. Use separate Resend keys.                                                              |
 
+### Voice recognition
+
+For both preview and production, enable **Chat** and **Voice** on that environment’s [xAI key](https://grok.com/dashboard/api-keys). Keep the configured chat and router models enabled. Voice notes use two [speech-to-text requests](https://docs.grok.com/developers/model-capabilities/audio/speech-to-text) and one router comparison when there is text to compare. Each request can incur charges.
+
+When publishing the app, Deploy reads the key’s endpoint permissions. A warning does not stop deployment. This check sends no audio and does not verify billing, model availability or the quality of recognition. If typed messages work but voice notes fail, check **Voice** on the key for that environment. Changing permissions on the same key requires no new GitHub secret.
+
 ### Optional production statistics
 
 Set `STATS_ACCOUNT_ID` in the **production** environment to the top-level `id` from the signed-in owner's `/api/profile`. Both verified email and linked Telegram sign-in work for that account. The separate `users.service` reporting flag grants no access. [Preview reports](preview.md#test-the-dashboard) use the linked Telegram tester and need no analytics credentials.

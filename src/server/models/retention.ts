@@ -5,7 +5,6 @@ import {
   botThreads as threads,
   botTurns as turns,
   messengerDeliveries as deliveries,
-  requestLimits,
   scoringWork as work,
   shortcutLeases,
 } from './orm/schema.js';
@@ -38,7 +37,6 @@ function noLiveDelivery(
 }
 
 function unclaimed(db: Db, now: number) {
-  const shortcut = eq(turns.channel, 'shortcuts');
   return and(
     notExists(
       db
@@ -46,21 +44,9 @@ function unclaimed(db: Db, now: number) {
         .from(shortcutLeases)
         .where(
           and(
-            shortcut,
+            eq(turns.channel, 'shortcuts'),
             eq(shortcutLeases.user_id, turns.user_id),
             gt(shortcutLeases.deadline, now),
-          ),
-        ),
-    ),
-    notExists(
-      db
-        .select(one)
-        .from(requestLimits)
-        .where(
-          and(
-            shortcut,
-            eq(requestLimits.key, sql`'shortcut-inflight:' || ${turns.user_id}`),
-            gt(requestLimits.reset_at, now),
           ),
         ),
     ),

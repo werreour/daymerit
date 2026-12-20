@@ -302,6 +302,32 @@ async function migrateSchema(
   await adapter.command(['d1', 'migrations', 'apply', 'DB', '--remote'], true);
 }
 
+// Voice and Chat are independent grants. A metadata outage must not prevent
+// a deployment. Never send audio or include provider response data in the log.
+async function reportVoiceAccess(key: string, { fetcher, progress }: Adapter) {
+  try {
+    const response = await fetcher('https://api.x.ai/v1/api-key', {
+      headers: { Authorization: `Bearer ${key}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      progress(`Could not verify xAI Voice access (HTTP ${response.status}).`);
+      return;
+    }
+    const { acls } = z.object({ acls: z.array(z.string()) }).parse(await response.json());
+    const voice = acls.includes('api-key:endpoint:*') || acls.includes('api-key:endpoint:voice');
+    progress(
+      voice
+        ? 'xAI Voice endpoint permission confirmed.'
+        : 'Check the xAI key. Voice endpoint permission was not listed.',
+    );
+  } catch {
+    progress('Could not verify xAI Voice access.');
+  }
+}
+
 async function publishApp(release: Release, env: NodeJS.ProcessEnv, adapter: Adapter) {
   const { target, config, buildId } = release;
   const values = runtimeValues(config, target, env);
@@ -310,6 +336,7 @@ async function publishApp(release: Release, env: NodeJS.ProcessEnv, adapter: Ada
   const bot = await verifyBot(values, adapter);
   await checkDatabase(config, api);
   await checkQueues(config, api);
+  await reportVoiceAccess(values.XAI_API_KEY, adapter);
   await migrateSchema(release, env, api, adapter);
   adapter.progress('Publishing checked assets and Worker with runtime secrets');
   await deployBundle(values, env, adapter);

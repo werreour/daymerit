@@ -152,13 +152,13 @@ function introductionClassification(reply: string) {
   };
 }
 
-const transcriptChoice = z.strictObject({ choice: z.enum(['automatic', 'hinted', 'unclear']) });
+const transcriptChoice = z.strictObject({ choice: z.enum(['automatic', 'preferred', 'unclear']) });
 
 function transcriptSelector(respond: Ai['respond']): SelectTranscript {
-  return async (automatic, hinted) => {
+  return async (automatic, preferred) => {
     const response = await respond({
       instructions: prompts.transcript(),
-      input: [{ role: 'user', content: JSON.stringify({ automatic, hinted }) }],
+      input: [{ role: 'user', content: JSON.stringify({ automatic, preferred }) }],
       text: {
         format: {
           type: 'json_schema',
@@ -169,7 +169,12 @@ function transcriptSelector(respond: Ai['respond']): SelectTranscript {
       },
       max_output_tokens: 80,
     });
-    return transcriptChoice.parse(JSON.parse(outputText(response)) as unknown).choice;
+    // A completed comparison without a valid choice cannot authorize either transcript.
+    try {
+      return transcriptChoice.parse(JSON.parse(outputText(response)) as unknown).choice;
+    } catch {
+      return 'unclear';
+    }
   };
 }
 

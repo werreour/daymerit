@@ -13,7 +13,6 @@ import {
   userRubrics,
   users,
 } from './orm/schema.js';
-import { legacyLeaseKey } from './shortcuts.js';
 
 type Db = ReturnType<typeof database>;
 
@@ -27,9 +26,7 @@ export async function accountCleanup(db: Db, owner: string, claimed: SQL) {
     .get();
   const keys = await Promise.all(accountQuotaKeys(row?.scope ?? owner).map((key) => hash(key)));
   return [
-    db
-      .delete(requestLimits)
-      .where(and(inArray(requestLimits.key, [...keys, legacyLeaseKey(owner)]), claimed)),
+    db.delete(requestLimits).where(and(inArray(requestLimits.key, keys), claimed)),
     db.delete(mailJobs).where(and(eq(mailJobs.user_id, owner), claimed)),
     db
       .update(scoringWork)

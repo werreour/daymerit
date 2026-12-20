@@ -516,7 +516,7 @@ test('Discord voice notes confine the signed attachment and respect a separate s
     voiceLanguage: 'ru',
     renew: async () => {},
     onResponse: async () => {},
-    select: async () => 'unclear' as const,
+    select: async () => 'preferred' as const,
   };
   let calls = 0;
   const provider: typeof fetch = async (url, init) => {
@@ -529,7 +529,7 @@ test('Discord voice notes confine the signed attachment and respect a separate s
     }
     assert.equal(path, 'https://api.x.ai/v1/stt');
     assert.ok(init.body instanceof FormData);
-    assert.equal(init.body.get('language'), 'ru');
+    assert.equal(init.body.get('language'), calls === 2 ? null : 'ru');
     return Response.json({ text: 'Прочитал книгу', language: 'ru', duration: 3 });
   };
   assert.equal(
@@ -543,7 +543,7 @@ test('Discord voice notes confine the signed attachment and respect a separate s
   );
   assert.equal(calls, 0);
   assert.equal(await transcribeMessengerAudio(config, source, provider, review), 'Прочитал книгу');
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 test('unlink during Discord admission leaves no unprunable delivery or message digest', async () => {
   const q = await gateway();

@@ -4,6 +4,7 @@ import { formatDateTimeInZone, isValidTimeZone } from '../../../shared/time-zone
 import type { User, TurnRow } from '../../core/types.js';
 import type { BotStore } from '../../models/bot.js';
 import type { IntroductionAi } from './ai-types.js';
+import { TranscriptionUnavailable } from './transcription.js';
 import { telegramIntroductionCopy } from './language.js';
 import { checkpointDelivery } from '../messaging/reply-progress.js';
 import { telegramReply } from './telegram-reply.js';
@@ -210,9 +211,21 @@ export async function prepareTelegramMessage(
   if (existing?.thread_id || existing?.reply || (existing && existing.state !== '[]')) {
     return existing.user_text;
   }
-  const text =
-    existing?.user_text ?? (typeof request.text === 'string' ? request.text : await request.text());
   const copy = telegramIntroductionCopy(profile.language);
+  let text: string | null | undefined = existing?.user_text;
+  if (text === undefined) {
+    try {
+      text = typeof request.text === 'string' ? request.text : await request.text();
+    } catch (error) {
+      if (!(error instanceof TranscriptionUnavailable)) {
+        throw error;
+      }
+      console.warn(error.message);
+      await renew();
+      await request.reply(copy.audioUnavailable);
+      return null;
+    }
+  }
   if (!text) {
     await request.reply(copy.audioFailed);
     return null;

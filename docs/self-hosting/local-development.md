@@ -85,7 +85,7 @@ XAI_API_KEY=xai-your-dev-key
 
 ## Running the Local Telegram Bot (`npm run bot:dev`)
 
-Voice messages and audio attachments use the same `XAI_API_KEY` as chat. Both local polling and deployed Workers send audio to xAI for automatic language detection and transcription. For a short recording in a different language from the account, the bot may request a second transcription and compare the results. Testing a real recording incurs API usage. Use synthetic recordings with a dedicated development bot.
+Voice messages use the same `XAI_API_KEY` as chat. Both local polling and deployed Workers send each valid recording to xAI twice in parallel. One request detects the language and the other uses the voice preference or account language. If either pass returns text, one router call compares both results and favors the preferred language when both make sense. These calls incur API usage even during local testing. Use synthetic recordings with a dedicated development bot.
 
 Because Telegram cannot push webhooks directly to `127.0.0.1`, [scripts/dev/telegram.ts](https://github.com/werreour/daymerit/blob/main/scripts/dev/telegram.ts) long-polls `getUpdates` from Telegram and forwards each update as a signed `POST /webhook` request to your local Wrangler server:
 

@@ -813,6 +813,19 @@ export function recapCount(language: string, value: number, unit: 'points' | 'en
   return `${count}${gap}${word ?? forms[1]}`;
 }
 
+const audioUnavailable = {
+  en: 'Voice transcription is unavailable right now. Please type your message or try again later.',
+  ru: 'Распознавание речи сейчас недоступно. Напиши текстом или попробуй позже.',
+  es: 'La transcripción de voz no está disponible ahora. Escribe tu mensaje o inténtalo más tarde.',
+  pt: 'A transcrição de voz está indisponível no momento. Digite sua mensagem ou tente de novo mais tarde.',
+  fr: 'La transcription vocale est indisponible pour le moment. Écrivez votre message ou réessayez plus tard.',
+  de: 'Die Spracherkennung ist gerade nicht verfügbar. Schreib deine Nachricht oder versuch es später noch einmal.',
+  ja: '現在、音声を文字に変換できません。メッセージを入力するか、しばらくしてからもう一度お試しください。',
+  it: 'La trascrizione vocale non è disponibile al momento. Scrivi il messaggio o riprova più tardi.',
+  uk: 'Розпізнавання мовлення зараз недоступне. Напиши повідомлення текстом або спробуй пізніше.',
+  zh: '语音转文字暂时不可用。请打字发送消息，或稍后再试。',
+};
+
 const introductions = {
   ru: [
     'Привет! Я **Daymerit** 👋 Пиши мне или присылай **голосовые**. Я буду записывать события твоего дня в календарь и считать баллы по твоим правилам.\n\nПо умолчанию цель — **20 баллов в день**. Привычнее считать до **100**? Тогда настроим цель и баллы за каждое занятие под тебя.',
@@ -937,8 +950,9 @@ const introductions = {
 } as const;
 
 export function telegramIntroductionCopy(language: string) {
+  const code = normalizeLanguageOrName(language);
   const [hello, entry, history, recap, invite, confirm, cancelled, expired, audioFailed, clarify] =
-    introductions[normalizeLanguageOrName(language)];
+    introductions[code];
   return {
     hello,
     entry,
@@ -949,6 +963,7 @@ export function telegramIntroductionCopy(language: string) {
     cancelled,
     expired,
     audioFailed,
+    audioUnavailable: audioUnavailable[code],
     clarify,
   };
 }

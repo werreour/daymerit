@@ -40,6 +40,9 @@ function scoring(hasTask = true) {
   const provider: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     if (url.startsWith('https://api.x.ai/')) {
+      if (typeof init?.body === 'string' && init.body.includes('"name":"transcript_choice"')) {
+        return mockClassification({ choice: 'preferred' });
+      }
       if (typeof init?.body === 'string' && init.body.includes('"name":"introduction_opening"')) {
         openings.push(init.body);
         return mockOpening(hasTask);
@@ -201,6 +204,13 @@ test('first contact needs private acceptance before storage or scoring and can r
   assert.equal(q.models(), 1);
 });
 
+const noTranscription = {
+  language: 'en',
+  select: async () => assert.fail('Unexpected transcription comparison'),
+  renew: async () => {},
+  onResponse: async () => assert.fail('Unexpected speech recognition'),
+};
+
 const sampleVoice = { file_id: 'private-id', file_unique_id: 'unique', duration: 5 };
 
 test('a voice request waits for the introduction and a spoken yes resumes it exactly once', async () => {
@@ -219,8 +229,8 @@ test('a voice request waits for the introduction and a spoken yes resumes it exa
     if (url === 'https://api.x.ai/v1/stt' && init?.body instanceof FormData) {
       forms.push(init.body);
       return Response.json({
-        text: forms.length === 1 ? 'Запиши прогулку.' : 'Да.',
-        language: forms.length === 1 ? 'ru-RU' : 'en',
+        text: forms.length <= 2 ? 'Запиши прогулку.' : 'Да.',
+        language: forms.length <= 2 ? 'ru-RU' : 'en',
       });
     }
     if (typeof init?.body === 'string' && init.body.includes('scope and conversation router')) {
@@ -240,10 +250,10 @@ test('a voice request waits for the introduction and a spoken yes resumes it exa
   await q.submit(136, 123, { voice: sampleVoice });
   assert.equal(await q.run(1, provider), true);
   assert.equal(await q.run(1, provider), true);
-  assert.equal(forms.length, 3);
+  assert.equal(forms.length, 4);
   assert.deepEqual(
     forms.map((form) => form.get('language')),
-    [null, null, 'ru'],
+    [null, 'ru', null, 'ru'],
   );
   assert.equal(calls.length, 1);
   assert.match(calls[0] ?? '', /Запиши прогулку/u);
@@ -253,8 +263,8 @@ test('a voice request waits for the introduction and a spoken yes resumes it exa
   assert.equal(q.models(), 2);
 });
 
-test('a short voice note with a language mismatch uses only the selected transcript, or asks again', async () => {
-  for (const choice of ['automatic', 'hinted', 'unclear', 'unexpected']) {
+test('one router call selects a verbatim transcript before adding the caption or asks again', async () => {
+  for (const choice of ['automatic', 'preferred', 'unclear', 'unexpected', 'malformed', 'blank']) {
     const q = scoring();
     await returningTelegramUser(q.env, '123', 'ru');
     const forms: FormData[] = [];
@@ -282,12 +292,16 @@ test('a short voice note with a language mismatch uses only the selected transcr
       const body = typeof init?.body === 'string' ? init.body : '';
       if (body.includes('transcript_choice')) {
         comparisons.push(body);
+        if (choice === 'blank') {
+          return Response.json({ output: [] });
+        }
+        const output = choice === 'malformed' ? '{' : JSON.stringify({ choice });
         return Response.json({
           output: [
             {
               type: 'message',
               role: 'assistant',
-              content: [{ type: 'output_text', text: JSON.stringify({ choice }) }],
+              content: [{ type: 'output_text', text: output }],
             },
           ],
         });
@@ -308,11 +322,11 @@ test('a short voice note with a language mismatch uses only the selected transcr
     assert.equal(comparisons.length, 1);
     assert.match(comparisons[0] ?? '', /Regista a caminhada.*Запиши чтение/u);
     assert.doesNotMatch(comparisons[0] ?? '', /Вчера|private-id|test-token|telegram.org|"tools"/u);
-    if (choice === 'automatic' || choice === 'hinted') {
+    if (choice === 'automatic' || choice === 'preferred') {
       assert.equal(router.length, 1);
       assert.match(router[0] ?? '', /Вчера/u);
       assert.equal(router[0]?.includes('Regista a caminhada'), choice === 'automatic');
-      assert.equal(router[0]?.includes('Запиши чтение'), choice === 'hinted');
+      assert.equal(router[0]?.includes('Запиши чтение'), choice === 'preferred');
     } else {
       assert.equal(router.length, 0);
       assert.match(q.replies.at(-1) ?? '', /аудио/u);
@@ -321,7 +335,7 @@ test('a short voice note with a language mismatch uses only the selected transcr
   }
 });
 
-test('an audio filename can include spaces and dots and a matching full language name avoids a second pass', async () => {
+test('matching transcriptions still reach the router together after one file download', async () => {
   let calls = 0;
   const text = await transcribeTelegramAudio(
     'mock',
@@ -341,16 +355,19 @@ test('an audio filename can include spaces and dots and a matching full language
     },
     {
       language: 'ru',
-      select: async () => 'unclear',
+      select: async (automatic, preferred) => {
+        assert.deepEqual([automatic, preferred], ['Привет', 'Привет']);
+        return 'preferred';
+      },
       renew: async () => {},
       onResponse: async () => {},
     },
   );
   assert.equal(text, 'Привет');
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
 });
 
-test('long voice messages keep automatic detection when the speaker switches languages', async () => {
+test('long voice messages use both passes even without a detected language', async () => {
   const q = scoring();
   await returningTelegramUser(q.env, '123', 'ru');
   await q.submit(139, 123, { audio: { ...sampleVoice, duration: 20 } });
@@ -366,14 +383,156 @@ test('long voice messages keep automatic detection when the speaker switches lan
       }
       if (url.endsWith('/stt')) {
         uploads++;
-        return Response.json({ text: 'I finished my book.', language: 'en-US', duration: 20.3 });
+        return Response.json({ text: 'I finished my book.', duration: 20.3 });
       }
       return q.provider(input, init);
     }),
     true,
   );
-  assert.equal(uploads, 1);
+  assert.equal(uploads, 2);
   assert.equal(q.models(), 1);
+});
+
+test('both speech requests start together and an empty candidate leaves the other available', async () => {
+  let startPreferred!: () => void;
+  const preferredStarted = new Promise<void>((resolve) => {
+    startPreferred = resolve;
+  });
+  const languages: FormDataEntryValue[] = [];
+  let comparisons = 0;
+  let responses = 0;
+  const result = await transcribeTelegramAudio(
+    'mock',
+    'test-token',
+    sampleVoice,
+    async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.endsWith('/getFile')) {
+        return Response.json({ ok: true, result: { file_path: 'voice/file.oga' } });
+      }
+      if (url.endsWith('.oga')) {
+        return new Response('synthetic');
+      }
+      assert.ok(init?.body instanceof FormData);
+      const language = init.body.get('language');
+      languages.push(language ?? 'auto');
+      if (!language) {
+        await preferredStarted;
+        return Response.json({ text: 'Walked five miles.' });
+      }
+      startPreferred();
+      return Response.json({ text: '  ' });
+    },
+    {
+      language: 'en',
+      voiceLanguage: 'ru',
+      select: async (automatic, preferred) => {
+        comparisons++;
+        assert.deepEqual([automatic, preferred], ['Walked five miles.', '']);
+        return 'automatic';
+      },
+      renew: async () => {},
+      onResponse: async () => {
+        responses++;
+      },
+    },
+  );
+  assert.equal(result, 'Walked five miles.');
+  assert.deepEqual(languages, ['auto', 'ru']);
+  assert.equal(comparisons, 1);
+  assert.equal(responses, 2);
+});
+
+test.each([
+  [403, 403],
+  [400, 403],
+  [403, 400],
+  [500, 403],
+  [403, 500],
+])(
+  'speech refusal (%i, %i) reports unavailability without using the caption or retrying',
+  async (automatic, preferred) => {
+    const q = scoring();
+    await returningTelegramUser(q.env, '123', 'en');
+    await q.submit(143, 123, { voice: sampleVoice, caption: 'Walked five miles' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const settled = await q.run(0, async (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.endsWith('/getFile')) {
+          return Response.json({ ok: true, result: { file_path: 'voice/file.oga' } });
+        }
+        if (url.endsWith('.oga')) {
+          return new Response('synthetic');
+        }
+        if (url.endsWith('/stt')) {
+          assert.ok(init?.body instanceof FormData);
+          const status = init.body.has('language') ? preferred : automatic;
+          return new Response('private provider response', { status });
+        }
+        return q.provider(input, init);
+      });
+      assert.equal(settled, true);
+      assert.equal(q.models(), 0);
+      assert.equal(q.replies.length, 1);
+      assert.match(q.replies[0] ?? '', /transcription is unavailable/);
+      assert.doesNotMatch(q.replies[0] ?? '', /private provider response|Walked|403/);
+      assert.deepEqual(warn.mock.calls, [['Speech service refused transcription (HTTP 403).']]);
+      assert.equal(q.sqlite.prepare('SELECT * FROM bot_turns').get(), undefined);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+test.each([
+  [400, 429],
+  [429, 400],
+])('mixed speech errors (%i, %i) preserve delivery retries', async (automatic, preferred) => {
+  await assert.rejects(
+    transcribeTelegramAudio(
+      'mock',
+      'test-token',
+      sampleVoice,
+      async (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.endsWith('/getFile')) {
+          return Response.json({ ok: true, result: { file_path: 'voice/file.oga' } });
+        }
+        if (url.endsWith('.oga')) {
+          return new Response('synthetic');
+        }
+        assert.ok(init?.body instanceof FormData);
+        return new Response(null, { status: init.body.has('language') ? preferred : automatic });
+      },
+      noTranscription,
+    ),
+    /Audio processing failed/,
+  );
+});
+
+test('a provider refusal after Telegram unlink cannot send a stale notice', async () => {
+  const q = scoring();
+  await returningTelegramUser(q.env, '123');
+  await q.submit(144, 123, { voice: sampleVoice });
+  const provider: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url.endsWith('/getFile')) {
+      return Response.json({ ok: true, result: { file_path: 'voice/file.oga' } });
+    }
+    if (url.endsWith('.oga')) {
+      return new Response('synthetic');
+    }
+    if (url.endsWith('/stt')) {
+      q.sqlite.exec("DELETE FROM linked_accounts WHERE provider='telegram' AND provider_id='123'");
+      return new Response(null, { status: 403 });
+    }
+    return q.provider(input, init);
+  };
+  await q.run(0, provider);
+  assert.equal(q.replies.length, 0);
+  assert.equal(q.models(), 0);
+  assert.equal(q.sqlite.prepare('SELECT * FROM bot_turns').get(), undefined);
 });
 
 test('audio is ignored before consent and oversized or unreadable recordings never trigger scoring', async () => {
@@ -418,6 +577,7 @@ test('audio downloads reject redirects and excessive bytes even without a Telegr
         }
         return response;
       },
+      noTranscription,
     );
     assert.equal(result, null);
     assert.deepEqual(redirects, ['manual', 'manual']);
@@ -441,7 +601,9 @@ test('moving the Telegram link closes the pending request for the previous owner
   assert.equal((await oldStore.introductions.read())?.decision, 'expired');
 });
 
-function mockClassification(result: { intent: string } | { hasTask: boolean }) {
+function mockClassification(
+  result: { intent: string } | { hasTask: boolean } | { choice: string },
+) {
   return Response.json({
     output: [
       {
@@ -1155,7 +1317,7 @@ test('STT retries a temporary outage without asking the owner to send the same r
   assert.equal(await q.run(0, provider), false);
   assert.equal(q.replies.length, 0);
   assert.equal(await q.run(0, provider), true);
-  assert.equal(uploads, 2);
+  assert.equal(uploads, 4);
   assert.equal(q.models(), 1);
   assert.equal(q.replies.length, 1);
 });
@@ -1222,9 +1384,15 @@ test('midnight applies only to a known local date when confirming a recent reque
 
 test('retryable audio failures never include the Telegram URL in their cause', async () => {
   await assert.rejects(
-    transcribeTelegramAudio('mock', 'secret-token', sampleVoice, async (url) => {
-      throw Error(`Network interrupted at ${url instanceof Request ? url.url : url.toString()}`);
-    }),
+    transcribeTelegramAudio(
+      'mock',
+      'secret-token',
+      sampleVoice,
+      async (url) => {
+        throw Error(`Network interrupted at ${url instanceof Request ? url.url : url.toString()}`);
+      },
+      noTranscription,
+    ),
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.doesNotMatch(error.message, /secret-token/);

@@ -89,18 +89,21 @@ function setup(typingResponse?: () => Response) {
     if (path === 'https://api.x.ai/v1/stt') {
       assert.equal(init?.redirect, 'manual');
       assert.ok(init?.body instanceof FormData);
-      assert.equal(init.body.get('language'), 'ru');
+      const language = init.body.get('language');
+      assert.ok(language === null || language === 'ru');
       return Response.json({ text: 'Расскажи анекдот', language: 'ru', duration: 2 });
     }
     assert.ok(typeof init?.body === 'string');
     const body = init.body;
     if (path.startsWith('https://api.x.ai/')) {
       ai.push(body);
-      const result = body.includes('introduction_opening')
-        ? { hasTask: true }
-        : body.includes('introduction_intent')
-          ? { intent: 'confirm' }
-          : { inScope: false, language: 'Russian', threadId: null };
+      const result = body.includes('transcript_choice')
+        ? { choice: 'preferred' }
+        : body.includes('introduction_opening')
+          ? { hasTask: true }
+          : body.includes('introduction_intent')
+            ? { intent: 'confirm' }
+            : { inScope: false, language: 'Russian', threadId: null };
       return Response.json({
         output: [
           {
@@ -645,9 +648,7 @@ test('both voice adapters use the explicit spoken language independently from th
   const review = {
     voiceLanguage: 'ru',
     language: 'en',
-    select: async () => {
-      throw Error('Unexpected arbitration');
-    },
+    select: async () => 'preferred' as const,
     renew: async () => {},
     onResponse: async () => {},
   };
@@ -658,7 +659,7 @@ test('both voice adapters use the explicit spoken language independently from th
     await transcribeTelegramAudio('mock', 'mock', { file_id: 'a', duration: 2 }, provider, review),
     'Добавь прогулку',
   );
-  assert.deepEqual(langs, ['ru', 'ru']);
+  assert.deepEqual(langs, [null, 'ru', null, 'ru']);
 });
 
 test('WhatsApp preview requires an explicit phone and ignores all other senders', async () => {

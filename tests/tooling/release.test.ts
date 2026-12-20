@@ -396,11 +396,24 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
   const env = { ...credentials(), DEPLOY_SCOPE: scope };
   const db = config.d1_databases[0];
   const steps: string[] = [];
+  const notices: string[] = [];
   const files: string[] = [];
   let hook = '';
   const adapter: Adapter = {
     fetcher: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
+      if (url.href === 'https://api.x.ai/v1/api-key') {
+        assert.equal(init?.redirect, 'error');
+        assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${env.XAI_API_KEY}`);
+        if (fault === 'metadata') {
+          throw Error('private response');
+        }
+        const acls = ['api-key:endpoint:chat'];
+        if (fault !== 'chat-only') {
+          acls.push('api-key:endpoint:voice');
+        }
+        return Response.json({ acls, name: 'private response' });
+      }
       if (url.hostname === 'api.telegram.org') {
         const method = url.pathname.split('/').at(-1);
         if (method === 'getMe') {
@@ -488,7 +501,10 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
       }
     },
     progress: (message) => {
+      notices.push(message);
       for (const secret of [
+        env.XAI_API_KEY,
+        'private response',
         env.TELEGRAM_BOT_TOKEN,
         env.PASSWORD_PEPPER,
         env.CLOUDFLARE_API_TOKEN,
@@ -517,9 +533,25 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
       ),
     sqlite,
     steps,
+    notices,
     files,
   };
 }
+
+test.for([
+  ['', 'xAI Voice endpoint permission confirmed.'],
+  ['chat-only', 'Check the xAI key. Voice endpoint permission was not listed.'],
+  ['metadata', 'Could not verify xAI Voice access.'],
+] as const)(
+  'reports xAI voice access without blocking deployment (%s)',
+  async ([fault, notice], { onTestFinished }) => {
+    const { run, notices, sqlite, steps } = simulate('production', fault, 'app');
+    onTestFinished(() => sqlite.close());
+    await run();
+    assert.ok(notices.includes(notice));
+    assert.deepEqual(steps, ['d1', 'deploy', 'registered']);
+  },
+);
 
 test.each(['app', 'stats'])(
   'a gap in the applied migrations stops the %s release before writes',
