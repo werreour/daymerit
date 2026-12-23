@@ -1,0 +1,42 @@
+name: Reset preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Clear preview accounts, browser sessions and other D1 application data
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    if: inputs.confirm && github.run_attempt == 1 && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: preview
+    concurrency:
+      group: daymerit-deploy-preview
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the active preview and clear its application data
+        env:
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          DATABASE_ID: ${{ vars.DATABASE_ID }}
+          DATABASE_NAME: ${{ vars.DATABASE_NAME }}
+          PREVIEW_DATABASE_ID: ${{ vars.PREVIEW_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --import tsx scripts/release/reset-preview.ts

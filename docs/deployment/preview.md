@@ -9,6 +9,14 @@ Use preview when you need to test a trusted branch with live Telegram, email or 
 Both `app` and `all` clear preview application data on activation, even for the same commit. A `site` or `stats` release leaves the app and database alone. Use only synthetic fixtures. Never seed preview with real user data.
 :::
 
+## Reset data without deploying
+
+Open **Actions → Reset preview → Run workflow** on `main`. Check **Clear preview accounts, browser sessions and other D1 application data**, then start the run. Only the repository owner can start it. Use a fresh dispatch each time. If the job is skipped, nothing was cleared. The preview environment can list this job under the dispatch commit on `main`. Check the last successful app release for the running version. The job shares the preview Deploy concurrency group. Wait for any pending deploy to finish first, since GitHub can replace a pending run in the same group.
+
+The [workflow](https://github.com/werreour/daymerit/blob/main/.github/workflows/reset-preview.yml) uses the preview environment’s Cloudflare credentials. It verifies the D1 identity, the deployed Worker binding and the active generation before clearing [application data](#what-a-reset-does). It preserves the schema, migration history and current generation. It runs no build, release, migration or webhook update. Sign up again to use the app and dashboard.
+
+The reset leaves Discord Gateway state outside D1 in place. Let active requests and bot jobs finish before resetting. In-flight work and incoming webhooks can write new rows. Queued work IDs no longer have the deleted payloads in D1. For a new generation, a Telegram backlog reset or recovery from a generation mismatch, use **Deploy** with `preview` and `app`.
+
 ## Provision independent resources
 
 Start with the [installation configuration](../self-hosting/quickstart.md) for your own repository. The [target configuration helper](https://github.com/werreour/daymerit/blob/main/scripts/release/worker-config.ts) derives preview names from the production configuration. The table uses `WORKER_NAME=calendar-app`, `DATABASE_NAME=calendar-db` and `QUEUE_PREFIX=calendar`. If omitted, the last two default to the Worker name.
@@ -92,6 +100,8 @@ Open **Actions → Deploy → Run workflow**. Keep the workflow on `main`, enter
 With `all`, the information site publishes after the app has activated. If the site upload fails, the preview app may already be running with an empty database. After confirming the app build and generation, retry with `site`. Check its landing, Terms and Privacy pages directly. Then run `stats` because the failed site upload stopped the dashboard release. If only the dashboard failed, retry just `stats`. Use the same reviewed commit. When Discord is enabled, [register commands separately](#messenger-apps) after either recovery. Standalone releases skip app activation and command registration.
 
 ## What a reset does
+
+These steps describe app activation through Deploy. The data-only workflow checks the existing installation and clears the same application rows without rotating the generation.
 
 1. The publisher applies migrations, uploads the Worker with a fresh generation UUID, checks the build ID and registers the preview webhook. Preview registration drops pending Telegram updates.
 2. Before clearing data, the publisher checks the target configuration, remote D1 identity, deployed Worker database binding and new generation. It checks the table names and required schema markers.

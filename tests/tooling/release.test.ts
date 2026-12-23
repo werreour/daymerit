@@ -23,7 +23,12 @@ import {
   verifyPackage,
 } from '../../scripts/release/artifact.js';
 import { runtimeValues } from '../../scripts/release/configuration.js';
-import { publish, resetSql, type Adapter } from '../../scripts/release/publish.js';
+import {
+  clearPreviewData,
+  publish,
+  resetSql,
+  type Adapter,
+} from '../../scripts/release/publish.js';
 import {
   checkWorkerConfig,
   targetConfig,
@@ -451,7 +456,7 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
         if (url.pathname.endsWith(`/workers/scripts/${config.name}/settings`)) {
           return reply({
             bindings: [
-              { name: 'DB', id: db.database_id, type: 'd1' },
+              { name: 'DB', id: fault === 'binding' ? randomUUID() : db.database_id, type: 'd1' },
               {
                 name: 'PREVIEW_GENERATION',
                 text: fault === 'stale' ? 'old' : env.PREVIEW_GENERATION,
@@ -466,6 +471,9 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
           .parse(JSON.parse(z.string().parse(init?.body)));
         if (sql.startsWith('SELECT')) {
           return reply([{ success: true, results: sqlite.prepare(sql).all() }]);
+        }
+        if (fault === 'concurrent') {
+          sqlite.exec("UPDATE preview_release SET generation='other'");
         }
         steps.push('reset');
         sqlite.exec(`BEGIN;${sql};COMMIT;`);
@@ -519,6 +527,7 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
   return {
     migrations,
     env,
+    fetcher: adapter.fetcher,
     run: () =>
       publish(
         {
@@ -746,6 +755,90 @@ test.each(['identity', 'queue', 'd1', 'deploy', 'version', 'stale'])(
   },
 );
 
+const resetDispatch = {
+  GITHUB_ACTIONS: 'true',
+  GITHUB_JOB: 'reset',
+  GITHUB_EVENT_NAME: 'workflow_dispatch',
+  GITHUB_REPOSITORY: 'owner/fork',
+  GITHUB_RUN_ATTEMPT: '1',
+  GITHUB_WORKFLOW_REF: 'owner/fork/.github/workflows/reset-preview.yml@refs/heads/main',
+};
+
+test('a data-only reset requires a fresh dispatch on main and an isolated preview', async () => {
+  for (const override of [
+    { GITHUB_JOB: 'publish' },
+    { GITHUB_RUN_ATTEMPT: '2' },
+    { GITHUB_EVENT_NAME: 'push' },
+    { GITHUB_WORKFLOW_REF: 'owner/fork/.github/workflows/reset-preview.yml@refs/heads/test' },
+    { PREVIEW_DATABASE_ID: installation.DATABASE_ID },
+  ]) {
+    await assert.rejects(
+      () =>
+        clearPreviewData({ ...credentials(), ...resetDispatch, ...override }, async () => {
+          throw Error('Unexpected request');
+        }),
+      ReleaseError,
+    );
+  }
+});
+
+test.each(['', 'identity', 'binding', 'stale', 'inactive', 'schema', 'concurrent'])(
+  'data-only preview reset checks live bindings and preserves the generation (%s)',
+  async (fault) => {
+    const { env, fetcher, steps, sqlite } = simulate('preview', fault);
+    try {
+      sqlite.prepare('UPDATE preview_release SET generation=?').run(env.PREVIEW_GENERATION);
+      sqlite.exec('CREATE TABLE campaign_sample(id TEXT); INSERT INTO campaign_sample VALUES(1)');
+      if (fault === 'inactive') {
+        sqlite.exec('DELETE FROM preview_release');
+      }
+      if (fault === 'schema') {
+        sqlite.exec('CREATE TABLE "invalid-table"(id TEXT)');
+      }
+      const run = () =>
+        clearPreviewData(
+          {
+            ...installation,
+            ...resetDispatch,
+            CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
+            CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID,
+          },
+          fetcher,
+        );
+      if (fault) {
+        const expected =
+          fault === 'identity'
+            ? z.ZodError
+            : fault === 'schema'
+              ? /Unrecognized preview schema/
+              : fault === 'concurrent'
+                ? /reset not confirmed/
+                : /binding or generation mismatch/;
+        await assert.rejects(run, expected);
+        assert.deepEqual(steps, fault === 'concurrent' ? ['reset'] : []);
+      } else {
+        await run();
+        assert.deepEqual(steps, ['reset']);
+      }
+      for (const table of ['users', 'request_limits', 'campaign_sample']) {
+        assert.equal(sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, fault ? 1 : 0);
+      }
+      assert.equal(sqlite.prepare('SELECT name FROM d1_migrations').get()?.name, 'sentinel');
+      const marker = sqlite.prepare('SELECT generation FROM preview_release').get()?.generation;
+      assert.equal(
+        marker,
+        fault === 'inactive'
+          ? undefined
+          : fault === 'concurrent'
+            ? 'other'
+            : env.PREVIEW_GENERATION,
+      );
+    } finally {
+      sqlite.close();
+    }
+  },
+);
+
 const job = z.object({
   steps: z.array(
     z.object({
@@ -769,7 +862,7 @@ const workflow = z
           matrix: z.object({ lane: z.array(checkLane) }),
         }),
       }),
-      publish: job.extend({ needs: z.array(z.string()), environment: z.string() }),
+      publish: job.extend({ needs: z.array(z.string()), environment: z.string(), if: z.string() }),
     }),
   })
   .parse(parse(await readFile('.github/workflows/deploy.yml', 'utf8')));
@@ -939,4 +1032,43 @@ test('Discord registration upserts only the configured application’s DM comman
     registerDiscordCommands(env, async () => new Response(null, { status: 403 })),
     /HTTP 403/,
   );
+});
+
+test('Reset preview is an owner-only manual workflow serialized with preview Deploy', async () => {
+  const reset = z
+    .object({
+      on: z.strictObject({
+        workflow_dispatch: z.object({
+          inputs: z.strictObject({
+            confirm: z.object({ type: z.literal('boolean'), default: z.literal(false) }),
+          }),
+        }),
+      }),
+      permissions: z.strictObject({ contents: z.literal('read') }),
+      jobs: z.strictObject({
+        reset: job.extend({
+          environment: z.literal('preview'),
+          if: z.string(),
+          concurrency: z.object({
+            group: z.literal('daymerit-deploy-preview'),
+            'cancel-in-progress': z.literal(false),
+          }),
+        }),
+      }),
+    })
+    .parse(parse(await readFile('.github/workflows/reset-preview.yml', 'utf8')));
+  const guard = reset.jobs.reset.if;
+  assert.equal(guard, `inputs.confirm && ${workflow.jobs.publish.if}`);
+  const commands = reset.jobs.reset.steps.flatMap((step) => (step.run ? [step.run] : []));
+  assert.deepEqual(commands, [
+    'npm ci --ignore-scripts --no-audit --no-fund',
+    'node --import tsx scripts/release/reset-preview.ts',
+  ]);
+  const secrets = Object.values(reset.jobs.reset.steps.at(-1)?.env ?? {}).filter((value) =>
+    value.includes('secrets.'),
+  );
+  assert.deepEqual(secrets.sort(), [
+    '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
+    '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+  ]);
 });

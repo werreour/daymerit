@@ -23,7 +23,7 @@ export type Adapter = {
   progress: (step: string) => void;
 };
 
-function cloudflare(env: NodeJS.ProcessEnv, adapter: Adapter) {
+function cloudflare(env: NodeJS.ProcessEnv, adapter: Pick<Adapter, 'fetcher'>) {
   const account = required('CLOUDFLARE_ACCOUNT_ID', env);
   const token = required('CLOUDFLARE_API_TOKEN', env);
   if (!/^[a-f0-9]{32}$/.test(account)) {
@@ -85,11 +85,15 @@ function applicationTable(name: string) {
   return name !== 'd1_migrations' && !name.startsWith('sqlite_') && !name.startsWith('_cf_');
 }
 
+type ResetMode = 'activate' | 'clear';
+const generationQuery = 'SELECT generation AS name FROM preview_release WHERE id=1';
+
 export function resetSql(
   config: WorkerConfig,
   generation: string,
   names: string[],
   prod: WorkerConfig,
+  mode: ResetMode = 'activate',
 ) {
   const db = config.d1_databases[0];
   if (
@@ -97,13 +101,17 @@ export function resetSql(
     config.routes[0].pattern !== `preview.${prod.routes[0].pattern}` ||
     db.database_name !== `${prod.d1_databases[0].database_name}-preview` ||
     db.database_id === prod.d1_databases[0].database_id ||
-    !/^[a-f0-9-]{36}$/.test(generation) ||
+    !z.uuid().safeParse(generation).success ||
     !names.includes('preview_release')
   ) {
     throw new ReleaseError('Refusing to reset an unverified preview.');
   }
   const purge = names.filter((name) => applicationTable(name) && name !== 'preview_release');
-  if (!purge.includes('events') || purge.some((name) => !/^[a-z][a-z0-9_]*$/.test(name))) {
+  if (
+    !purge.includes('users') ||
+    !purge.includes('events') ||
+    purge.some((name) => !/^[a-z][a-z0-9_]*$/.test(name))
+  ) {
     throw new ReleaseError('Unrecognized preview schema.');
   }
   // A turn can create a retry marker during deletion. Explicit child-first
@@ -124,16 +132,22 @@ export function resetSql(
     ...purge.filter((name) => !children.includes(name) && name !== 'users'),
     'users',
   ];
+  // Recheck the active generation at deletion time. Only Deploy may change it.
+  const guard = mode === 'clear' ? ` WHERE (${generationQuery})='${generation}'` : '';
+  const deletes = ordered.map((name) => `DELETE FROM "${name}"${guard}`);
+  if (mode === 'clear') {
+    return deletes.join(';');
+  }
   return [
-    ...ordered.map((name) => `DELETE FROM "${name}"`),
+    ...deletes,
     `INSERT OR REPLACE INTO preview_release(id,generation) VALUES(1,'${generation}')`,
   ].join(';');
 }
 async function resetPreview(
   api: Cloudflare,
   config: WorkerConfig,
-  generation: string,
   prod: WorkerConfig,
+  action: { mode: 'clear' } | { mode: 'activate'; generation: string },
 ) {
   const db = config.d1_databases[0];
   await checkDatabase(config, api);
@@ -153,28 +167,45 @@ async function resetPreview(
   const matches = bindings.some(
     (b) => b.name === 'DB' && b.type === 'd1' && b.id === db.database_id,
   );
+  const generation =
+    action.mode === 'activate'
+      ? action.generation
+      : (await readNames(api, config, generationQuery))[0];
   const current = bindings.some(
     (b) => b.name === 'PREVIEW_GENERATION' && b.type === 'plain_text' && b.text === generation,
   );
-  if (!matches || !current) {
+  if (!matches || !generation || !current) {
     throw new ReleaseError('Preview Worker binding or generation mismatch.');
   }
   const names = await readNames(api, config, tables);
   const result = await api(
     `d1/database/${db.database_id}/query`,
-    resetSql(config, generation, names, prod),
+    resetSql(config, generation, names, prod, action.mode),
   );
   z.array(z.object({ success: z.literal(true) }))
     .min(1)
     .parse(result);
-  const active = await readNames(
-    api,
-    config,
-    'SELECT generation AS name FROM preview_release WHERE id=1',
-  );
+  const active = await readNames(api, config, generationQuery);
   if (active[0] !== generation) {
     throw new ReleaseError('Preview reset not confirmed.');
   }
+}
+
+export async function clearPreviewData(env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
+  if (
+    env.GITHUB_ACTIONS !== 'true' ||
+    env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+    env.GITHUB_JOB !== 'reset' ||
+    env.GITHUB_RUN_ATTEMPT !== '1' ||
+    !env.GITHUB_REPOSITORY ||
+    env.GITHUB_WORKFLOW_REF !==
+      `${env.GITHUB_REPOSITORY}/.github/workflows/reset-preview.yml@refs/heads/main`
+  ) {
+    throw new ReleaseError('Start a new Reset preview workflow on main.');
+  }
+  const config = targetConfig('preview', env);
+  const api = cloudflare(env, { fetcher });
+  await resetPreview(api, config, targetConfig('production', env), { mode: 'clear' });
 }
 
 async function verifyEndpoint(values: Values, adapter: Adapter) {
@@ -353,12 +384,10 @@ async function publishApp(release: Release, env: NodeJS.ProcessEnv, adapter: Ada
   await register(bot, values, adapter);
   if (target === 'preview') {
     adapter.progress('Validating preview Worker and D1 binding before resetting preview data');
-    await resetPreview(
-      api,
-      config,
-      required('PREVIEW_GENERATION', env),
-      targetConfig('production', env),
-    );
+    await resetPreview(api, config, targetConfig('production', env), {
+      mode: 'activate',
+      generation: required('PREVIEW_GENERATION', env),
+    });
   }
   adapter.progress(`Published ${release.sha} to ${values.PUBLIC_URL} at build ${buildId}`);
 }

@@ -17,7 +17,7 @@ Use **Actions → Deploy → Run workflow** in your repository to release the ap
 
 **Run workflow authorizes the release.** There is no second approval after the tests. Review the intended commit, migration files and destination before starting. Confirm the [target's settings](environments.md#check-the-inventory) first. A build can pass even when credentials are missing.
 
-Only the repository owner can start this [workflow](https://github.com/werreour/daymerit/blob/main/.github/workflows/deploy.yml). It compares the GitHub login of both the actor and the initiating user to the repository owner. A personal fork works with its owner's login. An organization must adapt both the owner check in **target** and the **publish** job condition to a trusted maintainer before using Deploy. The `PR_CI_APPROVER` setting only affects Quality.
+Only the repository owner can start this [workflow](https://github.com/werreour/daymerit/blob/main/.github/workflows/deploy.yml). It compares the GitHub login of both the actor and the initiating user to the repository owner. A personal fork works with its owner's login. An organization must adapt both the owner check in **target** and the **publish** job condition to a trusted maintainer before using Deploy. For Reset preview, adapt the owner check in its `reset` job as well. The `PR_CI_APPROVER` setting only affects Quality.
 
 ## Fill in the form
 
@@ -32,7 +32,7 @@ Only the repository owner can start this [workflow](https://github.com/werreour/
 | `preview`    | `release/calendar` | Leave unchecked                                        | Only `app` and `all` clear preview application data on activation          |
 | `production` | `main`             | Required for pending migrations, including an empty D1 | Applies production migrations and publishes the app to the configured host |
 
-The default scope `all` releases the app, public site and dashboard in sequence on either target. `app` runs the calendar release and its migrations alone. `site` publishes only the public site, with its binding to an already deployed app. `stats` publishes only the selected target’s dashboard after checking that the shared database has all the migrations in the candidate. Neither standalone release resets data, migrates the app, registers commands or changes webhooks. Preview resets apply to app releases only.
+The default scope `all` releases the app, public site and dashboard in sequence on either target. `app` runs the calendar release and its migrations alone. `site` publishes only the public site, with its binding to an already deployed app. `stats` publishes only the selected target’s dashboard after checking that the shared database has all the migrations in the candidate. Neither standalone release resets data, migrates the app, registers commands or changes webhooks. For a data-only reset, use [Reset preview](preview.md#reset-data-without-deploying).
 
 Only the **publish** job in Deploy may apply production migrations. The [production checklist](production.md) explains how to verify readiness using Cloudflare metadata and synthetic tests. Never copy user data.
 
