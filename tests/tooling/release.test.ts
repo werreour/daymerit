@@ -404,7 +404,11 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
   const notices: string[] = [];
   const files: string[] = [];
   let hook = '';
+  const delays: number[] = [];
   const adapter: Adapter = {
+    pause: async (ms) => {
+      delays.push(ms);
+    },
     fetcher: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.href === 'https://api.x.ai/v1/api-key') {
@@ -528,6 +532,8 @@ function simulate(target: Target, fault = '', scope = 'all', sqlite = installedD
     migrations,
     env,
     fetcher: adapter.fetcher,
+    adapter,
+    delays,
     run: () =>
       publish(
         {
@@ -730,8 +736,131 @@ test('public information has no D1 binding and dashboard uses the app database o
     );
   }
 });
+test.for([
+  ['preview', '/version.json', /version attempt 3 failed .*build ID mismatch/],
+  ['preview', '/webhook', /webhook without secret attempt 3 failed .*HTTP 503/],
+  ['production', '/version.json', /buildId/],
+  ['production', '/webhook', /Webhook configuration check failed/],
+] as const)(
+  'limits repeated checks for %s %s',
+  async ([target, path, pattern], { onTestFinished }) => {
+    const { adapter, fetcher, run, steps, delays, sqlite } = simulate(target, '', 'app');
+    onTestFinished(() => sqlite.close());
+    let calls = 0;
+    adapter.fetcher = async (input, init) => {
+      if (new URL(input instanceof Request ? input.url : input).pathname !== path) {
+        return fetcher(input, init);
+      }
+      calls++;
+      return path === '/version.json'
+        ? Response.json({ buildId: 'previous' })
+        : new Response(null, { status: 503 });
+    };
+    await assert.rejects(run, pattern);
+    assert.equal(calls, target === 'preview' ? 3 : 1);
+    assert.deepEqual(delays, target === 'preview' ? [2000, 6000] : []);
+    assert.deepEqual(steps, ['d1', 'deploy']);
+  },
+);
+
+test('preview retries only the affected checks before activating once', async ({
+  onTestFinished,
+}) => {
+  const { adapter, fetcher, run, steps, notices, delays, sqlite } = simulate('preview', '', 'app');
+  onTestFinished(() => sqlite.close());
+  let stale = true;
+  let probe = true;
+  let writes = 0;
+  let reads = 0;
+  adapter.fetcher = async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path === '/version.json' && stale) {
+      stale = false;
+      return Response.json({ buildId: 'previous' });
+    }
+    if (path === '/webhook' && probe) {
+      probe = false;
+      return new Response('private response', { status: 503 });
+    }
+    if (path.endsWith('/setWebhook') && ++writes === 1) {
+      return Response.json({
+        ok: false,
+        error_code: 429,
+        description: 'private response',
+        parameters: { retry_after: 9 },
+      });
+    }
+    if (path.endsWith('/getWebhookInfo') && writes === 2 && ++reads === 1) {
+      throw new Error("Request to 'getWebhookInfo' timed out after 30 seconds");
+    }
+    return fetcher(input, init);
+  };
+  await run();
+  assert.deepEqual(delays, [2000, 2000, 9000, 2000]);
+  assert.equal(writes, 2);
+  assert.equal(reads, 2);
+  assert.deepEqual(steps, ['d1', 'deploy', 'registered', 'reset']);
+  assert.match(notices.join(' '), /build ID mismatch.*HTTP 503.*Telegram 429.*timeout/);
+});
+
+test.for([
+  ['preview', 'changed', /Refusing to replace another webhook/],
+  ['preview', 'blocked', /setWebhook attempt 1 failed .*Telegram 403/],
+  ['preview', 'unknown', /setWebhook attempt 1 failed .*transport error/],
+  ['preview', 'long', /setWebhook attempt 1 failed .*Telegram 429/],
+  ['preview', 'dns', /setWebhook attempt 3 failed .*Telegram 400 DNS failure/],
+  ['production', 'dns', /Failed to resolve host/],
+] as const)(
+  'registration failure for %s (%s) preserves the activation gate',
+  async ([target, fault, pattern], { onTestFinished }) => {
+    const { adapter, fetcher, run, delays, steps, sqlite } = simulate(target, '', 'app');
+    onTestFinished(() => sqlite.close());
+    let writes = 0;
+    adapter.fetcher = async (input, init) => {
+      const path = new URL(input instanceof Request ? input.url : input).pathname;
+      if (path.endsWith('/getWebhookInfo') && writes && fault === 'changed') {
+        return Response.json({ ok: true, result: { url: 'https://other.example.test/webhook' } });
+      }
+      if (!path.endsWith('/setWebhook')) {
+        return fetcher(input, init);
+      }
+      writes++;
+      if (fault === 'unknown') {
+        throw new TypeError('private response');
+      }
+      if (fault === 'long') {
+        return Response.json({
+          ok: false,
+          error_code: 429,
+          description: 'private response',
+          parameters: { retry_after: 31 },
+        });
+      }
+      return Response.json({
+        ok: false,
+        error_code: fault === 'blocked' ? 403 : 400,
+        description: 'Failed to resolve host private response',
+      });
+    };
+    await assert.rejects(run, (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, pattern);
+      if (target === 'preview') {
+        assert.ok(error instanceof ReleaseError);
+        assert.doesNotMatch(error.message, /private response/);
+      }
+      return true;
+    });
+    const persistent = target === 'preview' && fault === 'dns';
+    assert.equal(writes, persistent ? 3 : 1);
+    const firstRetry = fault === 'changed' ? [2000] : [];
+    assert.deepEqual(delays, persistent ? [2000, 6000] : firstRetry);
+    assert.deepEqual(steps, ['d1', 'deploy']);
+  },
+);
+
 test.each(['identity', 'queue', 'd1', 'deploy', 'version', 'stale'])(
-  'failure in %s stops without retries or preview reset',
+  'failure in %s stops without repeating migrations, uploading again or resetting preview',
   async (fault) => {
     const { run, steps, files, sqlite } = simulate('preview', fault);
     try {

@@ -7,6 +7,7 @@ import { type Target, type WorkerConfig, targetConfig } from './worker-config.js
 import { releaseScope, surfaceConfig } from './surfaces.js';
 import { dashboardValues, runtimeValues } from './configuration.js';
 import { ReleaseError, required } from './installation.js';
+import { checkPreview, UnexpectedStatus } from './preview-check.js';
 import { wrangler } from './artifact.js';
 
 type Values = ReturnType<typeof runtimeValues>;
@@ -19,6 +20,7 @@ type Release = {
 };
 export type Adapter = {
   fetcher: typeof fetch;
+  pause?: (ms: number) => Promise<void>;
   command: (args: string[], live: boolean, configPath?: string) => void | Promise<void>;
   progress: (step: string) => void;
 };
@@ -211,19 +213,23 @@ export async function clearPreviewData(env: NodeJS.ProcessEnv, fetcher: typeof f
 async function verifyEndpoint(values: Values, adapter: Adapter) {
   for (const secret of [null, 'incorrect-webhook-secret', values.TELEGRAM_WEBHOOK_SECRET]) {
     const authorized = secret === values.TELEGRAM_WEBHOOK_SECRET;
-    const response = await adapter.fetcher(`${values.PUBLIC_URL}/webhook`, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        'Content-Type': 'application/json',
-        ...(secret ? { 'X-Telegram-Bot-Api-Secret-Token': secret } : {}),
-      },
-      body: authorized ? 'null' : '{}',
+    const probe = secret ? 'webhook with wrong secret' : 'webhook without secret';
+    const step = authorized ? 'webhook with valid secret' : probe;
+    await checkPreview(values.DEPLOY_ENV, step, adapter, async () => {
+      const response = await adapter.fetcher(`${values.PUBLIC_URL}/webhook`, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(secret ? { 'X-Telegram-Bot-Api-Secret-Token': secret } : {}),
+        },
+        body: authorized ? 'null' : '{}',
+      });
+      if (response.status !== (authorized ? 400 : 403)) {
+        throw new UnexpectedStatus('Webhook configuration check failed', response.status);
+      }
     });
-    if (response.status !== (authorized ? 400 : 403)) {
-      throw new ReleaseError('Webhook configuration check failed');
-    }
   }
 }
 
@@ -236,11 +242,23 @@ async function verifyBot(values: Values, adapter: Adapter) {
   if (me.username?.toLowerCase() !== values.TELEGRAM_BOT_USERNAME.toLowerCase()) {
     throw new ReleaseError('Telegram bot mismatch');
   }
-  const hook = await bot.getWebhookInfo();
+  await verifyDestination(bot, values);
+  return bot;
+}
+
+async function verifyDestination(
+  bot: ReturnType<typeof createTelegramApi>,
+  values: Values,
+  adapter?: Adapter,
+) {
+  const hook = adapter
+    ? await checkPreview(values.DEPLOY_ENV, 'getWebhookInfo before retry', adapter, () =>
+        bot.getWebhookInfo(),
+      )
+    : await bot.getWebhookInfo();
   if (hook.url && hook.url !== `${values.PUBLIC_URL}/webhook`) {
     throw new ReleaseError('Refusing to replace another webhook.');
   }
-  return bot;
 }
 
 async function register(
@@ -251,13 +269,20 @@ async function register(
   adapter.progress('Checking and configuring Telegram webhook');
   await verifyEndpoint(values, adapter);
   const url = `${values.PUBLIC_URL}/webhook`;
-  await bot.setWebhook(url, {
-    secret_token: values.TELEGRAM_WEBHOOK_SECRET,
-    max_connections: 1,
-    allowed_updates: ['message', 'callback_query'],
-    drop_pending_updates: values.DEPLOY_ENV === 'preview',
+  await checkPreview(values.DEPLOY_ENV, 'setWebhook', adapter, async (attempt) => {
+    if (attempt > 1) {
+      await verifyDestination(bot, values, adapter);
+    }
+    await bot.setWebhook(url, {
+      secret_token: values.TELEGRAM_WEBHOOK_SECRET,
+      max_connections: 1,
+      allowed_updates: ['message', 'callback_query'],
+      drop_pending_updates: values.DEPLOY_ENV === 'preview',
+    });
   });
-  const result = await bot.getWebhookInfo();
+  const result = await checkPreview(values.DEPLOY_ENV, 'getWebhookInfo', adapter, () =>
+    bot.getWebhookInfo(),
+  );
   if (result.url !== url || result.max_connections !== 1) {
     throw new ReleaseError('Webhook verification failed');
   }
@@ -372,15 +397,21 @@ async function publishApp(release: Release, env: NodeJS.ProcessEnv, adapter: Ada
   adapter.progress('Publishing checked assets and Worker with runtime secrets');
   await deployBundle(values, env, adapter);
   adapter.progress('Checking published version');
-  const response = await adapter.fetcher(`${values.PUBLIC_URL}/version.json`, {
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+  await checkPreview(target, 'version', adapter, async () => {
+    const response = await adapter.fetcher(`${values.PUBLIC_URL}/version.json`, {
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      throw new UnexpectedStatus('Version check failed', response.status);
+    }
+    const version: unknown = await response.json();
+    if (target === 'preview' && !z.object({ buildId: z.string() }).safeParse(version).success) {
+      throw new ReleaseError('Preview version check failed (invalid version format).');
+    }
+    z.object({ buildId: z.literal(buildId) }).parse(version);
   });
-  if (!response.ok) {
-    throw new ReleaseError('Version check failed');
-  }
-  z.object({ buildId: z.literal(buildId) }).parse(await response.json());
   await register(bot, values, adapter);
   if (target === 'preview') {
     adapter.progress('Validating preview Worker and D1 binding before resetting preview data');
