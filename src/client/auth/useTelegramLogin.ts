@@ -31,6 +31,7 @@ interface PollerState {
   enabled: boolean;
   active: boolean;
   starting: boolean;
+  manualHandoff: boolean;
   polling: boolean;
   expiresAt: number;
   delay: number;
@@ -119,6 +120,24 @@ async function runPollIteration(state: PollerState, stop: () => void, scheduleNe
   }
 }
 
+function openMessenger(
+  state: PollerState,
+  generation: number,
+  popup: Window | null,
+  botUrl: URL,
+  fromLanding: boolean,
+) {
+  const opened = handoffTelegramWindow(popup, botUrl);
+  if (!opened && fromLanding && state.channel === 'whatsapp') {
+    closeTelegramWindow(popup);
+    openWhatsAppHere(
+      botUrl,
+      state.expiresAt,
+      () => state.active && !state.manualHandoff && generation === state.generation,
+    );
+  }
+}
+
 async function performTelegramStart(
   state: PollerState,
   channel: LoginChannel,
@@ -137,6 +156,7 @@ async function performTelegramStart(
   const telegramWindow = reserveTelegramWindow();
   state.controller = controller;
   state.starting = true;
+  state.manualHandoff = false;
   setStarting(true);
   state.channel = channel;
   state.onFeedback(
@@ -184,11 +204,7 @@ async function performTelegramStart(
     state.active = true;
     const initialWait = Math.min(INITIAL_POLL_DELAY, Math.max(1, expiresAt - Date.now()));
     state.timer = setTimeout(poll, initialWait);
-    const opened = handoffTelegramWindow(telegramWindow, botUrl);
-    if (!opened && fromLanding && channel === 'whatsapp') {
-      closeTelegramWindow(telegramWindow);
-      openWhatsAppHere(botUrl, expiresAt);
-    }
+    openMessenger(state, generation, telegramWindow, botUrl, fromLanding);
   } catch (error) {
     closeTelegramWindow(telegramWindow);
     if (generation === state.generation && !isAbortError(error)) {
@@ -248,6 +264,33 @@ function useResumeWhatsApp(
   );
 }
 
+function usePollerState(
+  active: boolean,
+  onApproved: UseTelegramLoginArgs['onApproved'],
+  onFeedback: UseTelegramLoginArgs['onFeedback'],
+) {
+  const refs = useRef<PollerState>({
+    channel: 'telegram',
+    timer: undefined,
+    controller: null,
+    enabled: active,
+    active: false,
+    starting: false,
+    manualHandoff: false,
+    polling: false,
+    expiresAt: 0,
+    delay: POLL_DELAY,
+    generation: 0,
+    onApproved,
+    onFeedback,
+  });
+  refs.current.enabled = active;
+  refs.current.onApproved = onApproved;
+  refs.current.onFeedback = onFeedback;
+
+  return refs;
+}
+
 export function useTelegramLogin({
   active,
   sessionKey,
@@ -259,23 +302,7 @@ export function useTelegramLogin({
   const [waitingBotUrl, setWaitingBotUrl] = useState<string | null>(null);
   const [restoreFocus, setRestoreFocus] = useState(false);
 
-  const refs = useRef<PollerState>({
-    channel: 'telegram',
-    timer: undefined,
-    controller: null,
-    enabled: active,
-    active: false,
-    starting: false,
-    polling: false,
-    expiresAt: 0,
-    delay: POLL_DELAY,
-    generation: 0,
-    onApproved,
-    onFeedback,
-  });
-  refs.current.enabled = active;
-  refs.current.onApproved = onApproved;
-  refs.current.onFeedback = onFeedback;
+  const refs = usePollerState(active, onApproved, onFeedback);
 
   const stop = useCallback(() => {
     const state = refs.current;
@@ -294,7 +321,7 @@ export function useTelegramLogin({
     setStarting(false);
     setWaitingBotUrl(null);
     setRestoreFocus(false);
-  }, []);
+  }, [refs]);
 
   const poll = useCallback(() => {
     const state = refs.current;
@@ -305,7 +332,7 @@ export function useTelegramLogin({
       }, wait);
     };
     void runPollIteration(state, stop, scheduleNext);
-  }, [stop]);
+  }, [refs, stop]);
 
   useLayoutEffect(() => {
     stop();
@@ -325,7 +352,7 @@ export function useTelegramLogin({
         setRestoreFocus,
         fromLanding,
       ),
-    [poll],
+    [refs, poll],
   );
 
   const resumeWhatsApp = useResumeWhatsApp(refs, setResuming, poll);
@@ -334,7 +361,7 @@ export function useTelegramLogin({
   const cancel = useCallback(() => {
     stop();
     refs.current.onFeedback('', 'neutral');
-  }, [stop]);
+  }, [refs, stop]);
   return {
     starting,
     resuming,
@@ -343,6 +370,9 @@ export function useTelegramLogin({
     restoreFocus,
     startSignIn,
     resumeWhatsApp,
+    markManualHandoff: () => {
+      refs.current.manualHandoff = true;
+    },
     cancel,
   };
 }

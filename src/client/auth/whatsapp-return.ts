@@ -2,9 +2,24 @@ import * as z from 'zod';
 
 const marker = z.looseObject({ whatsappUntil: z.number().positive() });
 
+// Before load, automatic navigation can replace the app's history entry.
+// Leave the manual link available while waiting and recheck cancellation.
+export function openWhatsAppHere(url: URL, expiresAt: number, isPending: () => boolean) {
+  function navigate() {
+    if (isPending() && Date.now() < expiresAt && !document.hidden) {
+      navigateToChat(url, expiresAt);
+    }
+  }
+  if (document.readyState === 'complete') {
+    navigate();
+  } else {
+    window.addEventListener('load', () => setTimeout(navigate, 0), { once: true });
+  }
+}
+
 // Only the deadline belongs in this history entry. The app's HTTP-only
 // cookie identifies the pending request, including after a full Back load.
-export function openWhatsAppHere(url: URL, expiresAt: number) {
+function navigateToChat(url: URL, expiresAt: number) {
   try {
     history.replaceState({ ...history.state, whatsappUntil: expiresAt }, '');
     location.assign(url.href);

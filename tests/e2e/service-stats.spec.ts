@@ -686,3 +686,79 @@ test('a declined WhatsApp return stops polling and never restarts sign-in on rel
   expect(polls).toBe(previous);
   expect(starts).toBe(1);
 });
+
+for (const action of ['Cancel', 'Back', 'manual open', 'context menu']) {
+  test(`a fast WhatsApp response during page load respects ${action}`, async ({
+    page,
+    context,
+  }) => {
+    const gate = deferred();
+    const botUrl = whatsappAuthUrl('15550102030', 'a'.repeat(43), 'pt');
+    let opens = 0;
+    await page.addInitScript(() => {
+      window.open = () => null;
+      if (location.hash === '#signup=whatsapp') {
+        document.addEventListener('DOMContentLoaded', () => {
+          const image = new Image();
+          image.hidden = true;
+          image.src = '/slow-image.png';
+          document.body.append(image);
+        });
+      }
+    });
+    await page.route('**/slow-image.png', async (route) => {
+      await gate.promise;
+      await route.fulfill({ status: 204 });
+    });
+    await page.route('**/api/auth/options', (route) => route.fulfill({ json: { whatsapp: true } }));
+    await page.route('**/api/auth/whatsapp/request', (route) =>
+      route.fulfill({ json: { status: 'pending', botUrl } }),
+    );
+    await page.route('**/api/auth/status', (route) =>
+      route.fulfill({ json: { status: 'pending' } }),
+    );
+    await context.route('https://wa.me/**', (route) => {
+      opens++;
+      return route.fulfill({ body: 'Mock chat', contentType: 'text/html' });
+    });
+    await page.goto(`${INFO}/?lang=pt`);
+    await page.locator('[data-signup=whatsapp]').click({ noWaitAfter: true });
+    try {
+      await expect(page.locator('#telegram-login')).toHaveAttribute('href', botUrl);
+      expect(await page.evaluate(() => document.readyState)).toBe('interactive');
+      if (action === 'manual open') {
+        const popup = page.waitForEvent('popup');
+        await page.locator('#telegram-login').click();
+        const chat = await popup;
+        await expect(chat).toHaveURL(botUrl);
+        await chat.close();
+      } else if (action === 'context menu') {
+        await page.locator('#telegram-login').click({ button: 'right' });
+        await page.keyboard.press('Escape');
+      } else if (action === 'Cancel') {
+        await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+        await expect(page.locator('#auth-email')).toBeEditable();
+      }
+    } finally {
+      gate.resolve();
+    }
+    if (action === 'manual open' || action === 'Cancel') {
+      await page.waitForLoadState('load');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      if (action === 'Cancel') {
+        await expect(page.locator('#whatsapp-start')).toBeFocused();
+        expect(opens).toBe(0);
+      } else {
+        await expect(page.locator('#telegram-login')).toHaveAttribute('href', botUrl);
+        expect(opens).toBe(1);
+      }
+    } else {
+      await expect(page).toHaveURL(botUrl);
+      await page.goBack();
+      await expect(page.locator('#connection-message')).toHaveText(
+        'Aguardando confirmação pelo WhatsApp…',
+      );
+      expect(opens).toBe(1);
+    }
+  });
+}

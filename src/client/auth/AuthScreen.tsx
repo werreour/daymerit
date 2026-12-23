@@ -512,6 +512,12 @@ function LandingHandoff({
           class={cx(authSecondary, telegramWaiting)}
           ref={telegramLinkRef}
           href={telegram.waitingBotUrl}
+          onClick={telegram.markManualHandoff}
+          onAuxClick={(event) => {
+            if (event.button === 1) {
+              telegram.markManualHandoff();
+            }
+          }}
           target="_blank"
           rel="noopener noreferrer"
         >
