@@ -28,6 +28,7 @@
   "Open": "開く",
   "This sign-in request has expired.": "ログインリクエストの有効期限が切れました。",
   "Sign-in was declined in Telegram.": "Telegramでログインが拒否されました。",
+  "Waiting for WhatsApp confirmation…": "WhatsAppでの確認を待っています…",
   "Waiting for approval. Reconnecting…": "承認を待っています。再接続中…",
   "Approve sign-in in Telegram": "Telegramでログインを承認",
   "Could not prepare sign-in. Please try again.": "ログインの準備ができませんでした。もう一度お試しください。",

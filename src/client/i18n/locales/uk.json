@@ -28,6 +28,7 @@
   "Open": "Відкрити",
   "This sign-in request has expired.": "Термін дії запиту на вхід минув.",
   "Sign-in was declined in Telegram.": "Вхід відхилено в Telegram.",
+  "Waiting for WhatsApp confirmation…": "Чекаємо на підтвердження у WhatsApp…",
   "Waiting for approval. Reconnecting…": "Очікуємо підтвердження. Відновлення з’єднання…",
   "Approve sign-in in Telegram": "Підтвердьте вхід у Telegram",
   "Could not prepare sign-in. Please try again.": "Не вдалося підготувати вхід. Спробуйте ще раз.",

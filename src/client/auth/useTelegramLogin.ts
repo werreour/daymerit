@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { clearWhatsAppReturn, openWhatsAppHere } from './whatsapp-return.js';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { pollTelegramAuthStatus, requestTelegramAuth, recordAuthStep } from '../api/auth.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
 import {
@@ -126,6 +127,7 @@ async function performTelegramStart(
   setStarting: (value: boolean) => void,
   setWaitingBotUrl: (url: string | null) => void,
   setRestoreFocus: (value: boolean) => void,
+  fromLanding: boolean,
 ) {
   if (!state.enabled || state.active || state.starting) {
     return;
@@ -182,7 +184,11 @@ async function performTelegramStart(
     state.active = true;
     const initialWait = Math.min(INITIAL_POLL_DELAY, Math.max(1, expiresAt - Date.now()));
     state.timer = setTimeout(poll, initialWait);
-    handoffTelegramWindow(telegramWindow, botUrl);
+    const opened = handoffTelegramWindow(telegramWindow, botUrl);
+    if (!opened && fromLanding && channel === 'whatsapp') {
+      closeTelegramWindow(telegramWindow);
+      openWhatsAppHere(botUrl, expiresAt);
+    }
   } catch (error) {
     closeTelegramWindow(telegramWindow);
     if (generation === state.generation && !isAbortError(error)) {
@@ -220,12 +226,35 @@ function usePollingVisibility(refs: { current: PollerState }, poll: () => void, 
   }, [poll, refs, stop]);
 }
 
+function useResumeWhatsApp(
+  refs: { current: PollerState },
+  setResuming: (value: boolean) => void,
+  poll: () => void,
+) {
+  return useCallback(
+    (deadline: number) => {
+      const state = refs.current;
+      if (!state.enabled || state.active || state.starting) {
+        return;
+      }
+      state.channel = 'whatsapp';
+      state.expiresAt = Math.min(deadline, Date.now() + DEFAULT_PENDING_MS);
+      state.active = true;
+      setResuming(true);
+      state.onFeedback('Waiting for WhatsApp confirmation…', 'neutral');
+      poll();
+    },
+    [refs, setResuming, poll],
+  );
+}
+
 export function useTelegramLogin({
   active,
   sessionKey,
   onApproved,
   onFeedback,
 }: UseTelegramLoginArgs) {
+  const [resuming, setResuming] = useState(false);
   const [starting, setStarting] = useState(false);
   const [waitingBotUrl, setWaitingBotUrl] = useState<string | null>(null);
   const [restoreFocus, setRestoreFocus] = useState(false);
@@ -250,7 +279,11 @@ export function useTelegramLogin({
 
   const stop = useCallback(() => {
     const state = refs.current;
+    if (state.active && state.channel === 'whatsapp') {
+      clearWhatsAppReturn();
+    }
     state.active = false;
+    setResuming(false);
     state.starting = false;
     state.polling = false;
     state.generation += 1;
@@ -274,14 +307,14 @@ export function useTelegramLogin({
     void runPollIteration(state, stop, scheduleNext);
   }, [stop]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stop();
   }, [active, sessionKey, stop]);
 
   usePollingVisibility(refs, poll, stop);
 
   const startSignIn = useCallback(
-    (hadFocus: boolean, channel: LoginChannel = 'telegram') =>
+    (hadFocus: boolean, channel: LoginChannel = 'telegram', fromLanding = false) =>
       performTelegramStart(
         refs.current,
         channel,
@@ -290,21 +323,26 @@ export function useTelegramLogin({
         setStarting,
         setWaitingBotUrl,
         setRestoreFocus,
+        fromLanding,
       ),
     [poll],
   );
 
-  const activeChannel = starting || waitingBotUrl ? refs.current.channel : null;
+  const resumeWhatsApp = useResumeWhatsApp(refs, setResuming, poll);
+
+  const activeChannel = resuming || starting || waitingBotUrl ? refs.current.channel : null;
   const cancel = useCallback(() => {
     stop();
     refs.current.onFeedback('', 'neutral');
   }, [stop]);
   return {
     starting,
+    resuming,
     activeChannel,
     waitingBotUrl,
     restoreFocus,
     startSignIn,
+    resumeWhatsApp,
     cancel,
   };
 }

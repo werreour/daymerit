@@ -28,6 +28,7 @@
   "Open": "Abrir",
   "This sign-in request has expired.": "Esta solicitação de acesso expirou.",
   "Sign-in was declined in Telegram.": "Acesso recusado no Telegram.",
+  "Waiting for WhatsApp confirmation…": "Aguardando confirmação pelo WhatsApp…",
   "Waiting for approval. Reconnecting…": "Aguardando aprovação. Tentando reconectar…",
   "Approve sign-in in Telegram": "Autorize o acesso no Telegram",
   "Could not prepare sign-in. Please try again.": "Não foi possível iniciar o login. Tente de novo.",

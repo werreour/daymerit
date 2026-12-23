@@ -174,6 +174,9 @@ function takeSignupMethod(env: SessionEnvironment) {
   ) {
     return method;
   }
+  if (method === 'whatsapp') {
+    return 'confirmWhatsApp';
+  }
 }
 
 function selectSignupMethod(
@@ -182,6 +185,12 @@ function selectSignupMethod(
 ) {
   if (method === 'email') {
     bootstrap.mode = 'register';
+  } else if (method === 'confirmWhatsApp') {
+    if (bootstrap.whatsappAvailable) {
+      bootstrap.confirmWhatsApp = true;
+    } else {
+      bootstrap.inspectError = 'WhatsApp is not configured.';
+    }
   } else if (bootstrap[`${method}Available`]) {
     bootstrap.landingChannel = method;
   } else {

@@ -28,6 +28,7 @@
   "Open": "打开",
   "This sign-in request has expired.": "此登录请求已过期。",
   "Sign-in was declined in Telegram.": "登录已在Telegram中被拒绝。",
+  "Waiting for WhatsApp confirmation…": "正在等待WhatsApp确认…",
   "Waiting for approval. Reconnecting…": "等待批准，正在重新连接…",
   "Approve sign-in in Telegram": "请在Telegram中批准登录",
   "Could not prepare sign-in. Please try again.": "无法准备登录，请重试。",

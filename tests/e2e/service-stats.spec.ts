@@ -2,7 +2,7 @@ import { signup } from './support/email-auth.js';
 import { whatsappAuthUrl } from '../../src/shared/whatsapp-auth.js';
 import type { Page } from '@playwright/test';
 import { appHref, INFO, STATS } from './support/origins.js';
-import { deferred } from './support/api.js';
+import { deferred, makeProfile, mockBaseRoutes } from './support/api.js';
 import { test, expect } from './support/origins.js';
 import { campaignMetric } from '../../src/shared/campaign.js';
 import { statsRange } from '../../src/shared/stats.js';
@@ -461,7 +461,61 @@ test('campaign distinguishes a WhatsApp click from a sign-in setup failure', asy
   expect(steps.has('whatsapp')).toBe(false);
 });
 
-test('a landing WhatsApp choice starts once and offers the prepared link if blocked', async ({
+for (const blocked of [false, true]) {
+  test(`one landing click opens WhatsApp ${blocked ? 'in place' : 'in another tab'} and approval opens the calendar`, async ({
+    page,
+    context,
+  }) => {
+    const botUrl = whatsappAuthUrl('15550102030', 'a'.repeat(43), 'pt');
+    const profile = makeProfile({ id: 'wa-approved', language: 'pt' });
+    let approved = false;
+    let starts = 0;
+    await mockBaseRoutes(page, () => profile);
+    await page.route('**/api/profile', (route) =>
+      approved ? route.fallback() : route.fulfill({ status: 401, json: { error: 'Unauthorized' } }),
+    );
+    await page.route('**/api/auth/options', (route) => route.fulfill({ json: { whatsapp: true } }));
+    await page.route('**/api/auth/whatsapp/request', (route) => {
+      starts++;
+      expect(route.request().postDataJSON()).not.toHaveProperty('termsAccepted');
+      return route.fulfill({ json: { status: 'pending', botUrl } });
+    });
+    let sent = false;
+    await page.route('**/api/auth/status', (route) => {
+      approved = sent;
+      return route.fulfill({ json: { status: sent ? 'approved' : 'pending' } });
+    });
+    await context.route('https://wa.me/**', (route) =>
+      route.fulfill({ body: 'Mock chat', contentType: 'text/html' }),
+    );
+    if (blocked) {
+      await page.goto('/');
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+      });
+      await page.addInitScript(() => {
+        window.open = () => null;
+      });
+    }
+    await page.goto(`${INFO}/?lang=pt`);
+    const chat = blocked ? Promise.resolve(page) : page.waitForEvent('popup');
+    await page.locator('[data-signup=whatsapp]').click();
+    const whatsapp = await chat;
+    await expect(whatsapp).toHaveURL(botUrl);
+    expect(await whatsapp.evaluate(() => window.opener === null)).toBe(true);
+    sent = true;
+    if (blocked) {
+      await page.goBack();
+    } else {
+      await whatsapp.close();
+    }
+    await expect(page.locator('#calendar-screen')).toBeVisible({ timeout: 9000 });
+    expect(starts).toBe(1);
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('whatsappUntil');
+  });
+}
+
+test('a landing WhatsApp choice keeps a manual link if both handoffs are blocked', async ({
   page,
 }) => {
   const botUrl = whatsappAuthUrl('15550102030', 'a'.repeat(43), 'pt');
@@ -476,6 +530,13 @@ test('a landing WhatsApp choice starts once and offers the prepared link if bloc
   await page.route('**/api/auth/status', (route) => route.fulfill({ json: { status: 'pending' } }));
   await page.addInitScript(() => {
     window.open = () => null;
+    const replace = history.replaceState.bind(history);
+    history.replaceState = (state: unknown, title, url) => {
+      if (state && typeof state === 'object' && 'whatsappUntil' in state) {
+        throw new DOMException('Unavailable');
+      }
+      replace(state, title, url);
+    };
   });
   await page.goto(`${INFO}/?lang=pt`);
   await page.locator('[data-signup=whatsapp]').click();
@@ -541,6 +602,87 @@ test('a copied method fragment cannot initiate messenger sign-in', async ({ page
   });
   await page.goto('/#signup=whatsapp');
   await expect(page.locator('#whatsapp-start')).toBeVisible();
+  await expect(page.locator('#auth-email')).toHaveCount(0);
   await expect(page).not.toHaveURL(/signup/);
   expect(starts).toBe(0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('#auth-email')).toBeVisible();
+  expect(starts).toBe(0);
+});
+
+test('private referrers require a WhatsApp click and new users see terms only after chat', async ({
+  page,
+  context,
+}) => {
+  const botUrl = whatsappAuthUrl('15550102030', 'a'.repeat(43), 'pt');
+  let starts = 0;
+  let sent = false;
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.route('**/api/auth/options', (route) =>
+    route.fulfill({ json: { whatsapp: true, agreementId: sent ? 'synthetic' : undefined } }),
+  );
+  await page.route('**/api/auth/whatsapp/request', (route) => {
+    starts++;
+    return route.fulfill({ json: { status: 'pending', botUrl } });
+  });
+  await page.route('**/api/auth/status', (route) =>
+    route.fulfill({ json: { status: sent ? 'agreement' : 'pending' } }),
+  );
+  await context.route('https://wa.me/**', (route) =>
+    route.fulfill({ body: 'Mock chat', contentType: 'text/html' }),
+  );
+  await page.goto(`${INFO}/?lang=pt`);
+  const link = page.locator('[data-signup=whatsapp]');
+  await link.evaluate((element) => element.setAttribute('referrerpolicy', 'no-referrer'));
+  await link.click();
+  await expect(page.locator('#whatsapp-start')).toBeFocused();
+  expect(starts).toBe(0);
+  await expect(page.locator('#auth-email, #telegram-agreement')).toHaveCount(0);
+  await page.locator('#whatsapp-start').press('Enter');
+  await expect(page).toHaveURL(botUrl);
+  await page.goBack();
+  await expect(page.locator('#auth-heading')).toHaveText('WhatsApp');
+  await expect(page.locator('#auth-email, #telegram-agreement')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('dm_auth_');
+  sent = true;
+  await expect(page.locator('#telegram-agreement')).toBeVisible({ timeout: 8000 });
+  await expect(page.locator('#telegram-agreement')).not.toBeChecked();
+  expect(starts).toBe(1);
+});
+
+test('a declined WhatsApp return stops polling and never restarts sign-in on reload', async ({
+  page,
+  context,
+}) => {
+  const botUrl = whatsappAuthUrl('15550102030', 'a'.repeat(43), 'en');
+  let starts = 0;
+  let polls = 0;
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { whatsapp: true } }));
+  await page.route('**/api/auth/whatsapp/request', (route) => {
+    starts++;
+    return route.fulfill({ json: { status: 'pending', botUrl } });
+  });
+  await page.route('**/api/auth/status', (route) => {
+    polls++;
+    return route.fulfill({ json: { status: 'denied' } });
+  });
+  await context.route('https://wa.me/**', (route) =>
+    route.fulfill({ body: 'Mock chat', contentType: 'text/html' }),
+  );
+  await page.goto(`${INFO}/?lang=en`);
+  await page.locator('[data-signup=whatsapp]').click();
+  await expect(page).toHaveURL(botUrl);
+  await page.goBack();
+  await expect(page.locator('#connection-message')).toHaveText('Sign-in was declined in WhatsApp.');
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('whatsappUntil');
+  const previous = polls;
+  await page.reload();
+  await expect(page.locator('#auth-email')).toBeEditable();
+  expect(polls).toBe(previous);
+  expect(starts).toBe(1);
 });

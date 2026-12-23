@@ -1,3 +1,4 @@
+import { clearWhatsAppReturn, pendingWhatsAppReturn } from './whatsapp-return.js';
 import { LegalLinks } from '../ui/LegalLinks.js';
 import { infoLink } from '../info-link.js';
 import { revealApp } from '../boot.js';
@@ -5,10 +6,11 @@ import { isConflictError } from '../api/transport.js';
 import { recordAuthStep, submitTelegramAgreement } from '../api/auth.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { cx } from '@linaria/core';
-import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 import { ThemeToggle } from '../theme/ThemeControls.js';
 import { Brand, SourceLink } from '../ui/Brand.js';
 import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
+import type { AuthBootstrap } from '../stores/session-store.js';
 import { sessionStore, type AuthMode } from '../stores/index.js';
 import { icon, RetryButton, wordmark } from '../ui/controls.styles.js';
 import { headingCopyKey, passwordLabelCopyKey, submitCopyKey } from './auth-helpers.js';
@@ -344,14 +346,35 @@ function useAuthProgress(signedOut: boolean, mode: AuthMode) {
 }
 
 function useLandingChannel(
-  channel: (typeof messengers)[number]['channel'] | undefined,
-  start: ReturnType<typeof useTelegramLogin>['startSignIn'],
+  bootstrap: AuthBootstrap | null,
+  sessionKey: number,
+  { startSignIn, resumeWhatsApp, activeChannel, resuming }: ReturnType<typeof useTelegramLogin>,
 ) {
-  useEffect(() => {
+  const [dismissed, setDismissed] = useState<number>();
+  const channel = bootstrap?.landingChannel;
+  const prompt =
+    bootstrap?.confirmWhatsApp && bootstrap.whatsappAvailable && dismissed !== sessionKey;
+  const resume =
+    bootstrap?.mode === 'login' &&
+    bootstrap.whatsappAvailable &&
+    !bootstrap.inspectError &&
+    !bootstrap.confirmWhatsApp &&
+    !channel;
+  useLayoutEffect(() => {
     if (channel) {
-      void start(true, channel);
+      clearWhatsAppReturn();
+      void startSignIn(true, channel, true);
     }
-  }, [channel, start]);
+  }, [channel, startSignIn]);
+  useLayoutEffect(() => {
+    const deadline = resume && pendingWhatsAppReturn();
+    if (deadline) {
+      resumeWhatsApp(deadline);
+    }
+  }, [resume, resumeWhatsApp]);
+  const handoff =
+    prompt || resuming ? ('whatsapp' as const) : activeChannel === channel ? activeChannel : null;
+  return { handoff, dismissPrompt: () => setDismissed(sessionKey) };
 }
 
 function useAuthCardController() {
@@ -376,13 +399,6 @@ function useAuthCardController() {
     sessionStore.clearEmailBootstrapToken,
   );
   useAuthProgress(signedOut, form.mode);
-  const { setFeedback } = form;
-  const onTelegramFeedback = useCallback(
-    (key: string, tone: FeedbackTone) => {
-      setFeedback({ key, tone });
-    },
-    [setFeedback],
-  );
 
   const telegramAllowed = signedOut && form.mode !== 'complete';
   const telegram = useTelegramLogin({
@@ -394,12 +410,15 @@ function useAuthCardController() {
       }
       onApproved();
     },
-    onFeedback: onTelegramFeedback,
+    onFeedback(key, tone) {
+      form.setFeedback({ key, tone });
+    },
   });
 
-  useLandingChannel(
-    telegramAllowed ? authBootstrap?.landingChannel : undefined,
-    telegram.startSignIn,
+  const landing = useLandingChannel(
+    telegramAllowed ? authBootstrap : null,
+    authSessionKey,
+    telegram,
   );
 
   useLayoutEffect(() => {
@@ -437,6 +456,7 @@ function useAuthCardController() {
         : (form.feedback?.tone ?? 'neutral');
 
   return {
+    ...landing,
     phase,
     language,
     authBootstrap,
@@ -460,11 +480,32 @@ function LandingHandoff({
   controller: ReturnType<typeof useAuthCardController>;
   channel: (typeof messengers)[number]['channel'];
 }) {
-  const { language, telegram, telegramLinkRef, displayedFeedback } = controller;
+  const { language, telegram, telegramLinkRef, displayedFeedback, dismissPrompt } = controller;
+  const prompt = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!telegram.activeChannel) {
+      void revealApp().then(() => {
+        if (document.activeElement === document.body) {
+          prompt.current?.focus({ preventScroll: true });
+        }
+      });
+    }
+  }, [telegram.activeChannel]);
   return (
     <AuthCard>
       <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
       <h1 id="auth-heading">{messengers.find((item) => item.channel === channel)?.brand}</h1>
+      {!telegram.activeChannel && (
+        <button
+          type="button"
+          class={authSecondary}
+          id="whatsapp-start"
+          ref={prompt}
+          onClick={() => void telegram.startSignIn(true, 'whatsapp', true)}
+        >
+          {t('Open WhatsApp')}
+        </button>
+      )}
       {telegram.waitingBotUrl && (
         <TelegramLogin
           id="telegram-login"
@@ -492,6 +533,7 @@ function LandingHandoff({
         <AuthTextButton
           type="button"
           onClick={() => {
+            dismissPrompt();
             telegram.cancel();
             requestAnimationFrame(() => document.getElementById(`${channel}-start`)?.focus());
           }}
@@ -522,12 +564,8 @@ function AuthCardContent() {
     telegramLinkRef,
   } = controller;
 
-  if (
-    signedOut &&
-    telegram.activeChannel &&
-    telegram.activeChannel === authBootstrap?.landingChannel
-  ) {
-    return <LandingHandoff controller={controller} channel={telegram.activeChannel} />;
+  if (telegramAllowed && controller.handoff) {
+    return <LandingHandoff controller={controller} channel={controller.handoff} />;
   }
   return (
     <AuthCard>
@@ -677,6 +715,12 @@ function TelegramAgreement({ agreementId }: { agreementId: string }) {
 export function AuthScreen() {
   const agreementId = sessionStore.authBootstrap.value?.agreementId;
   const previousAgreement = useRef(agreementId);
+  const phase = sessionStore.phase.value;
+  useLayoutEffect(() => {
+    if (agreementId || phase === 'authenticated') {
+      clearWhatsAppReturn();
+    }
+  }, [agreementId, phase]);
   useLayoutEffect(() => {
     if (agreementId) {
       recordAuthStep('agreement');
@@ -686,7 +730,6 @@ export function AuthScreen() {
     }
     previousAgreement.current = agreementId;
   }, [agreementId]);
-  const phase = sessionStore.phase.value;
   return (
     <ConnectionState id="connection-state" aria-live="polite" hidden={phase === 'authenticated'}>
       {phase === 'signed_out' && agreementId ? (
