@@ -1,4 +1,3 @@
-import { clearWhatsAppReturn, pendingWhatsAppReturn } from './whatsapp-return.js';
 import { LegalLinks } from '../ui/LegalLinks.js';
 import { infoLink } from '../info-link.js';
 import { revealApp } from '../boot.js';
@@ -26,7 +25,7 @@ import {
   AuthHelp,
   authLegal,
   authSecondary,
-  AuthTargetEmail,
+  AuthIntro,
   AuthTextButton,
   ConnectionState,
   LanguageChevron,
@@ -37,6 +36,7 @@ import {
   registrationAgreement,
   TelegramLogin,
   telegramWaiting,
+  WhatsAppAction,
 } from './AuthScreen.styles.js';
 import {
   useEmailAuth,
@@ -44,7 +44,7 @@ import {
   type FeedbackTone,
   type StrengthHint,
 } from './useEmailAuth.js';
-import { useTelegramLogin } from './useTelegramLogin.js';
+import { useTelegramLogin, whatsAppInstructions } from './useTelegramLogin.js';
 
 function AuthHeader({
   language,
@@ -259,7 +259,6 @@ interface AuthMessengerProps {
   displayedFeedback: string;
   feedbackTone: FeedbackTone;
   showRetryButton: boolean;
-  telegramLinkRef: { current: HTMLAnchorElement | null };
   onRetry: () => void;
 }
 function AuthMessengersAndFeedback(props: AuthMessengerProps) {
@@ -294,9 +293,13 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
         ))}
       </Messengers>
       <TelegramLogin
-        ref={props.telegramLinkRef}
         id="telegram-login"
-        class={cx(authSecondary, Boolean(props.waitingBotUrl) && telegramWaiting)}
+        class={cx(
+          authSecondary,
+          props.waitingBotUrl &&
+            !props.waitingBotUrl.startsWith('https://wa.me/') &&
+            telegramWaiting,
+        )}
         href={props.waitingBotUrl ?? '#'}
         target="_blank"
         rel="noopener noreferrer"
@@ -348,32 +351,21 @@ function useAuthProgress(signedOut: boolean, mode: AuthMode) {
 function useLandingChannel(
   bootstrap: AuthBootstrap | null,
   sessionKey: number,
-  { startSignIn, resumeWhatsApp, activeChannel, resuming }: ReturnType<typeof useTelegramLogin>,
+  { startSignIn, activeChannel }: ReturnType<typeof useTelegramLogin>,
 ) {
   const [dismissed, setDismissed] = useState<number>();
-  const channel = bootstrap?.landingChannel;
-  const prompt =
-    bootstrap?.confirmWhatsApp && bootstrap.whatsappAvailable && dismissed !== sessionKey;
-  const resume =
-    bootstrap?.mode === 'login' &&
-    bootstrap.whatsappAvailable &&
-    !bootstrap.inspectError &&
-    !bootstrap.confirmWhatsApp &&
-    !channel;
+  const channel = dismissed === sessionKey ? undefined : bootstrap?.landingChannel;
   useLayoutEffect(() => {
-    if (channel) {
-      clearWhatsAppReturn();
-      void startSignIn(true, channel, true);
+    if (channel && channel !== 'whatsapp') {
+      void startSignIn(true, channel);
     }
   }, [channel, startSignIn]);
-  useLayoutEffect(() => {
-    const deadline = resume && pendingWhatsAppReturn();
-    if (deadline) {
-      resumeWhatsApp(deadline);
-    }
-  }, [resume, resumeWhatsApp]);
   const handoff =
-    prompt || resuming ? ('whatsapp' as const) : activeChannel === channel ? activeChannel : null;
+    channel === 'whatsapp' && bootstrap?.whatsappAvailable
+      ? channel
+      : activeChannel === channel
+        ? activeChannel
+        : null;
   return { handoff, dismissPrompt: () => setDismissed(sessionKey) };
 }
 
@@ -385,7 +377,6 @@ function useAuthCardController() {
   const connectionError = sessionStore.connectionError.value;
   const signedOut = phase === 'signed_out';
   const agreementRef = useRef<HTMLInputElement>(null);
-  const telegramLinkRef = useRef<HTMLAnchorElement>(null);
 
   const onApproved = useCallback(() => {
     void sessionStore.refresh();
@@ -429,7 +420,7 @@ function useAuthCardController() {
 
   useLayoutEffect(() => {
     if (telegramAllowed && telegram.waitingBotUrl && telegram.restoreFocus) {
-      telegramLinkRef.current?.focus({ preventScroll: true });
+      document.getElementById('telegram-login')?.focus({ preventScroll: true });
     }
   }, [telegramAllowed, telegram.waitingBotUrl, telegram.restoreFocus]);
 
@@ -469,18 +460,27 @@ function useAuthCardController() {
     displayedFeedback,
     feedbackTone,
     agreementRef,
-    telegramLinkRef,
   };
 }
 
-function LandingHandoff({
-  controller,
-  channel,
-}: {
+function WhatsAppActionLabel() {
+  return (
+    <>
+      <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+        <use href="#icon-whatsapp" />
+      </svg>
+      {t('Open WhatsApp')}
+    </>
+  );
+}
+
+interface LandingHandoffProps {
   controller: ReturnType<typeof useAuthCardController>;
   channel: (typeof messengers)[number]['channel'];
-}) {
-  const { language, telegram, telegramLinkRef, displayedFeedback, dismissPrompt } = controller;
+}
+
+function LandingHandoff({ controller, channel }: LandingHandoffProps) {
+  const { language, telegram, displayedFeedback, dismissPrompt } = controller;
   const prompt = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!telegram.activeChannel) {
@@ -494,44 +494,57 @@ function LandingHandoff({
   return (
     <AuthCard>
       <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
-      <h1 id="auth-heading">{messengers.find((item) => item.channel === channel)?.brand}</h1>
-      {!telegram.activeChannel && (
-        <button
-          type="button"
-          class={authSecondary}
-          id="whatsapp-start"
-          ref={prompt}
-          onClick={() => void telegram.startSignIn(true, 'whatsapp', true)}
-        >
-          {t('Open WhatsApp')}
-        </button>
+      <h1 id="auth-heading">
+        {channel === 'whatsapp'
+          ? t('Sign in')
+          : messengers.find((item) => item.channel === channel)?.brand}
+      </h1>
+      {channel === 'whatsapp' && (
+        <AuthIntro id="whatsapp-instructions">{t(whatsAppInstructions)}</AuthIntro>
       )}
-      {telegram.waitingBotUrl && (
-        <TelegramLogin
+      {channel === 'whatsapp' && !telegram.waitingBotUrl && (
+        <WhatsAppAction
+          type="button"
+          id="whatsapp-start"
+          aria-describedby="whatsapp-instructions"
+          ref={prompt}
+          aria-disabled={telegram.starting}
+          onClick={() => void telegram.startSignIn(true, 'whatsapp')}
+        >
+          <WhatsAppActionLabel />
+        </WhatsAppAction>
+      )}
+      {channel === 'whatsapp' && telegram.waitingBotUrl && (
+        <WhatsAppAction
+          as="a"
           id="telegram-login"
-          class={cx(authSecondary, telegramWaiting)}
-          ref={telegramLinkRef}
+          aria-describedby="whatsapp-instructions"
           href={telegram.waitingBotUrl}
-          onClick={telegram.markManualHandoff}
-          onAuxClick={(event) => {
-            if (event.button === 1) {
-              telegram.markManualHandoff();
-            }
-          }}
           target="_blank"
           rel="noopener noreferrer"
         >
-          {t(
-            channel === 'whatsapp'
-              ? 'Open WhatsApp'
-              : channel === 'discord'
-                ? 'Open Discord'
-                : 'Open Telegram',
-          )}
+          <WhatsAppActionLabel />
+        </WhatsAppAction>
+      )}
+      {channel !== 'whatsapp' && telegram.waitingBotUrl && (
+        <TelegramLogin
+          id="telegram-login"
+          class={cx(authSecondary, telegramWaiting)}
+          href={telegram.waitingBotUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t(channel === 'discord' ? 'Open Discord' : 'Open Telegram')}
         </TelegramLogin>
       )}
-      <AuthFeedback>
-        <p id="connection-message" role="status">
+      <AuthFeedback
+        hidden={!displayedFeedback || controller.form.feedback?.key === whatsAppInstructions}
+      >
+        <p
+          id="connection-message"
+          role={controller.feedbackTone === 'error' ? 'alert' : 'status'}
+          data-tone={controller.feedbackTone}
+        >
           {displayedFeedback}
         </p>
       </AuthFeedback>
@@ -567,7 +580,6 @@ function AuthCardContent() {
     displayedFeedback,
     feedbackTone,
     agreementRef,
-    telegramLinkRef,
   } = controller;
 
   if (telegramAllowed && controller.handoff) {
@@ -581,12 +593,12 @@ function AuthCardContent() {
         form.mode === 'complete' &&
         form.purpose === 'change_email' &&
         form.targetEmail && (
-          <AuthTargetEmail id="auth-target-email">
+          <AuthIntro id="auth-target-email">
             <LocalizedText
               message="New email: {email}"
               slots={{ email: <strong>{form.targetEmail}</strong> }}
             />
-          </AuthTargetEmail>
+          </AuthIntro>
         )}
       <EmailAuthForm
         showForm={signedOut && form.mode !== 'waiting'}
@@ -631,7 +643,6 @@ function AuthCardContent() {
         displayedFeedback={displayedFeedback}
         feedbackTone={feedbackTone}
         showRetryButton={phase === 'error'}
-        telegramLinkRef={telegramLinkRef}
         onRetry={() => void sessionStore.refresh()}
       />
     </AuthCard>
@@ -722,11 +733,6 @@ export function AuthScreen() {
   const agreementId = sessionStore.authBootstrap.value?.agreementId;
   const previousAgreement = useRef(agreementId);
   const phase = sessionStore.phase.value;
-  useLayoutEffect(() => {
-    if (agreementId || phase === 'authenticated') {
-      clearWhatsAppReturn();
-    }
-  }, [agreementId, phase]);
   useLayoutEffect(() => {
     if (agreementId) {
       recordAuthStep('agreement');

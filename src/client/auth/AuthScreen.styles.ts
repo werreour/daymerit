@@ -1,3 +1,4 @@
+import { PrimaryButton } from '../ui/controls.styles.js';
 import { NARROW_MEDIA } from '../../browser/styles/breakpoints.js';
 import { styled } from '@linaria/react';
 import { css } from '@linaria/core';
@@ -70,7 +71,7 @@ export const AuthHeaderActions = styled.div`
   }
 `;
 
-export const AuthTargetEmail = styled.p`
+export const AuthIntro = styled.p`
   margin: -14px 0 20px;
   font-size: var(--text-label);
   line-height: 1.5;
@@ -367,6 +368,22 @@ export const authSecondary = css`
     &:active {
       transform: none;
     }
+  }
+`;
+
+export const WhatsAppAction = styled(PrimaryButton)`
+  && {
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 48px;
+    font-size: var(--text-control);
+    white-space: normal;
+    text-decoration: none;
+  }
+
+  &[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.8;
   }
 `;
 

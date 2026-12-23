@@ -134,12 +134,10 @@ export function handoffTelegramWindow(popup: Window | null, botUrl: URL) {
   try {
     if (popup && !popup.closed) {
       popup.location.replace(botUrl.href);
-      return true;
     }
   } catch {
     // The valid browser request and visible reopen link remain usable if app handoff is blocked.
   }
-  return false;
 }
 
 export function browserContextPayload() {

@@ -23,7 +23,6 @@ type ProfileUpdate = Profile | ((current: Profile) => Profile);
 export type ProfileSetter = (update: ProfileUpdate) => void;
 
 export interface AuthBootstrap {
-  confirmWhatsApp?: boolean;
   landingChannel?: 'telegram' | 'discord' | 'whatsapp';
   token: string | null;
   mode: AuthMode;

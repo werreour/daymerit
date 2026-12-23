@@ -164,18 +164,15 @@ function takeSignupMethod(env: SessionEnvironment) {
   }
   const method = url.hash.slice('#signup='.length);
   env.replaceUrl(`${url.pathname}${url.search}`);
-  if (method === 'email') {
+  if (method === 'email' || method === 'whatsapp') {
     return method;
   }
   if (
     typeof document !== 'undefined' &&
     document.referrer === `${INFO_ORIGIN}/` &&
-    (method === 'whatsapp' || method === 'telegram' || method === 'discord')
+    (method === 'telegram' || method === 'discord')
   ) {
     return method;
-  }
-  if (method === 'whatsapp') {
-    return 'confirmWhatsApp';
   }
 }
 
@@ -185,12 +182,6 @@ function selectSignupMethod(
 ) {
   if (method === 'email') {
     bootstrap.mode = 'register';
-  } else if (method === 'confirmWhatsApp') {
-    if (bootstrap.whatsappAvailable) {
-      bootstrap.confirmWhatsApp = true;
-    } else {
-      bootstrap.inspectError = 'WhatsApp is not configured.';
-    }
   } else if (bootstrap[`${method}Available`]) {
     bootstrap.landingChannel = method;
   } else {

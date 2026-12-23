@@ -150,7 +150,8 @@ export async function handleControl(turn: WhatsAppTurn, language?: string) {
 async function respondToControl(turn: WhatsAppTurn, language?: string) {
   const { message, client } = turn;
   if (message.type === 'text' && looksLikeWhatsAppAuth(message.text.body)) {
-    const locale = language ?? whatsappGreetingLanguage(message.text.body);
+    // Invalid or expired codes have no request metadata to supply the UI language.
+    const locale = whatsappGreetingLanguage(message.text.body) ?? language;
     const challenge = whatsappChallenge(message.text.body);
     if (!challenge) {
       await client.text(adapt(botText(locale, 'authRequestInvalid')));

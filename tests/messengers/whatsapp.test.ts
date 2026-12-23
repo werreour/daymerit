@@ -561,6 +561,31 @@ test('a returning user can replace all prefilled text and still needs to approve
   assert.equal(q.ai.length, 0);
 });
 
+test('Portuguese web sign-in uses Portuguese in the draft and approval even with a Russian profile', async () => {
+  const q = setup();
+  await q.submit('choose-ru', {
+    type: 'interactive',
+    interactive: { type: 'list_reply', list_reply: { id: 'ru' } },
+  });
+  await q.submit('register-ru', press(q.action()));
+  assert.equal(q.sqlite.prepare('SELECT language FROM users').get()?.language, 'ru');
+  const response = await q.rawPost('/api/auth/whatsapp/request', { language: 'pt' });
+  const { botUrl } = z.object({ botUrl: z.string() }).parse(await response.json());
+  const message = new URL(botUrl).searchParams.get('text') ?? '';
+  assert.match(message, /^Olá! Venho do Daymerit/);
+  await q.submit('invalid-pt', text(message.slice(0, -10)));
+  assert.ok(q.sent.at(-1)?.includes(botText('pt', 'authRequestInvalid')));
+  await q.submit('expired-pt', text(message.replace(/dm_auth_.+$/, `dm_auth_${'x'.repeat(43)}`)));
+  assert.match(q.sent.at(-1) ?? '', /Esta solicitação expirou/);
+  await q.submit('edited-greeting', text('Edited greeting dm_auth_short'));
+  assert.ok(q.sent.at(-1)?.includes(botText('ru', 'authRequestInvalid')));
+  await q.submit('login-pt', text(message));
+  assert.match(q.sent.at(-1) ?? '', /Entrar no Daymerit/);
+  await q.submit('approve-pt', press(q.action()));
+  assert.match(q.sent.at(-1) ?? '', /Acesso autorizado/);
+  assert.equal(q.sqlite.prepare('SELECT language FROM users').get()?.language, 'ru');
+});
+
 test('web login uses a WhatsApp deep link, with a separate agreement required for new users', async () => {
   const q = setup();
   q.env.COLLECT_USAGE = 'true';
