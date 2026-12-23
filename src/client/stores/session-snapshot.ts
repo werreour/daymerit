@@ -1,3 +1,4 @@
+import { INFO_ORIGIN } from '../../browser/site.js';
 import { isSupportedLanguage } from '../../shared/i18n/languages.js';
 import type { Guide } from '../../shared/schemas.js';
 import { type Profile } from '../api/account.js';
@@ -149,8 +150,52 @@ async function loadAuthenticatedSnapshot(params: SnapshotInput): Promise<Authent
   };
 }
 
+// A landing link selects a method, never a provider URL or an account.
+// Strip it even for authenticated visitors so signing out cannot replay it.
+function takeSignupMethod(env: SessionEnvironment) {
+  const url = env.getUrl();
+  if (
+    url.pathname !== '/' ||
+    !url.hash.startsWith('#signup=') ||
+    url.searchParams.has('oauth') ||
+    readEmailHash(url.hash) !== null
+  ) {
+    return;
+  }
+  const method = url.hash.slice('#signup='.length);
+  env.replaceUrl(`${url.pathname}${url.search}`);
+  if (method === 'email') {
+    return method;
+  }
+  if (
+    typeof document !== 'undefined' &&
+    document.referrer === `${INFO_ORIGIN}/` &&
+    (method === 'whatsapp' || method === 'telegram' || method === 'discord')
+  ) {
+    return method;
+  }
+}
+
+function selectSignupMethod(
+  bootstrap: AuthBootstrap,
+  method: NonNullable<ReturnType<typeof takeSignupMethod>>,
+) {
+  if (method === 'email') {
+    bootstrap.mode = 'register';
+  } else if (bootstrap[`${method}Available`]) {
+    bootstrap.landingChannel = method;
+  } else {
+    bootstrap.inspectError = {
+      whatsapp: 'WhatsApp is not configured.',
+      telegram: 'Telegram is not configured.',
+      discord: 'Discord is not configured.',
+    }[method];
+  }
+}
+
 export async function fetchSessionSnapshot(params: SnapshotInput): Promise<SessionLoadResult> {
   const originalHash = params.env.getHash();
+  const method = takeSignupMethod(params.env);
   let emailBootstrap: AuthBootstrap | undefined;
   if (readEmailHash(originalHash) !== null) {
     const target = params.env.getUrl();
@@ -168,10 +213,12 @@ export async function fetchSessionSnapshot(params: SnapshotInput): Promise<Sessi
     return await loadAuthenticatedSnapshot(params);
   } catch (error) {
     if (isUnauthorizedError(error)) {
-      return {
-        kind: 'signed_out',
-        bootstrap: emailBootstrap ?? (await loadSignedOutBootstrap('', params.api, params.signal)),
-      };
+      const bootstrap =
+        emailBootstrap ?? (await loadSignedOutBootstrap('', params.api, params.signal));
+      if (!emailBootstrap && !bootstrap.agreementId && method) {
+        selectSignupMethod(bootstrap, method);
+      }
+      return { kind: 'signed_out', bootstrap };
     }
     if (isConflictError(error)) {
       throw new AccountChanged();

@@ -1,4 +1,4 @@
-import { campaignTag } from './campaign.js';
+import { campaignTag, campaignStep } from './campaign.js';
 import * as z from 'zod';
 
 export const statsAccountId = z.templateLiteral(['acct_', z.uuid()]);
@@ -21,7 +21,14 @@ const channelStats = z.object({
 });
 const dailyStats = z.object({ day: z.iso.date(), active: count });
 export const serviceStats = z.object({
-  campaigns: z.array(z.object({ tag: campaignTag, views: count, signups: count })),
+  campaigns: z.array(
+    z.object({
+      tag: campaignTag,
+      views: count,
+      signups: count,
+      steps: z.partialRecord(campaignStep, count).optional(),
+    }),
+  ),
   period: periodSchema,
   active: count,
   totals: z.array(channelStats.omit({ day: true })),

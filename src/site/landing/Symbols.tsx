@@ -1,7 +1,9 @@
+import { MessengerSymbols } from '../../browser/ui/MessengerSymbols.js';
 import { SymbolLibrary } from './Typography.styles.js';
 export function Symbols() {
   return (
     <SymbolLibrary aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <MessengerSymbols monochrome />
       <symbol id="right" viewBox="0 0 24 24">
         <path d="M4 12h16m-7-7 7 7-7 7" />
       </symbol>

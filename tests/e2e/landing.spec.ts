@@ -1,3 +1,4 @@
+import { deferred } from './support/api.js';
 import { INFO, appHref, infoHref } from './support/origins.js';
 import { landingCatalogs } from '../../src/site/landing/catalogs.js';
 import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../../src/browser/site.js';
@@ -22,7 +23,11 @@ test('landing explains the product without account or third-party requests and a
   await expect(page.locator('main')).toContainText('Telegram');
   await expect(
     page.getByRole('link', { name: landingCatalogs.en['Start using Daymerit'], exact: true }),
-  ).toHaveAttribute('href', `${appHref}/?from=info&theme=system&lang=en`);
+  ).toHaveAttribute('href', '#signup');
+  await expect(page.locator('[data-signup=email]')).toHaveAttribute(
+    'href',
+    `${appHref}/?from=info&theme=system&lang=en#signup=email`,
+  );
   await expect(
     page.getByRole('link', { name: landingCatalogs.en['Read privacy'], exact: true }),
   ).toHaveAttribute('href', '/privacy');
@@ -274,4 +279,33 @@ test('the mobile timeline marker follows the selected year even after reversing 
     await expect(page.locator('.era').nth(index)).toBeInViewport();
     await expect(picker).not.toHaveAttribute('data-out-of-sync', 'true');
   }
+});
+
+test('both signup anchors reach the same section before and after lazy media arrive', async ({
+  page,
+}) => {
+  const gate = deferred();
+  await page.route('**/landing-media/flight-*.webp', async (route) => {
+    await gate.promise;
+    await route.continue();
+  });
+  const signup = page.locator('#signup');
+  const top = () => signup.evaluate((element) => Math.abs(element.getBoundingClientRect().top));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(`${INFO}/?lang=pt`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).not.toHaveAttribute('data-booting');
+  await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'smooth');
+  try {
+    await page.locator('[data-action=hero]').click();
+    await expect.poll(top).toBeLessThan(2);
+    await expect(page.locator('[data-signup=whatsapp]')).toBeInViewport();
+  } finally {
+    gate.resolve();
+  }
+  await signup.locator('img').evaluate((photo: HTMLImageElement) => photo.decode());
+  expect(await top()).toBeLessThan(2);
+  await page.locator('[data-action=bottom]').click();
+  await expect.poll(top).toBeLessThan(2);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'auto');
 });

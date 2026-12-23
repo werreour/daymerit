@@ -1,4 +1,4 @@
-import { campaignVisit } from '../shared/campaign.js';
+import { campaignMetric } from '../shared/campaign.js';
 import { readBoundedBytes } from '../shared/bytes.js';
 import { documentLoad, type SiteMetric, type SiteMetrics } from '../shared/site-metrics.js';
 
@@ -11,7 +11,8 @@ interface SiteEnv {
 async function record(request: Request, env: SiteEnv, metric: SiteMetric) {
   const ip = request.headers.get('CF-Connecting-IP');
   try {
-    const limit = await env.RL_SITE_METRICS.limit({ key: `${metric.kind}:${ip ?? 'unknown'}` });
+    const kind = metric.kind === 'campaign' && metric.visit.steps ? 'steps' : metric.kind;
+    const limit = await env.RL_SITE_METRICS.limit({ key: `${kind}:${ip ?? 'unknown'}` });
     if (limit.success) {
       await env.METRICS.record(ip, metric);
     }
@@ -47,7 +48,7 @@ async function visit(request: Request, env: SiteEnv) {
   }
   try {
     const bytes = await readBoundedBytes(request.body.getReader(), 1024, () => new RangeError());
-    const parsed = campaignVisit.safeParse(
+    const parsed = campaignMetric.safeParse(
       JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
     );
     if (!parsed.success) {

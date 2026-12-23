@@ -1,9 +1,9 @@
 import type * as z from 'zod';
-import type { campaignVisit } from './campaign.js';
+import type { campaignMetric } from './campaign.js';
 
 export type SiteMetric =
   | { kind: 'arrival'; referrer: string | null }
-  | { kind: 'campaign'; visit: z.infer<typeof campaignVisit> };
+  | { kind: 'campaign'; visit: z.infer<typeof campaignMetric> };
 
 export interface SiteMetrics {
   record(ip: string | null, metric: SiteMetric): Promise<void>;

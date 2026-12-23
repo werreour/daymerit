@@ -5,6 +5,8 @@ description: Email and password proofs, Telegram sign-in and account linking, em
 
 Daymerit accounts live in the `users` table. Sign in with verified email and password, linked Telegram, [WhatsApp](../self-hosting/local-development.md#local-whatsapp-test-number) or [Discord](../self-hosting/local-development.md#local-discord-bot). To keep the same calendar across messengers, sign in first and link the new messenger under **Connections → Messengers**. Approving a new registration in a separate chat creates another account.
 
+Both public landing calls to action scroll to the channel chooser. The app consumes the selected method once from a URL fragment. Email opens registration. A messenger link sends just the landing origin as its referrer. The app starts the normal sign-in request only for a configured channel on a signed-out visit from that origin. If the browser suppresses the referrer, select the messenger in the app. If it blocks the popup, use the displayed link to open the chat. The app owns the request, polling and any subsequent registration agreement. An existing session, pending agreement or email verification takes precedence. The public site never receives a challenge or session cookie.
+
 ## Identity and Session Cookies
 
 The [session model](https://github.com/werreour/daymerit/blob/main/src/server/models/sessions.ts) stores a hash of each browser cookie in `browser_sessions`. A signed-in cookie contains 32 random bytes encoded as 43 base64url characters.

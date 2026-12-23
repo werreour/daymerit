@@ -11,6 +11,16 @@ export const appHref = (release && process.env.PUBLIC_URL) || APP;
 export const test = base.extend({
   context: async ({ context }, use) => {
     if (release) {
+      // The pinned bundle expects the installation origin. Map only the real
+      // origin-only referrer that the isolated landing navigation supplied.
+      await context.addInitScript(
+        ({ app, info, configured }) => {
+          if (location.origin === app && document.referrer === `${info}/`) {
+            Object.defineProperty(document, 'referrer', { value: `${configured}/` });
+          }
+        },
+        { app: APP, info: INFO, configured: infoHref },
+      );
       for (const [origin, destination] of [
         [infoHref, INFO],
         [appHref, APP],

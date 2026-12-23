@@ -34,6 +34,7 @@ import {
   type ServiceStats,
 } from '../../shared/stats.js';
 import { statsText as t } from '../../shared/stats-copy.js';
+import { Engagement } from './Engagement.js';
 import { CloudflarePanel } from './CloudflarePanel.js';
 
 const language = 'en';
@@ -213,6 +214,7 @@ function Dashboard({ data, pending }: { data: ServiceStats; pending?: Period | u
           )}
         </Panel>
       </ReportColumns>
+      <Engagement campaigns={data.campaigns} />
       <Sources
         title={`Landing and app referrers · ${periodLabel[data.period]}`}
         rows={data.referrers.sources}

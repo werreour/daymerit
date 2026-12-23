@@ -1,3 +1,4 @@
+import { campaignProgress } from '../../browser/campaign.js';
 import { appVisit } from '../campaign.js';
 import * as z from 'zod';
 import { emailInspectResponseSchema } from '../../shared/account-api.js';
@@ -5,6 +6,15 @@ import { responseFailure } from './errors.js';
 import { fetchRawJson, requestJson } from './transport.js';
 
 const campaign = appVisit();
+const progress = campaign ? campaignProgress(campaign) : undefined;
+
+export function recordAuthStep(
+  step: 'auth' | 'registerForm' | 'agreement' | 'whatsappClick' | 'whatsappError',
+) {
+  progress?.mark(step);
+  progress?.flush();
+}
+
 const AUTH_TIMEOUT_MS = 20_000;
 const TELEGRAM_STATUS_TIMEOUT_MS = 10_000;
 const AUTH_ERROR = 'Could not connect to the server.';

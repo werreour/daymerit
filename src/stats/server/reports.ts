@@ -1,4 +1,17 @@
-import { and, between, count, countDistinct, desc, eq, exists, gt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  between,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { campaignStep, type CampaignStep } from '../../shared/campaign.js';
 import { periodStart, serviceStats, type Period } from '../../shared/stats.js';
 import type { Env } from '../../server/core/types.js';
 import {
@@ -8,6 +21,7 @@ import {
   users,
   dailyUsage as usage,
   dailyCampaigns as campaigns,
+  dailyCampaignSteps as steps,
   dailyReferrers as referrals,
 } from '../../server/models/orm/schema.js';
 import { database } from '../../server/models/orm/client.js';
@@ -77,6 +91,42 @@ function usageFilters(db: ReturnType<typeof database>, start: string, today: str
 const spend = sql<number>`sum(${usage.usd_ticks}) / 10000000000.0`;
 const views = sql<number>`sum(${campaigns.views})`;
 const hits = sql<number>`sum(${referrals.hits})`;
+function campaignSteps(db: ReturnType<typeof database>, start: string, today: string) {
+  const topTags = db
+    .select({ tag: campaigns.tag })
+    .from(campaigns)
+    .where(between(campaigns.day, start, today))
+    .groupBy(campaigns.tag)
+    .orderBy(desc(views), campaigns.tag)
+    .limit(100);
+  return db
+    .select({ tag: steps.tag, step: steps.step, visits: sql<number>`sum(${steps.visits})` })
+    .from(steps)
+    .where(
+      and(
+        between(steps.day, start, today),
+        inArray(steps.tag, topTags),
+        inArray(steps.step, campaignStep.options),
+      ),
+    )
+    .groupBy(steps.tag, steps.step);
+}
+function withSteps(
+  tags: { tag: string; views: number; signups: number }[],
+  progress: { tag: string; step: CampaignStep; visits: number }[],
+) {
+  const byTag = new Map<string, Partial<Record<CampaignStep, number>>>();
+  for (const { tag, step, visits } of progress) {
+    const counts = byTag.get(tag) ?? {};
+    counts[step] = visits;
+    byTag.set(tag, counts);
+  }
+  return tags.map((row) => {
+    const counts = byTag.get(row.tag);
+    return counts ? { ...row, steps: counts } : row;
+  });
+}
+
 // Rank across days and channels without returning identifiers to the Worker.
 export async function readServiceStats(env: Env, period: Period = '30') {
   const today = new Date().toISOString().slice(0, 10);
@@ -85,7 +135,7 @@ export async function readServiceStats(env: Env, period: Period = '30') {
   const { hasIdentity, eligible, activity } = usageFilters(db, start, today);
   const activeUsers = countDistinct(usage.user_id);
   const additions = sql<number>`sum(${usage.additions})`;
-  const [accounts, days, breakdown, top, tags, active, totals, sources] = await db.batch([
+  const [accounts, days, breakdown, top, tags, active, totals, sources, progress] = await db.batch([
     db
       .select({
         accounts: sql<number>`count(*) filter(where ${users.service}=0)`,
@@ -151,6 +201,7 @@ export async function readServiceStats(env: Env, period: Period = '30') {
       .groupBy(referrals.source)
       .orderBy(desc(hits), referrals.source)
       .limit(5),
+    campaignSteps(db, start, today),
   ]);
   return serviceStats.parse({
     referrers: { total: sources[0]?.total ?? 0, sources },
@@ -160,7 +211,7 @@ export async function readServiceStats(env: Env, period: Period = '30') {
     ...active[0],
     totals,
     ...accounts[0],
-    campaigns: tags,
+    campaigns: withSteps(tags, progress),
     days,
     breakdown,
     topUsd: top.map((row) => row.usd),

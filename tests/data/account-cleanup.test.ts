@@ -45,6 +45,7 @@ const lifetime = {
     'oauth_clients',
     'campaign_visits',
     'daily_campaigns',
+    'daily_campaign_steps',
     'daily_referrers',
     'preview_release',
   ],

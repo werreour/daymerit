@@ -113,6 +113,8 @@ The report counts accounts at request time and reads daily usage counters only f
 
 For example, use `/?utm=insta` on the information site or app. The first present parameter among `utm`, `utm_campaign` and `utm_source` supplies the label. Use up to 40 ASCII letters, digits, underscores or hyphens, beginning with a letter or digit. Labels are lowercased. Never include personal information. The report counts tagged page loads and completed registrations within 24 hours. Visit counts are unauthenticated and may include repeats and bots. Up to 100,000 tagged views across 100 labels are accepted per UTC day and the report shows the 100 most viewed in the selected period.
 
+Tagged landing visits also show [engagement and registration steps](../architecture/storage-and-schema.md#reporting-costs). The report counts each action once per measured visit, including ten seconds of visibility, scroll depth, control categories, sign-in methods, messenger contact and approval. The visit digest can link these actions to an authentication request for up to 24 hours. Review your Privacy notice before enabling product statistics. These measurements do not add tracking cookies or third-party scripts.
+
 The same report counts referrers for top-level network arrivals at the information site root, the app root and calendar deep links. Same-origin transitions and campaign handoffs are skipped to avoid double counting. The app removes the forwarded label and receipt from the address bar after reading them. Reloads and some bots can contribute. Cache hits, speculative loads, requests without navigation metadata and excess bursts are excluded. The Worker retains only daily counts by registrable domain, with separate buckets for internal and missing sources. It never uses the referrer to identify a registration.
 
 Daymerit does not load a third-party browser script or relax its Content Security Policy. Keep automatic beacon injection off in Cloudflare. The report queries only Worker and D1 metrics from Cloudflare.
@@ -122,5 +124,7 @@ For the Cloudflare section, create a dedicated [Account Analytics Read token](ht
 ## Public links
 
 The landing page uses the target origin for its canonical URL. Set `DOCS_SITE_URL` to point at your own documentation. GitHub links lead to the upstream source. The build inserts `SUPPORT_EMAIL` into Terms and Privacy and uses it in the app and data exports. Check the notices for your own operations before accepting registrations.
+
+The static signup section lists WhatsApp, Telegram, Discord and email on every installation. Configure the messengers you offer or adapt `src/site/landing/Signup.tsx` and the landing catalogs. Selecting an unavailable messenger opens the app with an explanation and the available alternatives.
 
 For one-click installation set `APPLE_SHORTCUT_URL` or `PREVIEW_APPLE_SHORTCUT_URL` to an iCloud link of the form `https://www.icloud.com/shortcuts/<32 hex digits>`. Verify the endpoint inside the shortcut separately. The app cannot inspect the iCloud template. Each target defaults to manual setup.

@@ -1,8 +1,8 @@
 import { admitMetric } from './metric-limits.js';
 import { insertWhen } from './orm/insert-when.js';
 import { databaseNow } from './orm/dates.js';
-import { and, eq, gt, sql } from 'drizzle-orm';
-import { campaignVisit } from '../../shared/campaign.js';
+import { and, eq, gt, isNotNull, ne, sql } from 'drizzle-orm';
+import { campaignMetric, campaignVisit, type BrowserStep } from '../../shared/campaign.js';
 import { hash } from '../core/crypto.js';
 import type { Env } from '../core/types.js';
 import { collectUsage } from './usage.js';
@@ -18,7 +18,7 @@ export async function visitDigest(env: Env, input: unknown) {
 }
 
 export async function countVisit(env: Env, input: unknown, ip?: string) {
-  const visit = campaignVisit.safeParse(input);
+  const visit = campaignMetric.safeParse(input);
   if (!visit.success) {
     return;
   }
@@ -26,7 +26,10 @@ export async function countVisit(env: Env, input: unknown, ip?: string) {
   if (!digest) {
     return;
   }
-  const { tag } = visit.data;
+  const { tag, steps, landing } = visit.data;
+  if (steps) {
+    return recordSteps(env, digest, steps);
+  }
   if (ip) {
     const allowed = await admitMetric(env, 'campaign', tag, ip);
     if (!allowed) {
@@ -43,10 +46,30 @@ export async function countVisit(env: Env, input: unknown, ip?: string) {
     .where(eq(campaigns.day, sql`CURRENT_DATE`));
   const insert = insertWhen(
     visits,
-    { digest, tag, expires_at: sql`${databaseNow}+86400000` },
+    { digest, tag, steps: landing ? '{}' : null, expires_at: sql`${databaseNow}+86400000` },
     sql`${available}`,
   );
   await db.run(sql`${insert} ON CONFLICT(digest) DO NOTHING`);
+}
+
+async function recordSteps(env: Env, digest: string, steps: BrowserStep[]) {
+  const stepsSet = Object.fromEntries(steps.map((step) => [step, 1]));
+  if (stepsSet.scroll || stepsSet.click) {
+    stepsSet.engaged = 1;
+  }
+  const flags = JSON.stringify(stepsSet);
+  const merged = sql<string>`json_patch(${visits.steps},${flags})`;
+  await database(env)
+    .update(visits)
+    .set({ steps: merged })
+    .where(
+      and(
+        eq(visits.digest, digest),
+        gt(visits.expires_at, databaseNow),
+        isNotNull(visits.steps),
+        ne(visits.steps, merged),
+      ),
+    );
 }
 
 // Only consume a visit after a newly inserted user, in that same transaction.

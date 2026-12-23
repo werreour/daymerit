@@ -45,7 +45,8 @@
   --gap: clamp(90px, 9vw, 148px);
   color-scheme: light;
   scroll-behavior: smooth;
-  scroll-padding-top: 28px;
+  --anchor-offset: 28px;
+  scroll-padding-top: var(--anchor-offset);
   font-family:
     Onest,
     -apple-system,

@@ -466,6 +466,13 @@ Two calendar reads on the same UTC day and channel set a single `did_read` flag.
 erDiagram
     %% A daily campaign total counts visits by day and tag. Its temporary visit receipts expire independently.
     daily_campaigns ||..o{ campaign_visits : counts
+    daily_campaigns ||--o{ daily_campaign_steps : aggregates
+    daily_campaign_steps {
+        TEXT day PK
+        TEXT tag PK
+        TEXT step PK
+        INTEGER visits
+    }
     daily_campaigns {
         TEXT day PK
         TEXT tag PK
@@ -477,13 +484,20 @@ erDiagram
         TEXT day
         TEXT tag
         BOOLEAN converted
+        TEXT steps
         DATE expires_at
     }
 ```
 
 A visit increments one campaign total. A signup can credit that same day and tag while the receipt is valid. Referral counts use a separate key, `(day, source)`, and have no receipt or owner column.
 
-The information site checks a separate 20-per-minute limit per client address and metric type before sending a metric to the app. A failed metrics call leaves page delivery unaffected. The app looks up the current UTC day and label using the daily table's primary key. Only an unknown label needs a reservation in `request_limits`. Each address bucket can introduce five campaign tags and five referral domains per UTC day. Additional unknown domains count toward `Other`. Additional unknown campaign tags receive no visit receipt. Established labels remain countable. The database stores a hash of the limit key, and the window expires after 24 hours.
+[Campaign progress](https://github.com/werreour/daymerit/blob/main/migrations/0053_campaign_steps.sql) uses only existing tagged landing receipts. A nullable JSON set holds the actions observed during the receipt's 24 hours. Legacy and app-only receipts keep a null set. The dashboard uses measured landings as its denominator and groups actions by the UTC day of arrival. Each action can count once per visit. The dashboard exposes only aggregate counts, never individual histories. Deleting the daily campaign after 30 days cascades to its action totals.
+
+Browser batches carry a fixed list of action names, with no free text or click positions. One flag indicates ten continuous seconds with the document visible. Scroll thresholds measure the fraction of scrollable distance covered and include jumps to sections. Navigation, interruption or rate limits can lose client signals. A missing signal cannot prove abandonment. Server triggers count messenger requests, sender confirmation steps, email registration requests and actual account creation independently. Existing accounts can start sign-in without producing a signup.
+
+With scope `all`, the Deploy workflow applies the additive migration, publishes the app, then publishes the site and dashboard. For separate releases, deploy the app first. An earlier app ignores the new fields and can count step batches against the view limit. Earlier clients can still submit a plain receipt. Older reports continue to read only views and signups.
+
+The information site checks a separate 20-per-minute limit per client address for each of arrivals, campaign views and step batches before sending a metric to the app. A failed metrics call leaves page delivery unaffected. The app looks up the current UTC day and label using the daily table's primary key. Only an unknown label needs a reservation in `request_limits`. Each address bucket can introduce five campaign tags and five referral domains per UTC day. Additional unknown domains count toward `Other`. Additional unknown campaign tags receive no visit receipt. Established labels remain countable. The database stores a hash of the limit key, and the window expires after 24 hours.
 
 The dashboard still has real read costs. Its account total considers all accounts with an identity. Period reports group usage and rank spend across the selected days. A top list limits returned rows, while aggregation still visits eligible rows. Campaigns and referrers have day-first keys for the same reason. Inserting a campaign visit increments the daily view total via `campaign_view`. A converted flag prevents repeat signup credit.
 

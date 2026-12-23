@@ -8,3 +8,48 @@ export function tagFromUrl(url: URL) {
   );
   return parsed.success ? parsed.data : null;
 }
+
+export type CampaignVisit = z.infer<typeof campaignVisit>;
+export const browserStep = z.enum([
+  'visible10',
+  'scroll',
+  'depth25',
+  'depth50',
+  'depth75',
+  'depth90',
+  'click',
+  'hero',
+  'bottom',
+  'how',
+  'signIn',
+  'nav',
+  'demo',
+  'faq',
+  'openApp',
+  'auth',
+  'whatsappClick',
+  'whatsappError',
+  'registerForm',
+  'agreement',
+]);
+export type BrowserStep = z.infer<typeof browserStep>;
+export const campaignMetric = campaignVisit.extend({
+  landing: z.literal(true).optional(),
+  steps: z.array(browserStep).min(1).max(browserStep.options.length).optional(),
+});
+export const campaignStep = z.enum([
+  ...browserStep.options,
+  'engaged',
+  'whatsappContact',
+  'whatsappApproval',
+  'landing',
+  'started',
+  'whatsapp',
+  'telegram',
+  'discord',
+  'email',
+  'contacted',
+  'approved',
+  'signup',
+]);
+export type CampaignStep = z.infer<typeof campaignStep>;

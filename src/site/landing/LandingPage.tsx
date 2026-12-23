@@ -4,7 +4,8 @@ import { HeroSection } from './Hero.styles.js';
 import { InvitationSection } from './Invitation.styles.js';
 import { FooterSection } from './Footer.styles.js';
 import { RebalanceSection } from './Rebalance.styles.js';
-import { appLink, noticeLink } from './app-link.js';
+import { Signup } from './Signup.js';
+import { noticeLink } from './app-link.js';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { DOCS_SITE_URL, SUPPORT_EMAIL } from '../../browser/site.js';
 import { SOURCE_URL } from '../../shared/config.js';
@@ -46,10 +47,10 @@ function Hero() {
         </h1>
         <p>{text('Hero description')}</p>
         <div class="actions">
-          <CallToAction href={appLink('/')}>
+          <CallToAction data-action="hero" href="#signup">
             {text('Start using Daymerit')}{' '}
             <svg aria-hidden="true">
-              <use href="#right" />
+              <use href="#down" />
             </svg>
           </CallToAction>
           <a class="more" href="#start">
@@ -103,7 +104,7 @@ function Invitation() {
       <div class="wrap split">
         <div>
           <h2 id="finish-title">{text('Final title')}</h2>
-          <CallToAction href={appLink('/')}>
+          <CallToAction data-action="bottom" href="#signup">
             {text('Get started')}{' '}
             <svg aria-hidden="true">
               <use href="#right" />
@@ -163,6 +164,7 @@ export function LandingPage() {
       <Header running={running} toggle={toggle} />
       <main id="main">
         <Hero />
+        <Signup />
         <Log award={award?.points ?? null} onAward={(points) => setAward({ points })} />
         <Life />
         <Guide award={award} />

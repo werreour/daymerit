@@ -49,3 +49,5 @@ export const landingMedia = {
     height: 640,
   },
 } as const;
+
+export const signupIllustration = '/landing-media/flight-c1370e397be639e1.webp';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { pollTelegramAuthStatus, requestTelegramAuth } from '../api/auth.js';
+import { pollTelegramAuthStatus, requestTelegramAuth, recordAuthStep } from '../api/auth.js';
 import { isAbortError } from '../ui/useAbortLifetime.js';
 import {
   browserContextPayload,
@@ -186,6 +186,9 @@ async function performTelegramStart(
   } catch (error) {
     closeTelegramWindow(telegramWindow);
     if (generation === state.generation && !isAbortError(error)) {
+      if (channel === 'whatsapp') {
+        recordAuthStep('whatsappError');
+      }
       state.onFeedback('Could not prepare sign-in. Please try again.', 'error');
     }
   } finally {
@@ -197,6 +200,24 @@ async function performTelegramStart(
       setStarting(false);
     }
   }
+}
+
+function usePollingVisibility(refs: { current: PollerState }, poll: () => void, stop: () => void) {
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        clearTimeout(refs.current.timer);
+        refs.current.timer = undefined;
+      } else if (refs.current.active) {
+        poll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
+    };
+  }, [poll, refs, stop]);
 }
 
 export function useTelegramLogin({
@@ -257,21 +278,7 @@ export function useTelegramLogin({
     stop();
   }, [active, sessionKey, stop]);
 
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        clearTimeout(refs.current.timer);
-        refs.current.timer = undefined;
-      } else if (refs.current.active) {
-        poll();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      stop();
-    };
-  }, [poll, stop]);
+  usePollingVisibility(refs, poll, stop);
 
   const startSignIn = useCallback(
     (hadFocus: boolean, channel: LoginChannel = 'telegram') =>
@@ -287,6 +294,17 @@ export function useTelegramLogin({
     [poll],
   );
 
-  const waitingChannel = waitingBotUrl ? refs.current.channel : null;
-  return { starting, waitingBotUrl, waitingChannel, restoreFocus, startSignIn };
+  const activeChannel = starting || waitingBotUrl ? refs.current.channel : null;
+  const cancel = useCallback(() => {
+    stop();
+    refs.current.onFeedback('', 'neutral');
+  }, [stop]);
+  return {
+    starting,
+    activeChannel,
+    waitingBotUrl,
+    restoreFocus,
+    startSignIn,
+    cancel,
+  };
 }

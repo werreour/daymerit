@@ -2,10 +2,10 @@ import { LegalLinks } from '../ui/LegalLinks.js';
 import { infoLink } from '../info-link.js';
 import { revealApp } from '../boot.js';
 import { isConflictError } from '../api/transport.js';
-import { submitTelegramAgreement } from '../api/auth.js';
+import { recordAuthStep, submitTelegramAgreement } from '../api/auth.js';
 import { useAbortLifetime } from '../ui/useAbortLifetime.js';
 import { cx } from '@linaria/core';
-import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { ThemeToggle } from '../theme/ThemeControls.js';
 import { Brand, SourceLink } from '../ui/Brand.js';
 import { getLanguage, languages, LocalizedText, t } from '../i18n/register.js';
@@ -277,9 +277,12 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
             class={authSecondary}
             aria-label={t(label)}
             disabled={props.telegramStarting}
-            onClick={(event) =>
-              props.onMessengerStart(channel, document.activeElement === event.currentTarget)
-            }
+            onClick={(event) => {
+              if (channel === 'whatsapp') {
+                recordAuthStep('whatsappClick');
+              }
+              props.onMessengerStart(channel, document.activeElement === event.currentTarget);
+            }}
           >
             <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
               <use href={`#icon-${channel}`} />
@@ -329,6 +332,28 @@ function AuthMessengersAndFeedback(props: AuthMessengerProps) {
   );
 }
 
+function useAuthProgress(signedOut: boolean, mode: AuthMode) {
+  useLayoutEffect(() => {
+    if (signedOut) {
+      recordAuthStep('auth');
+      if (mode === 'register') {
+        recordAuthStep('registerForm');
+      }
+    }
+  }, [signedOut, mode]);
+}
+
+function useLandingChannel(
+  channel: (typeof messengers)[number]['channel'] | undefined,
+  start: ReturnType<typeof useTelegramLogin>['startSignIn'],
+) {
+  useEffect(() => {
+    if (channel) {
+      void start(true, channel);
+    }
+  }, [channel, start]);
+}
+
 function useAuthCardController() {
   const phase = sessionStore.phase.value;
   const language = getLanguage();
@@ -350,6 +375,7 @@ function useAuthCardController() {
     onApproved,
     sessionStore.clearEmailBootstrapToken,
   );
+  useAuthProgress(signedOut, form.mode);
   const { setFeedback } = form;
   const onTelegramFeedback = useCallback(
     (key: string, tone: FeedbackTone) => {
@@ -371,11 +397,16 @@ function useAuthCardController() {
     onFeedback: onTelegramFeedback,
   });
 
+  useLandingChannel(
+    telegramAllowed ? authBootstrap?.landingChannel : undefined,
+    telegram.startSignIn,
+  );
+
   useLayoutEffect(() => {
-    if (telegram.waitingChannel === 'discord') {
+    if (telegram.waitingBotUrl && telegram.activeChannel === 'discord') {
       return sessionStore.deferRefreshForDiscord();
     }
-  }, [telegram.waitingChannel]);
+  }, [telegram.waitingBotUrl, telegram.activeChannel]);
 
   useLayoutEffect(() => {
     if (telegramAllowed && telegram.waitingBotUrl && telegram.restoreFocus) {
@@ -422,7 +453,59 @@ function useAuthCardController() {
   };
 }
 
+function LandingHandoff({
+  controller,
+  channel,
+}: {
+  controller: ReturnType<typeof useAuthCardController>;
+  channel: (typeof messengers)[number]['channel'];
+}) {
+  const { language, telegram, telegramLinkRef, displayedFeedback } = controller;
+  return (
+    <AuthCard>
+      <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
+      <h1 id="auth-heading">{messengers.find((item) => item.channel === channel)?.brand}</h1>
+      {telegram.waitingBotUrl && (
+        <TelegramLogin
+          id="telegram-login"
+          class={cx(authSecondary, telegramWaiting)}
+          ref={telegramLinkRef}
+          href={telegram.waitingBotUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t(
+            channel === 'whatsapp'
+              ? 'Open WhatsApp'
+              : channel === 'discord'
+                ? 'Open Discord'
+                : 'Open Telegram',
+          )}
+        </TelegramLogin>
+      )}
+      <AuthFeedback>
+        <p id="connection-message" role="status">
+          {displayedFeedback}
+        </p>
+      </AuthFeedback>
+      <AuthActionRow>
+        <AuthTextButton
+          type="button"
+          onClick={() => {
+            telegram.cancel();
+            requestAnimationFrame(() => document.getElementById(`${channel}-start`)?.focus());
+          }}
+        >
+          {t('Cancel')}
+        </AuthTextButton>
+      </AuthActionRow>
+      <LegalLinks className={cx(authLegal, 'auth-legal')} />
+    </AuthCard>
+  );
+}
+
 function AuthCardContent() {
+  const controller = useAuthCardController();
   const {
     phase,
     language,
@@ -437,8 +520,15 @@ function AuthCardContent() {
     feedbackTone,
     agreementRef,
     telegramLinkRef,
-  } = useAuthCardController();
+  } = controller;
 
+  if (
+    signedOut &&
+    telegram.activeChannel &&
+    telegram.activeChannel === authBootstrap?.landingChannel
+  ) {
+    return <LandingHandoff controller={controller} channel={telegram.activeChannel} />;
+  }
   return (
     <AuthCard>
       <AuthHeader language={language} onOpenSettings={() => sessionStore.setSettingsOpen(true)} />
@@ -588,6 +678,9 @@ export function AuthScreen() {
   const agreementId = sessionStore.authBootstrap.value?.agreementId;
   const previousAgreement = useRef(agreementId);
   useLayoutEffect(() => {
+    if (agreementId) {
+      recordAuthStep('agreement');
+    }
     if (previousAgreement.current && !agreementId) {
       document.getElementById('telegram-start')?.focus();
     }

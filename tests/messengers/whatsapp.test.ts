@@ -563,15 +563,29 @@ test('a returning user can replace all prefilled text and still needs to approve
 
 test('web login uses a WhatsApp deep link, with a separate agreement required for new users', async () => {
   const q = setup();
+  q.env.COLLECT_USAGE = 'true';
+  const campaign = { tag: 'test_br', visit: crypto.randomUUID() };
+  const visit = await q.rawPost('/api/visit', { ...campaign, landing: true });
+  assert.equal(visit.status, 204);
+  const steps = () =>
+    z.record(z.string(), z.int()).parse(
+      Object.fromEntries(
+        q.sqlite
+          .prepare("SELECT step,visits FROM daily_campaign_steps WHERE tag='test_br'")
+          .all()
+          .map((row) => [row.step, row.visits]),
+      ),
+    );
   const r = await createLoginRequest(
     new Request(endpoint, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({ campaign }),
       headers: { 'Content-Type': 'application/json' },
     }),
     q.env,
     'whatsapp',
   );
+  assert.deepEqual(steps(), { landing: 1, started: 1, whatsapp: 1 });
   const { botUrl } = z.object({ botUrl: z.string() }).parse(await r.json());
   assert.ok(botUrl.startsWith(`https://wa.me/${phone}?text=Hi!`));
   assert.match(
@@ -579,6 +593,7 @@ test('web login uses a WhatsApp deep link, with a separate agreement required fo
     /^Hi! I’m here from Daymerit\. My verification code is\ndm_auth_[\w-]{43}$/,
   );
   await q.submit('login', text(new URL(botUrl).searchParams.get('text') ?? ''));
+  assert.equal(steps().whatsappContact, 1);
   await q.submit('approve', press(q.action()));
   assert.equal(q.sqlite.prepare('SELECT id FROM users').all().length, 0);
   assert.equal(
@@ -595,12 +610,24 @@ test('web login uses a WhatsApp deep link, with a separate agreement required fo
     replies.options,
   );
   assert.ok(agreementId);
+  assert.equal(steps().whatsappApproval, 1);
+  assert.equal(steps().signup, undefined);
   const accepted = await q.rawPost(
     '/api/auth/telegram/agreement',
     { agreementId, termsAccepted: true },
     sessionCookie,
   );
   assert.equal(accepted.status, 200);
+  assert.deepEqual(steps(), {
+    landing: 1,
+    started: 1,
+    whatsapp: 1,
+    contacted: 1,
+    whatsappContact: 1,
+    approved: 1,
+    whatsappApproval: 1,
+    signup: 1,
+  });
   sessionCookie = cookie(accepted);
   const profile = await expectReply(
     await q.request('/api/profile', { cookie: sessionCookie }),

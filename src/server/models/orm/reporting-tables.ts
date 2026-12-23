@@ -1,7 +1,8 @@
+import type { CampaignStep } from '../../../shared/campaign.js';
 import { users } from './account-tables.js';
 import { channels } from '../../../shared/stats.js';
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { foreignKey, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const dailyUsage = sqliteTable(
   'daily_usage',
@@ -46,6 +47,24 @@ export const campaignVisits = sqliteTable('campaign_visits', {
     .notNull()
     .default(sql`CURRENT_DATE`),
   tag: text().notNull(),
+  steps: text(),
   converted: integer().notNull().default(0),
   expires_at: integer().notNull(),
 });
+
+export const dailyCampaignSteps = sqliteTable(
+  'daily_campaign_steps',
+  {
+    day: text().notNull(),
+    tag: text().notNull(),
+    step: text().$type<CampaignStep>().notNull(),
+    visits: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.day, table.tag, table.step] }),
+    foreignKey({
+      columns: [table.day, table.tag],
+      foreignColumns: [dailyCampaigns.day, dailyCampaigns.tag],
+    }).onDelete('cascade'),
+  ],
+);

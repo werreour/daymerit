@@ -1,3 +1,4 @@
+import { ROUTE_POLICIES } from '../core/rate-policies.js';
 import { documentLoad, type SiteMetric } from '../../shared/site-metrics.js';
 import type { Env } from '../core/types.js';
 import { collectUsage } from '../models/usage.js';
@@ -11,10 +12,13 @@ export async function recordSiteMetric(env: Env, ip: string | null, metric: Site
   if (!collectUsage(env)) {
     return;
   }
-  const policy = metric.kind === 'arrival' ? 'arrival' : 'visit';
+  const policy =
+    metric.kind === 'arrival'
+      ? ({ binding: 'RL_BURST_20M', policyKey: 'arrival' } as const)
+      : ROUTE_POLICIES[metric.visit.steps ? 'visitSteps' : 'visit'].native;
   const bucket = normalizeClientIp(ip);
-  const limit = await env.RL_BURST_20M.limit({
-    key: `daymerit:${policy}:${bucket}`,
+  const limit = await env[policy.binding].limit({
+    key: `daymerit:${policy.policyKey}:${bucket}`,
   });
   if (!limit.success) {
     return;

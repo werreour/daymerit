@@ -1,3 +1,4 @@
+import { trackLanding } from './engagement.js';
 import { countView } from '../../browser/campaign.js';
 import { APP_ORIGIN } from '../../browser/site.js';
 import { activeTheme, previewTheme } from '../../browser/theme/theme.js';
@@ -8,7 +9,11 @@ import { currentLanguage } from './copy.js';
 const parameters = signal<URLSearchParams | null>(null);
 export function initializeAppLinks() {
   const tag = tagFromUrl(new URL(location.href));
-  const campaign = tag ? { utm: tag, visit: countView(tag).visit } : {};
+  const receipt = tag ? countView(tag, true) : null;
+  if (receipt) {
+    trackLanding(receipt);
+  }
+  const campaign = receipt ? { utm: receipt.tag, visit: receipt.visit } : {};
   const sync = () => {
     parameters.value = new URLSearchParams({ from: 'info', theme: activeTheme(), ...campaign });
   };

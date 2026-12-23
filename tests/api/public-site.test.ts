@@ -52,3 +52,39 @@ test('site records only a referral origin or validated campaign receipt and reje
   assert.equal(unsupported.headers.get('Allow'), 'POST');
   assert.equal(unsupported.headers.get('Cache-Control'), 'no-store');
 });
+
+test('site step batches and views have independent budgets', async () => {
+  const seen = new Set<string>();
+  const calls: SiteMetric[] = [];
+  const env = {
+    RL_SITE_METRICS: {
+      limit: async ({ key }: { key: string }) => {
+        const success = !seen.has(key);
+        seen.add(key);
+        return { success };
+      },
+    },
+    METRICS: {
+      async record(_ip: string | null, metric: SiteMetric) {
+        calls.push(metric);
+      },
+    },
+    ASSETS: { fetch: () => new Response('static') },
+  };
+  const origin = 'https://info.example.test';
+  const visit = { tag: 'shared', visit: crypto.randomUUID() };
+  for (const data of [{ steps: ['scroll'] }, { steps: ['click'] }, { landing: true }]) {
+    await site.fetch(
+      new Request(`${origin}/api/visit`, {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...visit, ...data }),
+      }),
+      env,
+    );
+  }
+  assert.deepEqual(calls, [
+    { kind: 'campaign', visit: { ...visit, steps: ['scroll'] } },
+    { kind: 'campaign', visit: { ...visit, landing: true } },
+  ]);
+});

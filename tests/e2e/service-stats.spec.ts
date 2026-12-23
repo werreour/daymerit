@@ -1,26 +1,43 @@
+import { signup } from './support/email-auth.js';
+import { whatsappAuthUrl } from '../../src/shared/whatsapp-auth.js';
 import type { Page } from '@playwright/test';
 import { appHref, INFO, STATS } from './support/origins.js';
 import { deferred } from './support/api.js';
 import { test, expect } from './support/origins.js';
+import { campaignMetric } from '../../src/shared/campaign.js';
 import { statsRange } from '../../src/shared/stats.js';
 
 test('tagged landing forwards only the campaign receipt to sign-up', async ({ page }) => {
   const views: unknown[] = [];
+  const signals = new Set<string>();
   await page.route('**/api/visit', async (route) => {
-    views.push(route.request().postDataJSON());
+    const data = campaignMetric.strict().parse(route.request().postDataJSON());
+    if (data.steps) {
+      expect(Object.keys(data).sort()).toEqual(['steps', 'tag', 'visit']);
+      for (const step of data.steps) {
+        signals.add(step);
+      }
+    } else {
+      expect(data.landing).toBe(true);
+      views.push({ tag: data.tag, visit: data.visit });
+    }
     await route.fulfill({ status: 204 });
   });
   await page.goto(`${INFO}/?utm=insta&extra=ignore`);
   const cta = page.getByRole('link', { name: 'Try it out' }).first();
-  await expect(cta).toHaveAttribute('href', /utm=insta&visit=/);
+  await expect(cta).toHaveAttribute('href', '#signup');
+  await expect(page.locator('[data-signup=email]')).toHaveAttribute('href', /utm=insta&visit=/);
   await cta.click();
-  await page.locator('#auth-mode').click();
+  await page.locator('[data-signup=email]').click();
   await page.locator('#auth-email').fill('new@example.test');
   await page.locator('#registration-agreement').check();
   const submitted = page.waitForRequest('**/api/auth/register');
   await page.locator('#email-auth-submit').click();
   const registration = await submitted;
   expect(views).toHaveLength(1);
+  await expect
+    .poll(() => [...signals])
+    .toEqual(expect.arrayContaining(['hero', 'click', 'openApp', 'auth', 'registerForm']));
   expect(registration.postDataJSON()).toMatchObject({ campaign: views[0] });
   expect(page.url()).not.toContain('extra=');
   expect(page.url()).not.toContain('visit=');
@@ -85,8 +102,50 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
               period === '1'
                 ? []
                 : [
-                    { tag: 'insta', views: 120, signups: 9 },
-                    { tag: 'telegram', views: 73, signups: 5 },
+                    {
+                      tag: 'insta',
+                      views: 120,
+                      signups: 9,
+                      steps: {
+                        landing: 100,
+                        engaged: 70,
+                        visible10: 52,
+                        scroll: 60,
+                        depth25: 45,
+                        depth50: 29,
+                        depth75: 15,
+                        depth90: 9,
+                        click: 40,
+                        hero: 20,
+                        how: 10,
+                        nav: 3,
+                        demo: 9,
+                        faq: 6,
+                        signIn: 2,
+                        bottom: 3,
+                        openApp: 25,
+                        auth: 23,
+                        started: 16,
+                        contacted: 12,
+                        approved: 10,
+                        agreement: 8,
+                        whatsappClick: 10,
+                        whatsappError: 1,
+                        whatsapp: 9,
+                        whatsappContact: 8,
+                        whatsappApproval: 7,
+                        telegram: 4,
+                        registerForm: 5,
+                        email: 3,
+                        signup: 8,
+                      },
+                    },
+                    {
+                      tag: 'telegram',
+                      views: 73,
+                      signups: 5,
+                      steps: { landing: 50, engaged: 10, scroll: 10 },
+                    },
                   ],
             breakdown: [
               { day: today, channel: 'web', active: 7, readers: 7, creators: 2, additions: 3 },
@@ -128,6 +187,18 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
     path: `output/ui-review/stats-${info.project.name}.png`,
     fullPage: true,
   });
+  await page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Landing engagement' }) })
+    .screenshot({
+      scale: 'css',
+      path: `output/ui-review/campaign-engagement-${info.project.name}.png`,
+    });
+  const engagement = page.getByRole('combobox', { name: 'Campaign for engagement' });
+  await expect(page.getByText('30 without', { exact: false })).toBeVisible();
+  await expect(page.getByText('WhatsApp · 10 clicked · 9 started', { exact: false })).toBeVisible();
+  await engagement.selectOption('telegram');
+  await expect(page.getByText('40 without', { exact: false })).toBeVisible();
   const cloud = page.getByTestId('cloud-trend');
   const requests = cloud.getByRole('group', { name: 'Requests' }).getByRole('button').last();
   await expect(requests).toHaveAccessibleName('Dec 14 · 302 · 1.5%');
@@ -171,6 +242,7 @@ test('service stats shows daily breakdowns, conversion and anonymous prices, the
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Campaign links' }) });
   await expect(campaigns).toContainText('No data yet');
+  await expect(engagement).toHaveCount(0);
   await expect(campaigns).not.toContainText(`${INFO}/?utm=`);
   failure = 'missing';
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -289,4 +361,186 @@ test('dashboard sign-in survives switching to a messenger and back', async ({ pa
   expect((await closed).ok()).toBe(true);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   await expect(page.getByRole('link', { name: 'Open Telegram to approve sign-in' })).toHaveCount(0);
+});
+
+test('landing batches scroll thresholds and control categories only for tagged visits', async ({
+  page,
+}) => {
+  const events = new Set<string>();
+  const calls: unknown[] = [];
+  await page.route('**/api/visit', async (route) => {
+    const body = campaignMetric.strict().parse(route.request().postDataJSON());
+    calls.push(body);
+    for (const step of body.steps ?? []) {
+      events.add(step);
+    }
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(INFO);
+  await page.getByRole('link', { name: 'How it works' }).click();
+  await page.goto(`${INFO}/?lang=pt&utm=x_br_bananana_03`);
+  await expect.poll(() => calls.length).toBe(1);
+  await page.getByRole('link', { name: 'Como funciona' }).click();
+  await page.locator('#faq summary').first().click();
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+  );
+  await expect
+    .poll(() => [...events])
+    .toEqual(
+      expect.arrayContaining([
+        'how',
+        'click',
+        'faq',
+        'scroll',
+        'depth25',
+        'depth50',
+        'depth75',
+        'depth90',
+      ]),
+    );
+  expect(JSON.stringify(calls)).not.toContain('Como funciona');
+});
+
+test('campaign signals reach both same-origin workers without cookies', async ({
+  page,
+  context,
+}) => {
+  for (const url of [INFO, 'http://127.0.0.1:8770']) {
+    await context.addCookies([{ name: 'synthetic', value: 'omit', url }]);
+  }
+  const metric = (origin: string, step?: string) =>
+    page.waitForResponse((response) => {
+      if (response.url() !== `${origin}/api/visit`) {
+        return false;
+      }
+      const data = campaignMetric.parse(response.request().postDataJSON());
+      return step ? data.steps?.some((value) => value === step) === true : !!data.landing;
+    });
+  const visit = metric(INFO);
+  await page.goto(`${INFO}/?utm=smoke`);
+  expect((await visit).status()).toBe(204);
+  const clicked = metric(INFO, 'how');
+  await page.getByRole('link', { name: 'How it works' }).click();
+  const result = await clicked;
+  expect(result.status()).toBe(204);
+  expect(await result.request().headerValue('cookie')).toBeNull();
+  const app = metric('http://127.0.0.1:8770', 'auth');
+  await page.getByRole('link', { name: 'Try it out' }).first().click();
+  await page.locator('[data-signup=email]').click();
+  const screen = await app;
+  expect(screen.status()).toBe(204);
+  expect(await screen.request().headerValue('cookie')).toBeNull();
+});
+
+test('campaign distinguishes a WhatsApp click from a sign-in setup failure', async ({ page }) => {
+  const steps = new Set<string>();
+  await page.route('**/api/visit', async (route) => {
+    const body = campaignMetric.strict().parse(route.request().postDataJSON());
+    for (const step of body.steps ?? []) {
+      steps.add(step);
+    }
+    await route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { whatsapp: true } }));
+  await page.route('**/api/auth/whatsapp/request', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Unavailable' } }),
+  );
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.clock.install();
+  await page.goto(`${INFO}/?lang=pt&utm=smoke`);
+  await page.clock.fastForward(11000);
+  await expect.poll(() => steps.has('visible10')).toBe(true);
+  await page.getByRole('link', { name: 'Experimentar' }).first().click();
+  await page.locator('[data-signup=whatsapp]').click();
+  await expect
+    .poll(() => [...steps])
+    .toEqual(expect.arrayContaining(['auth', 'whatsappClick', 'whatsappError']));
+  expect(steps.has('whatsapp')).toBe(false);
+});
+
+test('a landing WhatsApp choice starts once and offers the prepared link if blocked', async ({
+  page,
+}) => {
+  const botUrl = whatsappAuthUrl('15550102030', 'a'.repeat(43), 'pt');
+  let starts = 0;
+  await page.route('**/api/auth/options', (route) =>
+    route.fulfill({ json: { whatsapp: true, telegram: true } }),
+  );
+  await page.route('**/api/auth/whatsapp/request', (route) => {
+    starts++;
+    return route.fulfill({ json: { status: 'pending', botUrl } });
+  });
+  await page.route('**/api/auth/status', (route) => route.fulfill({ json: { status: 'pending' } }));
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.goto(`${INFO}/?lang=pt`);
+  await page.locator('[data-signup=whatsapp]').click();
+  await expect(page.locator('#auth-heading')).toHaveText('WhatsApp');
+  await expect(page.locator('#telegram-login')).toHaveAttribute('href', botUrl);
+  await expect(page.locator('#registration-agreement')).not.toBeVisible();
+  expect(page.url()).not.toContain('signup');
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(page.locator('#auth-email')).toBeVisible();
+  await expect(page.locator('#whatsapp-start')).toBeFocused();
+  const telegramUrl = 'https://t.me/DaymeritDemoBot?start=demo';
+  await page.route('**/api/auth/request', (route) =>
+    route.fulfill({ json: { status: 'pending', botUrl: telegramUrl } }),
+  );
+  await page.locator('#telegram-start').click();
+  await expect(page.locator('#telegram-login')).toHaveAttribute('href', telegramUrl);
+  await expect(page.locator('#telegram-login')).toHaveText(/Telegram/);
+  await expect(page.locator('#auth-heading')).not.toHaveText('WhatsApp');
+  await page.reload();
+  await expect(page.locator('#auth-email')).toBeVisible();
+  expect(starts).toBe(1);
+});
+
+test('the warm app offers other options when the landing messenger is unavailable', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { telegram: true } }));
+  await page.goto(`${INFO}/?lang=en`);
+  await page.locator('[data-signup=whatsapp]').click();
+  await expect(page.locator('#connection-message')).toHaveText('WhatsApp is not configured.');
+  await expect(page.locator('#telegram-start')).toBeEnabled();
+  await expect(page.locator('#auth-email')).toBeEditable();
+  await expect(page).not.toHaveURL(/signup/);
+});
+
+test('landing links respect an existing session without starting a second sign-in', async ({
+  page,
+  request,
+}) => {
+  await signup(page, request);
+  let starts = 0;
+  await page.route('**/api/auth/whatsapp/request', (route) => {
+    starts++;
+    return route.abort();
+  });
+  await page.goto(INFO);
+  await page.locator('[data-signup=whatsapp]').click();
+  await expect(page.locator('#calendar-screen')).toBeVisible();
+  await expect(page).not.toHaveURL(/signup/);
+  expect(starts).toBe(0);
+});
+
+test('a copied method fragment cannot initiate messenger sign-in', async ({ page }) => {
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { whatsapp: true } }));
+  let starts = 0;
+  await page.route('**/api/auth/whatsapp/request', (route) => {
+    starts++;
+    return route.abort();
+  });
+  await page.goto('/#signup=whatsapp');
+  await expect(page.locator('#whatsapp-start')).toBeVisible();
+  await expect(page).not.toHaveURL(/signup/);
+  expect(starts).toBe(0);
 });

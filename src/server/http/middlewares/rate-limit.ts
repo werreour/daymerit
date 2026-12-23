@@ -100,24 +100,27 @@ function resolveScope(c: Context<AppContext>, scope: ScopeKind) {
   return { key: principal.replayScope ?? principal.user_id, owner: principal.user_id };
 }
 
-export function rateLimitPolicy(name: RoutePolicyName): MiddlewareHandler<AppContext> {
+export async function enforceRoutePolicy(c: Context<AppContext>, name: RoutePolicyName) {
   const policy: RoutePolicySpec = ROUTE_POLICIES[name];
+  const { key: scopeKey, owner } = resolveScope(c, policy.scope);
+  if (policy.native) {
+    await enforceNativeBurst(c.env, policy.native.binding, policy.native.policyKey, scopeKey);
+  }
+  if (policy.d1) {
+    await enforceD1Entries(
+      c.env,
+      policy.d1.map((window) => ({
+        key: `${window.prefix}:${scopeKey}`,
+        limit: window.limit,
+        seconds: window.seconds,
+      })),
+      owner,
+    );
+  }
+}
+export function rateLimitPolicy(name: RoutePolicyName): MiddlewareHandler<AppContext> {
   return async (c, next) => {
-    const { key: scopeKey, owner } = resolveScope(c, policy.scope);
-    if (policy.native) {
-      await enforceNativeBurst(c.env, policy.native.binding, policy.native.policyKey, scopeKey);
-    }
-    if (policy.d1) {
-      await enforceD1Entries(
-        c.env,
-        policy.d1.map((window) => ({
-          key: `${window.prefix}:${scopeKey}`,
-          limit: window.limit,
-          seconds: window.seconds,
-        })),
-        owner,
-      );
-    }
+    await enforceRoutePolicy(c, name);
     await next();
   };
 }

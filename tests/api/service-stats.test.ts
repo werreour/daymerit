@@ -353,7 +353,9 @@ test('one tagged view can convert once, only on account creation, through Telegr
   const expired = await click('expired');
   sqlite.exec("UPDATE campaign_visits SET expires_at=0 WHERE tag='expired'");
   await telegram('557', expired);
-  const campaign = await click('newsletter');
+  const campaign = { tag: 'newsletter', visit: crypto.randomUUID() };
+  const landing = await rawPost('/api/visit', { ...campaign, landing: true });
+  assert.equal(landing.status, 204);
   const email = 'person@example.test';
   await rawPost('/api/auth/register', { campaign, email });
   const token = tokenFrom(emails.at(-1)?.text ?? '');
@@ -371,7 +373,12 @@ test('one tagged view can convert once, only on account creation, through Telegr
   assert.deepEqual((await readServiceStats(env)).campaigns, [
     { tag: 'expired', views: 1, signups: 0 },
     { tag: 'insta', views: 1, signups: 1 },
-    { tag: 'newsletter', views: 1, signups: 1 },
+    {
+      tag: 'newsletter',
+      views: 1,
+      signups: 1,
+      steps: { landing: 1, started: 1, email: 1, signup: 1 },
+    },
     { tag: 'returning', views: 1, signups: 0 },
   ]);
 });
@@ -700,5 +707,71 @@ test('one source can add five labels per kind per day without blocking establish
   assert.equal(
     sqlite.prepare("SELECT views FROM daily_campaigns WHERE tag='news6'").get()?.views,
     1,
+  );
+});
+
+test('campaign steps count visits, not clicks, and cannot create visits or server milestones', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite } = createHarness();
+  onTestFinished(() => sqlite.close());
+  env.COLLECT_USAGE = 'true';
+  const visit = { tag: 'br', visit: crypto.randomUUID() };
+  const update = (steps: string[]) => countVisit(env, { ...visit, steps });
+  const campaigns = async () => (await readServiceStats(env, '1')).campaigns;
+  await update(['click']);
+  assert.deepEqual(await campaigns(), []);
+  await countVisit(env, { ...visit, landing: true });
+  await countVisit(env, { ...visit, landing: true });
+  await countVisit(env, { tag: 'br', visit: crypto.randomUUID() });
+  await Promise.all([update(['scroll', 'depth25', 'scroll']), update(['click', 'hero'])]);
+  await update(['scroll', 'depth25']);
+  await update(['signup', 'started', 'approved']);
+  await update(['text from a form']);
+  await countVisit(env, { ...visit, tag: 'other', steps: ['click'] });
+  env.COLLECT_USAGE = 'false';
+  await update(['faq']);
+  env.COLLECT_USAGE = 'true';
+  sqlite.exec('UPDATE campaign_visits SET expires_at=0');
+  await update(['demo']);
+  const expected = [
+    {
+      tag: 'br',
+      views: 2,
+      signups: 0,
+      steps: { landing: 1, engaged: 1, scroll: 1, depth25: 1, click: 1, hero: 1 },
+    },
+  ];
+  assert.deepEqual(await campaigns(), expected);
+  await pruneUsage(env);
+  assert.deepEqual(await campaigns(), expected);
+  sqlite.exec("DELETE FROM daily_campaigns WHERE tag='br'");
+  assert.equal(sqlite.prepare('SELECT * FROM daily_campaign_steps').get(), undefined);
+});
+
+test('step bursts cannot use the shared visit budget for the next arrival', async ({
+  onTestFinished,
+}) => {
+  const { env, sqlite, rawPost } = createHarness();
+  onTestFinished(() => sqlite.close());
+  env.COLLECT_USAGE = 'true';
+  const visit = { tag: 'shared', visit: crypto.randomUUID(), landing: true } as const;
+  const send = () => rawPost('/api/visit', { ...visit, visit: crypto.randomUUID() });
+  await recordSiteMetric(env, null, { kind: 'campaign', visit });
+  for (let i = 0; i < 60; i++) {
+    await recordSiteMetric(env, null, { kind: 'campaign', visit: { ...visit, steps: ['scroll'] } });
+    const batch = await rawPost('/api/visit', { ...visit, steps: ['click'] });
+    assert.equal(batch.status, 204);
+  }
+  const overflow = await rawPost('/api/visit', { ...visit, steps: ['hero'] });
+  assert.equal(overflow.status, 429);
+  assert.equal((await send()).status, 204);
+  await recordSiteMetric(env, null, {
+    kind: 'campaign',
+    visit: { ...visit, visit: crypto.randomUUID() },
+  });
+  assert.equal(
+    sqlite.prepare("SELECT views FROM daily_campaigns WHERE tag='shared'").get()?.views,
+    3,
   );
 });

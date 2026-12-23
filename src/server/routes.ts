@@ -54,7 +54,12 @@ import {
   recentAccountSession,
 } from './http/middlewares/access-gate.js';
 import { mcpOAuth } from './http/middlewares/oauth.js';
-import { normalizeClientIp, rateLimitPolicy } from './http/middlewares/rate-limit.js';
+import { campaignMetric } from '../shared/campaign.js';
+import {
+  enforceRoutePolicy,
+  normalizeClientIp,
+  rateLimitPolicy,
+} from './http/middlewares/rate-limit.js';
 import { apiOrigin, optionalSameOrigin } from './http/middlewares/same-origin.js';
 import { shortcutBearer } from './http/middlewares/shortcut.js';
 import {
@@ -163,12 +168,12 @@ for (const path of ['/oauth/register', '/oauth/authorize', '/oauth/revoke', '/oa
 
 // Every browser API checks Origin before public authentication or account handlers.
 app.use('/api/*', apiOrigin);
-app.post('/api/visit', rateLimitPolicy('visit'), async (c) => {
-  await countVisit(
-    c.env,
-    await readBody(c.req.raw, 1024),
-    normalizeClientIp(c.req.header('CF-Connecting-IP') ?? null),
-  );
+app.post('/api/visit', async (c) => {
+  const metric = campaignMetric.safeParse(await readBody(c.req.raw, 1024));
+  await enforceRoutePolicy(c, metric.data?.steps ? 'visitSteps' : 'visit');
+  if (metric.success) {
+    await countVisit(c.env, metric.data, normalizeClientIp(c.req.header('CF-Connecting-IP')));
+  }
   return privateResponse(new Response(null, { status: 204 }));
 });
 app.get('/api/auth/email-preview', (c) => readEmailPreview(c.req.raw, c.env));

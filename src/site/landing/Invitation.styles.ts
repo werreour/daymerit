@@ -29,6 +29,9 @@ export const InvitationSection = styled.section`
     color: #12291c;
     margin-top: 1.8em;
   }
+  & [data-action='bottom'] svg {
+    transform: rotate(-90deg);
+  }
   & .peek {
     align-self: end;
     width: 95%;

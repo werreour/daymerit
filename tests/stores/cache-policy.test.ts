@@ -9,7 +9,7 @@ import {
 import { formatRouteHref } from '../../src/client/calendar/route-url.js';
 import { calendarDate } from '../../src/client/calendar/model.js';
 import { matchAppPath } from '../../src/shared/app-routes.js';
-import { landingMedia } from '../../src/shared/landing-media.js';
+import { landingMedia, signupIllustration } from '../../src/shared/landing-media.js';
 
 const origin = 'https://daymerit.test';
 
@@ -83,7 +83,8 @@ describe('service worker cache policy', () => {
   test('landing scenes match the published media directory', () => {
     const files = readdirSync('public/landing-media').map((name) => `/landing-media/${name}`);
     const scenes = Object.values(landingMedia).flatMap(({ poster, source }) => [poster, source]);
-    assert.deepEqual(new Set(scenes), new Set(files));
+    assert.equal(cacheKey(new URL(signupIllustration, origin), false), null);
+    assert.deepEqual(new Set([...scenes, signupIllustration]), new Set(files));
   });
 
   test('landing clips and fonts are outside the app cache', () => {

@@ -15,6 +15,7 @@ export interface RoutePolicySpec {
 
 export const ROUTE_POLICIES = {
   visit: { scope: 'ip', native: { binding: 'RL_BURST_20M', policyKey: 'visit' } },
+  visitSteps: { scope: 'ip', native: { binding: 'RL_BURST_120M', policyKey: 'visitSteps' } },
   browserPreAuth: {
     scope: 'ip',
     native: { binding: 'RL_BURST_120M', policyKey: 'browserPreAuth' },

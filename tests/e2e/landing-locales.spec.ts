@@ -60,6 +60,8 @@ test('landing language selection survives reload and follows the user into the a
   await page
     .getByRole('link', { name: landingCatalogs.fr['Start using Daymerit'], exact: true })
     .click();
+  await page.locator('[data-signup=email]').click();
+  await expect(page.locator('#registration-agreement')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
   await expect(
     page.getByRole('link', { name: appFrench['About Daymerit'], exact: true }),
